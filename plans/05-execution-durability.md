@@ -10,7 +10,7 @@ What durability means (T:881–889):
 2. Durable execution: checkpointed run history.
 3. Idempotent side effects: idempotency keys, fencing, leases, reconciliation. No exactly-once for arbitrary effects. A shell command interrupted between running and recording its result may run again.
 
-Defaults (`PREFERRED`): durable checkpoints at run/turn/activity boundaries, not persistence of every operation call (T:1932). A local query is never a durable workflow just because workflows exist. Durability backends are plugins: a local SQLite/file journal, Effect Workflow, Cloudflare Durable Objects, or others. Effect Workflow and Cluster live in `effect/unstable/*` in Effect 4, so expect API churn and treat them as `CANDIDATE`. Temporal, Restate and DBOS are references for semantics.
+Defaults (`PREFERRED`): durable checkpoints at run/turn/activity boundaries, not persistence of every operation call (T:1932). A local query is never a durable workflow just because workflows exist. Durability backends are plugins: a local SQLite/file journal, Effect Workflow, Cloudflare Durable Objects, or others. Effect Workflow and Cluster ship as stable subpaths (`effect/workflow`, `effect/cluster`) since Effect 4.1; they stay `CANDIDATE` until the durability PoC shows their fit. Temporal, Restate and DBOS are references for semantics.
 
 Durable runs pin their resolved operation plan; guards are re-evaluated against the current generation ([01-operations.md](01-operations.md#hot-reload-and-pinning)).
 

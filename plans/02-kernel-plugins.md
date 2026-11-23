@@ -46,7 +46,7 @@ Atomic, generation-based reload (T:829–869), make-before-break:
 
 A plugin whose setup fails is excluded with a diagnostic; the rest of the generation commits. Ordering is declarative, so reloading one plugin never re-runs or reorders others (unlike opencode's prefix teardown).
 
-Local plugin HMR target: < 500 ms ([03-harness.md](03-harness.md#performance-budgets)).
+HMR is a `MUST` for both frontend and server plugin code (user, 2026-11-23): a change must apply without losing UI state, dropping connections or interrupting runs. Local plugin HMR target: < 500 ms ([03-harness.md](03-harness.md#performance-budgets)).
 
 ## Languages
 
@@ -57,6 +57,8 @@ Local plugin HMR target: < 500 ms ([03-harness.md](03-harness.md#performance-bud
 | WASM                     | `PREFERRED` (T:2054 "could be nice") | Evaluate the Component Model/WIT and Extism before inventing an ABI. WASM does not automatically mean "any language works": each needs a toolchain to the ABI. |
 | Lua                      | `PREFERRED`                          | Lightweight scripts and hooks; interpreter and sandbox `OPEN`.                                                                                                 |
 | Language-neutral remote  | `MUST`                               | Contracts are Effect Schema, so they serialize to any process, machine or language.                                                                            |
+| State machines           | `DECIDED`                            | XState v6 (beta accepted) for lifecycles and actors on server and client; Effect owns effects, resources and concurrency.                                      |
+| CLI packaging            | `CANDIDATE`                          | Measure Node + bundle + compile cache, Bun compile, scriptc, Porffor and Perry; keep what meets the startup budget with Effect intact.                         |
 | Go / Rust                | `PREFERRED` constraint               | Only for measured bottlenecks (Rust via napi, optional Go worker daemon). Runtime: Node first, Bun benchmarked.                                                |
 | Gleam / BEAM             | `REJECTED` as primary                | Borrow supervision/actor concepts; TS+Effect wins on DSH reuse, JS ecosystem, Cloudflare and Foldkit.                                                          |
 
@@ -69,7 +71,7 @@ Local plugin HMR target: < 500 ms ([03-harness.md](03-harness.md#performance-bud
 
 ## Frontend
 
-1. Foldkit (`DECIDED`; the user introduced it and states it is joining Effect, T:2060). The frontend is a plugin.
+1. Foldkit (`DECIDED`; Foldkit Plus packages `PREFERRED` where they fit; the user introduced it and states it is joining Effect, T:2060). The frontend is a plugin.
 2. DSH frontend reuse (`PREFERRED`, T:943–999): selectively vendor with pinned upstream commit, provenance, patch series and a sync command; keep framework runtime singletons (Cordis, React for islands) as dependencies to preserve runtime identity. Per-package table T:210–224.
 3. Desktop: PWA first, optional system WebView, no Electron (`PREFERRED`).
 
