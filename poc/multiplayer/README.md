@@ -43,7 +43,7 @@ Fan-out: one human sends `messages.send` over its socket, one message at a time;
 
 The earlier hand-written `ws` + `node:http` transport measured p50 1.93–2.99 ms, p99 8.60–10.33 ms, max 17.74–69.90 ms on the same machine: p50 is unchanged, the tail is about half. The Effect socket coalesces frames that arrive in the same tick into one pull, which likely explains the tighter tail (not isolated).
 
-The vitest variant (100 messages, 50 subscribers, 25 agents) printed p50 = 2.07 ms, p99 = 4.79 ms. The redaction finalizer has no measurable cost at this size. The p50 is mostly one event-loop round of 50 socket writes + 50 frame decodes, all in one process; a separate client process would lower it.
+An earlier vitest variant (100 messages, 50 subscribers, 25 agents) printed p50 = 2.07 ms, p99 = 4.79 ms; the test now only proves delivery (4 subscribers, 2 of them agents, 5 messages) and the numbers come from the bench. The redaction finalizer has no measurable cost at this size. The p50 is mostly one event-loop round of 50 socket writes + 50 frame decodes, all in one process; a separate client process would lower it.
 
 ## Platform
 

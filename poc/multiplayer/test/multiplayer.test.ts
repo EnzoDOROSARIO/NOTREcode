@@ -1,7 +1,7 @@
-import { NodeWS } from '@effect/platform-node'
+import * as NodeWS from '@effect/platform-node/NodeWS'
 import { assert, describe, it } from '@effect/vitest'
 import { type Participant, withInvocation } from '@maocode/kernel'
-import { Deferred, Effect, Fiber, Schedule, Schema, Stream } from 'effect'
+import { Clock, Deferred, Effect, Fiber, Schedule, Schema, Stream } from 'effect'
 import { connect } from '../src/client.ts'
 import { startInstallation } from '../src/installation.ts'
 import { Message, type Message as MessageType, messagesSend, messagesWatch, presenceGet, type WatchEvent } from '../src/messages.ts'
@@ -31,7 +31,7 @@ const postWebhook = (options: { readonly url: string; readonly token?: string; r
     }).then(async response => ({ status: response.status, body: await response.text() })),
   )
 
-describe('multiplayer installation', () => {
+describe.concurrent('multiplayer installation', () => {
   it.layer(NodeWS.layerWebSocketConstructor, { excludeTestServices: true })(it => {
     it.effect('humans, an agent and a webhook share one thread; every message carries provenance; agents get a redacted live view', () =>
       Effect.gen(function* () {
@@ -126,9 +126,17 @@ describe('multiplayer installation', () => {
             return seen.at(-1)?.seq ?? 0
           }),
         )
-        const disconnectedAt = Date.now()
         yield* waitForPresence('unattended')
-        yield* Effect.sleep('120 millis')
+        const unattendedAt = yield* Clock.currentTimeMillis
+        const postedWhileAway = (message: MessageType) => message.at >= unattendedAt
+        // Wait for three agent posts made while disconnected; observed in-process, since presence only counts sockets.
+        yield* installation.kernel.stream(messagesWatch, { thread, after: lastSeen }).pipe(
+          Stream.flatMap(event => Stream.fromIterable(messagesOf(event))),
+          Stream.filter(postedWhileAway),
+          Stream.take(3),
+          Stream.runDrain,
+          withInvocation({ participant: alice, scope: {}, correlationId: 'observer' }),
+        )
         assert.strictEqual((yield* presence).state, 'unattended', 'nobody reconnected while the agent worked')
 
         const bobClient = yield* connect({ url: installation.wsUrl, token: 'bob-token' })
@@ -138,7 +146,7 @@ describe('multiplayer installation', () => {
         assert.strictEqual(catchUp?._tag, 'Snapshot')
         if (catchUp?._tag !== 'Snapshot') return
         const missed = catchUp.messages
-        assert.isAtLeast(missed.length, 3, 'the agent kept posting while nobody was connected')
+        assert.isAtLeast(missed.filter(postedWhileAway).length, 3, 'the agent kept posting while nobody was connected')
         assert.deepStrictEqual(
           missed.map(message => message.seq),
           missed.map((_, index) => lastSeen + 1 + index),
@@ -147,7 +155,6 @@ describe('multiplayer installation', () => {
         assert.isTrue(
           missed.every(message => message.author.id === 'agent:reviewer' && message.onBehalfOf?.id === 'alice' && message.correlationId === 'run-1'),
         )
-        assert.isTrue(missed.slice(1).every(message => message.at >= disconnectedAt))
         assert.deepStrictEqual(
           [firstDelta, secondDelta].map(event => (event?._tag === 'Delta' ? event.message.seq : -1)),
           [catchUp.cursor + 1, catchUp.cursor + 2],

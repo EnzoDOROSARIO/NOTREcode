@@ -1,4 +1,5 @@
-import { NodeRuntime, NodeWS } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeWS from '@effect/platform-node/NodeWS'
 import { Console, Effect } from 'effect'
 import { measureFanOut } from './src/fan-out.ts'
 
