@@ -1,0 +1,116 @@
+import { contribute, CurrentInvocation, defineOperation, definePlugin } from '@maocode/kernel'
+import { Deferred, Effect, PubSub, Ref, Schema, Stream } from 'effect'
+
+export class NotFound extends Schema.TaggedError<NotFound>()('NotFound', { id: Schema.String }) {}
+
+export const whoami = defineOperation({
+  id: 'test.whoami',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ participant: Schema.String, kind: Schema.String, project: Schema.String, correlationId: Schema.String }),
+})
+
+export const itemsGet = defineOperation({
+  id: 'items.get',
+  kind: 'query',
+  input: Schema.Struct({ id: Schema.String }),
+  output: Schema.Struct({ id: Schema.String, at: Schema.Date }),
+  error: NotFound,
+})
+
+export const secretRead = defineOperation({ id: 'secret.read', kind: 'query', input: Schema.Struct({}), output: Schema.String })
+
+export const hang = defineOperation({ id: 'test.hang', kind: 'mutation', input: Schema.Struct({}), output: Schema.String })
+
+export const ticks = defineOperation({ id: 'test.ticks', kind: 'stream', input: Schema.Struct({}), output: Schema.Number })
+
+export const LogItem = Schema.Struct({ cursor: Schema.String, text: Schema.String })
+
+export const logAppend = defineOperation({ id: 'log.append', kind: 'mutation', input: Schema.Struct({ text: Schema.String }), output: LogItem })
+
+/** Supports resume: takes an optional `cursor` and emits items carrying theirs, strictly after the given one. */
+export const logWatch = defineOperation({
+  id: 'log.watch',
+  kind: 'subscription',
+  input: Schema.Struct({ cursor: Schema.optionalKey(Schema.String) }),
+  output: LogItem,
+})
+
+/** Signals the transport tests wait on instead of sleeping. */
+export const makeFixtures = Effect.gen(function* () {
+  const hangStarted = yield* Deferred.make<void>()
+  const invokeCancelled = yield* Deferred.make<void>()
+  const streamCancelled = yield* Deferred.make<void>()
+  const secretReads = yield* Ref.make(0)
+  const log = yield* PubSub.unbounded<typeof LogItem.Type>()
+  const items: Array<typeof LogItem.Type> = []
+
+  const watch = (cursor: string | undefined) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        // Subscribe before slicing the log: append and publish happen in one synchronous step, so nothing falls between.
+        const live = yield* PubSub.subscribe(log)
+        const after = Number(cursor ?? '0')
+        const backlog = items.filter(item => Number(item.cursor) > after)
+        const last = Number(backlog.at(-1)?.cursor ?? after)
+        return Stream.fromIterable(backlog).pipe(Stream.concat(Stream.fromSubscription(live).pipe(Stream.filter(item => Number(item.cursor) > last))))
+      }),
+    )
+
+  const plugin = definePlugin({
+    id: 'transport-fixtures',
+    version: '1.0.0',
+    operations: [whoami, itemsGet, secretRead, hang, ticks, logAppend, logWatch],
+    setup: Effect.succeed([
+      contribute(whoami).impl({
+        name: 'impl',
+        run: () =>
+          Effect.map(Effect.service(CurrentInvocation), invocation => ({
+            participant: invocation.participant.id,
+            kind: invocation.participant.kind,
+            project: invocation.scope.project ?? 'none',
+            correlationId: invocation.correlationId,
+          })),
+      }),
+      contribute(itemsGet).impl({
+        name: 'impl',
+        run: input =>
+          input.id === 'i1' ? Effect.succeed({ id: 'i1', at: new Date('2026-11-23T00:00:00.000Z') }) : Effect.fail(new NotFound({ id: input.id })),
+      }),
+      contribute(secretRead).impl({
+        name: 'impl',
+        run: () =>
+          Effect.as(
+            Ref.update(secretReads, count => count + 1),
+            'secret',
+          ),
+      }),
+      contribute(hang).impl({
+        name: 'impl',
+        run: () =>
+          Deferred.succeed(hangStarted, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.onInterrupt(() => Deferred.succeed(invokeCancelled, undefined)),
+          ),
+      }),
+      contribute(ticks).impl({
+        name: 'impl',
+        run: () => Stream.concat(Stream.make(1), Stream.never).pipe(Stream.ensuring(Deferred.succeed(streamCancelled, undefined))),
+      }),
+      contribute(logAppend).impl({
+        name: 'impl',
+        run: input =>
+          Effect.sync(() => {
+            const item = { cursor: String(items.length + 1), text: input.text }
+            items.push(item)
+            PubSub.publishUnsafe(log, item)
+            return item
+          }),
+      }),
+      contribute(logWatch).impl({ name: 'impl', run: input => watch(input.cursor) }),
+    ]),
+  })
+  return { plugin, hangStarted, invokeCancelled, streamCancelled, secretReads }
+})
+
+export const extraPlugin = definePlugin({ id: 'extra', version: '1.0.0', setup: Effect.succeed([]) })

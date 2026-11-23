@@ -329,9 +329,6 @@ importers:
 
   packages/transport:
     dependencies:
-      '@effect/platform-browser':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
@@ -350,6 +347,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
 
   plugins/runs:
     dependencies:
@@ -371,6 +372,9 @@ importers:
 
   plugins/storage-sqlite:
     dependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261123.1
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
@@ -404,6 +408,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+      xstate:
+        specifier: 'catalog:'
+        version: 6.0.0-beta.5
 
   poc/deploy-cloudflare:
     dependencies:
