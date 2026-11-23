@@ -4,16 +4,20 @@ Proves the frontend half of the HMR requirement ([poc/hmr](../hmr) proves the se
 
 ## What it shows
 
-The [test](test/web-hmr.test.ts) starts the real dev entry ([dev.ts](src/dev.ts), the same process `pnpm run dev` runs), drives it with Playwright Chromium at 390 px, and edits files on disk:
+The [test](test/web-hmr.test.ts) starts the real dev entry ([dev.ts](src/dev.ts), the same process `pnpm run dev` runs) and Playwright Chromium at 390 px concurrently ([dev-session.ts](test/dev-session.ts)), then makes one edit of each kind on disk. Every wait is on a signal (the dev process's `READY` line, text in the DOM), never on time:
 
-1. **Server plugin edit.** [titles.plugin.ts](plugins/titles.plugin.ts) contributes a `finalize` to `threads.watch` that prefixes titles. Rewriting its prefix (`#` → `[v2]` → `[v3]` → `[v4]`) makes [poc/hmr's hot plugins](../hmr/src/hot-plugins.ts) (`hot.watch`) build a new kernel generation; `threads.watch` (`onGenerationChange: 'restart'`) restarts on it, and the page shows the new titles. Asserted: no page reload (a DOM marker survives), the browser opened **one** kernel WebSocket, the server accepted **one** connection (`GET /stats`), the page reports `connection c1 · generation N` with N ≥ 5.
-2. **UI edit.** Rewriting the heading in [heading.ts](src/web/heading.ts) three times while the draft input holds unsent text. `@foldkit/vite-plugin` reloads the page and restores the Model: the draft `unsent draft` is still in the input after each edit, and the threads come back from the server.
-3. **Bundled contribution edit.** Rewriting the button label in [thread-list.ts](src/web/thread-list.ts) (the thread-list `foldkit-bundle` Bundle) three times with the same unsent draft: the draft, which now lives in the Bundle's slice of the shell Model (`model.threadList.draft`), survives each reload. The page logs no error or `pageerror` during the whole run.
+1. **Server plugin edit.** [titles.plugin.ts](plugins/titles.plugin.ts) contributes a `finalize` to `threads.watch` that prefixes titles. Rewriting its prefix (`#` → `[v2]`) makes [poc/hmr's hot plugins](../hmr/src/hot-plugins.ts) (`hot.watch`) build a new kernel generation; `threads.watch` (`onGenerationChange: 'restart'`) restarts on it, and the page shows the new titles. Asserted: no page reload (a DOM marker survives), the browser opened **one** kernel WebSocket, the server accepted **one** connection (`GET /stats`), the page reports `connection c1 · generation N` with N ≥ 3.
+2. **UI edit.** Rewriting the heading in [heading.ts](src/web/heading.ts) while the draft input holds unsent text. `@foldkit/vite-plugin` reloads the page and restores the Model: the draft `unsent draft` is still in the input after the edit, the DOM marker is gone (a full reload), and the threads come back from the server.
+3. **Bundled contribution edit.** Rewriting the button label in [thread-list.ts](src/web/thread-list.ts) (the thread-list `foldkit-bundle` Bundle) with the same unsent draft: the draft, which now lives in the Bundle's slice of the shell Model (`model.threadList.draft`), survives the reload. The page logs no error or `pageerror` during the whole run.
 4. **Falsified:** with `onGenerationChange: 'keep'` on `threads.watch`, the server-edit step times out (the old subscription keeps the old finalize).
 
-Screenshots: [01-initial.png](artifacts/01-initial.png), [02-after-server-plugin-edit.png](artifacts/02-after-server-plugin-edit.png), [03-after-ui-edit.png](artifacts/03-after-ui-edit.png).
+Screenshots (written by the bench): [01-initial.png](artifacts/01-initial.png), [02-after-server-plugin-edit.png](artifacts/02-after-server-plugin-edit.png), [03-after-ui-edit.png](artifacts/03-after-ui-edit.png).
+
+Test time, Apple M4 at load average ~15 (2026-11-23): 5.4 s before (three edits of each kind, screenshots, latency assertions, sequential boot) → 1.8–2.6 s after. The boot got cheaper too: Chromium launches while the dev process boots, Vite starts while the kernel loads its plugins (the page reads the kernel URL from a `Deferred` when it requests `index.html`), `server.warmup` transforms the entry graph before the first request, `@effect/platform-node` subpath imports skip the ~0.5 s barrel import, and `optimizeDeps.include: ['effect/http']` prebundles the one Effect entry `@foldkit/vite-plugin` does not force-include (page load: 482 → 272 module requests, and no second, raw copy of Effect in the page).
 
 ### Edit → visible latency
+
+[bench/hmr-latency.ts](bench/hmr-latency.ts) (`node poc/web-hmr/bench/hmr-latency.ts --runs 3`) does 3 edits of each kind per run and writes the screenshots on the first run. After the test speed-up, 3 runs at load average ~15: server 66–79 ms (median 66–67), UI 145–299 ms (median 155–252), bundled 146–383 ms (median 146–180), boot to the first thread on the page 1.4–1.9 s.
 
 Apple M4, 24 GB, Node 24.11.1, headless Chromium (Playwright 1.65.1). From `writeFile` to the expected text in the DOM (polled every animation frame), 3 edits per run, 5 runs:
 
@@ -50,7 +54,7 @@ No `node:*` imports except one: `createServer` from `node:http`, passed to `Node
 1. Server: `effect/http` on `NodeHttpServer.make`; the kernel socket is `HttpServerRequest.upgrade`, read with `Socket.readerString`. `GET /stats` is an `HttpServerResponse.jsonUnsafe`. `websocket: { clientTracking: false }` avoids a shutdown deadlock in `NodeHttpServer` (see poc/multiplayer's README).
 2. Browser: [kernel-client.ts](src/web/kernel-client.ts) uses `Socket.makeWebSocket`; [entry.ts](src/web/entry.ts) provides `BrowserSocket.layerWebSocketConstructor`.
 3. [dev.ts](src/dev.ts): flags through `effect/cli` (`Command`, `Flag`), paths through `Path`, run with `NodeRuntime.runMain` and `NodeServices.layer` + `Digest.layerWebCrypto` (poc/hmr's history hashes plugin versions). Vite stays a Promise API behind `Effect.acquireRelease`. New flag `--history` (default `.runtime/history`).
-4. Test: `ChildProcess.make` for the dev process (killed when the scope closes), `FileSystem` for the edits, `HttpClient` + `FetchHttpClient.layer` for `/stats`, all from `it.layer(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer))`. Playwright stays a Promise API.
+4. Test and bench share [dev-session.ts](test/dev-session.ts): `ChildProcess.make` for the dev process (killed when the scope closes), `FileSystem` for the edits, `HttpClient` + `FetchHttpClient.layer` for `/stats`, all from `Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)`. Playwright stays a Promise API.
 5. The package no longer depends on `ws` directly.
 
 ## Run
@@ -58,16 +62,17 @@ No `node:*` imports except one: `createServer` from `node:http`, passed to `Node
 ```sh
 pnpm exec playwright install chromium   # once
 pnpm exec vitest run poc/web-hmr        # the proof
+node poc/web-hmr/bench/hmr-latency.ts --runs 3   # latency numbers and screenshots
 pnpm --filter @maocode/poc-web-hmr run dev   # by hand: http://127.0.0.1:5173, edit plugins/*.plugin.ts or src/web/*
 ```
 
-The test clears `.runtime/` (gitignored), copies `plugins/titles.plugin.ts` into `.runtime/plugins/`, keeps plugin history in `.runtime/history/`, and restores `src/web/heading.ts` and `src/web/thread-list.ts` when it finishes.
+The test and the bench clear `.runtime/` (gitignored), copy `plugins/titles.plugin.ts` into `.runtime/plugins/`, keep plugin history in `.runtime/history/`, and restore `src/web/heading.ts` and `src/web/thread-list.ts` when they finish (also on a timeout: the scope is interrupted). Run one at a time: both edit the same source files.
 
 ## What `@foldkit/vite-plugin` preserves, and what it does not
 
 It is **not** module-level HMR. On any change to a module in the browser graph, `handleHotUpdate` sends `full-reload`; the runtime flushes the encoded Model to the Vite server on `vite:beforeFullReload`, and the next boot asks for it back and skips `init`. Consequences, all observed or read in `foldkit@0.171.0` / `@foldkit/vite-plugin@0.29.1`:
 
-1. **The Model survives; nothing else does.** Resources (our kernel socket), Subscriptions and in-flight Commands restart. Every UI edit opens a new kernel connection (`kernelReconnectsCausedByUiEdits: 3`). Server state is fine because `threads.watch` re-emits the snapshot.
+1. **The Model survives; nothing else does.** Resources (our kernel socket), Subscriptions and in-flight Commands restart. Every UI edit opens a new kernel connection (the bench's `kernelReconnectsCausedByUiEdits` is 6 for 6 UI edits; 7 in one run, where one edit caused two reloads). Server state is fine because `threads.watch` re-emits the snapshot.
 2. **A Model schema change drops the state silently.** If the preserved Model no longer decodes against the edited `Model` Schema, the runtime falls back to `init` (`runtime.js`, `onFailure: () => runInit`).
 3. **The container needs an `id`** for preservation; a manual refresh clears it.
 4. Files outside the browser module graph (the server plugins) never trigger a page reload, so the two reload paths stay independent.

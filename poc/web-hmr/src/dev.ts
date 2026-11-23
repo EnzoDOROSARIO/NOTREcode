@@ -1,7 +1,8 @@
-import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { foldkit } from '@foldkit/vite-plugin'
 import { makeKernel } from '@maocode/kernel'
-import { Console, Effect, Layer, Path, Stream, SubscriptionRef } from 'effect'
+import { Console, Deferred, Effect, Layer, Path, Stream, SubscriptionRef } from 'effect'
 import { Command, Flag } from 'effect/cli'
 import * as Digest from 'effect/crypto/Digest'
 import { createServer } from 'vite'
@@ -23,18 +24,24 @@ export const startDev = Effect.fn('dev start')(function* (options: {
   readonly port: number
 }) {
   const root = (yield* Path.Path).resolve(packageDirectory)
-  const store = yield* SubscriptionRef.make<ReadonlyArray<Thread>>([])
-  const base = [makeThreadsPlugin(store)]
-  const kernel = yield* makeKernel(base)
-  const hot = yield* makeHotPlugins({ kernel, directory: options.pluginDirectory, historyDirectory: options.historyDirectory, base })
-  const first = yield* hot.reload
-  yield* Effect.logInfo('plugins loaded', first)
-  yield* hot.watch.pipe(
-    Stream.runForEach(outcome => Effect.logInfo('plugins reloaded', outcome)),
-    Effect.forkScoped,
-  )
-  const server = yield* serveKernel({ kernel })
-  const vite = yield* Effect.acquireRelease(
+  // Vite boots while the kernel loads its plugins; the page asks for the kernel URL only when it requests index.html.
+  const kernelUrl = yield* Deferred.make<string>()
+  const startKernel = Effect.gen(function* () {
+    const store = yield* SubscriptionRef.make<ReadonlyArray<Thread>>([])
+    const base = [makeThreadsPlugin(store)]
+    const kernel = yield* makeKernel(base)
+    const hot = yield* makeHotPlugins({ kernel, directory: options.pluginDirectory, historyDirectory: options.historyDirectory, base })
+    const first = yield* hot.reload
+    yield* Effect.logInfo('plugins loaded', first)
+    yield* hot.watch.pipe(
+      Stream.runForEach(outcome => Effect.logInfo('plugins reloaded', outcome)),
+      Effect.forkScoped,
+    )
+    const server = yield* serveKernel({ kernel })
+    yield* Deferred.succeed(kernelUrl, server.wsUrl)
+    return server
+  })
+  const startVite = Effect.acquireRelease(
     Effect.promise(() =>
       createServer({
         root,
@@ -42,13 +49,22 @@ export const startDev = Effect.fn('dev start')(function* (options: {
         logLevel: 'warn',
         plugins: [
           foldkit({ devToolsMcpPort: false }),
-          { name: 'kernel-url', transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'kernel-url', content: server.wsUrl }, injectTo: 'head' }] },
+          {
+            name: 'kernel-url',
+            transformIndexHtml: async () => [
+              { tag: 'meta', attrs: { name: 'kernel-url', content: await Effect.runPromise(Deferred.await(kernelUrl)) }, injectTo: 'head' },
+            ],
+          },
         ],
-        server: { host: '127.0.0.1', port: options.port, strictPort: options.port !== 0 },
+        // @foldkit/vite-plugin excludes foldkit from prebundling and force-includes its effect entries, but not `effect/http`:
+        // without this the page fetches ~400 raw effect and foldkit modules on every load instead of a few prebundled chunks.
+        optimizeDeps: { include: ['effect/http'] },
+        server: { host: '127.0.0.1', port: options.port, strictPort: options.port !== 0, warmup: { clientFiles: ['./src/web/entry.ts'] } },
       }).then(created => created.listen()),
     ),
     created => Effect.promise(() => created.close()),
   )
+  const [server, vite] = yield* Effect.all([startKernel, startVite], { concurrency: 'unbounded' })
   const address = vite.httpServer?.address()
   const port = address !== null && typeof address === 'object' ? address?.port : options.port
   return { url: `http://127.0.0.1:${port}`, kernelUrl: server.wsUrl.replace(/^ws/, 'http') }

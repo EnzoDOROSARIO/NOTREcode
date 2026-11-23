@@ -1,6 +1,6 @@
 // oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.make takes the node:http server factory; no factory-free variant exists in @effect/platform-node 4.1.5
 import { createServer } from 'node:http'
-import { NodeHttpServer } from '@effect/platform-node'
+import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { type AnyOperation, CurrentInvocation, type KernelShape, localParticipant, type OperationDef, type StreamKind, type UnaryKind } from '@maocode/kernel'
 import { Effect, FiberMap, Predicate, Ref, Schema, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'

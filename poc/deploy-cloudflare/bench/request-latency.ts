@@ -35,12 +35,15 @@ const base = `http://127.0.0.1:${address._tag === 'UnixPathAddress' ? 0 : addres
 await measure('node (NodeHttpServer + @effect/sql-sqlite-node)', (path, body) => fetch(`${base}${path}`, { method: 'POST', body }))
 await Effect.runPromise(Scope.close(scope, Exit.void))
 
-await buildWorker({ minify: true })
+const bundle = await buildWorker({ minify: true })
+console.log(`bundle ${bundle.bytes} B (${bundle.gzipBytes} B gzip) in ${bundle.milliseconds}ms`)
+const startedAt = performance.now()
 const worker = await unstable_startWorker({
   config: fileURLToPath(new URL('../wrangler.jsonc', import.meta.url)),
   dev: { server: { port: 0 }, inspector: false, persist: join(directory, 'workerd'), logLevel: 'warn' },
 })
 await worker.ready
+console.log(`workerd ready in ${Math.round(performance.now() - startedAt)}ms (cold)`)
 const url = String(await worker.url)
 await measure('workerd (Worker -> DO SQLite, via local HTTP)', (path, body) => fetch(new URL(path, url), { method: 'POST', body }))
 await worker.dispose()

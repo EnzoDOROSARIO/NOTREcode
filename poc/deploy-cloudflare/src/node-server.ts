@@ -1,6 +1,7 @@
 // oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.layer takes the node:http server factory; no factory-free variant exists in @effect/platform-node 4.1.5
 import { createServer } from 'node:http'
-import { NodeHttpServer, NodeRuntime } from '@effect/platform-node'
+import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { Config, Effect, Layer } from 'effect'
 import { HttpRouter, HttpServer } from 'effect/http'
