@@ -50,10 +50,11 @@ describe('server plugin hot reload', () => {
         Stream.runForEach(outcome => Queue.offer(outcomes, outcome)),
         Effect.forkChild,
       )
-      yield* Effect.sleep('50 millis')
+      // fs.watch arms when the watcher fiber first runs; give it time rather than racing the first edit.
+      yield* Effect.sleep('200 millis')
 
       const inflight = yield* Effect.forkChild(kernel.invoke(greet, { name: 'old' }))
-      yield* Effect.sleep('20 millis')
+      yield* Effect.sleep('50 millis')
       const editedAt = performance.now()
       yield* writePlugin(pluginSource({ greeting: 'bonjour', delayMillis: 0, tick: 'v2' }))
       const reloaded = yield* Queue.take(outcomes)

@@ -215,17 +215,18 @@ describe('universal operations', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([coreThreads])
       const titles: Array<string> = []
+      const first = yield* Deferred.make<void>()
       const second = yield* Deferred.make<void>()
       const fiber = yield* kernel.stream(threadsWatch, { project: 'p1' }).pipe(
         Stream.tap(threads =>
           Effect.sync(() => titles.push(threads.map(thread => thread.title).join('+'))).pipe(
-            Effect.andThen(Effect.suspend(() => (titles.length >= 2 ? Deferred.succeed(second, undefined) : Effect.void))),
+            Effect.andThen(Effect.suspend(() => (titles.length >= 2 ? Deferred.succeed(second, undefined) : Deferred.succeed(first, undefined)))),
           ),
         ),
         Stream.runDrain,
         Effect.forkChild,
       )
-      yield* Effect.sleep('20 millis')
+      yield* Deferred.await(first)
       const shout = plugin(
         'shout',
         Effect.succeed([
@@ -248,6 +249,7 @@ describe('generations', () => {
     Effect.gen(function* () {
       const events: Array<string> = []
       const gate = yield* Deferred.make<void>()
+      const started = yield* Deferred.make<void>()
       const slow = (version: string) =>
         plugin(
           'slow',
@@ -258,7 +260,7 @@ describe('generations', () => {
                 name: 'impl',
                 run: () =>
                   Effect.andThen(
-                    version === 'v1' ? Deferred.await(gate) : Effect.void,
+                    version === 'v1' ? Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(gate)) : Effect.void,
                     Effect.sync(() => (events.push(`ran ${version}`), [])),
                   ),
               }),
@@ -267,7 +269,7 @@ describe('generations', () => {
         )
       const kernel = yield* makeKernel([coreThreads, slow('v1')])
       const inflight = yield* Effect.forkChild(kernel.invoke(threadsList, { project: 'p1' }))
-      yield* Effect.sleep('10 millis')
+      yield* Deferred.await(started)
       yield* kernel.reload([coreThreads, slow('v2')])
       yield* kernel.invoke(threadsList, { project: 'p1' })
       assert.deepStrictEqual(events, ['ran v2'])

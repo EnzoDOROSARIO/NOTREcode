@@ -72,13 +72,14 @@ export const runKernelProbe = Effect.gen(function* () {
       'subscription restarts on reload; pinned run keeps v1',
       Effect.gen(function* () {
         const seen: Array<string> = []
+        const first = yield* Deferred.make<void>()
         const second = yield* Deferred.make<void>()
         const fiber = yield* kernel.stream(watch, undefined).pipe(
-          Stream.tap(value => Effect.suspend(() => (seen.push(value) >= 2 ? Deferred.succeed(second, undefined) : Effect.void))),
+          Stream.tap(value => Effect.suspend(() => (seen.push(value) >= 2 ? Deferred.succeed(second, undefined) : Deferred.succeed(first, undefined)))),
           Stream.runDrain,
           Effect.forkChild,
         )
-        yield* Effect.sleep('10 millis')
+        yield* Deferred.await(first)
         yield* kernel.reload([versioned('v2', yield* Deferred.make<string>())])
         yield* Deferred.await(second)
         yield* Fiber.interrupt(fiber)

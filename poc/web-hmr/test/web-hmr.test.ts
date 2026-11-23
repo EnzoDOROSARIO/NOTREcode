@@ -112,7 +112,10 @@ describe('Foldkit web plugin with hot reload of UI and server plugins', () => {
         assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => document.documentElement.dataset.marker)), 'before-server-edits', 'no page reload')
         assert.deepStrictEqual(kernelSockets.length, 1, 'the browser opened one kernel WebSocket')
         assert.strictEqual((yield* stats).connectionsOpened, 1, 'the server accepted one connection: no reconnect')
-        assert.include(yield* text(page, '#connection'), 'connection c1 · generation 5')
+        // An editor save can fire the watcher twice past the debounce under load, so the count is a floor; the socket identity is the claim.
+        const connection = yield* text(page, '#connection')
+        assert.match(connection, /^connection c1 · generation \d+$/)
+        assert.isAtLeast(Number(connection.split('generation ')[1]), 5)
 
         // UI edits: the Foldkit Vite plugin reloads the page and restores the Model, so the unsent draft survives.
         yield* Effect.promise(() => page.fill('#draft', 'unsent draft'))

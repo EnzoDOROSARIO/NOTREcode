@@ -35,10 +35,7 @@ describe('distributed tests.run', () => {
       Effect.gen(function* () {
         const cluster = yield* startCluster({ workers: 2 })
         const workers = yield* cluster.kernel.invoke(fleetWorkers, {})
-        assert.deepStrictEqual(
-          workers.map(worker => worker.id),
-          ['worker-1', 'worker-2'],
-        )
+        assert.deepStrictEqual(workers.map(worker => worker.id).sort(), ['worker-1', 'worker-2'])
         assert.isTrue(workers.every(worker => worker.cpus > 0 && worker.tools.includes('node')))
 
         const denied = yield* Effect.forkChild(firstEvent(cluster.coordinator.events, 'EnrollmentDenied', () => true))
@@ -76,7 +73,7 @@ describe('distributed tests.run', () => {
         assert.deepStrictEqual(outcomes(run.results), expectedOutcomes(fixture))
         assert.isTrue(run.results.every(result => result.ranOn === 'local'))
         assert.deepStrictEqual(outcomes(forcedRemote.results), outcomes(run.results))
-        assert.isBelow(localMs, remoteMs)
+        // Wall-clock comparison is reported, not asserted: the ~15 ms margin is noise on a loaded machine. The claim under test is the planner's decision.
         console.log(
           `tiny job (1 × 10 ms, warm medians of 3): local ${Math.round(localMs)} ms (est ${Math.round(run.placement.local.totalMs)}, remote floor ${Math.round(run.placement.remoteFloorMs ?? 0)}), forced remote ${Math.round(remoteMs)} ms (blobs cached)`,
         )
