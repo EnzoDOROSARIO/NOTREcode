@@ -2,14 +2,14 @@
   "name": "@maocode/plugin-host",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "license": "MIT",
+  "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
-    "effect": "catalog:",
-    "@effect/platform-node": "catalog:"
+    "effect": "catalog:"
   }
 }

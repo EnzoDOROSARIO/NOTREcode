@@ -1,0 +1,66 @@
+import type { Contribution, EachContribution } from '@maocode/kernel'
+import { Cause, Effect, Option, Stream, SubscriptionRef } from 'effect'
+
+type Spec = Contribution['spec']
+
+/**
+ * Counts defects (thrown exceptions, `Effect.die`) per plugin version. Typed failures are normal behavior and never count.
+ *
+ * A defect propagates outwards through every contribution around it, so each one is claimed once, by the innermost
+ * contribution it passes: the plugin whose code threw it. Calls a contribution forwards (`next`, `previous`) are
+ * marked foreign, so a defect from another plugin's impl is never blamed on the decorator wrapping it.
+ */
+export const makeDefectMeter = Effect.gen(function* () {
+  const counts = yield* SubscriptionRef.make<ReadonlyMap<string, number>>(new Map())
+  const claimed = new WeakSet<object>()
+
+  const claim = (owner: string | undefined) => (cause: Cause.Cause<unknown>) =>
+    Effect.suspend(() => {
+      let fresh = 0
+      for (const reason of cause.reasons) {
+        if (!Cause.isDieReason(reason)) continue
+        // Thrown primitives have no identity of their own; the Die reason travels with them instead.
+        const key = typeof reason.defect === 'object' && reason.defect !== null ? reason.defect : reason
+        if (claimed.has(key)) continue
+        claimed.add(key)
+        fresh++
+      }
+      return owner === undefined || fresh === 0
+        ? Effect.void
+        : SubscriptionRef.update(counts, previous => new Map(previous).set(owner, (previous.get(owner) ?? 0) + fresh))
+    })
+
+  /** Works for both unary (Effect) and streaming (Stream) results, which the erased contribution types do not distinguish. */
+  // oxlint-disable-next-line typescript/no-explicit-any -- contribution specs are erased by the kernel; the result is an Effect or a Stream of the operation's types
+  const meter = (owner: string | undefined, run: any): any => (Effect.isEffect(run) ? Effect.onError(run, claim(owner)) : Stream.onError(run, claim(owner)))
+
+  // oxlint-disable-next-line typescript/no-explicit-any -- same erased `next` signature as the kernel's contribution spec
+  const foreign = (next: (input: any) => any) => (input: unknown) => meter(undefined, next(input))
+
+  const instrumentSpec = (owner: string, spec: Spec): Spec => {
+    switch (spec.phase) {
+      case 'admit':
+        return { ...spec, guard: input => meter(owner, spec.guard(input)) }
+      case 'prepare':
+        return { ...spec, map: (input: unknown) => meter(owner, spec.map(input)) }
+      case 'around':
+        return { ...spec, wrap: next => (input: unknown) => meter(owner, spec.wrap(foreign(next))(input)) }
+      case 'impl':
+        return { ...spec, run: (input, previous) => meter(owner, spec.run(input, Option.map(previous, foreign))) }
+      case 'finalize':
+        return { ...spec, map: (output, input) => meter(owner, spec.map(output, input)) }
+      case 'observe':
+        return { ...spec, tap: event => meter(owner, spec.tap(event)) }
+    }
+  }
+
+  /** Every contribution of the plugin version `owner` (`id@version`), metered. */
+  const instrument = (owner: string, contribution: Contribution | EachContribution): Contribution | EachContribution =>
+    'select' in contribution
+      ? { select: contribution.select, build: operation => instrumentSpec(owner, contribution.build(operation)) }
+      : { operationId: contribution.operationId, spec: instrumentSpec(owner, contribution.spec) }
+
+  return { counts, instrument }
+})
+
+export type DefectMeter = Effect.Success<typeof makeDefectMeter>

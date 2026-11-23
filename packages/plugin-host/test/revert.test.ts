@@ -1,0 +1,179 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, Exit, FileSystem, PubSub } from 'effect'
+import { pluginsHistory, pluginsRevert, type ReloadOutcome } from '../src/index.ts'
+import { born, crash, explode, greet } from './fixtures.ts'
+import { expectTag, platform, workspace } from './workspace.ts'
+
+const probation = { window: '10 seconds', maxDefects: 3 } as const
+
+const nextReverted = (outcomes: PubSub.Subscription<ReloadOutcome>) =>
+  Effect.repeat(PubSub.take(outcomes), { until: outcome => outcome._tag === 'Reverted' }).pipe(Effect.flatMap(outcome => expectTag(outcome, 'Reverted')))
+
+/** Defects of every version of plugin `id`; counts are keyed by `id@version`. */
+const defectsOf = (counts: ReadonlyMap<string, number>, id: string) =>
+  [...counts].filter(([owner]) => owner.startsWith(`${id}@`)).reduce((total, [, count]) => total + count, 0)
+
+/** Calls that die: a defect is a bug, not a typed failure. */
+const dieTimes = (times: number, call: Effect.Effect<unknown, unknown>) =>
+  Effect.forEach(
+    Array.from({ length: times }),
+    () => Effect.flatMap(Effect.exit(call), exit => (Exit.hasDies(exit) ? Effect.void : Effect.die(new Error(`expected a defect, got ${String(exit)}`)))),
+    { discard: true },
+  )
+
+describe('probation', () => {
+  it.live('a changed plugin that throws during probation is reverted alone; plugins changed with it keep their new version', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'hi' })
+      yield* ws.write('project', 'born.plugin.ts', { id: 'born', born: true })
+      const { kernel, host } = yield* ws.boot({ probation })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      const outcomes = yield* host.subscribe
+
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'oops', broken: true })
+      yield* ws.write('project', 'born.plugin.ts', { id: 'born', born: true, around: true })
+      const both = yield* expectTag(yield* host.reload, 'Reloaded')
+      assert.deepStrictEqual(both.changes.changed, ['born', 'greeter'], 'a version that loads fine is accepted; only its behavior can condemn it')
+      const token = yield* kernel.invoke(born, {})
+
+      yield* dieTimes(3, kernel.invoke(greet, { name: 'ada' }))
+      const reverted = yield* nextReverted(outcomes)
+      assert.deepStrictEqual(reverted.plugins, ['greeter'])
+      assert.match(reverted.reason, /3 defects in greeter during probation/)
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'hi ada', 'the previous greeter serves again')
+      assert.strictEqual(yield* kernel.invoke(born, {}), token, 'the plugin changed alongside keeps its new version and module')
+
+      const entries = yield* kernel.invoke(pluginsHistory, {})
+      assert.deepStrictEqual(
+        entries.map(entry => entry.status),
+        ['good', 'reverted', 'active'],
+      )
+      assert.deepStrictEqual(Object.keys(entries[1]?.refused ?? {}), ['installation/greeter.plugin.ts'])
+      assert.strictEqual(entries[2]?.files['project/born.plugin.ts'], entries[1]?.files['project/born.plugin.ts'])
+      assert.strictEqual(entries[2]?.files['installation/greeter.plugin.ts'], entries[0]?.files['installation/greeter.plugin.ts'])
+
+      const again = yield* expectTag(yield* host.reload, 'Kept')
+      assert.include(again.reason, 'installation/greeter.plugin.ts holds a version that was reverted', 'the file on disk is not retried until it changes')
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'fixed' })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'fixed ada')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('defects are charged to the plugin whose code threw, never to a changed plugin wrapping it', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      yield* ws.write('installation', 'bomber.plugin.ts', { id: 'bomber', bomb: true })
+      yield* ws.write('project', 'greeter.plugin.ts', { greeting: 'hi', around: true })
+      const { kernel, host } = yield* ws.boot({ probation })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      const outcomes = yield* host.subscribe
+
+      yield* ws.write('project', 'greeter.plugin.ts', { greeting: 'hey', around: true })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      // Every call passes through the changed greeter's `around` and dies in an inner impl: the unchanged bomber's, or the base's.
+      yield* dieTimes(3, kernel.invoke(explode, {}))
+      yield* dieTimes(3, kernel.invoke(crash, {}))
+      const counts = yield* host.defects
+      assert.deepStrictEqual([defectsOf(counts, 'bomber'), defectsOf(counts, 'greeter')], [3, 0])
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'a' }), 'hey a', 'the changed greeter was not condemned')
+
+      yield* ws.write('installation', 'bomber.plugin.ts', { id: 'bomber', bomb: true, born: true })
+      const edited = yield* expectTag(yield* host.reload, 'Reloaded')
+      yield* dieTimes(3, kernel.invoke(explode, {}))
+      const reverted = yield* nextReverted(outcomes)
+      assert.deepStrictEqual([reverted.from, reverted.plugins], [edited.entry, ['bomber']], 'its own defects condemn the changed bomber, and only it')
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'a' }), 'hey a')
+      assert.strictEqual(yield* kernel.invoke(born, {}), 0, 'bomber is back to its previous version')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a newly added plugin that throws during probation is removed again', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'hi' })
+      const { kernel, host } = yield* ws.boot({ probation })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      const outcomes = yield* host.subscribe
+      yield* ws.write('project', 'bomber.plugin.ts', { id: 'bomber', bomb: true })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      yield* dieTimes(3, kernel.invoke(explode, {}))
+      assert.deepStrictEqual((yield* nextReverted(outcomes)).plugins, ['bomber'])
+      assert.strictEqual(yield* kernel.invoke(explode, {}), 'calm')
+      yield* expectTag(yield* host.reload, 'Kept')
+    }).pipe(Effect.provide(platform)),
+  )
+})
+
+describe('plugins.revert', () => {
+  it.live('reverts in-process to a loaded version and refuses the edits still on disk until they change', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'v1' })
+      const { kernel, host } = yield* ws.boot()
+      const first = yield* expectTag(yield* host.reload, 'Reloaded')
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'v2' })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+
+      const reverted = yield* expectTag(yield* kernel.invoke(pluginsRevert, { to: first.entry, restoreFiles: false }), 'Reverted')
+      assert.deepStrictEqual([reverted.from, reverted.target, reverted.plugins], [2, 1, ['greeter']])
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'a' }), 'v1 a')
+      assert.include(yield* ws.read('installation', 'greeter.plugin.ts'), "version: 'v2'", 'restoreFiles: false leaves the files alone')
+      yield* expectTag(yield* host.reload, 'Kept')
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'a' }), 'v1 a', 'a file event does not undo the revert')
+
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'v3' })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'a' }), 'v3 a')
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(pluginsRevert, { to: 99, restoreFiles: false })))._tag, 'RevertUnavailable')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('after a restart, restoreFiles writes an earlier version back and serves it', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'v1' })
+      const before = yield* ws.boot()
+      const v1 = yield* expectTag(yield* before.host.reload, 'Reloaded')
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'v2' })
+      yield* expectTag(yield* before.host.reload, 'Reloaded')
+
+      // A fresh process: a new kernel and host reading the same history. v1's module is not in this host's memory.
+      const after = yield* ws.boot()
+      yield* expectTag(yield* after.host.reload, 'Reloaded')
+      assert.strictEqual(yield* after.kernel.invoke(greet, { name: 'a' }), 'v2 a')
+      const refused = yield* Effect.flip(after.kernel.invoke(pluginsRevert, { to: v1.entry, restoreFiles: false }))
+      assert.include(refused._tag === 'RevertUnavailable' ? refused.reason : refused._tag, 'pass restoreFiles: true')
+
+      yield* expectTag(yield* after.kernel.invoke(pluginsRevert, { to: v1.entry, restoreFiles: true }), 'Reverted')
+      assert.strictEqual(yield* after.kernel.invoke(greet, { name: 'a' }), 'v1 a')
+      assert.include(yield* ws.read('installation', 'greeter.plugin.ts'), "version: 'v1'", 'the files on disk are v1 again')
+      assert.strictEqual((yield* after.host.reload)._tag, 'Unchanged')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a restore that does not load writes the previous files back and keeps serving', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      const fs = yield* FileSystem.FileSystem
+      yield* fs.writeFileString(ws.fileOf('installation', 'helper.ts'), 'export {}\n')
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'v1', helper: true })
+      const before = yield* ws.boot()
+      const v1 = yield* expectTag(yield* before.host.reload, 'Reloaded')
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'v2' })
+      yield* expectTag(yield* before.host.reload, 'Reloaded')
+      // v1 depends on a file that is gone by the time it is restored.
+      yield* ws.remove('installation', 'helper.ts')
+
+      const after = yield* ws.boot()
+      yield* expectTag(yield* after.host.reload, 'Reloaded')
+      const kept = yield* expectTag(yield* after.kernel.invoke(pluginsRevert, { to: v1.entry, restoreFiles: true }), 'Kept')
+      assert.include(kept.reason, 'the previous files were written back')
+      assert.include(yield* ws.read('installation', 'greeter.plugin.ts'), "version: 'v2'", 'never leaves a directory that did not load')
+      assert.strictEqual(yield* after.kernel.invoke(greet, { name: 'a' }), 'v2 a')
+      assert.strictEqual((yield* after.host.reload)._tag, 'Unchanged')
+      assert.strictEqual((yield* after.kernel.invoke(pluginsHistory, {})).at(-1)?.status, 'rejected')
+    }).pipe(Effect.provide(platform)),
+  )
+})

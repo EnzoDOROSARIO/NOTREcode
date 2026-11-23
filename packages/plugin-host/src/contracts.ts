@@ -1,0 +1,80 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+import { HistoryEntry } from './history.ts'
+
+/** The kernel's `GenerationInfo.changes`: plugin ids added, removed or changed relative to the previous generation. */
+const Changes = Schema.Struct({
+  added: Schema.Array(Schema.String),
+  removed: Schema.Array(Schema.String),
+  changed: Schema.Array(Schema.String),
+})
+
+export const Reloaded = Schema.TaggedStruct('Reloaded', {
+  entry: Schema.Number,
+  generation: Schema.Number,
+  millis: Schema.Number,
+  changes: Changes,
+  /** File keys imported by this load; every other file reused its module. */
+  imported: Schema.Array(Schema.String),
+})
+
+export const Unchanged = Schema.TaggedStruct('Unchanged', { entry: Schema.optional(Schema.Number) })
+
+/** The new version did not load (import, `check`, setup or generation failure, or refused content); the previous one keeps serving. */
+export const Kept = Schema.TaggedStruct('Kept', {
+  entry: Schema.optional(Schema.Number),
+  generation: Schema.Number,
+  reason: Schema.String,
+})
+
+export const Reverted = Schema.TaggedStruct('Reverted', {
+  /** The entry that was serving before the revert. */
+  from: Schema.optional(Schema.Number),
+  /** The requested entry of a `plugins.revert` call; absent for an automatic revert. */
+  target: Schema.optional(Schema.Number),
+  /** The new history entry now serving. */
+  entry: Schema.Number,
+  generation: Schema.Number,
+  reason: Schema.String,
+  /** Plugin ids whose version the revert changed. */
+  plugins: Schema.Array(Schema.String),
+})
+
+export const ReloadOutcome = Schema.Union([Reloaded, Unchanged, Kept, Reverted])
+export type ReloadOutcome = typeof ReloadOutcome.Type
+
+/** An outcome with its position, so a subscriber that restarts can drop the outcomes it already saw. */
+export const PluginEvent = Schema.Struct({ seq: Schema.Number, outcome: ReloadOutcome })
+export type PluginEvent = typeof PluginEvent.Type
+
+export class RevertUnavailable extends Schema.TaggedError<RevertUnavailable>()('RevertUnavailable', {
+  id: Schema.Number,
+  reason: Schema.String,
+}) {}
+
+export const pluginsHistory = defineOperation({
+  id: 'plugins.history',
+  kind: 'query',
+  description: 'List every plugin version this installation tried to load, with its status (active, good, rejected, reverted) and reason.',
+  input: Schema.Struct({}),
+  output: Schema.Array(HistoryEntry),
+})
+
+export const pluginsRevert = defineOperation({
+  id: 'plugins.revert',
+  kind: 'mutation',
+  description:
+    'Serve a previous plugin version again. Runs only when the user asked. restoreFiles: true overwrites the plugin files on disk with that version (needed after a restart); if the restored files fail to load, the previous files are written back.',
+  input: Schema.Struct({ to: Schema.Number, restoreFiles: Schema.Boolean }),
+  output: Schema.Union([Reverted, Kept]),
+  error: RevertUnavailable,
+})
+
+export const pluginsOutcomes = defineOperation({
+  id: 'plugins.outcomes',
+  kind: 'subscription',
+  description: 'Follow plugin reload outcomes (Reloaded, Unchanged, Kept, Reverted). Starts with the recent ones; deduplicate by seq.',
+  input: Schema.Struct({}),
+  output: PluginEvent,
+  onGenerationChange: 'restart',
+})

@@ -1,0 +1,443 @@
+import { contribute, definePlugin, type GenerationInfo, type KernelShape, type Plugin } from '@maocode/kernel'
+import {
+  Cause,
+  Clock,
+  type Duration,
+  Effect,
+  FiberMap,
+  FileSystem,
+  Option,
+  Path,
+  type PlatformError,
+  PubSub,
+  Ref,
+  Schema,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from 'effect'
+import { type PluginEvent, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
+import { makeDefectMeter } from './defect-meter.ts'
+import { type EntryStatus, type FileHashes, type HistoryEntry, isPluginFile, makePluginHistory, type PluginSource } from './history.ts'
+
+export interface PluginHostOptions {
+  readonly kernel: KernelShape
+  /** Watched directories of `*.plugin.ts` modules, e.g. the installation's and the project's. Names must be unique. */
+  readonly sources: ReadonlyArray<PluginSource>
+  /** Where file contents (blobs) and the load history are kept. */
+  readonly historyDirectory: string
+  /** Plugins that never reload (contracts, defaults). */
+  readonly base: ReadonlyArray<Plugin<unknown>>
+  /** A changed plugin version that throws `maxDefects` defects within `window` is reverted to its previous version. Off when omitted. */
+  readonly probation?: { readonly window: Duration.Input; readonly maxDefects: number }
+  /** How long a module's `check` export may run before the version is kept out. Default 10 seconds. */
+  readonly checkTimeout?: Duration.Input
+  /** Coalesces the several events one editor save fires. Default 30 millis. */
+  readonly debounce?: Duration.Input
+}
+
+class PluginLoadFailed extends Schema.TaggedError<PluginLoadFailed>()('PluginLoadFailed', { reason: Schema.String }) {}
+
+interface LoadedPlugin {
+  /** `<source>/<file name>` */
+  readonly key: string
+  readonly hash: string
+  /** Version-stamped and defect-metered. */
+  readonly plugin: Plugin<unknown>
+  /** `id@version`, the key defects are counted under. */
+  readonly owner: string
+  readonly check: Option.Option<Effect.Effect<unknown, unknown>>
+}
+
+interface Serving {
+  readonly entry: HistoryEntry
+  readonly plugins: ReadonlyArray<LoadedPlugin>
+}
+
+interface Settle {
+  readonly status: EntryStatus
+  readonly reason?: string
+  readonly refused?: FileHashes
+}
+
+const isPlugin = (value: unknown): value is Plugin<unknown> =>
+  typeof value === 'object' &&
+  value !== null &&
+  'id' in value &&
+  typeof value.id === 'string' &&
+  'version' in value &&
+  typeof value.version === 'string' &&
+  'setup' in value &&
+  Effect.isEffect(value.setup)
+
+/** Process-wide, so two hosts in one process (a test simulating a restart) never share a cached module URL. */
+let importCount = 0
+
+const isCheck = (value: unknown): value is Effect.Effect<unknown, unknown> => Effect.isEffect(value)
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+const reasonOf = (error: PluginLoadFailed | PlatformError.PlatformError | Schema.SchemaError) =>
+  error._tag === 'PluginLoadFailed' ? error.reason : error.message
+
+const hotChanges = (info: GenerationInfo, systemId: string) =>
+  [...info.changes.added, ...info.changes.changed, ...info.changes.removed].filter(id => id !== systemId)
+
+/**
+ * Hot plugin loading with a safety net. Every attempt is recorded by content hash, so any version that once served
+ * can be served again: in-process from the modules still in memory, or after a restart by restoring its files.
+ * Only changed files are imported; a changed plugin is on probation, and its own defects (never another plugin's)
+ * revert it alone to its previous version.
+ */
+export const makePluginHost = (options: PluginHostOptions) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const names = new Set(options.sources.map(source => source.name))
+    if (names.size !== options.sources.length || [...names].some(name => name === '' || name.includes('/')))
+      return yield* Effect.die(new Error('plugin sources need unique names without "/"'))
+    const history = yield* makePluginHistory({ root: options.historyDirectory, sources: options.sources })
+    const kernel = options.kernel
+    const meter = yield* makeDefectMeter
+    const lock = yield* Semaphore.make(1)
+    const serving = yield* Ref.make<Option.Option<Serving>>(Option.none())
+    /** Imported modules by `key@hash`. Node never unloads them, so serving one again costs no import. */
+    const cache = new Map<string, LoadedPlugin>()
+    const probations = yield* FiberMap.make<string>()
+    const live = yield* PubSub.unbounded<ReloadOutcome>()
+    /** Replays recent outcomes to `plugins.outcomes` subscribers, which restart on every generation change. */
+    const recent = yield* PubSub.unbounded<PluginEvent>({ replay: 16 })
+    let seq = 0
+
+    const publish = <Outcome extends ReloadOutcome>(outcome: Outcome) =>
+      Effect.suspend(() => {
+        seq++
+        return Effect.andThen(PubSub.publish(live, outcome), PubSub.publish(recent, { seq, outcome }))
+      }).pipe(Effect.as(outcome))
+
+    const lockedHistory = lock.withPermit(history.read)
+
+    const importModule = (key: string, hash: string) =>
+      Effect.gen(function* () {
+        const file = Option.getOrThrow(history.fileOf(key))
+        // A fresh URL per attempt: Node caches modules by URL, and this host caches them by verified content instead.
+        importCount++
+        const url = `${(yield* Effect.orDie(path.toFileUrl(file))).href}?v=${hash}&n=${importCount}`
+        const module: { readonly default?: unknown; readonly check?: unknown } = yield* Effect.tryPromise({
+          try: () => import(url),
+          catch: error => new PluginLoadFailed({ reason: `${key}: ${messageOf(error)}` }),
+        })
+        // The file can change between hashing and importing; a module is never kept under content it did not come from.
+        if ((yield* history.store(file)) !== hash) return yield* new PluginLoadFailed({ reason: `${key} changed while loading; the next file event loads it` })
+        const plugin = module.default
+        if (!isPlugin(plugin)) return yield* new PluginLoadFailed({ reason: `${key}: the default export must be a plugin (definePlugin)` })
+        if (module.check !== undefined && !isCheck(module.check)) return yield* new PluginLoadFailed({ reason: `${key}: export check must be an Effect` })
+        // The kernel's plan identity names plugins by version; an edit that keeps the declared version is still new behavior.
+        const version = `${plugin.version}+${hash.slice(0, 12)}`
+        const owner = `${plugin.id}@${version}`
+        const setup = Effect.map(plugin.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
+        const stamped: Plugin<unknown> = plugin.operations
+          ? { id: plugin.id, version, operations: plugin.operations, setup }
+          : { id: plugin.id, version, setup }
+        return { key, hash, plugin: stamped, owner, check: Option.fromNullishOr(module.check) } satisfies LoadedPlugin
+      }).pipe(Effect.withSpan('plugin import', { attributes: { key } }))
+
+    const runCheck = (loaded: LoadedPlugin) =>
+      Option.match(loaded.check, {
+        onNone: () => Effect.void,
+        onSome: check =>
+          check.pipe(
+            Effect.timeout(options.checkTimeout ?? '10 seconds'),
+            Effect.catchCause(cause => Effect.fail(new PluginLoadFailed({ reason: `${loaded.key}: check failed: ${messageOf(Cause.squash(cause))}` }))),
+          ),
+      })
+
+    // Annotated: its operations call back into the host, which loads this plugin.
+    const systemPlugin: Plugin = definePlugin({
+      id: 'plugin-host',
+      version: '1.0.0',
+      operations: [pluginsHistory, pluginsRevert, pluginsOutcomes],
+      setup: Effect.sync(() => [
+        // Read under the lock so a caller never sees a swap whose history entry is not written yet.
+        contribute(pluginsHistory).impl({ name: 'disk', run: () => Effect.orDie(lockedHistory) }),
+        contribute(pluginsRevert).impl({ name: 'disk', run: input => revert(input) }),
+        contribute(pluginsOutcomes).impl({ name: 'events', run: () => Stream.fromPubSub(recent) }),
+      ]),
+    })
+
+    const duplicateId = (plugins: ReadonlyArray<LoadedPlugin>) => {
+      const owners = new Map<string, string>([...options.base.map(plugin => [plugin.id, 'a base plugin'] as const), [systemPlugin.id, 'the plugin host']])
+      for (const loaded of plugins) {
+        const other = owners.get(loaded.plugin.id)
+        if (other !== undefined) return `${loaded.key} and ${other} both define plugin ${loaded.plugin.id}; rename one id or remove a file`
+        owners.set(loaded.plugin.id, loaded.key)
+      }
+      return undefined
+    }
+
+    const everything = (plugins: ReadonlyArray<LoadedPlugin>) => [...options.base, systemPlugin, ...plugins.map(loaded => loaded.plugin)]
+
+    /** Builds and swaps to a generation serving exactly `files`, importing only the ones not already in memory. Holds no lock itself. */
+    const load = (request: { readonly files: FileHashes; readonly settle?: Settle }) =>
+      Effect.gen(function* () {
+        const current = yield* Ref.get(serving)
+        const before: FileHashes = Option.isSome(current) ? current.value.entry.files : {}
+        const keys = Object.keys(request.files).sort()
+        const changed = keys.filter(key => before[key] !== request.files[key])
+        const imported: Array<string> = []
+        const plugins = yield* Effect.forEach(
+          keys,
+          key => {
+            const hash = request.files[key] ?? ''
+            const cached = cache.get(`${key}@${hash}`)
+            if (cached) return Effect.succeed(cached)
+            imported.push(key)
+            return importModule(key, hash)
+          },
+          { concurrency: 'unbounded' },
+        )
+        const clash = duplicateId(plugins)
+        if (clash !== undefined) return yield* new PluginLoadFailed({ reason: clash })
+        yield* Effect.forEach(
+          plugins.filter(loaded => changed.includes(loaded.key)),
+          runCheck,
+          { concurrency: 'unbounded', discard: true },
+        )
+        const info = yield* kernel
+          .reload(everything(plugins))
+          .pipe(
+            Effect.catchTag('GenerationRejected', error => Effect.fail(new PluginLoadFailed({ reason: error.errors.map(each => each.message).join('; ') }))),
+          )
+        const excluded = plugins.filter(loaded => !info.plugins.some(each => each.id === loaded.plugin.id && each.version === loaded.plugin.version))
+        if (excluded.length > 0) {
+          // The kernel commits a generation without a plugin whose setup failed; an edit must never drop a plugin, so serve the previous set again.
+          const back = yield* Effect.result(kernel.reload(everything(Option.isSome(current) ? current.value.plugins : [])))
+          const reasons = [
+            `setup failed for ${excluded.map(loaded => loaded.key).join(', ')}`,
+            ...info.diagnostics,
+            ...(back._tag === 'Failure' ? [`serving the previous plugins again also failed: ${back.failure.message}`] : []),
+          ]
+          return yield* new PluginLoadFailed({ reason: reasons.join('; ') })
+        }
+        for (const loaded of plugins) cache.set(`${loaded.key}@${loaded.hash}`, loaded)
+        const append = { manifest: yield* history.manifestOf(request.files), files: request.files, status: 'active', generation: info.id, changed } as const
+        const entry = yield* history.commit(
+          Option.isSome(current) ? { append, settle: { id: current.value.entry.id, patch: request.settle ?? { status: 'good' } } } : { append },
+        )
+        yield* Ref.set(serving, Option.some({ entry, plugins }))
+        return { info, entry, changed, imported, before, plugins }
+      })
+
+    type Loaded = Effect.Success<ReturnType<typeof load>>
+
+    const reject = (files: FileHashes, reason: string) =>
+      Effect.flatMap(history.manifestOf(files), manifest => history.commit({ append: { manifest, files, status: 'rejected', reason } }))
+
+    /** Condemns a changed plugin version that threw too many defects: serves its previous version (or drops a new plugin) and refuses its content. */
+    const condemn = (loaded: LoadedPlugin, previous: Option.Option<string>, reason: string) =>
+      lock
+        .withPermit(
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const current = yield* Ref.get(serving)
+              if (Option.isNone(current) || current.value.entry.files[loaded.key] !== loaded.hash) return
+              const from = current.value.entry
+              const files = Object.fromEntries(
+                Object.entries(from.files).flatMap(([key, hash]) => {
+                  if (key !== loaded.key) return [[key, hash]]
+                  return Option.isSome(previous) ? [[key, previous.value]] : []
+                }),
+              )
+              const attempt = yield* Effect.result(load({ files, settle: { status: 'reverted', reason, refused: { [loaded.key]: loaded.hash } } }))
+              const generation = (yield* kernel.generation).id
+              if (attempt._tag === 'Failure')
+                return yield* publish({
+                  _tag: 'Kept',
+                  entry: from.id,
+                  generation,
+                  reason: `${reason}, but serving its previous version failed: ${reasonOf(attempt.failure)}`,
+                })
+              return yield* publish({ _tag: 'Reverted', from: from.id, entry: attempt.success.entry.id, generation, reason, plugins: [loaded.plugin.id] })
+            }),
+          ),
+        )
+        .pipe(Effect.withSpan('plugin condemn', { attributes: { plugin: loaded.owner } }))
+
+    /** Event-driven: wakes on a defect count change or when the window closes, never polls. */
+    const probe = (loaded: LoadedPlugin, previous: Option.Option<string>, probation: NonNullable<PluginHostOptions['probation']>) =>
+      Effect.gen(function* () {
+        yield* SubscriptionRef.update(meter.counts, counts => new Map(counts).set(loaded.owner, 0))
+        const tooManyDefects = SubscriptionRef.changes(meter.counts).pipe(
+          Stream.filter(counts => (counts.get(loaded.owner) ?? 0) >= probation.maxDefects),
+          Stream.runHead,
+        )
+        const condemned = yield* Effect.raceFirst(Effect.as(tooManyDefects, true), Effect.as(Effect.sleep(probation.window), false))
+        if (condemned) yield* condemn(loaded, previous, `${probation.maxDefects} defects in ${loaded.plugin.id} during probation`)
+      })
+
+    const startProbations = (result: Loaded) => {
+      const probation = options.probation
+      if (!probation) return Effect.void
+      return Effect.forEach(
+        result.plugins.filter(loaded => result.changed.includes(loaded.key)),
+        loaded => FiberMap.run(probations, loaded.plugin.id, Effect.orDie(probe(loaded, Option.fromNullishOr(result.before[loaded.key]), probation))),
+        { discard: true },
+      )
+    }
+
+    /** Keeps the recovery operations reachable when nothing hot has loaded yet. */
+    const ensureSystem = Effect.gen(function* () {
+      if ((yield* kernel.generation).plugins.some(plugin => plugin.id === systemPlugin.id)) return []
+      const installed = yield* Effect.result(kernel.reload(everything([])))
+      return installed._tag === 'Failure' ? [`plugins.history and plugins.revert are unavailable: ${installed.failure.message}`] : []
+    })
+
+    const reloadNow = Effect.gen(function* () {
+      const started = yield* Clock.currentTimeMillis
+      const disk = yield* history.snapshot
+      const current = yield* Ref.get(serving)
+      const served: FileHashes = Option.isSome(current) ? current.value.entry.files : {}
+      const refusals = yield* history.refusals
+      const files: Record<string, string> = {}
+      const refused: Array<string> = []
+      for (const [key, hash] of Object.entries(disk.files)) {
+        if (!refusals.get(key)?.has(hash)) {
+          files[key] = hash
+          continue
+        }
+        // Keep serving what serves now; a refused file that never served stays out.
+        refused.push(key)
+        const kept = served[key]
+        if (kept !== undefined) files[key] = kept
+      }
+      const manifest = yield* history.manifestOf(files)
+      if (Option.isSome(current) && current.value.entry.manifest === manifest) {
+        if (refused.length === 0) return { _tag: 'Unchanged', entry: current.value.entry.id } satisfies ReloadOutcome
+        return {
+          _tag: 'Kept',
+          entry: current.value.entry.id,
+          generation: (yield* kernel.generation).id,
+          reason: `${refused.join(', ')} holds a version that was reverted; edit the file to load it again, or call plugins.revert to serve it on purpose`,
+        } satisfies ReloadOutcome
+      }
+      const attempt = yield* Effect.result(load({ files }))
+      if (attempt._tag === 'Failure') {
+        const unavailable = Option.isNone(current) ? yield* ensureSystem : []
+        const reason = [reasonOf(attempt.failure), ...unavailable].join('; ')
+        const rejected = yield* reject(files, reason)
+        return { _tag: 'Kept', entry: rejected.id, generation: (yield* kernel.generation).id, reason } satisfies ReloadOutcome
+      }
+      // The first load in a process is the baseline it booted with; only later edits are on probation.
+      if (Option.isSome(current)) yield* startProbations(attempt.success)
+      return {
+        _tag: 'Reloaded',
+        entry: attempt.success.entry.id,
+        generation: attempt.success.info.id,
+        millis: (yield* Clock.currentTimeMillis) - started,
+        changes: attempt.success.info.changes,
+        imported: attempt.success.imported,
+      } satisfies ReloadOutcome
+    })
+
+    /** Loads the plugin files as they are on disk now. Never fails: a version that does not load is reported as Kept. */
+    const reload: Effect.Effect<ReloadOutcome> = lock.withPermit(reloadNow).pipe(
+      Effect.catch(error =>
+        Effect.map(kernel.generation, (info): ReloadOutcome => ({
+          _tag: 'Kept',
+          generation: info.id,
+          reason: `reload failed: ${error.message}; fix the cause and save again`,
+        })),
+      ),
+      Effect.flatMap(publish),
+      Effect.withSpan('plugins reload'),
+    )
+
+    const revertNow = (input: { readonly to: number; readonly restoreFiles: boolean }) =>
+      Effect.gen(function* () {
+        const target = yield* history.find(input.to)
+        if (Option.isNone(target)) return yield* new RevertUnavailable({ id: input.to, reason: 'no such version; list versions with plugins.history' })
+        const files = target.value.files
+        const foreign = Object.keys(files).filter(key => Option.isNone(history.fileOf(key)))
+        if (foreign.length > 0)
+          return yield* new RevertUnavailable({
+            id: input.to,
+            reason: `${foreign.join(', ')} come from sources this host does not watch; add the source or pick another version`,
+          })
+        const current = yield* Ref.get(serving)
+        const disk = yield* history.snapshot
+        if (Option.isSome(current) && current.value.entry.manifest === target.value.manifest) {
+          if (input.restoreFiles && disk.manifest !== target.value.manifest) yield* history.restore(files)
+          return {
+            _tag: 'Kept',
+            entry: current.value.entry.id,
+            generation: (yield* kernel.generation).id,
+            reason: `version ${input.to} is already serving`,
+          } as const
+        }
+        const reason = `reverted to version ${input.to} on request`
+        if (!input.restoreFiles) {
+          const missing = Object.entries(files)
+            .filter(([key, hash]) => !cache.has(`${key}@${hash}`) && disk.files[key] !== hash)
+            .map(([key]) => key)
+          if (missing.length > 0)
+            return yield* new RevertUnavailable({
+              id: input.to,
+              reason: `${missing.join(', ')} of version ${input.to} is not loaded in this process and differs on disk; pass restoreFiles: true to write it back to disk`,
+            })
+        }
+        // The edits on disk stay when files are not restored; refusing them keeps the next file event from undoing the revert.
+        const refused = Object.fromEntries(Object.entries(disk.files).filter(([key, hash]) => files[key] !== hash))
+        const settle: Settle =
+          input.restoreFiles || Object.keys(refused).length === 0 ? { status: 'reverted', reason } : { status: 'reverted', reason, refused }
+        // Transactional: the directories end up holding either the version that now serves or the files they held before.
+        const attempt = yield* Effect.result(input.restoreFiles ? Effect.andThen(history.restore(files), load({ files, settle })) : load({ files, settle }))
+        if (attempt._tag === 'Failure') {
+          if (input.restoreFiles) yield* history.restore(disk.files)
+          const failure = `version ${input.to} did not load: ${reasonOf(attempt.failure)}${input.restoreFiles ? '; the previous files were written back' : ''}`
+          const rejected = yield* reject(files, failure)
+          return { _tag: 'Kept', entry: rejected.id, generation: (yield* kernel.generation).id, reason: failure } as const
+        }
+        const reverted = {
+          _tag: 'Reverted',
+          target: input.to,
+          entry: attempt.success.entry.id,
+          generation: attempt.success.info.id,
+          reason,
+          plugins: hotChanges(attempt.success.info, systemPlugin.id),
+        } as const
+        return Option.isSome(current) ? { ...reverted, from: current.value.entry.id } : reverted
+      })
+
+    const revert = (input: { readonly to: number; readonly restoreFiles: boolean }) =>
+      lock.withPermit(revertNow(input)).pipe(
+        Effect.catchTags({
+          PlatformError: error => Effect.fail(new RevertUnavailable({ id: input.to, reason: `${error.message}; check the plugin and history directories` })),
+          SchemaError: error => Effect.fail(new RevertUnavailable({ id: input.to, reason: `history is unreadable: ${error.message}` })),
+        }),
+        Effect.flatMap(publish),
+        Effect.withSpan('plugins revert', { attributes: { to: input.to, restoreFiles: input.restoreFiles } }),
+      )
+
+    /** Reloads on every plugin file change in any source until interrupted. */
+    const watch = Stream.mergeAll(
+      options.sources.map(source => fs.watch(source.directory)),
+      { concurrency: 'unbounded' },
+    ).pipe(
+      Stream.filter(event => isPluginFile(path.basename(event.path))),
+      Stream.debounce(options.debounce ?? '30 millis'),
+      Stream.mapEffect(() => reload),
+      Stream.runDrain,
+    )
+
+    return {
+      reload,
+      watch,
+      /** Every outcome from now on (reloads, reverts, automatic reverts). Subscribe before acting to never miss one. */
+      subscribe: PubSub.subscribe(live),
+      history: lockedHistory,
+      /** Defects counted per plugin version (`id@version`). */
+      defects: SubscriptionRef.get(meter.counts),
+    }
+  })
+
+export type PluginHost = Effect.Success<ReturnType<typeof makePluginHost>>
