@@ -258,3 +258,24 @@ describe('strict reload', () => {
     }),
   )
 })
+
+describe('pin identity scope', () => {
+  it.live('adding a guard-only or observer-only plugin does not change the pinned identity', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([coreThreads, versioned('v1')])
+      const before = (yield* kernel.generation).identity
+      const guard = definePlugin({
+        id: 'guard',
+        version: '1',
+        setup: Effect.succeed([contribute(threadsCreate).admit({ name: 'g', guard: () => Effect.succeed(Verdict.allow) })]),
+      })
+      const watcher = definePlugin({
+        id: 'watcher',
+        version: '1',
+        setup: Effect.succeed([contribute(threadsCreate).observe({ name: 'o', tap: () => Effect.void })]),
+      })
+      assert.strictEqual((yield* kernel.reload([coreThreads, versioned('v1'), guard, watcher])).identity, before)
+      assert.notStrictEqual((yield* kernel.reload([coreThreads, versioned('v2'), guard])).identity, before)
+    }),
+  )
+})

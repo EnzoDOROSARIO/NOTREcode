@@ -251,7 +251,7 @@ describe.concurrent('durable runs in one process', () => {
 })
 
 describe.concurrent('plan identity', () => {
-  it.live('the stored pin is the kernel identity of every plugin, so even a guard-only plugin change is drift', () =>
+  it.live('a guard-only plugin change is not drift: guards always come from the current generation', () =>
     Effect.gen(function* () {
       const { db, file } = yield* runFiles
       yield* restart({ db, use: session => session.kernel.invoke(runsStart, { runId: 'run-1', prompt: 'deploy', path: file }) })
@@ -260,9 +260,8 @@ describe.concurrent('plan identity', () => {
         version: '1.0.0',
         setup: Effect.succeed([contribute(toolsExecute).admit({ name: 'audit', guard: () => Effect.succeed(Verdict.allow) })]),
       })
-      const drift = yield* restart({ db, extra: [audit], use: session => Effect.flip(session.kernel.invoke(runsResume, resume)) })
-      if (drift._tag !== 'PlanDrift') return assert.fail(`expected PlanDrift, got ${drift._tag}`)
-      assert.deepStrictEqual([drift.added, drift.removed], [['audit-guard@1.0.0'], []])
+      const resumed = yield* restart({ db, extra: [audit], use: session => Effect.result(session.kernel.invoke(runsResume, resume)) })
+      assert.notStrictEqual(resumed._tag === 'Failure' ? resumed.failure._tag : 'ok', 'PlanDrift')
     }).pipe(Effect.provide(platform)),
   )
 })

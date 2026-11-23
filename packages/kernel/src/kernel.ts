@@ -165,7 +165,19 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, se
     for (const operationId of operations.keys()) {
       if (!(contributions.get(operationId) ?? []).some(item => item.spec.phase === 'impl')) diagnostics.push(`operation ${operationId} has no implementation`)
     }
-    const pluginKeys = loaded.map(plugin => `${plugin.id}@${plugin.version}`).sort()
+    // Guards and observers do not change what a pinned run does (guards always come from the current generation), so
+    // only plugins that define operations or contribute behavior are part of the identity a durable run pins.
+    const definers = new Set(plugins.filter(plugin => (plugin.operations ?? []).length > 0).map(plugin => plugin.id))
+    const behavioral = new Set(
+      [...contributions.values()]
+        .flat()
+        .filter(item => item.spec.phase !== 'admit' && item.spec.phase !== 'observe')
+        .map(item => item.pluginId),
+    )
+    const pluginKeys = loaded
+      .filter(plugin => definers.has(plugin.id) || behavioral.has(plugin.id))
+      .map(plugin => `${plugin.id}@${plugin.version}`)
+      .sort()
     const operationKeys = [...operations.values()].map(operation => `${operation.id}@${operation.version ?? ''}`).sort()
     const before = new Map((previous?.plugins ?? []).map(plugin => [plugin.id, plugin.version]))
     const after = new Map(loaded.map(plugin => [plugin.id, plugin.version]))

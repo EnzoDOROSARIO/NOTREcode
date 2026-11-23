@@ -306,7 +306,11 @@ describe('generations', () => {
   it.live('a pinned durable run keeps its behavior but guards come from the current generation', () =>
     Effect.gen(function* () {
       const version = (label: string) =>
-        plugin('impl', Effect.succeed([contribute(threadsCreate).impl({ name: 'v', run: input => Effect.succeed({ id: label, ...input }) })]))
+        definePlugin({
+          id: 'impl',
+          version: label,
+          setup: Effect.succeed([contribute(threadsCreate).impl({ name: 'v', run: input => Effect.succeed({ id: label, ...input }) })]),
+        })
       const kernel = yield* makeKernel([coreThreads, version('v1')])
       const pin = yield* kernel.pin
       const guard = plugin(
