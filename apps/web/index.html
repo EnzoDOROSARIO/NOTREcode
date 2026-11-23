@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>maocode</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 12px;
+        font-size: 16px;
+      }
+      .app {
+        max-width: 480px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 0 0 8px;
+      }
+      h3 {
+        font-size: 15px;
+        margin: 8px 0 4px;
+      }
+      .panel {
+        border-top: 1px solid #ddd;
+        padding-top: 12px;
+      }
+      #connection,
+      #generation-changes,
+      .message-author,
+      #plugins-empty,
+      #threads-empty,
+      #thread-empty,
+      #run-empty,
+      #usage-by-thread-empty,
+      #usage-by-model-empty {
+        color: #555;
+        font-size: 14px;
+        margin: 4px 0;
+      }
+      form {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        flex-wrap: wrap;
+      }
+      input,
+      button,
+      textarea,
+      label {
+        font-size: 16px;
+      }
+      input[type='text'],
+      input:not([type]),
+      textarea {
+        min-height: 44px;
+        padding: 8px;
+        flex: 1 1 220px;
+        box-sizing: border-box;
+      }
+      textarea {
+        width: 100%;
+        min-height: 88px;
+      }
+      button {
+        min-height: 44px;
+        min-width: 44px;
+        padding: 0 16px;
+      }
+      .composer-actions {
+        display: flex;
+        gap: 8px;
+        width: 100%;
+        flex-wrap: wrap;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .thread-row,
+      .plugin-entry,
+      .usage-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 4px 0;
+        border-bottom: 1px solid #eee;
+        flex-wrap: wrap;
+      }
+      .thread-select {
+        flex: 1 1 auto;
+        text-align: left;
+        background: none;
+        border: 0;
+        padding: 8px;
+      }
+      .message {
+        padding: 8px 0;
+        border-bottom: 1px solid #eee;
+      }
+      .part-text {
+        white-space: pre-wrap;
+        margin: 4px 0;
+      }
+      .part-tool-call,
+      .part-tool-result {
+        white-space: pre-wrap;
+        word-break: break-word;
+        font-size: 13px;
+        background: #f6f6f6;
+        padding: 8px;
+        margin: 4px 0;
+      }
+      .part-tool-result.is-error {
+        background: #fdecec;
+      }
+      #thread-streaming {
+        white-space: pre-wrap;
+        color: #444;
+        font-size: 15px;
+        min-height: 1.5em;
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px dashed #ddd;
+      }
+      .approval {
+        border: 1px solid #cc9;
+        background: #fffbee;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .checkbox-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        min-height: 44px;
+      }
+      .checkbox-row input {
+        min-height: 24px;
+        width: 24px;
+      }
+      #plugin-generation {
+        font-size: 14px;
+        color: #555;
+      }
+      [role='alert']:empty {
+        display: none;
+      }
+      :focus-visible {
+        outline: 3px solid #2757c9;
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/web/entry.ts"></script>
+  </body>
+</html>

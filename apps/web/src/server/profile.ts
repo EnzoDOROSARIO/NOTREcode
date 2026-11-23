@@ -1,0 +1,41 @@
+import { AgentLoopSettings, agentLoopPlugin } from '@maocode/agent-loop'
+import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
+import { builtin, builtinPlugins, type BuiltinPlugin } from '@maocode/runtime'
+import { Schema } from 'effect'
+
+const NoConfig = Schema.Struct({})
+
+/** The only tool the dev agent may call; the demo plugin registers `demo.write` and its `ask` guard. */
+export const demoAgentTools: ReadonlyArray<string> = ['demo.write']
+
+/** The agents the dev app runs: one default agent, the scripted model when a script was given. */
+const agentLoopSettings = (options: { readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined }) => {
+  const settings = { agents: [{ id: 'default', tools: [...demoAgentTools] }] }
+  return options.scriptedTurns === undefined ? settings : { ...settings, defaultModel: 'scripted/default' }
+}
+
+/**
+ * The kernel built-ins the web app needs: the runtime's own (threads, runs, usage, decisions), plus models and the
+ * native agent loop. The dev entry passes the demo tool plugin as an extra base plugin; every capability is reached
+ * through the same operations the CLI and agents use.
+ */
+export const webBuiltins = (options: { readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined }): ReadonlyArray<BuiltinPlugin> => {
+  const settings = agentLoopSettings(options)
+  return [
+    ...builtinPlugins,
+    builtin({
+      id: 'models',
+      description: 'Language models. The dev app serves the scripted provider when MAOCODE_SCRIPTED_MODEL is set.',
+      enabledByDefault: true,
+      config: NoConfig,
+      plugins: () => [modelsPlugin(), ...(options.scriptedTurns === undefined ? [] : [scriptedModels({ turns: options.scriptedTurns })])],
+    }),
+    builtin({
+      id: 'agent-loop',
+      description: 'The native agent loop (agent.run and the agent.turn run kind).',
+      enabledByDefault: true,
+      config: AgentLoopSettings,
+      plugins: config => [agentLoopPlugin({ ...settings, ...config })],
+    }),
+  ]
+}

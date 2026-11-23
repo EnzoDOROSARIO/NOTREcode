@@ -1,0 +1,158 @@
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { foldkit } from '@foldkit/vite-plugin'
+import { Runtime, server } from '@maocode/runtime'
+import { Console, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { Command, Flag } from 'effect/cli'
+import { createServer } from 'vite'
+import { demoToolsPlugin } from './server/demo-tool.ts'
+import { webBuiltins } from './server/profile.ts'
+import { loadScriptedTurns } from './server/scripted.ts'
+
+const packageDirectory = `${import.meta.dirname}/..`
+
+/** The kernel operations the browser needs besides the runtime's client allowlist. */
+export const webExpose: ReadonlyArray<string> = ['@default', 'agent.run', 'agent.steer', 'agent.interrupt', 'agent.events', 'agents.list']
+
+/** A home that already holds someone else's configuration is refused, not overwritten. */
+export class WebHomeRefused extends Schema.TaggedError<WebHomeRefused>()('WebHomeRefused', {
+  file: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const devConfig = (options: { readonly serverPort: number }) => ({
+  plugins: { load: 'watch' },
+  server: {
+    host: '127.0.0.1',
+    port: options.serverPort,
+    tokens: [{ token: 'secret:WEB_DEV_TOKEN', participant: { id: 'web-dev', kind: 'human' } }],
+    expose: [...webExpose],
+  },
+  approvals: { mode: 'ask' },
+})
+
+export interface DevOptions {
+  /** The Vite port. 0 picks a free one. */
+  readonly port: number
+  /** The transport port. 0 picks a free one. */
+  readonly serverPort: number
+  /** The installation home: its config, SQLite file and plugin directory. */
+  readonly home: string
+  /** The project `.maocode/` is read from; omitted means no project. */
+  readonly project: string | undefined
+  /** Overrides the generated token; the page gets either one through its meta tags. */
+  readonly token: string | undefined
+}
+
+/**
+ * One dev session: the runtime's server profile (threads, runs, usage, decisions, models, agent loop, the demo tool)
+ * on the transport, and Vite for the Foldkit UI. The page reads the transport URL and its token from injected meta
+ * tags and connects directly: a Vite proxy logs a reset on every live reload and adds a hop.
+ *
+ * The installation lives under `.runtime/home` unless `--home` says otherwise, so the dev app never touches a real
+ * maocode home. Its config is written on every start: a fresh generated token by default, a free server port, the
+ * browser operations exposed.
+ */
+export const startDev = Effect.fn('web dev start')(function* (options: DevOptions) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = path.resolve(packageDirectory)
+  const home = path.resolve(options.home)
+  const token = options.token ?? `dev-${crypto.randomUUID()}`
+  const project = options.project === undefined ? null : path.resolve(options.project)
+
+  yield* fs.makeDirectory(home, { recursive: true })
+  const configFile = path.join(home, 'config.json')
+  if ((yield* fs.exists(configFile)) && !(yield* fs.readFileString(configFile)).includes('secret:WEB_DEV_TOKEN'))
+    return yield* new WebHomeRefused({
+      file: configFile,
+      hint: 'Pass a dev --home (for example apps/web/.runtime/home), or remove that config.json if it is disposable.',
+    })
+  yield* fs.writeFileString(configFile, `${JSON.stringify(devConfig({ serverPort: options.serverPort }), null, 2)}\n`)
+  // `loadConfig` and `layerEnvSecrets` read the Effect ConfigProvider, which reads the process environment by default.
+  process.env.MAOCODE_HOME = home
+  process.env.MAOCODE_SECRET_WEB_DEV_TOKEN = token
+  const scriptedTurns = yield* loadScriptedTurns
+
+  // Built on the dev session's scope: the kernel, its storage and the transport live until the session ends.
+  const runtimeContext = yield* Layer.build(
+    server({
+      project,
+      builtins: webBuiltins({ scriptedTurns }),
+      plugins: [demoToolsPlugin],
+    }),
+  )
+  const runtime = Context.get(runtimeContext, Runtime)
+  const wsUrl = Option.getOrThrow(runtime.server).wsUrl
+  const info = yield* runtime.info
+  yield* Effect.logInfo('kernel ready', {
+    account: info.profile,
+    home: info.home,
+    sqlite: info.sqlite,
+    server: wsUrl,
+    scripted: scriptedTurns !== undefined,
+  })
+
+  const startVite = Effect.acquireRelease(
+    Effect.promise(() =>
+      createServer({
+        root,
+        configFile: false,
+        logLevel: 'warn',
+        plugins: [
+          foldkit({ devToolsMcpPort: false }),
+          {
+            name: 'maocode-dev-boot',
+            transformIndexHtml: async () => [
+              { tag: 'meta', attrs: { name: 'maocode-ws', content: wsUrl }, injectTo: 'head' },
+              { tag: 'meta', attrs: { name: 'maocode-server', content: wsUrl.replace(/^ws/, 'http') }, injectTo: 'head' },
+              { tag: 'meta', attrs: { name: 'maocode-token', content: token }, injectTo: 'head' },
+            ],
+          },
+        ],
+        // @foldkit/vite-plugin force-includes its own Effect entries but not the ones the transport client uses.
+        // Without these the page fetches hundreds of raw Effect modules on every load instead of prebundled chunks.
+        optimizeDeps: { include: ['effect/http', 'effect/socket'] },
+        server: {
+          host: '127.0.0.1',
+          port: options.port,
+          strictPort: options.port !== 0,
+          warmup: { clientFiles: ['./src/web/entry.ts'] },
+        },
+      }).then(created => created.listen()),
+    ),
+    created => Effect.promise(() => created.close()),
+  )
+
+  const vite = yield* startVite
+  const address = vite.httpServer?.address()
+  const port = address !== null && typeof address === 'object' ? address.port : options.port
+  return { url: `http://127.0.0.1:${port}`, wsUrl, home, project, scripted: scriptedTurns !== undefined }
+})
+
+const dev = Command.make(
+  'dev',
+  {
+    port: Flag.Int('port').pipe(Flag.withDefault(5173)),
+    'server-port': Flag.Int('server-port').pipe(Flag.withDefault(0)),
+    home: Flag.String('home').pipe(Flag.withDefault(`${packageDirectory}/.runtime/home`)),
+    project: Flag.String('project').pipe(Flag.optional),
+    token: Flag.String('token').pipe(Flag.optional),
+  },
+  flags =>
+    Effect.gen(function* () {
+      const started = yield* startDev({
+        port: flags.port,
+        serverPort: flags['server-port'],
+        home: flags.home,
+        project: Option.getOrUndefined(flags.project),
+        token: Option.getOrUndefined(flags.token),
+      })
+      yield* Console.log(`READY ${JSON.stringify({ url: started.url, wsUrl: started.wsUrl, home: started.home })}`)
+      return yield* Effect.never
+    }).pipe(Effect.scoped),
+)
+
+if (import.meta.main) {
+  Command.run(dev, { version: '0.0.0' }).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
+}
