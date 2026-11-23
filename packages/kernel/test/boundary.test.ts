@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Context, Effect, Schema, Stream } from 'effect'
+import { Context, Deferred, Effect, Schema, Stream } from 'effect'
 import { contribute, defineOperation, definePlugin, Kernel, makeKernel, Verdict } from '../src/index.ts'
 import { coreThreads, threadsCreate, threadsList } from './fixtures.ts'
 
@@ -194,6 +194,53 @@ describe('plugin service inference', () => {
         (yield* kernel.generation).plugins.map(plugin => plugin.id),
         ['core-threads', 'hello', 'bye'],
       )
+    }),
+  )
+})
+
+const ticks = defineOperation({
+  id: 'ticks.watch',
+  kind: 'subscription',
+  input: Schema.Struct({ after: Schema.Number }),
+  output: Schema.Struct({ n: Schema.Number, by: Schema.String }),
+  onGenerationChange: 'restart',
+  resume: { cursor: output => String(output.n), from: (input, cursor) => ({ ...input, after: Number(cursor) }) },
+})
+
+const ticker = (label: string) =>
+  definePlugin({
+    id: 'ticker',
+    version: label,
+    operations: [ticks],
+    // Emits 1, 2, 3 after `after`, then stays open: a live feed.
+    setup: Effect.succeed([
+      contribute(ticks).impl({
+        name: 'impl',
+        run: input => Stream.concat(Stream.fromIterable([1, 2, 3].map(step => ({ n: input.after + step, by: label }))), Stream.never),
+      }),
+    ]),
+  })
+
+describe('resumable subscriptions', () => {
+  it.live('a restart on a new generation resumes after the last delivered element instead of replaying', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([ticker('v1')])
+      const seen: Array<string> = []
+      const done = yield* Deferred.make<void>()
+      const third = yield* Deferred.make<void>()
+      yield* kernel.stream(ticks, { after: 0 }).pipe(
+        Stream.runForEach(item =>
+          Effect.sync(() => seen.push(`${item.n}:${item.by}`)).pipe(
+            Effect.andThen(Effect.suspend(() => (seen.length === 3 ? Deferred.succeed(third, undefined) : Effect.void))),
+            Effect.andThen(Effect.suspend(() => (seen.length === 6 ? Deferred.succeed(done, undefined) : Effect.void))),
+          ),
+        ),
+        Effect.forkChild,
+      )
+      yield* Deferred.await(third)
+      yield* kernel.reload([ticker('v2')])
+      yield* Deferred.await(done)
+      assert.deepStrictEqual(seen, ['1:v1', '2:v1', '3:v1', '4:v2', '5:v2', '6:v2'])
     }),
   )
 })

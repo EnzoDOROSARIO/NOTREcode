@@ -344,7 +344,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
       },
 
       stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: I, options?: { readonly pin?: PinRef }) => {
-        const once = (pin: PinRef | undefined): Stream.Stream<O, E | InvokeError> =>
+        const once = (pin: PinRef | undefined, input: I): Stream.Stream<O, E | InvokeError> =>
           Stream.unwrap(
             Effect.flatMap(Effect.service(CurrentInvocation), (invocation): Effect.Effect<Stream.Stream<O, E | InvokeError>, PlanDrift | ResolutionError> => {
               const generation = generationFor(pin)
@@ -363,8 +363,18 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         return Stream.unwrap(
           Effect.map(Effect.service(CurrentPin), ambient => {
             const pin = options?.pin ?? ambient
-            if (pin !== undefined || operation.onGenerationChange !== 'restart') return once(pin)
-            return SubscriptionRef.changes(infoRef).pipe(Stream.switchMap(() => once(undefined)))
+            if (pin !== undefined || operation.onGenerationChange !== 'restart') return once(pin, input)
+            const resume = operation.resume
+            if (!resume) return SubscriptionRef.changes(infoRef).pipe(Stream.switchMap(() => once(undefined, input)))
+            let last: string | undefined
+            return SubscriptionRef.changes(infoRef).pipe(
+              Stream.switchMap(() => once(undefined, last === undefined ? input : resume.from(input, last))),
+              Stream.tap(output =>
+                Effect.sync(() => {
+                  last = resume.cursor(output) ?? last
+                }),
+              ),
+            )
           }),
         )
       },

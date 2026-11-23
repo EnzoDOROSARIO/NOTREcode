@@ -16,6 +16,12 @@ export interface OperationDef<I, O, E, K extends Kind> {
   /** Static dispatch key (e.g. a tool name). Contributions can match on it without evaluating predicates. */
   readonly matchKey?: (input: I) => string
   readonly onGenerationChange?: 'keep' | 'restart'
+  /**
+   * Resume contract for streams: `cursor` reads the position an element represents, `from` returns the input that
+   * continues after a position. With it, a restart on a new generation (and a transport reconnect) resumes from the
+   * last delivered element instead of replaying from the original input.
+   */
+  readonly resume?: { readonly cursor: (output: O) => string | undefined; readonly from: (input: I, cursor: string) => I }
 }
 
 // oxlint-disable-next-line typescript/no-explicit-any -- heterogeneous registry of operation contracts
