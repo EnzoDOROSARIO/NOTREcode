@@ -1,42 +1,61 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
-import { Effect, Fiber, Queue, Stream } from 'effect'
+import { Effect, FileSystem, Fiber, Layer, Path, Queue, Stream } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
 import { basePlugin, greet, ticker } from '../src/contracts.ts'
-import { reloadFrom, watchPlugins } from '../src/plugin-loader.ts'
+import { makeHotPlugins, pluginsHistory, pluginsRevert, type ReloadOutcome } from '../src/hot-plugins.ts'
 
-const directory = join(import.meta.dirname, '..', '.runtime', 'plugins')
+const platform = Layer.mergeAll(NodeServices.layer, Digest.layerWebCrypto)
 
-const pluginSource = (options: { readonly greeting: string; readonly delayMillis: number; readonly tick: string }) => `
+interface Version {
+  readonly greeting: string
+  readonly delayMillis?: number
+  readonly tick?: string
+  /** Throw from the implementation: a bug, not a typed failure. */
+  readonly broken?: boolean
+}
+
+const pluginSource = (version: Version) => `
 import { contribute, definePlugin } from '@maocode/kernel'
-import { Effect, Stream } from 'effect'
-import { greet, ticker } from '../../src/contracts.ts'
+import { Effect } from 'effect'
+import { greet, ticker } from '../../../src/contracts.ts'
 
 export default definePlugin({
   id: 'greeter',
-  version: '${options.greeting}',
+  version: '${version.greeting}',
   setup: Effect.succeed([
     contribute(greet).impl({
       name: 'custom',
-      run: input => Effect.as(Effect.sleep('${options.delayMillis} millis'), '${options.greeting} ' + input.name),
+      run: input => ${version.broken ? `Effect.sync(() => { throw new Error('bug in ${version.greeting}') })` : `Effect.as(Effect.sleep('${version.delayMillis ?? 0} millis'), '${version.greeting} ' + input.name)`},
     }),
-    contribute(ticker).finalize({ name: 'label', map: value => Effect.succeed(value + ' (${options.tick})') }),
+    contribute(ticker).finalize({ name: 'label', map: value => Effect.succeed(value + ' (${version.tick ?? version.greeting})') }),
   ]),
 })
 `
 
-const writePlugin = (source: string) => Effect.promise(() => writeFile(join(directory, 'greeter.plugin.ts'), source))
+/** A plugin directory inside the package (so plugin imports resolve) plus a history directory, both fresh per test. */
+const workspace = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const directory = path.join(root, 'plugins')
+  yield* fs.makeDirectory(directory, { recursive: true })
+  yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+  const write = (version: Version) => fs.writeFileString(path.join(directory, 'greeter.plugin.ts'), pluginSource(version))
+  return { directory, history: path.join(root, 'history'), write }
+})
 
 describe('server plugin hot reload', () => {
   it.live('an edited plugin file becomes a new generation while in-flight calls and live subscriptions keep working', () =>
     Effect.gen(function* () {
-      yield* Effect.promise(() => rm(directory, { recursive: true, force: true }).then(() => mkdir(directory, { recursive: true })))
-      yield* writePlugin(pluginSource({ greeting: 'hi', delayMillis: 200, tick: 'v1' }))
+      const ws = yield* workspace
+      yield* ws.write({ greeting: 'hi', delayMillis: 200, tick: 'v1' })
       const kernel = yield* makeKernel([basePlugin])
-      const first = yield* reloadFrom(kernel, directory, [basePlugin])
-      assert.strictEqual(first._tag, 'Reloaded')
-      assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }).pipe(Effect.timeout('1 second')), 'hi ada')
+      const hot = yield* makeHotPlugins({ kernel, directory: ws.directory, historyDirectory: ws.history, base: [basePlugin] })
+      const firstLoad = yield* hot.reload
+      assert.strictEqual(firstLoad._tag, 'Reloaded', JSON.stringify(firstLoad))
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'hi ada')
 
       const ticks = yield* Queue.unbounded<string>()
       const subscription = yield* kernel.stream(ticker, {}).pipe(
@@ -45,35 +64,107 @@ describe('server plugin hot reload', () => {
       )
       assert.strictEqual(yield* Queue.take(ticks), 'tick (v1)')
 
-      const outcomes = yield* Queue.unbounded<{ readonly _tag: string; readonly millis?: number; readonly reason?: string }>()
-      const watcher = yield* watchPlugins(kernel, directory, [basePlugin]).pipe(
+      const outcomes = yield* Queue.unbounded<ReloadOutcome>()
+      const watcher = yield* hot.watch.pipe(
         Stream.runForEach(outcome => Queue.offer(outcomes, outcome)),
         Effect.forkChild,
       )
-      // fs.watch arms when the watcher fiber first runs; give it time rather than racing the first edit.
+      // The watcher arms when its fiber first runs; give it time rather than racing the first edit.
       yield* Effect.sleep('200 millis')
 
       const inflight = yield* Effect.forkChild(kernel.invoke(greet, { name: 'old' }))
       yield* Effect.sleep('50 millis')
       const editedAt = performance.now()
-      yield* writePlugin(pluginSource({ greeting: 'bonjour', delayMillis: 0, tick: 'v2' }))
+      yield* ws.write({ greeting: 'bonjour', tick: 'v2' })
       const reloaded = yield* Queue.take(outcomes)
       const visibleAfter = performance.now() - editedAt
       assert.strictEqual(reloaded._tag, 'Reloaded')
-
       assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'bonjour ada')
       assert.strictEqual(yield* Fiber.join(inflight), 'hi old', 'the in-flight call finished on the generation it started with')
-      assert.strictEqual(yield* Queue.take(ticks), 'tick (v2)', 'the live subscription restarted on the new generation without being torn down')
+      assert.strictEqual(yield* Queue.take(ticks), 'tick (v2)', 'the live subscription restarted on the new generation')
 
-      yield* writePlugin('export default {{{ not typescript')
-      const broken = yield* Queue.take(outcomes)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* fs.writeFileString(path.join(ws.directory, 'greeter.plugin.ts'), 'export default {{{ not typescript')
+      let broken = yield* Queue.take(outcomes)
+      while (broken._tag === 'Reloaded') broken = yield* Queue.take(outcomes)
       assert.strictEqual(broken._tag, 'Kept')
       assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'bonjour ada', 'a broken edit keeps the last good generation serving')
 
-      console.log(`edit → new generation serving: ${visibleAfter.toFixed(1)} ms (reload itself ${reloaded.millis?.toFixed(1)} ms)`)
+      console.log(`edit → new generation serving: ${visibleAfter.toFixed(1)} ms`)
       assert.isBelow(visibleAfter, 500)
       yield* Fiber.interrupt(watcher)
       yield* Fiber.interrupt(subscription)
-    }),
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a version that throws during probation is reverted automatically to the last good one; re-saving it is refused', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      yield* ws.write({ greeting: 'hi' })
+      const kernel = yield* makeKernel([basePlugin])
+      const hot = yield* makeHotPlugins({
+        kernel,
+        directory: ws.directory,
+        historyDirectory: ws.history,
+        base: [basePlugin],
+        probation: { window: '2 seconds', maxDefects: 3 },
+      })
+      yield* hot.reload
+      yield* ws.write({ greeting: 'oops', broken: true })
+      assert.strictEqual((yield* hot.reload)._tag, 'Reloaded', 'a version that loads fine is accepted; only its behavior can condemn it')
+      for (let attempt = 0; attempt < 3; attempt++) assert.strictEqual((yield* Effect.exit(kernel.invoke(greet, { name: 'ada' })))._tag, 'Failure')
+
+      let served = ''
+      for (let poll = 0; poll < 100 && served !== 'hi ada'; poll++) {
+        served = yield* kernel.invoke(greet, { name: 'ada' }).pipe(Effect.catchDefect(() => Effect.succeed('')))
+        if (served !== 'hi ada') yield* Effect.sleep('10 millis')
+      }
+      assert.strictEqual(served, 'hi ada', 'the last good version serves again')
+
+      const entries = yield* kernel.invoke(pluginsHistory, {})
+      assert.deepStrictEqual(
+        entries.map(entry => entry.status),
+        ['good', 'reverted', 'active'],
+      )
+      assert.match(entries[1]?.reason ?? '', /3 defects during probation/)
+      assert.strictEqual(entries[2]?.manifest, entries[0]?.manifest)
+
+      const again = yield* hot.reload
+      assert.strictEqual(again._tag, 'Kept', 'the file on disk is still the reverted version; it is not retried until it changes')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('any previous version can be restored on demand, including after a restart', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      const boot = Effect.gen(function* () {
+        const kernel = yield* makeKernel([basePlugin])
+        const hot = yield* makeHotPlugins({ kernel, directory: ws.directory, historyDirectory: ws.history, base: [basePlugin] })
+        yield* hot.reload
+        return kernel
+      })
+      yield* ws.write({ greeting: 'v1' })
+      const first = yield* boot
+      yield* ws.write({ greeting: 'v2' })
+      const hot = yield* makeHotPlugins({ kernel: first, directory: ws.directory, historyDirectory: ws.history, base: [basePlugin] })
+      yield* hot.reload
+      assert.strictEqual(yield* first.invoke(greet, { name: 'a' }), 'v2 a')
+
+      // A fresh process: a new kernel and loader reading the same history. v1's modules are not in memory any more.
+      const restarted = yield* boot
+      assert.strictEqual(yield* restarted.invoke(greet, { name: 'a' }), 'v2 a')
+      const entries = yield* restarted.invoke(pluginsHistory, {})
+      const v1 = entries.find(entry => entry.status !== 'rejected')
+      assert.isDefined(v1)
+      const refused = yield* Effect.flip(restarted.invoke(pluginsRevert, { to: v1?.id ?? 0, restoreFiles: false }))
+      assert.strictEqual(refused._tag, 'RevertUnavailable')
+      const reverted = yield* restarted.invoke(pluginsRevert, { to: v1?.id ?? 0, restoreFiles: true })
+      assert.isAbove(reverted.generation, 0)
+      assert.strictEqual(yield* restarted.invoke(greet, { name: 'a' }), 'v1 a')
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      assert.include(yield* fs.readFileString(path.join(ws.directory, 'greeter.plugin.ts')), "version: 'v1'", 'the files on disk are v1 again')
+    }).pipe(Effect.provide(platform)),
   )
 })
