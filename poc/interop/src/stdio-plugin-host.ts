@@ -1,6 +1,5 @@
-import { spawn } from 'node:child_process'
-import { createInterface } from 'node:readline'
-import { Deferred, Effect, Exit, Schema, Stream } from 'effect'
+import { type Cause, Deferred, Effect, Queue, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type AnyOperation, type Contribution, contribute, CurrentInvocation, definePlugin, type Plugin } from '@maocode/kernel'
 
 /** JSON-RPC error code the plugin uses for the operation's own typed error; `data` carries the encoded error. */
@@ -65,22 +64,25 @@ const shutdownGraceMs = 2_000
 
 /** Spawns the plugin process for the lifetime of the current Scope: stdin EOF on close, SIGKILL if it does not exit in time. */
 export const connectStdio = Effect.fn('stdio-plugin connect')(function* (options: StdioCommand) {
-  const exited = yield* Deferred.make<void>()
-  const child = yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      const process_ = spawn(options.command, [...options.args], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, ...options.env } })
-      process_.once('exit', () => Deferred.doneUnsafe(exited, Exit.void))
-      process_.once('error', () => Deferred.doneUnsafe(exited, Exit.void))
-      return process_
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const requests = yield* Queue.unbounded<string, Cause.Done>()
+  const child = yield* spawner.spawn(
+    ChildProcess.make(options.command, [...options.args], {
+      ...(options.env ? { env: options.env } : {}),
+      extendEnv: true,
+      stdin: Stream.encodeText(Stream.fromQueue(requests)),
+      stderr: 'inherit',
     }),
-    process_ =>
-      Effect.gen(function* () {
-        process_.stdin.end()
-        const graceful = yield* Effect.timeoutOption(Deferred.await(exited), shutdownGraceMs)
-        if (graceful._tag === 'None') process_.kill('SIGKILL')
-      }),
   )
-  const pid = child.pid ?? -1
+  // Registered after spawn, so it runs before the spawner's own release (which sends SIGTERM straight away).
+  yield* Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      yield* Queue.end(requests)
+      const graceful = yield* Effect.timeoutOption(Effect.exit(child.exitCode), shutdownGraceMs)
+      if (graceful._tag === 'None') yield* Effect.ignore(child.kill({ killSignal: 'SIGKILL' }))
+    }),
+  )
+  const pid: number = child.pid
   const pending = new Map<number, Deferred.Deferred<Schema.Json, CallFailure>>()
   let nextId = 1
   let closed = false
@@ -115,12 +117,7 @@ export const connectStdio = Effect.fn('stdio-plugin connect')(function* (options
     return Effect.forEach(waiting, deferred => Deferred.fail(deferred, failure), { discard: true })
   })
 
-  yield* Stream.fromAsyncIterable(createInterface({ input: child.stdout }), cause => cause).pipe(
-    Stream.runForEach(settle),
-    Effect.ignore,
-    Effect.andThen(failPending),
-    Effect.forkScoped,
-  )
+  yield* Stream.splitLines(Stream.decodeText(child.stdout)).pipe(Stream.runForEach(settle), Effect.ignore, Effect.andThen(failPending), Effect.forkScoped)
 
   const call = (request: { readonly method: string; readonly params: Schema.Json }): Effect.Effect<Schema.Json, CallFailure> =>
     Effect.suspend(() => {
@@ -128,7 +125,7 @@ export const connectStdio = Effect.fn('stdio-plugin connect')(function* (options
       const id = nextId++
       const deferred = Deferred.makeUnsafe<Schema.Json, CallFailure>()
       pending.set(id, deferred)
-      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: request.method, params: request.params })}\n`)
+      Queue.offerUnsafe(requests, `${JSON.stringify({ jsonrpc: '2.0', id, method: request.method, params: request.params })}\n`)
       return Deferred.await(deferred).pipe(Effect.onInterrupt(() => Effect.sync(() => pending.delete(id))))
     })
 
@@ -188,8 +185,10 @@ export interface StdioPluginOptions extends Omit<StdioCommand, 'pluginId'> {
  * contributes, so `kernel.reload` gets make-before-break for free: the next generation spawns its own process, and the old one
  * receives EOF only after its generation drains.
  */
-export const stdioPlugin = (options: StdioPluginOptions): Plugin =>
-  definePlugin({
+export const stdioPlugin = Effect.fn('stdio-plugin define')(function* (options: StdioPluginOptions) {
+  // Plugin setup only receives a Scope, so the spawner is captured from the entry point's layers when the plugin is defined.
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  return definePlugin({
     id: options.id,
     version: options.version,
     setup: Effect.gen(function* () {
@@ -221,5 +220,6 @@ export const stdioPlugin = (options: StdioPluginOptions): Plugin =>
       })
       options.onConnected?.(connection)
       return contributions
-    }),
-  })
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+  }) satisfies Plugin
+})

@@ -1,17 +1,37 @@
-import { execFile } from 'node:child_process'
-import { Effect } from 'effect'
-import { pythonDir } from '../src/python-plugins.ts'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, Layer, Schema, Stream } from 'effect'
+import { Digest } from 'effect/crypto'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { pythonPaths } from '../src/python-plugins.ts'
 
-export class PythonFailed extends Error {}
+/** Platform services every interop test runs with; the code under test only sees the Effect service tags. */
+export const platform = Layer.merge(NodeServices.layer, Digest.layerWebCrypto)
+
+export class PythonFailed extends Schema.TaggedError<PythonFailed>()('PythonFailed', { exitCode: Schema.Number, stderr: Schema.String }) {}
 
 /** Runs a Python script from src/python with the SDK on its path; resolves its stdout. */
-export const runPython = (options: { readonly args: ReadonlyArray<string>; readonly stdin?: string }) =>
-  Effect.callback<string, PythonFailed>(resume => {
-    const child = execFile('python3', [...options.args], { cwd: pythonDir, env: { ...process.env, PYTHONPATH: pythonDir } }, (error, stdout, stderr) =>
-      resume(error ? Effect.fail(new PythonFailed(`${error.message}\n${stderr}`)) : Effect.succeed(stdout)),
-    )
-    child.stdin?.end(options.stdin ?? '')
-  })
+export const runPython = Effect.fn('python run')(function* (options: { readonly args: ReadonlyArray<string>; readonly stdin?: string }) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const paths = yield* pythonPaths
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const child = yield* spawner.spawn(
+        ChildProcess.make('python3', [...options.args], {
+          cwd: paths.directory,
+          env: { PYTHONPATH: paths.directory },
+          extendEnv: true,
+          stdin: Stream.encodeText(Stream.make(options.stdin ?? '')),
+        }),
+      )
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
+        { concurrency: 'unbounded' },
+      )
+      if (exitCode !== 0) return yield* new PythonFailed({ exitCode, stderr })
+      return stdout
+    }),
+  )
+})
 
 export const isAlive = (pid: number): boolean => {
   try {

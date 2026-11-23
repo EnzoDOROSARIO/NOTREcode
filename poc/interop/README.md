@@ -7,9 +7,9 @@ Proves charter invariant **P11** (`MUST`, [plans/02-kernel-plugins.md](../../pla
 Plugin set: `notes` (TS, owns 4 contracts: `text.slugify` query, `notes.create` mutation with typed error `NoteRejected`, `notes.list` query, `notes.watch` subscription) + `py-text` (Python, stdio).
 
 1. **Contract manifest.** [manifest.ts](src/manifest.ts) turns every `OperationDef` into JSON Schema draft 2020-12 with `Schema.toJsonSchemaDocument` (one standalone resource per input/output/error, `$id` + `$defs`), plus kind, description, `onGenerationChange` and a sha256 fingerprint of the wire contract. Checked in as [contracts.manifest.json](contracts.manifest.json); also served at `GET /manifest`.
-2. **Stdio JSON-RPC plugin host.** [stdio-plugin-host.ts](src/stdio-plugin-host.ts): `stdioPlugin({ command, args, contracts })` spawns the process inside the plugin `Scope` (`acquireRelease`: stdin EOF on close, SIGKILL after 2 s), asks `describe` what it contributes, and binds each entry as a real `impl` or `finalize`. Every crossing is encoded/decoded with `Schema.toCodecJson(operation.input|output|error)`. JSON-RPC code `-32001` + `data` = the operation's typed error, decoded back into the TS error class. Contract breaks become a `StdioContractViolation` defect naming contribution and direction. The Python side is a 90-line stdlib SDK ([maocode_stdio.py](src/python/maocode_stdio.py)) + the plugin ([text_plugin.py](src/python/text_plugin.py)): `impl text.slugify` (replaces the TS default) and `finalize notes.create` (normalizes tags, rejects `spam` with `NoteRejected`).
+2. **Stdio JSON-RPC plugin host.** [stdio-plugin-host.ts](src/stdio-plugin-host.ts): `stdioPlugin({ command, args, contracts })` (an Effect that captures the `ChildProcessSpawner` and returns the `Plugin`) spawns the process inside the plugin `Scope` with `effect/process` (`ChildProcess.make` + `ChildProcessSpawner.spawn`; requests go through a `Queue` streamed into stdin, responses are `Stream.splitLines(Stream.decodeText(handle.stdout))`; on close: end the queue = stdin EOF, wait 2 s, then `handle.kill({ killSignal: 'SIGKILL' })`), asks `describe` what it contributes, and binds each entry as a real `impl` or `finalize`. Every crossing is encoded/decoded with `Schema.toCodecJson(operation.input|output|error)`. JSON-RPC code `-32001` + `data` = the operation's typed error, decoded back into the TS error class. Contract breaks become a `StdioContractViolation` defect naming contribution and direction. The Python side is a 90-line stdlib SDK ([maocode_stdio.py](src/python/maocode_stdio.py)) + the plugin ([text_plugin.py](src/python/text_plugin.py)): `impl text.slugify` (replaces the TS default) and `finalize notes.create` (normalizes tags, rejects `spam` with `NoteRejected`).
 3. **Hot replacement.** No extra code: since the process lives in the plugin scope, `kernel.reload` spawns the new process during the new generation's setup, swaps, and the old process gets EOF only when its generation drained. Python's `ThreadPoolExecutor` finishes pending requests before exiting on EOF.
-4. **Python client over HTTP.** [http-gateway.ts](src/http-gateway.ts) (`effect/http` `HttpEffect.toWebHandler`, bridged to `node:http`) exposes `GET /manifest` and `POST /operations/:id`; caller headers become the kernel `Invocation` (participant + correlation id). [maocode_client.py](src/python/maocode_client.py) loads the manifest, validates input before sending and output after receiving with a stdlib JSON Schema subset validator, and maps 4xx errors (kernel errors 400/403/409/500, operation error 422).
+4. **Python client over HTTP.** [http-gateway.ts](src/http-gateway.ts) (`gatewayApp` served with `HttpServer.serveEffect` on whatever `HttpServer` the entry point provides; tests use `NodeHttpServer.layerTest`) exposes `GET /manifest` and `POST /operations/:id`; caller headers become the kernel `Invocation` (participant + correlation id). [maocode_client.py](src/python/maocode_client.py) loads the manifest, validates input before sending and output after receiving with a stdlib JSON Schema subset validator, and maps 4xx errors (kernel errors 400/403/409/500, operation error 422).
 
 ## Tests (`test/`, all drive real Python 3.13 subprocesses)
 
@@ -29,7 +29,7 @@ node poc/interop/bench.ts 5000            # stdio vs native overhead
 
 ## Measured (Apple M4, Node v24.11.1, Python 3.13.5)
 
-`node bench.ts 5000`, same kernel, same op (`text.slugify`), only difference is TS vs Python impl; 200-call warm-up. Three runs:
+`node bench.ts 5000` (before the Effect-platform migration), same kernel, same op (`text.slugify`), only difference is TS vs Python impl; 200-call warm-up. Three runs:
 
 | Metric                                                  | run 1 (2000 calls) | run 2  | run 3  |
 | ------------------------------------------------------- | ------------------ | ------ | ------ |
@@ -42,6 +42,8 @@ node poc/interop/bench.ts 5000            # stdio vs native overhead
 
 End to end Python client → HTTP → kernel → Python stdio plugin → back (fresh TCP connection per call via `urllib`, both-side schema validation): **692 / 772 / 998 µs/call** over 200 calls (three vitest runs, other test files running in parallel).
 
+After the migration (`effect/process` host), on a machine at load average 15–19, five interleaved runs of the old and new host (`node bench.ts 2000`, old sources restored from the parent revision): sequential stdio overhead median **167 µs old vs 325 µs new** (both ranges 62–313 and 141–471 µs: dominated by load), concurrency-16 median **55 µs old vs 56 µs new**, reload **90 vs 92 ms**. The sequential path may have gained per-call cost from the `Queue` → stdin stream and `Stream.splitLines`, but the noise is larger than the difference; rerun on an idle machine before concluding. End to end through the gateway: 685 µs/call over 200 calls (one vitest run).
+
 Read: a stdio contribution costs ~50–80 µs per call (two JSON encodes, pipe round trip, Python thread hand-off, two Schema codec passes) vs ~2 µs native, i.e. ~30–40×. Fine for hooks, tools and policies around model/tool calls (ms–s), wrong for hot inner loops. Reload is dominated by Python interpreter start (~60 ms), well under the 500 ms HMR budget.
 
 ## DX notes
@@ -49,8 +51,28 @@ Read: a stdio contribution costs ~50–80 µs per call (two JSON encodes, pipe r
 1. `Schema.toJsonSchemaDocument` is good: identifiers become `$defs`, `Int` → `integer` with bounds, `NonEmptyString` → `minLength`, tagged errors → `{ _tag: enum }`. Gotcha: `isPattern` regexes **only export with the `u` flag**; without it the pattern silently disappears from the JSON Schema (the client then under-validates).
 2. Optional number fields encode as `anyOf [number, "Infinity"|"-Infinity"|"NaN", null]` (canonical JSON codec). Correct, but other languages must know that payloads are the `toCodecJson` form, so the manifest declares `encoding: "effect-canonical-json"`.
 3. Round trip JSON Schema → Effect Schema works (`SchemaRepresentation.fromJsonSchemaDocument`) and agreed with the original on every sample: a non-TS-authored contract could be loaded into the kernel this way.
-4. `effect/process` has only the abstract `ChildProcessSpawner` in core 4.1.5 (the Node layer lives in `@effect/platform-node`, not installed), so the host uses `node:child_process` inside `Effect.acquireRelease`. `effect/http` likewise has no Node server in core: bridged `node:http` → `toWebHandler` by hand (25 lines).
+4. Platform: see [Platform services](#platform-services). The hand-written `node:child_process` host and the 25-line `node:http` → `toWebHandler` bridge were replaced by `effect/process` and `effect/http` + `@effect/platform-node`.
 5. Process-in-plugin-scope gives HMR for free; zero kernel changes were needed for (2) and (3).
+
+## Platform services
+
+No `node:*` import in `src/` or `test/`. Code depends on Effect service tags only; layers are provided once at each entry point.
+
+| Need                       | Effect service                                                                                            | Provided by                                                                               |
+| -------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Python stdio subprocess    | `effect/process` `ChildProcess.make` + `ChildProcessSpawner` (stdin `Stream`, stdout `Stream`, `kill`)    | `NodeServices.layer`                                                                      |
+| HTTP gateway               | `effect/http` `HttpServer.serveEffect`, `HttpServerRequest`, `HttpServerResponse`; tests use `HttpClient` | `NodeHttpServer.layerTest` in tests (127.0.0.1:0); `NodeHttpServer.layer` in a real entry |
+| Manifest fingerprint       | `effect/crypto` `Digest.digestHex(Digest.sha256, …)`                                                      | `Digest.layerWebCrypto`                                                                   |
+| Paths, temp dirs, file I/O | `Path.fromFileUrl` / `join`, `FileSystem.readFileString` / `writeFileString` / `makeTempDirectoryScoped`  | `NodeServices.layer`                                                                      |
+
+Entry points: [bench.ts](bench.ts) (`NodeServices.layer`), [write-manifest.ts](src/write-manifest.ts) (`NodeRuntime.runMain` + `NodeServices.layer` + `Digest.layerWebCrypto`, guarded by `import.meta.main`), tests (`platform` in [test/python.ts](test/python.ts)).
+
+Consequences:
+
+1. Plugin `setup` only receives a `Scope`, so a plugin that needs a platform service captures it when it is defined: `stdioPlugin` / `pyTextPlugin` are now Effects requiring `ChildProcessSpawner` (and `Path`), returning the `Plugin`.
+2. `contractManifest` / `operationContract` are Effects requiring `Digest` (WebCrypto `subtle.digest` is async). Fingerprints are byte-identical: the checked-in manifest did not change.
+3. The spawner's own scope release sends SIGTERM immediately, which would cut make-before-break short (Python finishes pending requests on stdin EOF). The host registers its graceful finalizer after `spawn`, so it runs first: EOF, wait 2 s, SIGKILL.
+4. Processes are spawned `detached` (own process group), the platform default.
 
 ## Limitations
 

@@ -1,10 +1,15 @@
+import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
+import { HttpBody, HttpClient, HttpClientResponse } from 'effect/http'
 import { makeKernel } from '@maocode/kernel'
 import { notesPlugin } from '../src/contracts.ts'
-import { gatewayHandler, serveHttp } from '../src/http-gateway.ts'
+import { serveGateway } from '../src/http-gateway.ts'
 import { pyTextPlugin } from '../src/python-plugins.ts'
-import { runPython } from './python.ts'
+import { platform, runPython } from './python.ts'
+
+// A fresh server on 127.0.0.1:0 per test, plus an HttpClient whose relative URLs target it.
+const served = Layer.merge(platform, NodeHttpServer.layerTest)
 
 const Report = Schema.Struct({
   operations: Schema.Array(Schema.String),
@@ -21,8 +26,8 @@ describe('Python client over HTTP, driven by the manifest', () => {
   it.live('a Python process discovers, validates and calls operations implemented in TS and in another Python process', () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const kernel = yield* makeKernel([notesPlugin, pyTextPlugin()])
-        const server = yield* serveHttp(gatewayHandler(kernel))
+        const kernel = yield* makeKernel([notesPlugin, yield* pyTextPlugin()])
+        const server = yield* serveGateway(kernel)
         const stdout = yield* runPython({ args: ['client_demo.py', server.url, '200'] })
         const report = Schema.decodeUnknownSync(Schema.fromJsonString(Report))(stdout)
         assert.deepStrictEqual(report.operations, ['notes.create', 'notes.list', 'notes.watch', 'text.slugify'])
@@ -38,24 +43,30 @@ describe('Python client over HTTP, driven by the manifest', () => {
         assert.strictEqual(report.domainError.error._tag, 'NoteRejected')
         console.log(`python -> http -> kernel -> python stdio: ${report.latency.perCallUs} us/call over ${report.latency.calls} calls`)
       }),
-    ),
+    ).pipe(Effect.provide(served)),
   )
 
   it.live('the gateway serves the registered contracts and refuses unknown or streaming operations', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const kernel = yield* makeKernel([notesPlugin])
-        const server = yield* serveHttp(gatewayHandler(kernel))
-        const response = yield* Effect.promise(() => fetch(`${server.url}/manifest`).then(result => result.json()))
-        const manifest = Schema.decodeUnknownSync(
-          Schema.Struct({ manifestVersion: Schema.Literal(1), operations: Schema.Array(Schema.Struct({ id: Schema.String })) }),
-        )(response)
+        yield* serveGateway(kernel)
+        const client = yield* HttpClient.HttpClient
+        const manifest = yield* client
+          .get('/manifest')
+          .pipe(
+            Effect.flatMap(
+              HttpClientResponse.schemaBodyJson(
+                Schema.Struct({ manifestVersion: Schema.Literal(1), operations: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+              ),
+            ),
+          )
         assert.strictEqual(manifest.operations.length, 4)
-        const notFound = yield* Effect.promise(() => fetch(`${server.url}/operations/nope`, { method: 'POST', body: '{}' }))
+        const notFound = yield* client.post('/operations/nope', { body: HttpBody.text('{}') })
         assert.strictEqual(notFound.status, 404)
-        const streaming = yield* Effect.promise(() => fetch(`${server.url}/operations/notes.watch`, { method: 'POST', body: '{}' }))
+        const streaming = yield* client.post('/operations/notes.watch', { body: HttpBody.text('{}') })
         assert.strictEqual(streaming.status, 501)
       }),
-    ),
+    ).pipe(Effect.provide(served)),
   )
 })

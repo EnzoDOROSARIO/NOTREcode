@@ -1,7 +1,5 @@
-import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { Effect, Schema } from 'effect'
-import { HttpEffect, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import {
   type AnyOperation,
   ApprovalRequired,
@@ -64,55 +62,23 @@ const invokeOverHttp = (kernel: KernelShape, operation: OperationDef<unknown, un
  * Language-neutral entry point: `GET /manifest` returns every contract as JSON Schema, `POST /operations/:id` invokes a unary
  * operation with its canonical JSON input. Callers never import operation code; the manifest is the whole interface.
  */
-export const gatewayHandler = (kernel: KernelShape): ((request: Request) => Promise<Response>) =>
-  HttpEffect.toWebHandler(
-    Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest
-      const path = new URL(request.url, 'http://gateway').pathname
-      const operations = yield* kernel.operations
-      if (request.method === 'GET' && path === '/manifest') return HttpServerResponse.jsonUnsafe(contractManifest(operations))
-      const operationId = /^\/operations\/([\w.-]+)$/.exec(path)?.[1]
-      const operation = operations.find(candidate => candidate.id === operationId)
-      if (request.method !== 'POST' || !operation)
-        return errorResponse(404, { _tag: 'NotFound', message: `no route ${request.method} ${path}; GET /manifest lists operations` })
-      if (!isUnary(operation))
-        return errorResponse(501, { _tag: 'NotImplemented', message: `${operation.id} is a ${operation.kind}; this gateway only serves query and mutation` })
-      return yield* invokeOverHttp(kernel, operation)
-    }).pipe(Effect.catch(error => Effect.succeed(errorResponse(400, { _tag: 'BadRequest', message: error.message })))),
-  )
+export const gatewayApp = (kernel: KernelShape) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    const path = new URL(request.url, 'http://gateway').pathname
+    const operations = yield* kernel.operations
+    if (request.method === 'GET' && path === '/manifest') return HttpServerResponse.jsonUnsafe(yield* contractManifest(operations))
+    const operationId = /^\/operations\/([\w.-]+)$/.exec(path)?.[1]
+    const operation = operations.find(candidate => candidate.id === operationId)
+    if (request.method !== 'POST' || !operation)
+      return errorResponse(404, { _tag: 'NotFound', message: `no route ${request.method} ${path}; GET /manifest lists operations` })
+    if (!isUnary(operation))
+      return errorResponse(501, { _tag: 'NotImplemented', message: `${operation.id} is a ${operation.kind}; this gateway only serves query and mutation` })
+    return yield* invokeOverHttp(kernel, operation)
+  }).pipe(Effect.catch(error => Effect.succeed(errorResponse(400, { _tag: 'BadRequest', message: error.message }))))
 
-/** Node has no built-in fetch-style server, so bridge node:http to the web handler for the lifetime of the scope. */
-export const serveHttp = Effect.fn('http-gateway serve')(function* (handler: (request: Request) => Promise<Response>) {
-  const server = yield* Effect.acquireRelease(
-    Effect.callback<ReturnType<typeof createServer>>(resume => {
-      const created = createServer((incoming, outgoing) => {
-        const chunks: Array<Buffer> = []
-        incoming.on('data', (chunk: Buffer) => chunks.push(chunk))
-        incoming.on('end', () => {
-          const headers = new Headers()
-          for (let index = 0; index < incoming.rawHeaders.length; index += 2)
-            headers.append(incoming.rawHeaders[index] ?? '', incoming.rawHeaders[index + 1] ?? '')
-          const hasBody = incoming.method !== 'GET' && incoming.method !== 'HEAD'
-          const request = new Request(`http://${incoming.headers.host ?? 'localhost'}${incoming.url ?? '/'}`, {
-            method: incoming.method ?? 'GET',
-            headers,
-            ...(hasBody ? { body: Buffer.concat(chunks) } : {}),
-          })
-          void handler(request).then(async response => {
-            outgoing.writeHead(response.status, Object.fromEntries(response.headers))
-            outgoing.end(Buffer.from(await response.arrayBuffer()))
-          })
-        })
-      })
-      created.listen(0, '127.0.0.1', () => resume(Effect.succeed(created)))
-    }),
-    created =>
-      Effect.callback<void>(resume => {
-        created.closeAllConnections()
-        created.close(() => resume(Effect.void))
-      }),
-  )
-  const address: AddressInfo | string | null = server.address()
-  const port = typeof address === 'object' && address !== null ? address.port : 0
-  return { url: `http://127.0.0.1:${port}` }
+/** Serves the gateway on the current `HttpServer` (`NodeHttpServer.layer` at the entry point) for the lifetime of the scope. */
+export const serveGateway = Effect.fn('http-gateway serve')(function* (kernel: KernelShape) {
+  yield* HttpServer.serveEffect()(gatewayApp(kernel))
+  return { url: yield* HttpServer.addressFormattedWith(Effect.succeed) }
 })

@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto'
-import { type JsonSchema, Schema } from 'effect'
+import { Effect, type JsonSchema, Schema } from 'effect'
+import { Digest } from 'effect/crypto'
 import type { AnyOperation, Kind } from '@maocode/kernel'
 
 export const manifestVersion = 1
@@ -33,9 +33,13 @@ const standalone = (schema: Schema.Top, id: string): StandaloneSchema => {
 }
 
 // Key order matters for a stable hash; the generator emits keys deterministically, so plain JSON.stringify is enough here.
-const fingerprintOf = (parts: unknown): string => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16)
+const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: unknown) {
+  const digest = yield* Digest.Digest
+  const hex = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(JSON.stringify(parts)))
+  return hex.slice(0, 16)
+})
 
-export const operationContract = (operation: AnyOperation): OperationContract => {
+export const operationContract = Effect.fn('contract export')(function* (operation: AnyOperation) {
   const base = `maocode:operation/${operation.id}`
   const input = standalone(operation.input, `${base}/input`)
   const output = standalone(operation.output, `${base}/output`)
@@ -44,16 +48,19 @@ export const operationContract = (operation: AnyOperation): OperationContract =>
     id: operation.id,
     kind: operation.kind,
     ...(operation.description === undefined ? {} : { description: operation.description }),
-    fingerprint: fingerprintOf({ id: operation.id, kind: operation.kind, input, output, error }),
+    fingerprint: yield* fingerprintOf({ id: operation.id, kind: operation.kind, input, output, error }),
     ...(operation.onGenerationChange === undefined ? {} : { onGenerationChange: operation.onGenerationChange }),
     input,
     output,
     ...(error === undefined ? {} : { error }),
-  }
-}
-
-export const contractManifest = (operations: ReadonlyArray<AnyOperation>): ContractManifest => ({
-  manifestVersion,
-  encoding: 'effect-canonical-json',
-  operations: [...operations].sort((left, right) => left.id.localeCompare(right.id)).map(operationContract),
+  } satisfies OperationContract
 })
+
+export const contractManifest = (operations: ReadonlyArray<AnyOperation>) =>
+  Effect.map(
+    Effect.forEach(
+      [...operations].sort((left, right) => left.id.localeCompare(right.id)),
+      operationContract,
+    ),
+    (contracts): ContractManifest => ({ manifestVersion, encoding: 'effect-canonical-json', operations: contracts }),
+  )
