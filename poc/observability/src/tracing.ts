@@ -1,14 +1,20 @@
-import { contributeEach, CurrentInvocation, definePlugin, type Invocation } from '@maocode/kernel'
-import { Effect, Stream } from 'effect'
+import { contributeEach, CurrentInvocation, CurrentPin, definePlugin } from '@maocode/kernel'
+import { Context, Effect, Stream } from 'effect'
 
-const attributesOf = (operationId: string, invocation: Invocation) => ({
-  'operation.id': operationId,
-  'participant.id': invocation.participant.id,
-  'participant.kind': invocation.participant.kind,
-  'correlation.id': invocation.correlationId,
-  ...(invocation.scope.thread ? { 'scope.thread': invocation.scope.thread } : {}),
-  ...(invocation.scope.project ? { 'scope.project': invocation.scope.project } : {}),
-})
+/** One context read gives the caller and, for a durable run, the pinned plan identity that served it. */
+const attributesOf = (operationId: string, context: Context.Context<never>) => {
+  const invocation = Context.get(context, CurrentInvocation)
+  const pin = Context.get(context, CurrentPin)
+  return {
+    'operation.id': operationId,
+    'participant.id': invocation.participant.id,
+    'participant.kind': invocation.participant.kind,
+    'correlation.id': invocation.correlationId,
+    ...(invocation.scope.thread ? { 'scope.thread': invocation.scope.thread } : {}),
+    ...(invocation.scope.project ? { 'scope.project': invocation.scope.project } : {}),
+    ...(pin ? { 'plan.identity': pin.identity } : {}),
+  }
+}
 
 /**
  * Tracing is a plugin, not a kernel feature: one cross-cutting `around` contribution wraps every operation in a span
@@ -28,13 +34,9 @@ export const tracingPlugin = definePlugin({
           const run = next(input)
           const name = `op ${operation.id}`
           if (Effect.isEffect(run)) {
-            return Effect.flatMap(Effect.service(CurrentInvocation), invocation =>
-              Effect.withSpan(run, name, { attributes: attributesOf(operation.id, invocation) }),
-            )
+            return Effect.flatMap(Effect.context<never>(), context => Effect.withSpan(run, name, { attributes: attributesOf(operation.id, context) }))
           }
-          return Stream.unwrap(
-            Effect.map(Effect.service(CurrentInvocation), invocation => Stream.withSpan(run, name, { attributes: attributesOf(operation.id, invocation) })),
-          )
+          return Stream.unwrap(Effect.map(Effect.context<never>(), context => Stream.withSpan(run, name, { attributes: attributesOf(operation.id, context) })))
         },
       }),
     }),

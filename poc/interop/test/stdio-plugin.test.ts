@@ -26,7 +26,7 @@ class SharedKernel extends Context.Service<SharedKernel, KernelShape>()('SharedK
 const sharedKernel = Layer.effect(
   SharedKernel,
   Effect.gen(function* () {
-    return yield* makeKernel([notesPlugin, yield* pyTextPlugin()])
+    return yield* makeKernel([notesPlugin, pyTextPlugin()])
   }),
 ).pipe(Layer.provideMerge(platform))
 
@@ -72,7 +72,7 @@ describe.concurrent('stdio JSON-RPC plugin host (Python contributions)', () => {
         let connection: StdioConnection | undefined
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const kernel = yield* makeKernel([notesPlugin, yield* pyTextPlugin({ onConnected: value => (connection = value) })])
+            const kernel = yield* makeKernel([notesPlugin, pyTextPlugin({ onConnected: value => (connection = value) })])
             yield* kernel.invoke(textSlugify, { text: 'x' })
             assert.isTrue(isAlive(connection?.pid ?? -1))
           }),
@@ -88,7 +88,7 @@ describe.concurrent('stdio JSON-RPC plugin host (Python contributions)', () => {
       Effect.scoped(
         Effect.gen(function* () {
           let connection: StdioConnection | undefined
-          const kernel = yield* makeKernel([notesPlugin, yield* pyTextPlugin({ onConnected: value => (connection = value) })])
+          const kernel = yield* makeKernel([notesPlugin, pyTextPlugin({ onConnected: value => (connection = value) })])
           const inflight = yield* Effect.forkChild(kernel.invoke(textSlugify, { text: 'slow' }))
           yield* kernel.invoke(textSlugify, { text: 'await slow' })
           process.kill(connection?.pid ?? -1, 'SIGKILL')
@@ -106,10 +106,10 @@ describe.concurrent('stdio JSON-RPC plugin host (Python contributions)', () => {
         Effect.gen(function* () {
           const connections: Array<StdioConnection> = []
           const onConnected = (connection: StdioConnection) => connections.push(connection)
-          const kernel = yield* makeKernel([notesPlugin, yield* pyTextPlugin({ onConnected })])
+          const kernel = yield* makeKernel([notesPlugin, pyTextPlugin({ onConnected })])
           const inflight = yield* Effect.forkChild(kernel.invoke(textSlugify, { text: 'slow v1' }))
           yield* kernel.invoke(textSlugify, { text: 'await slow' })
-          const info = yield* kernel.reload([notesPlugin, yield* pyTextPlugin({ version: '2.0.0', script: yield* scriptWithSuffix('-v2'), onConnected })])
+          const info = yield* kernel.reload([notesPlugin, pyTextPlugin({ version: '2.0.0', script: yield* scriptWithSuffix('-v2'), onConnected })])
           assert.strictEqual(info.id, 2)
           const [oldProcess, newProcess] = connections
           assert.notStrictEqual(oldProcess?.pid, newProcess?.pid)
@@ -129,10 +129,10 @@ describe.concurrent('stdio JSON-RPC plugin host (Python contributions)', () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const kernel = yield* makeKernel([notesPlugin, yield* pyTextPlugin()])
+          const kernel = yield* makeKernel([notesPlugin, pyTextPlugin()])
           const broken = yield* scriptWithSuffix('')
           yield* FileSystem.FileSystem.use(fs => fs.writeFileString(broken, 'import sys\nsys.exit(3)\n'))
-          const info = yield* kernel.reload([notesPlugin, yield* pyTextPlugin({ version: '2.0.0', script: broken })])
+          const info = yield* kernel.reload([notesPlugin, pyTextPlugin({ version: '2.0.0', script: broken })])
           assert.match(info.diagnostics.join('\n'), /py-text failed to set up/)
           assert.deepStrictEqual(yield* kernel.invoke(textSlugify, { text: 'Back To Native' }), { slug: 'back-to-native' })
         }),

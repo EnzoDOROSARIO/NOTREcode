@@ -1,4 +1,13 @@
-import { contribute, contributeEach, defineOperation, definePlugin, type GenerationRejected, type KernelShape, type Plugin } from '@maocode/kernel'
+import {
+  contribute,
+  contributeEach,
+  defineOperation,
+  definePlugin,
+  type GenerationInfo,
+  type GenerationRejected,
+  type KernelShape,
+  type Plugin,
+} from '@maocode/kernel'
 import {
   Cause,
   type Duration,
@@ -28,7 +37,7 @@ export class RevertUnavailable extends Schema.TaggedError<RevertUnavailable>()('
 }) {}
 
 export type ReloadOutcome =
-  | { readonly _tag: 'Reloaded'; readonly entry: number; readonly generation: number; readonly millis: number }
+  | { readonly _tag: 'Reloaded'; readonly entry: number; readonly generation: number; readonly millis: number; readonly changes: GenerationInfo['changes'] }
   | { readonly _tag: 'Unchanged'; readonly entry: number }
   | { readonly _tag: 'Kept'; readonly entry?: number; readonly generation: number; readonly reason: string }
   | { readonly _tag: 'Reverted'; readonly from: number; readonly to: number; readonly generation: number; readonly reason: string }
@@ -95,8 +104,13 @@ export const makeHotPlugins = (options: HotPluginsOptions) =>
               try: () => import(url),
               catch: error => new PluginImportFailed({ file: name, message: error instanceof Error ? error.message : String(error) }),
             })
-            if (!isPlugin(module.default)) return yield* new PluginImportFailed({ file: name, message: 'default export is not a plugin' })
-            return module.default
+            const plugin = module.default
+            if (!isPlugin(plugin)) return yield* new PluginImportFailed({ file: name, message: 'default export is not a plugin' })
+            // The kernel's plan identity names plugins by version; an edit that keeps the declared version is still new behavior.
+            const version = `${plugin.version}+${snapshot.files[name]?.slice(0, 12) ?? ''}`
+            return plugin.operations
+              ? { id: plugin.id, version, operations: plugin.operations, setup: plugin.setup }
+              : { id: plugin.id, version, setup: plugin.setup }
           }),
         { concurrency: 'unbounded' },
       )
@@ -218,7 +232,13 @@ export const makeHotPlugins = (options: HotPluginsOptions) =>
           return { _tag: 'Kept', entry: rejected.id, generation, reason } satisfies ReloadOutcome
         }
         const entry = yield* activate({ manifest: snapshot.manifest, files: snapshot.files, generation: attempt.success.id })
-        return { _tag: 'Reloaded', entry: entry.id, generation: attempt.success.id, millis: performance.now() - started } satisfies ReloadOutcome
+        return {
+          _tag: 'Reloaded',
+          entry: entry.id,
+          generation: attempt.success.id,
+          millis: performance.now() - started,
+          changes: attempt.success.changes,
+        } satisfies ReloadOutcome
       }).pipe(Effect.orDie),
     )
 

@@ -33,7 +33,7 @@ describe.concurrent('Python client over HTTP, driven by the manifest', () => {
           const client = yield* Effect.forkChild(
             runPython({ args: ['client_demo.py', '-', '1'], stdin: Stream.fromEffect(Effect.map(Deferred.await(url), value => `${value}\n`)) }),
           )
-          const kernel = yield* makeKernel([notesPlugin, yield* pyTextPlugin()])
+          const kernel = yield* makeKernel([notesPlugin, pyTextPlugin()])
           yield* Deferred.succeed(url, (yield* serveGateway(kernel)).url)
           const stdout = yield* Fiber.join(client)
           const report = Schema.decodeUnknownSync(Schema.fromJsonString(Report))(stdout)

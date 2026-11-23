@@ -9,6 +9,7 @@ Proves **P12** and acceptance scenario 4 ("explain why an operation chose an imp
 3. **Who consumed what.** A `finalize` contribution meters tokens and cost per participant; `usage.report` is an ordinary operation.
 4. **Why a call was refused.** A budget guard (`admit`) denies once the participant's spend reaches the budget; the verdict lands in the `DecisionLog` with the contribution id.
 5. **Why the plan looks like this.** `kernel.explain(models.invoke)` lists `admit:models/budget → around:tracing/span → impl → finalize:models/meter`.
+6. **Which behavior served a durable run.** A call on a pin (or nested in one, via the kernel's `CurrentPin`) gets a `plan.identity` span attribute: the content address of the plugin set that served it, the same value a durable run stores to resume.
 
 ## Run
 

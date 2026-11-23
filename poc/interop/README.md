@@ -71,7 +71,7 @@ Entry points: [bench.ts](bench.ts) (`NodeServices.layer`), [write-manifest.ts](s
 
 Consequences:
 
-1. Plugin `setup` only receives a `Scope`, so a plugin that needs a platform service captures it when it is defined: `stdioPlugin` / `pyTextPlugin` are now Effects requiring `ChildProcessSpawner` (and `Path`), returning the `Plugin`.
+1. `stdioPlugin` / `pyTextPlugin` are plain plugins whose `setup` requires `ChildProcessSpawner` (and `Path` to locate the script); the entry point provides them once to `makeKernel` and every reload reuses them. (Before the kernel inferred setup services, both were Effects capturing the services when the plugin was defined.)
 2. `contractManifest` / `operationContract` are Effects requiring `Digest` (WebCrypto `subtle.digest` is async). Fingerprints are byte-identical: the checked-in manifest did not change.
 3. The spawner's own scope release sends SIGTERM immediately, which would cut make-before-break short (Python finishes pending requests on stdin EOF). The host registers its graceful finalizer after `spawn`, so it runs first: EOF, wait 2 s, SIGKILL.
 4. Processes are spawned `detached` (own process group), the platform default.
@@ -96,8 +96,8 @@ Consequences:
 ## Recommended kernel / plan changes
 
 1. **Let `setup` return operations**, not only contributions (or add `Plugin.contracts` resolved in setup). Out-of-process plugins could then declare contracts from JSON Schema (`fromJsonSchemaDocument`) and P11 would hold in both directions.
-2. **Add `version` to `OperationDef`** and put manifest export (`contractManifest`) in the kernel or a first-party `contracts` plugin; fingerprint = compatibility key for remote peers and plugins.
-3. **Export `isStreaming`/a unary guard and an `invokeById`** (or `kernel.operation(id)` narrowing by kind): every transport (HTTP, CLI, MCP) needs "look up by id, narrow kind, invoke" and re-implements it (see `isUnary` in the gateway).
-4. **A serializable `InvokeError` union** (already TaggedErrors) exported as one Schema, so transports map kernel errors without listing them.
+2. **Adopted:** `OperationDef.version` exists and is part of the pin identity. **Open:** put manifest export (`contractManifest`) in the kernel or a first-party `contracts` plugin; fingerprint = compatibility key for remote peers and plugins.
+3. **Adopted:** the gateway calls `kernel.invokeEncoded(id, body)` and narrows with `isUnaryOperation` only to answer 501 for streams; its own decode, encode, kind guard and error matching are gone.
+4. **Adopted:** the gateway maps the `WireError` union's tag to a status (`PlanDrift` → 409) and answers an `OperationFailed` with its already encoded domain error (422). **Open:** `invokeEncoded` decodes and encodes with the operation Schemas' Encoded form, not `Schema.toCodecJson`; identical for these JSON-shaped contracts, but a `Date` or `bigint` field would need a JSON-codec variant for HTTP.
 5. **Plan doc**: record in 02-kernel-plugins that payloads cross boundaries in the `Schema.toCodecJson` canonical form, and that `isPattern` needs the `u` flag to export.
 6. **Optional**: a per-plugin `placement: 'process'` with supervision (restart-on-crash as a new generation) would belong in a plugin-host plugin, not the kernel.

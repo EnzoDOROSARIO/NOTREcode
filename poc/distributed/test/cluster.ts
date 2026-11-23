@@ -79,7 +79,7 @@ export const startCluster = Effect.fn('cluster start')(function* (input: {
   readonly costModel?: CostModel | undefined
 }) {
   const coordinator = yield* makeCoordinator({ leaseTtlMs: input.leaseTtlMs ?? 10_000, heartbeatMs: input.heartbeatMs ?? 1_000 })
-  const kernel = yield* makeKernel([yield* makeDistributedTestsPlugin({ coordinator, costModel: input.costModel })])
+  const kernel = yield* makeKernel([makeDistributedTestsPlugin({ coordinator, costModel: input.costModel })])
   const enrollment = yield* kernel.invoke(fleetEnroll, { ttlMs: 60_000 })
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path

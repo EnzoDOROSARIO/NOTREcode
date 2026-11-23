@@ -57,6 +57,21 @@ describe('observability', () => {
     }),
   )
 
+  it.live('a pinned call is traced with the plan identity that served it', () =>
+    Effect.gen(function* () {
+      const { spans, tracer } = recordingTracer()
+      const kernel = yield* makeKernel([tracingPlugin, modelsPlugin({ unavailable: new Set(), budgetMicros: 1_000_000 })])
+      const pin = yield* kernel.pin
+      yield* kernel.invoke(usageReport, { participant: 'p' }, { pin }).pipe(Effect.provideService(Tracer.Tracer, tracer))
+      yield* kernel.invoke(usageReport, { participant: 'p' }).pipe(Effect.provideService(Tracer.Tracer, tracer))
+      assert.deepStrictEqual(
+        spans.map(span => span.attributes.get('plan.identity')),
+        [pin.identity, undefined],
+      )
+      yield* pin.release
+    }),
+  )
+
   it.live('tracing is opt-in: without the plugin the same operation compiles to its implementation', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([modelsPlugin({ unavailable: new Set(), budgetMicros: 1_000_000 })])

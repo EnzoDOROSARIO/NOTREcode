@@ -1,6 +1,6 @@
 import { type Cause, Deferred, Effect, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type AnyOperation, type Contribution, contribute, CurrentInvocation, definePlugin, type Plugin } from '@maocode/kernel'
+import { type AnyOperation, type Contribution, contribute, CurrentInvocation, definePlugin } from '@maocode/kernel'
 
 /** JSON-RPC error code the plugin uses for the operation's own typed error; `data` carries the encoded error. */
 export const domainErrorCode = -32001
@@ -171,9 +171,11 @@ const bindRemote = (options: { readonly pluginId: string; readonly connection: S
     })
 }
 
-export interface StdioPluginOptions extends Omit<StdioCommand, 'pluginId'> {
+export interface StdioPluginOptions<R> {
   readonly id: string
   readonly version: string
+  /** Resolves the command when a generation sets up, so it may need services (a `Path` to locate a script). */
+  readonly process: Effect.Effect<Omit<StdioCommand, 'pluginId'>, never, R>
   /** Contracts the plugin may contribute to. A contribution to anything else fails setup. */
   readonly contracts: ReadonlyArray<AnyOperation>
   /** Lets tests and tooling see which process serves a generation. */
@@ -183,21 +185,14 @@ export interface StdioPluginOptions extends Omit<StdioCommand, 'pluginId'> {
 /**
  * A plugin whose contributions live in another process. Setup spawns the process inside the plugin scope and asks it what it
  * contributes, so `kernel.reload` gets make-before-break for free: the next generation spawns its own process, and the old one
- * receives EOF only after its generation drains.
+ * receives EOF only after its generation drains. The `ChildProcessSpawner` comes from the services the kernel was created with.
  */
-export const stdioPlugin = Effect.fn('stdio-plugin define')(function* (options: StdioPluginOptions) {
-  // Plugin setup only receives a Scope, so the spawner is captured from the entry point's layers when the plugin is defined.
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  return definePlugin({
+export const stdioPlugin = <R>(options: StdioPluginOptions<R>) =>
+  definePlugin({
     id: options.id,
     version: options.version,
     setup: Effect.gen(function* () {
-      const connection = yield* connectStdio({
-        pluginId: options.id,
-        command: options.command,
-        args: options.args,
-        ...(options.env ? { env: options.env } : {}),
-      })
+      const connection = yield* connectStdio({ pluginId: options.id, ...(yield* options.process) })
       const handshakeFailed = (message: string) => new StdioHandshakeFailed({ pluginId: options.id, message })
       const description = yield* connection.call({ method: 'describe', params: {} }).pipe(
         Effect.flatMap(decodeDescription),
@@ -220,6 +215,5 @@ export const stdioPlugin = Effect.fn('stdio-plugin define')(function* (options: 
       })
       options.onConnected?.(connection)
       return contributions
-    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
-  }) satisfies Plugin
-})
+    }),
+  })

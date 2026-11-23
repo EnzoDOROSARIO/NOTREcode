@@ -133,6 +133,24 @@ describe('server plugin hot reload', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.live('an edit that keeps the declared version is still a new plan identity: reported as changed, and a pin on the old code drifts', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      yield* ws.write({ greeting: 'hi' })
+      const kernel = yield* makeKernel([basePlugin])
+      const hot = yield* makeHotPlugins({ kernel, directory: ws.directory, historyDirectory: ws.history, base: [basePlugin] })
+      const first = yield* hot.reload
+      assert.deepStrictEqual(first._tag === 'Reloaded' ? first.changes : undefined, { added: ['greeter', 'plugin-history'], removed: [], changed: [] })
+      const pin = yield* kernel.pin
+      yield* ws.write({ greeting: 'hi', delayMillis: 1 })
+      const edited = yield* hot.reload
+      assert.deepStrictEqual(edited._tag === 'Reloaded' ? edited.changes : undefined, { added: [], removed: [], changed: ['greeter'] })
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'a' }, { pin }), 'hi a', 'the retained generation serves its pin')
+      yield* pin.release
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(greet, { name: 'a' }, { pin })))._tag, 'PlanDrift')
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('any previous version can be restored on demand, including after a restart', () =>
     Effect.gen(function* () {
       const ws = yield* workspace

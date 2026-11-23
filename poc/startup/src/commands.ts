@@ -1,4 +1,4 @@
-import { type AnyOperation, Kernel, type OperationDef, type StreamKind, type UnaryKind } from '@maocode/kernel'
+import { type AnyOperation, isStreamingOperation, Kernel } from '@maocode/kernel'
 import { Effect, Schema, Stream } from 'effect'
 import { threadsList } from './threads-plugin.ts'
 
@@ -11,31 +11,28 @@ const usage = 'usage: mao ops | mao threads list | mao op run <operationId> [jso
 
 const describeOperation = (operation: AnyOperation): string => `${operation.id}\t${operation.kind}\t${operation.description ?? ''}`
 
-// The registry erases contracts; these guards restore the kind so the right kernel entry point is called.
-const isUnary = (operation: AnyOperation): operation is OperationDef<unknown, unknown, unknown, UnaryKind> =>
-  operation.kind === 'query' || operation.kind === 'mutation'
-const isStreaming = (operation: AnyOperation): operation is OperationDef<unknown, unknown, unknown, StreamKind> =>
-  operation.kind === 'stream' || operation.kind === 'subscription'
+const Json = Schema.fromJsonString(Schema.Unknown)
+const parseJson = Schema.decodeUnknownEffect(Json)
+const printJson = Schema.encodeUnknownEffect(Json)
 
-// Output values come from the kernel already typed by `operation.output`; the registry erased that type.
-const encodeJson = (operation: AnyOperation, value: unknown) => Schema.encodeUnknownEffect(Schema.fromJsonString(operation.output))(value)
+const invalidInput = (operationId: string, message: string) =>
+  new UsageError({ message: `invalid input for ${operationId}: ${message}`, hint: `pass JSON matching the ${operationId} input schema` })
 
-const runOperation = Effect.fn('mao.op.run')(function* (operationId: string, json: string) {
-  const kernel = yield* Kernel
-  const operation = (yield* kernel.operations).find(candidate => candidate.id === operationId)
-  if (operation === undefined) {
-    return yield* new UsageError({ message: `unknown operation ${operationId}`, hint: 'run `mao ops` to list registered operations' })
-  }
-  const input = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(operation.input))(json).pipe(
-    Effect.mapError(
-      error => new UsageError({ message: `invalid input for ${operationId}: ${error.message}`, hint: `pass JSON matching the ${operationId} input schema` }),
-    ),
-  )
-  if (isUnary(operation)) return [yield* encodeJson(operation, yield* kernel.invoke(operation, input))]
-  if (!isStreaming(operation)) return yield* new UsageError({ message: `${operationId} has unknown kind`, hint: 'check the plugin that defines it' })
-  const elements = yield* Stream.runCollect(kernel.stream(operation, input))
-  return yield* Effect.forEach(elements, element => encodeJson(operation, element))
-})
+/** The kernel decodes the input, calls by kind and encodes the output; the CLI only parses argv JSON and adds hints. */
+const runOperation = Effect.fn('mao.op.run')(
+  function* (operationId: string, json: string) {
+    const kernel = yield* Kernel
+    const operation = yield* kernel
+      .operation(operationId)
+      .pipe(Effect.mapError(() => new UsageError({ message: `unknown operation ${operationId}`, hint: 'run `mao ops` to list registered operations' })))
+    const input = yield* parseJson(json).pipe(Effect.mapError(error => invalidInput(operationId, error.message)))
+    const outputs = isStreamingOperation(operation)
+      ? Array.from(yield* Stream.runCollect(kernel.streamEncoded(operationId, input)))
+      : [yield* kernel.invokeEncoded(operationId, input)]
+    return yield* Effect.forEach(outputs, output => printJson(output))
+  },
+  Effect.catchTag('InvalidInput', error => Effect.fail(invalidInput(error.operationId, error.message))),
+)
 
 /** Maps argv to operations; returns the lines to print. Every behavior goes through the kernel. */
 export const runCommand = Effect.fn('mao.command')(function* (args: ReadonlyArray<string>) {

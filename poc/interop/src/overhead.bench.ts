@@ -16,7 +16,7 @@ export const measureOverhead = (options: { readonly calls: number }) =>
   Effect.scoped(
     Effect.gen(function* () {
       const native = yield* makeKernel([notesPlugin])
-      const python = yield* makeKernel([notesPlugin, yield* pyTextPlugin()])
+      const python = yield* makeKernel([notesPlugin, pyTextPlugin()])
       yield* perCallUs(native, { calls: 200, concurrency: 1 })
       yield* perCallUs(python, { calls: 200, concurrency: 1 })
       const nativeSequentialUs = yield* perCallUs(native, { calls: options.calls, concurrency: 1 })
@@ -24,7 +24,7 @@ export const measureOverhead = (options: { readonly calls: number }) =>
       const nativeConcurrentUs = yield* perCallUs(native, { calls: options.calls, concurrency: 16 })
       const pythonConcurrentUs = yield* perCallUs(python, { calls: options.calls, concurrency: 16 })
       const reloadStarted = performance.now()
-      yield* python.reload([notesPlugin, yield* pyTextPlugin({ version: '1.0.1' })])
+      yield* python.reload([notesPlugin, pyTextPlugin({ version: '1.0.1' })])
       const reloadMs = Math.round((performance.now() - reloadStarted) * 10) / 10
       return {
         calls: options.calls,

@@ -1,16 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import {
-  type AnyOperation,
-  ApprovalRequired,
-  InvalidInput,
-  type KernelShape,
-  OperationDenied,
-  ResolutionError,
-  type UnaryKind,
-  type OperationDef,
-  withInvocation,
-} from '@maocode/kernel'
+import { isUnaryOperation, type KernelShape, WireError, withInvocation } from '@maocode/kernel'
 import { contractManifest } from './manifest.ts'
 
 const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const
@@ -21,37 +11,27 @@ const CallerHeaders = Schema.Struct({
   'x-correlation-id': Schema.optionalKey(Schema.NonEmptyString),
 })
 
-const KernelError = Schema.Union([OperationDenied, ApprovalRequired, ResolutionError, InvalidInput])
-const encodeKernelError = Schema.encodeSync(Schema.toCodecJson(KernelError))
-const kernelErrorStatus = { OperationDenied: 403, ApprovalRequired: 409, InvalidInput: 400, ResolutionError: 500 } as const
+const encodeWireError = Schema.encodeSync(WireError)
+const wireStatus = { OperationDenied: 403, ApprovalRequired: 409, InvalidInput: 400, ResolutionError: 500, PlanDrift: 409, OperationFailed: 422 } as const
 
-const isUnary = (operation: AnyOperation): operation is OperationDef<unknown, unknown, unknown, UnaryKind> =>
-  operation.kind === 'query' || operation.kind === 'mutation'
+const errorResponse = (status: number, error: unknown) => HttpServerResponse.jsonUnsafe({ error }, { status })
 
-const errorResponse = (status: number, error: Schema.Json) => HttpServerResponse.jsonUnsafe({ error }, { status })
-
-const invokeOverHttp = (kernel: KernelShape, operation: OperationDef<unknown, unknown, unknown, UnaryKind>) =>
+/** The kernel decodes, dispatches and encodes; HTTP only maps the caller headers in and the WireError tag to a status out. */
+const invokeOverHttp = (kernel: KernelShape, operationId: string) =>
   Effect.gen(function* () {
     const headers = yield* HttpServerRequest.schemaHeaders(CallerHeaders)
     const body = yield* Effect.flatMap(HttpServerRequest.HttpServerRequest, request => request.json)
-    const decoded = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(body).pipe(Effect.result)
-    if (decoded._tag === 'Failure')
-      return errorResponse(400, { _tag: 'InvalidInput', operationId: operation.id, by: 'http-gateway', message: decoded.failure.message })
     const correlationId = headers['x-correlation-id'] ?? crypto.randomUUID()
     const invocation = {
       participant: { id: headers['x-maocode-participant-id'] ?? 'anonymous', kind: headers['x-maocode-participant-kind'] ?? 'service' },
       scope: {},
       correlationId,
     }
-    const outcome = yield* kernel.invoke(operation, decoded.success).pipe(withInvocation(invocation), Effect.result)
-    if (outcome._tag === 'Success') {
-      const output = Schema.encodeSync(Schema.toCodecJson(operation.output))(outcome.success)
-      return HttpServerResponse.jsonUnsafe({ output }, { headers: { 'x-correlation-id': correlationId } })
-    }
+    const outcome = yield* kernel.invokeEncoded(operationId, body).pipe(withInvocation(invocation), Effect.result)
+    if (outcome._tag === 'Success') return HttpServerResponse.jsonUnsafe({ output: outcome.success }, { headers: { 'x-correlation-id': correlationId } })
     const failure = outcome.failure
-    if (Schema.is(KernelError)(failure)) return errorResponse(kernelErrorStatus[failure._tag], encodeKernelError(failure))
-    if (operation.error && Schema.is(operation.error)(failure)) return errorResponse(422, Schema.encodeSync(Schema.toCodecJson(operation.error))(failure))
-    return errorResponse(500, { _tag: 'UnknownFailure', message: String(failure) })
+    // A domain error crosses as the operation's own encoded error, so clients validate it against the manifest's error schema.
+    return errorResponse(wireStatus[failure._tag], failure._tag === 'OperationFailed' ? failure.error : encodeWireError(failure))
   }).pipe(
     Effect.catchDefect(defect =>
       Effect.succeed(errorResponse(502, { _tag: 'Defect', message: defect instanceof Error ? `${defect.name}: ${defect.message}` : String(defect) })),
@@ -72,9 +52,9 @@ export const gatewayApp = (kernel: KernelShape) =>
     const operation = operations.find(candidate => candidate.id === operationId)
     if (request.method !== 'POST' || !operation)
       return errorResponse(404, { _tag: 'NotFound', message: `no route ${request.method} ${path}; GET /manifest lists operations` })
-    if (!isUnary(operation))
+    if (!isUnaryOperation(operation))
       return errorResponse(501, { _tag: 'NotImplemented', message: `${operation.id} is a ${operation.kind}; this gateway only serves query and mutation` })
-    return yield* invokeOverHttp(kernel, operation)
+    return yield* invokeOverHttp(kernel, operation.id)
   }).pipe(Effect.catch(error => Effect.succeed(errorResponse(400, { _tag: 'BadRequest', message: error.message }))))
 
 /** Serves the gateway on the current `HttpServer` (`NodeHttpServer.layer` at the entry point) for the lifetime of the scope. */

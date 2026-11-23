@@ -163,7 +163,7 @@ Conclusions from these numbers:
 5. On this machine `node -e 0` takes ~285 ms while `node empty.mjs` takes ~40 ms (`--no-experimental-strip-types` does not change it); cause not investigated, so the floor probe uses an empty file.
 6. The user environment sets `NODE_COMPILE_CACHE`; the bench unsets it except for the variants that measure it.
 7. porffor needs `libcrypto` and `libuv` via pkg-config for programs that touch Node builtins: `PKG_CONFIG_PATH=$(nix build nixpkgs#openssl.dev --print-out-paths)/lib/pkgconfig:… nix shell nixpkgs#pkg-config`.
-8. Registry-erased operations (`AnyOperation`) are not assignable to `OperationDef<…, UnaryKind>` under `exactOptionalPropertyTypes`, even after checking `kind`; [src/commands.ts](src/commands.ts) adds local type guards, and the invoke error type erases to `unknown`.
+8. Adopted: [src/commands.ts](src/commands.ts) runs `mao op run` through `kernel.operation(id)` + `isStreamingOperation` + `kernel.invokeEncoded` / `streamEncoded`; its local type guards and output encoding are gone and failures are the typed `WireError` union. The CLI still parses argv JSON itself and turns `InvalidInput` and an unknown id into a `UsageError` with a hint.
 
 ## Limitations
 
@@ -177,7 +177,7 @@ Conclusions from these numbers:
 ## Recommended kernel and plan changes
 
 1. **Kernel: import Effect from subpaths** (`effect/Effect`, `effect/Schema`, …) instead of the `effect` barrel. Matters only unbundled (dev, tests, plugin authors running sources) but there it is the single largest startup cost (~100 ms by the probes above). Unverified for the kernel itself: the probe compared `effect/Effect` with the barrel, not a rewritten kernel.
-2. **Kernel: a boundary entry point that invokes by id with unknown input**, e.g. `kernel.invokeEncoded(id, json)` that decodes with `operation.input`, picks `invoke`/`stream` by kind and encodes with `operation.output`. Every boundary (CLI, MCP, RPC, federation peers) needs exactly this; doing it outside the kernel forces type guards and loses the error type ([src/commands.ts](src/commands.ts)).
-3. **Kernel: export kind guards** (`isUnaryOperation`, `isStreamingOperation`) that narrow `AnyOperation`, until (2) exists.
+2. **Adopted** (see limitation 8): **Kernel: a boundary entry point that invokes by id with unknown input**, e.g. `kernel.invokeEncoded(id, json)` that decodes with `operation.input`, picks `invoke`/`stream` by kind and encodes with `operation.output`. Every boundary (CLI, MCP, RPC, federation peers) needs exactly this; doing it outside the kernel forces type guards and loses the error type ([src/commands.ts](src/commands.ts)).
+3. **Adopted:** **Kernel: export kind guards** (`isUnaryOperation`, `isStreamingOperation`) that narrow `AnyOperation`.
 4. **Plan 03: record the packaging decision** — bundle for every non-dev run (`DECIDED` candidate), Node bundle as default, bun `--compile --bytecode` as release binary, Perry as `CANDIDATE`. Name the reference hardware (Apple M4 here) and note that Node's own floor (~40 ms, ~45 MB) leaves no headroom under the warm and RSS budgets on Node.
-5. **Plugin guideline: acquire resources lazily inside `setup`** (as the threads plugin does with `Effect.cached`), so commands that never touch a capability never pay for it; the plan's "lazy plugin activation" then has a concrete pattern.
+5. **Plugin guideline: acquire resources lazily inside `setup`** (as the threads plugin does with `Effect.cached`), so commands that never touch a capability never pay for it; the plan's "lazy plugin activation" then has a concrete pattern. This is why `core-threads` does not take `SqlClient` as a setup service even though the kernel now allows it: the entry point would build the client (driver import + database open) for every command, `mao ops` included. A setup service fits capabilities that are cheap to provide or needed by every command.

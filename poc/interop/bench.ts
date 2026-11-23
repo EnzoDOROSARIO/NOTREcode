@@ -13,7 +13,7 @@ const gatewayCalls = Number(process.argv[3] ?? 200)
 /** Python client -> HTTP -> kernel -> Python stdio plugin -> back, one fresh TCP connection per call. */
 const measureGateway = Effect.scoped(
   Effect.gen(function* () {
-    const kernel = yield* makeKernel([notesPlugin, yield* pyTextPlugin()])
+    const kernel = yield* makeKernel([notesPlugin, pyTextPlugin()])
     const server = yield* serveGateway(kernel)
     const stdout = yield* runPython({ args: ['client_demo.py', server.url, String(gatewayCalls)] })
     const report = Schema.decodeUnknownSync(

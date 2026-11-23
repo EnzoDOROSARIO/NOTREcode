@@ -69,17 +69,17 @@ const placementFailed = (message: string) => ({ _tag: 'PlacementFailed' as const
 
 type PlatformServices = FileSystem.FileSystem | Path.Path | Digest.Digest | ChildProcessSpawner.ChildProcessSpawner
 
-/** Reads the platform services from the caller once, so the operations run with whatever layer the entry point provided. */
-export const makeDistributedTestsPlugin = Effect.fn('distributed-tests make')(function* (options: {
-  readonly coordinator: Coordinator
-  readonly costModel?: CostModel | undefined
-}) {
-  const services = yield* Effect.context<PlatformServices>()
-  return definePlugin({
+/**
+ * Setup reads the platform services the entry point gave the kernel; contributions cannot carry requirements, so they run
+ * with that captured context.
+ */
+export const makeDistributedTestsPlugin = (options: { readonly coordinator: Coordinator; readonly costModel?: CostModel | undefined }) =>
+  definePlugin({
     id: 'distributed-tests',
     version: '0.0.0',
     operations: [fleetEnroll, fleetWorkers, testsPlan, testsRun],
-    setup: Effect.sync(() => {
+    setup: Effect.gen(function* () {
+      const services = yield* Effect.context<PlatformServices>()
       const coordinator = options.coordinator
       const model = options.costModel ?? defaultCostModel
       // Planning hashes the workspace; tests.run reuses that snapshot instead of hashing twice.
@@ -189,4 +189,3 @@ export const makeDistributedTestsPlugin = Effect.fn('distributed-tests make')(fu
       ]
     }),
   })
-})

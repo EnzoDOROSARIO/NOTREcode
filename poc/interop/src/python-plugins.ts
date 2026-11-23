@@ -9,17 +9,17 @@ export const pythonPaths = Effect.gen(function* () {
   return { directory, textPluginScript: path.join(directory, 'text_plugin.py') }
 }).pipe(Effect.orDie)
 
-export const pyTextPlugin = Effect.fn('py-text define')(function* (
+export const pyTextPlugin = (
   options: { readonly script?: string; readonly version?: string; readonly onConnected?: (connection: StdioConnection) => void } = {},
-) {
-  const paths = yield* pythonPaths
-  return yield* stdioPlugin({
+) =>
+  stdioPlugin({
     id: 'py-text',
     version: options.version ?? '1.0.0',
-    command: 'python3',
-    args: ['-u', options.script ?? paths.textPluginScript],
-    env: { PYTHONPATH: paths.directory },
+    process: Effect.map(pythonPaths, paths => ({
+      command: 'python3',
+      args: ['-u', options.script ?? paths.textPluginScript],
+      env: { PYTHONPATH: paths.directory },
+    })),
     contracts: noteOperations,
     ...(options.onConnected ? { onConnected: options.onConnected } : {}),
   })
-})

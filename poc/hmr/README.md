@@ -11,13 +11,15 @@ Proves **P09** (dynamic lifecycle) and the user's HMR requirement: hot reload sh
 3. **Auto-revert.** A new version is on probation for a set window. If it throws enough _defects_ (bugs, not typed failures such as a denied call) during the window, the loader swaps back to the last good version and marks the new one `reverted` with the reason. Re-saving that exact content is refused until the file changes. The files on disk are not touched, so the developer can fix the code.
 4. **Revert on demand,** through two operations: `plugins.history` (query) and `plugins.revert { to, restoreFiles }` (mutation). Agents, the CLI and the UI all get them. A revert to a version loaded in this process reuses its modules already in memory. After a restart, `restoreFiles: true` writes that version's files back to disk and loads them.
 
+5. **Plan identity follows content.** The loader stamps each hot plugin's version with its file hash (`<declared>+<hash>`), because the kernel's plan identity names plugins by `id@version`: an edit that keeps the declared version is still reported in `Reloaded.changes` (the kernel's `GenerationInfo.changes`) and a pin taken before the edit fails with `PlanDrift` once its generation is released, instead of silently running the edited code.
+
 ## Run
 
 ```sh
 pnpm exec vitest run poc/hmr
 ```
 
-Verified: 3/3 pass. With the defect check disabled, the auto-revert test fails, so the test proves something.
+Verified: 4/4 pass. Without the version stamp, the plan-identity test fails (`changed: []`). With the defect check disabled, the auto-revert test fails, so the test proves something.
 
 ## Limitations
 
