@@ -46,7 +46,7 @@ Atomic, generation-based reload (T:829–869), make-before-break:
 
 A plugin whose setup fails is excluded with a diagnostic; the rest of the generation commits. Ordering is declarative, so reloading one plugin never re-runs or reorders others (unlike opencode's prefix teardown).
 
-HMR is a `MUST` for both frontend and server plugin code (user, 2026-11-23): a change must apply without losing UI state, dropping connections or interrupting runs. Local plugin HMR target: < 500 ms ([03-harness.md](03-harness.md#performance-budgets)).
+HMR is a `MUST` for both frontend and server plugin code (user, 2026-11-23): a change must apply without losing UI state, dropping connections or interrupting runs. HMR must just work; when a version really misbehaves, recovery is automatic or one call away (user, 2026-11-23): every plugin version is kept by content hash, a version that throws defects during a probation window is reverted to the last good one, and `plugins.history` / `plugins.revert` restore any earlier version, also after a restart (`MUST`; proven in poc/hmr). Local plugin HMR target: < 500 ms ([03-harness.md](03-harness.md#performance-budgets)).
 
 ## Languages
 

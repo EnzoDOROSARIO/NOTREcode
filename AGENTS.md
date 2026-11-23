@@ -21,7 +21,7 @@ These apply even without the global contract.
 3. **Order is declared.** Use bands and `before`/`after`. Never rely on plugin load order. Two `impl` in the same slot is an error: resolve it with `overrides`, a scope or a strength, not by reordering.
 4. **The kernel does not know what an agent is.** Agents, threads, memory, VCS, storage and UI are plugins. A change that teaches the kernel a domain concept needs a plan update first.
 5. **Contracts are Effect Schema** so they serialize across processes, machines and languages. Validate external data once at the boundary; internal code takes the decoded types.
-6. **Hot reload is make-before-break.** Build and validate the next generation, swap, drain the old one. Never tear down a plugin before its replacement is live. Durable runs pin their plan; guards always come from the current generation.
+6. **Hot reload is make-before-break and reversible.** Build and validate the next generation, swap, drain the old one. Never tear down a plugin before its replacement is live. Every loaded plugin version is recorded by content hash; a version that throws defects during probation is reverted automatically, and `plugins.revert` restores any earlier version, also after a restart. Durable runs pin their plan; guards always come from the current generation.
 7. **The fast path stays fast.** An operation nobody extends compiles to its implementation. Do not add mandatory persistence, RPC or spans to every call; make them contributions or opt-in.
 8. **State machines and actors use XState v6** (beta is accepted), on the server and in the client. Effect owns effects, resources and concurrency; XState owns explicit lifecycles.
 9. **The web UI is Foldkit**, as a plugin. Reuse Foldkit and Foldkit Plus packages before writing framework code.
@@ -51,6 +51,7 @@ Verify against the installed version, not a README: read `node_modules/<pkg>` ty
 2. `Effect.gen` / `Effect.fn`, `Schema.TaggedError` for domain errors, `Context.Service` + `Layer` for services, `Scope` for lifetimes.
 3. Wrapping an unchanged Promise implementation in `Effect.tryPromise` is not a migration.
 4. Patterns: `~/.references/opencode/packages/core/src`, `~/.references/t3code/apps/server/src`.
+5. **No `node:*` imports.** Use Effect platform services: `FileSystem`, `Path`, `effect/process` (`ChildProcess`), `effect/http` (`HttpServer`, `HttpClient`), `effect/socket`, `effect/crypto`, `effect/sql` with `@effect/sql-sqlite-node` / `@effect/sql-sqlite-do`. Provide platform layers (`NodeServices.layer`, `NodeHttpServer`, …) once at the entry point, so the same code runs on Node, Bun, workerd and the browser. oxlint enforces this (`no-restricted-imports`); benchmarks and build scripts are exempt. A genuine gap gets one `oxlint-disable-next-line` with the reason at a single adapter.
 
 ## Toolchain
 
