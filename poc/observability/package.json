@@ -5,8 +5,8 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
-    "effect": "catalog:",
-    "@effect/platform-node": "catalog:"
+    "effect": "catalog:"
   }
 }

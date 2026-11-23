@@ -44,7 +44,7 @@ Assistant direction for the main ones (T:1840–1860, `PREFERRED`): preserve CLI
 | Minimal profile idle RSS  | < 50 MB  |
 | Mandatory local services  | 0        |
 
-Measured (poc/startup, Apple M4, Node 24.11.1): running sources takes 435 ms (the `effect` barrel import dominates); a rolldown bundle with the compile cache takes 46 ms warm and 50 MB; `bun build --compile --bytecode` takes 21 ms and 23 MB. Distribution (`PREFERRED`): the bundle on Node by default, a bun-compiled binary for releases; Perry stays `CANDIDATE` until it passes a correctness suite. Reference hardware: Apple M4.
+Measured (poc/startup, Apple M4, Node 24.11.1): running sources takes 435 ms (the `effect` barrel import dominates); a rolldown bundle with the compile cache takes 46 ms warm and 50 MB; `bun build --compile --bytecode` takes 21 ms and 23 MB. After moving to Effect platform services (no `node:*`), the Node bundle + compile cache measured 55–68 ms warm and about 53 MB, just over the budget, under heavy machine load; `bun --compile --bytecode` stayed at 28–45 ms and about 31 MB. Distribution (`PREFERRED`): a bun-compiled binary for releases and the Node bundle for development and `npx`; Perry stays `CANDIDATE` until it passes a correctness suite. Reference hardware: Apple M4.
 
 How (T:1832): lazy plugin activation, precompiled manifests, lazy imports. The minimal CLI never imports the web server, React compatibility, the cluster, or unused provider SDKs. Operations without contributions cost one map lookup.
 

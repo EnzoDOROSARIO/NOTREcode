@@ -198,6 +198,9 @@ catalogs:
     '@effect/platform-node':
       specifier: 4.1.5
       version: 4.1.5
+    '@effect/sql-sqlite-bun':
+      specifier: 4.1.5
+      version: 4.1.5
     '@effect/sql-sqlite-do':
       specifier: 4.1.5
       version: 4.1.5
@@ -219,9 +222,6 @@ catalogs:
     '@types/node':
       specifier: 24.19.2
       version: 24.19.2
-    '@types/ws':
-      specifier: 8.18.2
-      version: 8.18.2
     alchemy:
       specifier: 2.0.0-beta.87
       version: 2.0.0-beta.87
@@ -255,9 +255,6 @@ catalogs:
     wrangler:
       specifier: 4.167.0
       version: 4.167.0
-    ws:
-      specifier: 8.23.0
-      version: 8.23.0
     xstate:
       specifier: 6.0.0-beta.5
       version: 6.0.0-beta.5
@@ -341,15 +338,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@types/ws':
-        specifier: 'catalog:'
-        version: 8.18.2
       effect:
         specifier: 'catalog:'
         version: 4.1.5
-      ws:
-        specifier: 'catalog:'
-        version: 8.23.0
 
   poc/durability:
     dependencies:
@@ -380,15 +371,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@types/ws':
-        specifier: 'catalog:'
-        version: 8.18.2
       effect:
         specifier: 'catalog:'
         version: 4.1.5
-      ws:
-        specifier: 'catalog:'
-        version: 8.23.0
 
   poc/hmr:
     dependencies:
@@ -407,9 +392,6 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
-      '@effect/sql-sqlite-node':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -449,6 +431,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/sql-sqlite-bun':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
@@ -479,9 +464,6 @@ importers:
       foldkit:
         specifier: 'catalog:'
         version: 0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)
-      ws:
-        specifier: 'catalog:'
-        version: 8.23.0
     devDependencies:
       '@foldkit/devtools':
         specifier: 'catalog:'
@@ -492,9 +474,6 @@ importers:
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.1
-      '@types/ws':
-        specifier: 'catalog:'
-        version: 8.18.2
       vite:
         specifier: 'catalog:'
         version: 8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)
@@ -767,6 +746,11 @@ packages:
 
   '@effect/sql-d1@4.1.5':
     resolution: {integrity: sha512-UBGAoDhy26GR2W0KvBtCASJRvYpM4Wadng1MaJbMEvwbasEbQ+KKiZpWICVe0JpSLp3vxbQTD+1l1JYzp30V2g==}
+    peerDependencies:
+      effect: ^4.1.5
+
+  '@effect/sql-sqlite-bun@4.1.5':
+    resolution: {integrity: sha512-HkO/wJTOFuZjGYLA1kJWod21C5JkCKdCPJ/IZ+Hey6xYx2cob0A01fFxenazXfQca4xnCqNnfbO3joNowIJByw==}
     peerDependencies:
       effect: ^4.1.5
 
@@ -2970,6 +2954,10 @@ snapshots:
   '@effect/sql-d1@4.1.5(effect@4.1.5)':
     dependencies:
       '@cloudflare/workers-types': 5.20261123.1
+      effect: 4.1.5
+
+  '@effect/sql-sqlite-bun@4.1.5(effect@4.1.5)':
+    dependencies:
       effect: 4.1.5
 
   '@effect/sql-sqlite-do@4.1.5(effect@4.1.5)':
