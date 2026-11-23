@@ -44,6 +44,8 @@ Assistant direction for the main ones (T:1840–1860, `PREFERRED`): preserve CLI
 | Minimal profile idle RSS  | < 50 MB  |
 | Mandatory local services  | 0        |
 
+Measured (poc/startup, Apple M4, Node 24.11.1): running sources takes 435 ms (the `effect` barrel import dominates); a rolldown bundle with the compile cache takes 46 ms warm and 50 MB; `bun build --compile --bytecode` takes 21 ms and 23 MB. Distribution (`PREFERRED`): the bundle on Node by default, a bun-compiled binary for releases; Perry stays `CANDIDATE` until it passes a correctness suite. Reference hardware: Apple M4.
+
 How (T:1832): lazy plugin activation, precompiled manifests, lazy imports. The minimal CLI never imports the web server, React compatibility, the cluster, or unused provider SDKs. Operations without contributions cost one map lookup.
 
 ## First milestone (`DECIDED` 2026-11-23)
