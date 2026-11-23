@@ -42,3 +42,4 @@ export { invoke, Kernel, type GenerationInfo, type InvokeOptions, type KernelSha
 export { defineOperation, type AnyOperation, type Kind, type OperationDef, type RunOf, type StreamKind, type UnaryKind } from './operation.ts'
 export { definePlugin, type Plugin } from './plugin.ts'
 export { isStreamingOperation, isUnaryOperation } from './operation-kind.ts'
+export { CurrentApproval, withApproval, type ApprovalGrant } from './approval.ts'

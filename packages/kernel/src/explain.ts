@@ -31,6 +31,8 @@ export interface Decision {
   readonly contribution: string
   readonly verdict: Verdict
   readonly correlationId: string
+  /** Set when an `Ask` was admitted because a human approved this exact call. */
+  readonly approvedBy?: string
 }
 
 /** Runtime decision records (guard verdicts). The default discards them; a plugin or test provides a sink. */

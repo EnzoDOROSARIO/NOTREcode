@@ -5,7 +5,7 @@ import { GenerationRejected, InvalidInput, type InvokeError, OperationFailed, Pl
 import { authorityRank, CurrentInvocation, type Invocation } from './invocation.ts'
 import { type GenerationInfo, Kernel, type KernelShape, type PinRef } from './kernel-service.ts'
 import { CurrentPin } from './pin.ts'
-import { hashString } from './explain.ts'
+import { DecisionLog, hashString } from './explain.ts'
 import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
 import { isStreamingOperation, isUnaryOperation } from './operation-kind.ts'
 import { type CompiledPlan, compilePlan, orderContributions, type Registered } from './plan.ts'
@@ -295,6 +295,15 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         return maybeClose(generation)
       })
 
+    // Guard decisions go to the log the kernel was built with when the caller did not set one of its own, so calls
+    // made outside the runtime's fiber (tests, transports, background fibers) still record them.
+    const builtLog = Context.get(services, DecisionLog)
+    const defaultLog = Context.get(Context.empty(), DecisionLog)
+    const withDecisionLog = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+      builtLog === defaultLog
+        ? effect
+        : Effect.flatMap(Effect.service(DecisionLog), log => (log === defaultLog ? Effect.provideService(effect, DecisionLog, builtLog) : effect))
+
     const lookup = (operationId: string) =>
       Effect.suspend(() => {
         const operation = current.operations.get(operationId)
@@ -338,7 +347,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
           return Effect.suspend(() => {
             generation.inflight++
             // A pinned run's nested calls inherit the pin, so a whole durable step stays on one behavior.
-            return (pin === undefined ? provided : Effect.provideService(provided, CurrentPin, pin)).pipe(Effect.ensuring(untrack(generation)))
+            return (pin === undefined ? provided : Effect.provideService(provided, CurrentPin, pin)).pipe(withDecisionLog, Effect.ensuring(untrack(generation)))
           })
         }
         // One context read gives both the ambient pin and the caller; this is the per-call cost of the kernel.

@@ -2,6 +2,7 @@ import { Cause, Effect, Option, Schema, Stream } from 'effect'
 import { erase } from './erase.ts'
 import { type Band, bands, type ContributionSpec, type ObserveEvent, strengths, type Verdict } from './contribution.ts'
 import { ApprovalRequired, InvalidInput, OperationDenied, ResolutionError } from './errors.ts'
+import { CurrentApproval } from './approval.ts'
 import { DecisionLog, hashString, type PlanExplanation, type PlanStep } from './explain.ts'
 import { authorityRank, CurrentInvocation, type Invocation } from './invocation.ts'
 import type { Kernel } from './kernel-service.ts'
@@ -261,7 +262,20 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
             if (!worst || verdictRank[entry.verdict._tag] > verdictRank[worst.verdict._tag]) worst = entry
           }
           if (worst?.verdict._tag === 'Deny') return yield* new OperationDenied({ operationId: operation.id, reason: worst.verdict.reason, by: worst.item.id })
-          if (worst?.verdict._tag === 'Ask') return yield* new ApprovalRequired({ operationId: operation.id, reason: worst.verdict.reason, by: worst.item.id })
+          if (worst?.verdict._tag === 'Ask') {
+            const grant = yield* CurrentApproval
+            if (grant && grant.operationId === operation.id && grant.input === JSON.stringify(input)) {
+              log.record({
+                operationId: operation.id,
+                contribution: worst.item.id,
+                verdict: { _tag: 'Allow' },
+                correlationId: current.correlationId,
+                approvedBy: grant.by,
+              })
+              return
+            }
+            return yield* new ApprovalRequired({ operationId: operation.id, reason: worst.verdict.reason, by: worst.item.id })
+          }
         })
 
   const prepare = (input: unknown) =>

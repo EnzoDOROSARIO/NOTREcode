@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Context, Deferred, Effect, Schema, Stream } from 'effect'
-import { contribute, defineOperation, definePlugin, Kernel, makeKernel, Verdict } from '../src/index.ts'
+import { contribute, DecisionLog, defineOperation, definePlugin, Kernel, makeKernel, Verdict, withApproval } from '../src/index.ts'
 import { coreThreads, threadsCreate, threadsList } from './fixtures.ts'
 
 class Greeting extends Context.Service<Greeting, { readonly word: string }>()('test/Greeting') {}
@@ -276,6 +276,48 @@ describe('pin identity scope', () => {
       })
       assert.strictEqual((yield* kernel.reload([coreThreads, versioned('v1'), guard, watcher])).identity, before)
       assert.notStrictEqual((yield* kernel.reload([coreThreads, versioned('v2'), guard])).identity, before)
+    }),
+  )
+})
+
+describe('approval grants', () => {
+  it.live('a grant admits an Ask for the exact approved input only; Deny still wins', () =>
+    Effect.gen(function* () {
+      const asking = definePlugin({
+        id: 'asking',
+        version: '1',
+        setup: Effect.succeed([
+          contribute(threadsCreate).admit({ name: 'ask', guard: () => Effect.succeed(Verdict.ask('confirm')) }),
+          contribute(threadsCreate).admit({ name: 'deny-x', guard: input => Effect.succeed(input.title === 'x' ? Verdict.deny('no x') : Verdict.allow) }),
+        ]),
+      })
+      const kernel = yield* makeKernel([coreThreads, asking])
+      const approved = { title: 'ok', project: 'p1' }
+      const grant = { operationId: 'threads.create', input: JSON.stringify(approved), by: 'human:me' }
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsCreate, approved)))._tag, 'ApprovalRequired')
+      assert.strictEqual((yield* kernel.invoke(threadsCreate, approved).pipe(withApproval(grant))).title, 'ok')
+      assert.strictEqual(
+        (yield* Effect.flip(kernel.invoke(threadsCreate, { title: 'other', project: 'p1' }).pipe(withApproval(grant))))._tag,
+        'ApprovalRequired',
+      )
+      const xGrant = { operationId: 'threads.create', input: JSON.stringify({ title: 'x', project: 'p1' }), by: 'human:me' }
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsCreate, { title: 'x', project: 'p1' }).pipe(withApproval(xGrant))))._tag, 'OperationDenied')
+    }),
+  )
+
+  it.live('guard decisions reach the log the kernel was built with when the caller sets none', () =>
+    Effect.gen(function* () {
+      const decisions: Array<string> = []
+      const denying = definePlugin({
+        id: 'denying',
+        version: '1',
+        setup: Effect.succeed([contribute(threadsCreate).admit({ name: 'no', guard: () => Effect.succeed(Verdict.deny('never')) })]),
+      })
+      const kernel = yield* makeKernel([coreThreads, denying]).pipe(
+        Effect.provideService(DecisionLog, { record: decision => decisions.push(decision.contribution) }),
+      )
+      yield* Effect.flip(kernel.invoke(threadsCreate, { title: 'a', project: 'p1' }))
+      assert.deepStrictEqual(decisions, ['denying/no'])
     }),
   )
 })
