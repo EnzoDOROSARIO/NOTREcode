@@ -1,0 +1,229 @@
+import { type ParticipantKind, defineOperation } from '@maocode/kernel'
+import { Message, Thread } from '@maocode/threads/contracts'
+import { Context, Schema } from 'effect'
+import { Did, HostUrl, ResourceId } from './resources.ts'
+
+export { Did, HostUrl, ResourceId, ResourceIds } from './resources.ts'
+export type { ParsedResource } from './resources.ts'
+
+const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const satisfies ReadonlyArray<ParticipantKind>
+
+export interface FederatedParticipant {
+  readonly id: string
+  readonly kind: ParticipantKind
+  readonly installation?: string | undefined
+  readonly onBehalfOf?: FederatedParticipant | undefined
+}
+
+export const FederatedParticipant: Schema.Codec<FederatedParticipant> = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(participantKinds),
+  installation: Schema.optionalKey(Schema.String),
+  onBehalfOf: Schema.optionalKey(Schema.suspend((): Schema.Codec<FederatedParticipant> => FederatedParticipant)),
+})
+
+/** The only operations a peer may invoke on another installation. Everything else is local, whatever its signature. */
+export const federatedOperations = ['messages.send', 'messages.list', 'messages.watch'] as const
+export const FederatedOperationId = Schema.Literals(federatedOperations)
+export type FederatedOperationId = typeof FederatedOperationId.Type
+
+/** The security floor: peers reach exactly these three operations, whatever their signature says. */
+export class FederatedOperations {
+  static readonly includes = (value: string): value is FederatedOperationId => Schema.is(FederatedOperationId)(value)
+}
+
+/** A signed grant: one participant of another installation may use these operations on this resource until `expiresAt`. */
+export const Capability = Schema.Struct({
+  id: Schema.String,
+  resource: ResourceId,
+  issuer: Did,
+  grantee: Did,
+  operations: Schema.Array(FederatedOperationId),
+  expiresAt: Schema.Int,
+})
+export type Capability = typeof Capability.Type
+
+export const SignedCapability = Schema.Struct({ capability: Capability, signature: Schema.String })
+export type SignedCapability = typeof SignedCapability.Type
+
+/** Owner-signed statement "this resource is currently hosted here". `version` is the fencing epoch: only newer wins. */
+export const HostRecord = Schema.Struct({
+  resource: ResourceId,
+  installation: Did,
+  url: HostUrl,
+  version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  issuedAt: Schema.Int,
+})
+export type HostRecord = typeof HostRecord.Type
+
+export const SignedHostRecord = Schema.Struct({ record: HostRecord, signature: Schema.String })
+export type SignedHostRecord = typeof SignedHostRecord.Type
+
+/** An invitation travels out of band (a link, a chat message): the grant plus the address of the current host. */
+export const Invitation = Schema.Struct({ capability: SignedCapability, host: SignedHostRecord })
+export type Invitation = typeof Invitation.Type
+
+/** Everything the new host needs to keep the same resource id serving the same thread. */
+export const ThreadBundle = Schema.Struct({
+  host: SignedHostRecord,
+  thread: Thread,
+  messages: Schema.Array(Message),
+  /** Capability ids revoked while this installation hosted the thread; they travel with the data. */
+  revoked: Schema.Array(Schema.String),
+})
+export type ThreadBundle = typeof ThreadBundle.Type
+
+export const SignedBundle = Schema.Struct({ bundle: ThreadBundle, signature: Schema.String })
+export type SignedBundle = typeof SignedBundle.Type
+
+/** Owner-signed revocation: an owner can revoke a grant on whichever installation currently hosts the resource. */
+export const Revocation = Schema.Struct({
+  resource: ResourceId,
+  capabilityId: Schema.String,
+  revokedAt: Schema.Int,
+})
+export type Revocation = typeof Revocation.Type
+
+export const SignedRevocation = Schema.Struct({ revocation: Revocation, signature: Schema.String })
+export type SignedRevocation = typeof SignedRevocation.Type
+
+export const HostLocation = Schema.Union([Schema.TaggedStruct('Local', {}), Schema.TaggedStruct('Remote', { host: SignedHostRecord })])
+export type HostLocation = typeof HostLocation.Type
+
+export class UnknownResource extends Schema.TaggedError<UnknownResource>()('UnknownResource', {
+  resource: Schema.String,
+  reason: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class HostUnreachable extends Schema.TaggedError<HostUnreachable>()('HostUnreachable', {
+  url: Schema.String,
+  reason: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class InvalidRecord extends Schema.TaggedError<InvalidRecord>()('InvalidRecord', {
+  reason: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class FederationStorageFailure extends Schema.TaggedError<FederationStorageFailure>()('FederationStorageFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const FederationError = Schema.Union([UnknownResource, HostUnreachable, InvalidRecord, FederationStorageFailure])
+export type FederationError = typeof FederationError.Type
+
+const Name = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(100))
+
+const TtlMillis = Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 90 * 24 * 60 * 60 * 1_000 }))
+
+export const identitiesEnsure = defineOperation({
+  id: 'identities.ensure',
+  kind: 'mutation',
+  description:
+    'Create or load the Ed25519 key of a participant of this installation, and return its did:key. The seed never leaves the database. Runs only when the user asked.',
+  input: Schema.Struct({ name: Name }),
+  output: Schema.Struct({ did: Did }),
+  error: FederationError,
+})
+
+export const capabilitiesGrant = defineOperation({
+  id: 'capabilities.grant',
+  kind: 'mutation',
+  description:
+    'Sign a capability letting one participant of another installation use the federated operations on a resource this installation owns. Returns an invitation to hand over out of band. Runs only when the user asked.',
+  input: Schema.Struct({
+    resource: ResourceId,
+    grantee: Did,
+    operations: Schema.NonEmptyArray(FederatedOperationId),
+    ttlMs: TtlMillis,
+  }),
+  output: Invitation,
+  error: FederationError,
+})
+
+export const capabilitiesRevoke = defineOperation({
+  id: 'capabilities.revoke',
+  kind: 'mutation',
+  description:
+    'Revoke a capability; the current host denies it from its next call, and an owner that is not the host pushes the revocation to the host. Grant a new capability to reverse. Runs only when the user asked.',
+  input: Schema.Struct({ resource: ResourceId, capabilityId: Schema.String }),
+  output: Schema.Void,
+  error: FederationError,
+})
+
+export const capabilitiesAccept = defineOperation({
+  id: 'capabilities.accept',
+  kind: 'mutation',
+  description: 'Verify and store an invitation received from a resource owner, so a participant whose key lives here can use it.',
+  input: Invitation,
+  output: Schema.Void,
+  error: FederationError,
+})
+
+export const resourcesAnnounce = defineOperation({
+  id: 'resources.announce',
+  kind: 'mutation',
+  description: 'Record an owner-signed host record; an older or conflicting record is rejected and a newer one replaces it.',
+  input: SignedHostRecord,
+  output: Schema.Void,
+  error: FederationError,
+})
+
+export const resourcesResolve = defineOperation({
+  id: 'resources.resolve',
+  kind: 'query',
+  description: 'Where a resource is hosted right now: here, or at the installation named by its newest owner-signed host record.',
+  input: Schema.Struct({ resource: ResourceId }),
+  output: HostLocation,
+  error: FederationError,
+})
+
+export const hostingExport = defineOperation({
+  id: 'hosting.export',
+  kind: 'mutation',
+  description:
+    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
+  input: Schema.Struct({
+    resource: ResourceId,
+    to: Schema.Struct({ installation: Did, url: HostUrl }),
+    confirm: Schema.Literal(true),
+  }),
+  output: SignedBundle,
+  error: FederationError,
+})
+
+export const hostingImport = defineOperation({
+  id: 'hosting.import',
+  kind: 'mutation',
+  description: 'Become the host of a thread from an owner-signed bundle: verifies the owner and the target, then adopts the rows.',
+  input: SignedBundle,
+  output: Schema.Void,
+  error: FederationError,
+})
+
+export const revocationsAccept = defineOperation({
+  id: 'revocations.accept',
+  kind: 'mutation',
+  description: 'Apply an owner-signed revocation on this host; the owner pushes it here when it no longer hosts the thread.',
+  input: SignedRevocation,
+  output: Schema.Void,
+  error: FederationError,
+})
+
+export const operations = [
+  identitiesEnsure,
+  capabilitiesGrant,
+  capabilitiesRevoke,
+  capabilitiesAccept,
+  resourcesAnnounce,
+  resourcesResolve,
+  hostingExport,
+  hostingImport,
+  revocationsAccept,
+] as const
+
+/** Present only while serving an authenticated request from another installation. Local calls never see it. */
+export class FederatedRequest extends Context.Service<FederatedRequest, { readonly capability: SignedCapability }>()('maocode/federation/FederatedRequest') {}

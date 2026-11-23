@@ -2,17 +2,19 @@
   "name": "@maocode/federation",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "license": "MIT",
+  "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./node": "./src/node.ts"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
-    "effect": "catalog:",
-    "@maocode/threads": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
-    "@effect/platform-node": "catalog:"
+    "effect": "catalog:"
   }
 }

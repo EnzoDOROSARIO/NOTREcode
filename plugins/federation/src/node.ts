@@ -1,0 +1,72 @@
+import { type ParticipantKind, makeKernel } from '@maocode/kernel'
+import { migrate } from '@maocode/storage-sqlite'
+import { node } from '@maocode/storage-sqlite/node'
+import { threadsPlugin } from '@maocode/threads'
+import { Context, Effect, Layer, PubSub, type Scope } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { identitiesEnsure, type SignedHostRecord } from './contracts.ts'
+import { KeyIdentities } from './identity.ts'
+import { nodeFederationLayer } from './platform.ts'
+import { federationPlugin } from './plugin.ts'
+import { bindFederationServer } from './server.ts'
+import { FederationEvents, LocalInstallation } from './services.ts'
+import { installationIdentity, makeFederationStore, migrations } from './store.ts'
+
+export interface InstallationOptions {
+  readonly databasePath: string
+  readonly port?: number | undefined
+  readonly host?: string | undefined
+  /** How far a signed request's `issuedAt` may drift. Defaults to 60 seconds. */
+  readonly requestWindowMs?: number | undefined
+}
+
+/**
+ * One independent installation on Node: its own sqlite file, its own Ed25519 installation key, its own loopback port,
+ * its own kernel with `@maocode/threads` and this plugin. Nothing is shared with another installation.
+ *
+ * Tests and single-process deployments use it directly; a real entry point composes the same pieces (bind the port,
+ * load the installation identity, then create the kernel with `LocalInstallation` and `FederationEvents`).
+ */
+export const startInstallation = Effect.fn('federation installation')(function* (options: InstallationOptions) {
+  const context = yield* Layer.build(node({ filename: options.databasePath }))
+  const sql = Context.get(context, SqlClient.SqlClient)
+
+  const program = Effect.gen(function* () {
+    yield* migrate({ plugin: 'federation', migrations })
+    const identities = yield* KeyIdentities
+    const store = makeFederationStore({ sql, identities })
+    const installation = yield* installationIdentity(store)
+    const server = yield* bindFederationServer({ port: options.port, host: options.host })
+    const moved = yield* PubSub.unbounded<SignedHostRecord>()
+    const events = { moved }
+    const kernel = yield* makeKernel([threadsPlugin, federationPlugin]).pipe(
+      Effect.provideService(LocalInstallation, { identity: installation, url: server.url }),
+      Effect.provideService(FederationEvents, events),
+    )
+    yield* server.serve({ kernel, identities, installation, events, requestWindowMs: options.requestWindowMs })
+
+    /** A participant whose key lives here. Its did is portable: it does not name this installation. */
+    const participant = (name: string, kind: ParticipantKind = 'human') =>
+      Effect.map(kernel.invoke(identitiesEnsure, { name }), created => ({ id: created.did, kind, installation: installation.did }))
+
+    /** The participant's private key, for signing signed requests directly (tests, protocol clients). Never send it anywhere. */
+    const signer = (name: string) => store.identity(`participant:${name}`)
+
+    return {
+      did: installation.did,
+      url: server.url,
+      kernel,
+      identity: installation,
+      databasePath: options.databasePath,
+      participant,
+      signer,
+    }
+  })
+
+  return yield* program.pipe(Effect.provideContext(context), Effect.provide(nodeFederationLayer))
+})
+
+export type Installation = Effect.Success<ReturnType<typeof startInstallation>>
+
+/** The scope requirement is explicit so callers know the installation lives until their scope closes. */
+export type InstallationScope = Scope.Scope
