@@ -1,0 +1,84 @@
+import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@maocode/kernel'
+import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { Effect, FileSystem, Path } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { workspacesCreate, workspacesGet, workspacesList, workspacesRemove } from '../src/contracts.ts'
+import { makeStore } from '../src/store.ts'
+import { asThread, installationRoot, services, workspaceKernel } from './harness.ts'
+
+describe('workspace records', () => {
+  it.live('queries read what was recorded; a thread without a workspace is WorkspaceNotFound', () =>
+    Effect.gen(function* () {
+      const kernel = yield* workspaceKernel()
+      const store = makeStore(yield* SqlClient.SqlClient)
+      const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+      const recorded = { thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', createdAt: 1 }
+      yield* store.insert(recorded)
+      assert.deepStrictEqual(yield* kernel.invoke(workspacesGet, { thread: 't1' }), recorded)
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(workspacesList, { project: '/project' })).map(workspace => workspace.thread),
+        ['t1'],
+      )
+      assert.deepStrictEqual(yield* kernel.invoke(workspacesList, { project: '/other' }), [])
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesGet, { thread: 't2' })))._tag, 'WorkspaceNotFound')
+      // The directory is unique: another thread cannot claim it.
+      assert.strictEqual((yield* Effect.flip(store.insert({ ...recorded, thread: 't2' })))._tag, 'WorkspaceExists')
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.live("workspace.root serves the calling thread's workspace and falls back to the installation root", () =>
+    Effect.gen(function* () {
+      const kernel = yield* workspaceKernel()
+      const store = makeStore(yield* SqlClient.SqlClient)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = yield* fs.makeTempDirectoryScoped()
+      yield* store.insert({ thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', createdAt: 1 })
+      // A record whose folder is gone must not become a root.
+      yield* store.insert({ thread: 't2', project: '/project', name: 'thread-t2', path: path.join(directory, 'gone'), base: 'main', createdAt: 2 })
+      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t1'))), { root: directory })
+      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t2'))), { root: installationRoot })
+      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t3'))), { root: installationRoot })
+      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}), { root: installationRoot })
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.live('create refuses a known thread and a missing project before it touches JJ', () =>
+    Effect.gen(function* () {
+      const kernel = yield* workspaceKernel()
+      const store = makeStore(yield* SqlClient.SqlClient)
+      const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+      yield* store.insert({ thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', createdAt: 1 })
+      const exists = yield* Effect.flip(kernel.invoke(workspacesCreate, { thread: 't1', project: '/missing' }))
+      assert.strictEqual(exists._tag, 'WorkspaceExists')
+      const missing = yield* Effect.flip(kernel.invoke(workspacesCreate, { thread: 't2', project: '/missing' }))
+      assert.strictEqual(missing._tag, 'WorkspaceProjectNotFound')
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.live('removal needs an explicit confirm and refuses a workspace whose folder is gone unless forced', () =>
+    Effect.gen(function* () {
+      const kernel = yield* workspaceKernel()
+      const store = makeStore(yield* SqlClient.SqlClient)
+      const path = yield* Path.Path
+      const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+      const recorded = { thread: 't1', project: '/project', name: 'thread-t1', path: path.join(directory, 'gone'), base: 'main', createdAt: 1 }
+      yield* store.insert(recorded)
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: false })))._tag, 'WorkspaceRemoveNotConfirmed')
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: true })))._tag, 'WorkspaceMissingDirectory')
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't2', confirm: true })))._tag, 'WorkspaceNotFound')
+      // A refused removal changes nothing.
+      assert.deepStrictEqual(yield* store.get('t1'), recorded)
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.live('the contracts reject invalid input at the boundary', () =>
+    Effect.gen(function* () {
+      const kernel = yield* workspaceKernel()
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('workspaces.remove', { thread: 't1' })))._tag, 'InvalidInput')
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('workspaces.snapshot', { thread: 't1', message: '   ' })))._tag, 'InvalidInput')
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('workspaces.create', { thread: 't1' })))._tag, 'InvalidInput')
+    }).pipe(Effect.provide(services)),
+  )
+})
