@@ -177,7 +177,10 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, se
         changes: {
           added: [...after.keys()].filter(key => !before.has(key)).sort(),
           removed: [...before.keys()].filter(key => !after.has(key)).sort(),
-          changed: [...after].filter(([key, version]) => before.has(key) && before.get(key) !== version).map(([key]) => key).sort(),
+          changed: [...after]
+            .filter(([key, version]) => before.has(key) && before.get(key) !== version)
+            .map(([key]) => key)
+            .sort(),
         },
         diagnostics,
       },
@@ -277,16 +280,19 @@ export const makeKernel = <R = never>(plugins: ReadonlyArray<Plugin<R>>): Effect
         const operation = current.operations.get(operationId)
         return operation
           ? Effect.succeed(operation)
-          : Effect.fail(new ResolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is not registered in this generation` }))
+          : Effect.fail(
+              new ResolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is not registered in this generation` }),
+            )
       })
 
+    /** The encoded boundary speaks JSON: dates, bigints and options cross as their JSON codec forms. */
     const decodeInput = (operation: AnyOperation, input: unknown) =>
-      Schema.decodeUnknownEffect(operation.input)(input).pipe(
+      Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(
         Effect.mapError(error => new InvalidInput({ operationId: operation.id, by: 'boundary', message: error.message })),
       )
 
     const encodeOutput = (operation: AnyOperation, output: unknown) =>
-      Schema.encodeUnknownEffect(operation.output)(output).pipe(Effect.orDie)
+      Schema.encodeUnknownEffect(Schema.toCodecJson(operation.output))(output).pipe(Effect.orDie)
 
     const kernelErrorTags = new Set(['OperationDenied', 'ApprovalRequired', 'ResolutionError', 'InvalidInput', 'PlanDrift'])
     const isKernelError = (error: unknown): error is InvokeError =>
@@ -297,7 +303,7 @@ export const makeKernel = <R = never>(plugins: ReadonlyArray<Plugin<R>>): Effect
       if (isKernelError(error)) return Effect.succeed(error)
       const schema = operation.error
       if (!schema) return Effect.succeed(new OperationFailed({ operationId: operation.id, error: String(error) }))
-      return Schema.encodeUnknownEffect(schema)(error).pipe(
+      return Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(error).pipe(
         Effect.map(encoded => new OperationFailed({ operationId: operation.id, error: encoded })),
         Effect.orDie,
       )
@@ -359,7 +365,12 @@ export const makeKernel = <R = never>(plugins: ReadonlyArray<Plugin<R>>): Effect
         Effect.gen(function* () {
           const operation = yield* lookup(operationId)
           if (!isUnaryOperation(operation)) {
-            return yield* new ResolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is a ${operation.kind}; use streamEncoded` })
+            return yield* new ResolutionError({
+              operationId,
+              kind: 'UnknownOperation',
+              involved: [],
+              message: `${operationId} is a ${operation.kind}; use streamEncoded`,
+            })
           }
           const decoded = yield* decodeInput(operation, input)
           const output = yield* kernel.invoke(operation, decoded, options).pipe(Effect.catch(error => Effect.flatMap(toWire(operation, error), Effect.fail)))
@@ -371,7 +382,12 @@ export const makeKernel = <R = never>(plugins: ReadonlyArray<Plugin<R>>): Effect
           Effect.gen(function* () {
             const operation = yield* lookup(operationId)
             if (!isStreamingOperation(operation)) {
-              return yield* new ResolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is a ${operation.kind}; use invokeEncoded` })
+              return yield* new ResolutionError({
+                operationId,
+                kind: 'UnknownOperation',
+                involved: [],
+                message: `${operationId} is a ${operation.kind}; use invokeEncoded`,
+              })
             }
             const decoded = yield* decodeInput(operation, input)
             return kernel.stream(operation, decoded, options).pipe(

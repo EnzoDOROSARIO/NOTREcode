@@ -32,7 +32,9 @@ const versioned = (version: string) =>
   definePlugin({
     id: 'titles',
     version,
-    setup: Effect.succeed([contribute(threadsCreate).finalize({ name: 'tag', map: thread => Effect.succeed({ ...thread, title: `${thread.title} (${version})` }) })]),
+    setup: Effect.succeed([
+      contribute(threadsCreate).finalize({ name: 'tag', map: thread => Effect.succeed({ ...thread, title: `${thread.title} (${version})` }) }),
+    ]),
   })
 
 describe('plugin services', () => {
@@ -43,13 +45,19 @@ describe('plugin services', () => {
         version: '1.0.0',
         setup: Effect.gen(function* () {
           const greeting = yield* Greeting
-          return [contribute(threadsCreate).finalize({ name: 'greet', map: thread => Effect.succeed({ ...thread, title: `${greeting.word} ${thread.title}` }) })]
+          return [
+            contribute(threadsCreate).finalize({ name: 'greet', map: thread => Effect.succeed({ ...thread, title: `${greeting.word} ${thread.title}` }) }),
+          ]
         }),
       })
       const kernel = yield* makeKernel([coreThreads, greeter]).pipe(Effect.provideService(Greeting, { word: 'hello' }))
       assert.strictEqual((yield* kernel.invoke(threadsCreate, { title: 'x', project: 'p1' })).title, 'hello x')
       yield* kernel.reload([coreThreads, greeter])
-      assert.strictEqual((yield* kernel.invoke(threadsCreate, { title: 'y', project: 'p1' })).title, 'hello y', 'the reloaded generation gets the same services')
+      assert.strictEqual(
+        (yield* kernel.invoke(threadsCreate, { title: 'y', project: 'p1' })).title,
+        'hello y',
+        'the reloaded generation gets the same services',
+      )
     }),
   )
 
@@ -67,7 +75,27 @@ describe('plugin services', () => {
   )
 })
 
+const stamp = defineOperation({
+  id: 'clock.stamp',
+  kind: 'query',
+  input: Schema.Struct({ at: Schema.Date }),
+  output: Schema.Struct({ next: Schema.Date }),
+})
+
 describe('encoded boundary', () => {
+  it.live('values cross as JSON: a Date arrives and leaves as an ISO string', () =>
+    Effect.gen(function* () {
+      const clock = definePlugin({
+        id: 'clock',
+        version: '1.0.0',
+        operations: [stamp],
+        setup: Effect.succeed([contribute(stamp).impl({ name: 'impl', run: input => Effect.succeed({ next: new Date(input.at.getTime() + 1000) }) })]),
+      })
+      const kernel = yield* makeKernel([clock])
+      assert.deepStrictEqual(yield* kernel.invokeEncoded('clock.stamp', { at: '2026-11-23T00:00:00.000Z' }), { next: '2026-11-23T00:00:01.000Z' })
+    }),
+  )
+
   it.live('invokeEncoded finds by id, decodes input, encodes output, and returns wire errors', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([coreThreads, getPlugin])
@@ -78,7 +106,11 @@ describe('encoded boundary', () => {
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.get', { id: 42 })))._tag, 'InvalidInput')
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.get', { id: 'secret' })))._tag, 'OperationDenied')
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.nope', {})))._tag, 'ResolutionError')
-      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.watch', { project: 'p1' })))._tag, 'ResolutionError', 'a subscription is not callable as unary')
+      assert.strictEqual(
+        (yield* Effect.flip(kernel.invokeEncoded('threads.watch', { project: 'p1' })))._tag,
+        'ResolutionError',
+        'a subscription is not callable as unary',
+      )
       const watched = yield* Stream.runCollect(Stream.take(kernel.streamEncoded('threads.watch', { project: 'p1' }), 1))
       assert.lengthOf(Array.from(watched)[0] as ReadonlyArray<unknown>, 2)
     }),
@@ -128,7 +160,10 @@ describe('plan identity and pins', () => {
         setup: Effect.succeed([
           contribute(threadsList).impl({
             name: 'via-create',
-            run: input => Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(threadsCreate, { title: 'n', project: input.project }), thread => [thread])),
+            run: input =>
+              Effect.flatMap(Effect.service(Kernel), kernel =>
+                Effect.map(kernel.invoke(threadsCreate, { title: 'n', project: input.project }), thread => [thread]),
+              ),
           }),
         ]),
       })

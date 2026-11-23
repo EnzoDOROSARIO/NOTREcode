@@ -11,12 +11,16 @@ import type { AnyOperation } from './operation.ts'
  */
 export interface Plugin<R = never> {
   readonly id: string
+  /**
+   * Part of the plan identity durable runs pin. A loader that reloads changed code must change it (for example by
+   * appending a content hash), or a pin would resume on different code under the same identity.
+   */
   readonly version: string
   readonly operations?: ReadonlyArray<AnyOperation>
   readonly setup: Effect.Effect<ReadonlyArray<Contribution | EachContribution>, unknown, Scope.Scope | R>
 }
 
 /** Infers the services setup needs; `Scope` is provided by the kernel, so it is not one of them. */
-export const definePlugin = <R = never>(plugin: Omit<Plugin, 'setup'> & { readonly setup: Effect.Effect<ReadonlyArray<Contribution | EachContribution>, unknown, R> }): Plugin<
-  Exclude<R, Scope.Scope>
-> => erase(plugin)
+export const definePlugin = <R = never>(
+  plugin: Omit<Plugin, 'setup'> & { readonly setup: Effect.Effect<ReadonlyArray<Contribution | EachContribution>, unknown, R> },
+): Plugin<Exclude<R, Scope.Scope>> => erase(plugin)

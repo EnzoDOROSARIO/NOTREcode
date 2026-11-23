@@ -58,5 +58,8 @@ export interface KernelShape {
 
 export class Kernel extends Context.Service<Kernel, KernelShape>()('maocode/Kernel') {}
 
-export const invoke = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>, options?: InvokeOptions): Effect.Effect<O, E | InvokeError, Kernel> =>
-  Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(operation, input, options))
+export const invoke = <I, O, E>(
+  operation: OperationDef<I, O, E, UnaryKind>,
+  input: NoInfer<I>,
+  options?: InvokeOptions,
+): Effect.Effect<O, E | InvokeError, Kernel> => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(operation, input, options))
