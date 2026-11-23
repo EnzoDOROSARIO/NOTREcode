@@ -1,0 +1,323 @@
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
+import { Deferred, Effect, Exit, Option, PubSub, Schedule, Schema, type Scope } from 'effect'
+import { SecureRandom } from 'effect/crypto'
+import { Socket, SocketServer } from 'effect/socket'
+import { type CoordinatorMessage, CoordinatorMessageJson, type WorkerCapabilities, type WorkerMessage, WorkerMessageJson } from './protocol.ts'
+import type { Snapshot } from './snapshot.ts'
+
+export class LeaseExpired extends Schema.TaggedError<LeaseExpired>()('LeaseExpired', {
+  workerId: Schema.String,
+  silentForMs: Schema.Number,
+}) {}
+
+export class WorkerUnavailable extends Schema.TaggedError<WorkerUnavailable>()('WorkerUnavailable', {
+  workerId: Schema.String,
+  message: Schema.String,
+}) {}
+
+export type CoordinatorEvent =
+  | { readonly _tag: 'WorkerJoined'; readonly workerId: string }
+  | { readonly _tag: 'EnrollmentDenied'; readonly workerId: string; readonly reason: string }
+  | { readonly _tag: 'SnapshotSynced'; readonly workerId: string; readonly snapshotId: string; readonly blobs: number; readonly bytes: number }
+  | { readonly _tag: 'ShardDispatched'; readonly workerId: string; readonly shard: number; readonly attempt: number }
+  | { readonly _tag: 'WorkerLost'; readonly workerId: string; readonly reason: string }
+  | { readonly _tag: 'ShardRescheduled'; readonly fromWorkerId: string; readonly shard: number; readonly attempt: number }
+  | { readonly _tag: 'StaleReplyRejected'; readonly workerId: string; readonly requestId: string }
+
+export interface WorkerInfo {
+  readonly id: string
+  readonly capabilities: WorkerCapabilities
+  readonly cachedBlobs: ReadonlySet<string>
+}
+
+/** One accepted WebSocket: writes never fail the caller (a dead peer is detected by its lease, not by a write error). */
+interface Connection {
+  readonly send: (message: CoordinatorMessage) => Effect.Effect<void>
+  readonly close: (code: number, reason: string) => Effect.Effect<void>
+}
+
+interface WorkerSession extends WorkerInfo {
+  readonly connection: Connection
+  readonly cachedBlobs: Set<string>
+  readonly pending: Map<string, Deferred.Deferred<WorkerMessage, WorkerUnavailable>>
+  lastHeardAt: number
+  status: 'live' | 'lost'
+}
+
+export interface SyncStats {
+  readonly workerId: string
+  readonly blobs: number
+  readonly bytes: number
+}
+
+export interface ListenInput {
+  readonly port: number
+  readonly host: string
+  readonly maxPayloadBytes: number
+}
+
+export interface CoordinatorOptions {
+  /** 0 (the default) asks the OS for a free port; `url` reports it. */
+  readonly port?: number
+  readonly host?: string
+  readonly maxPayloadBytes?: number
+  /** A worker silent this long loses every lease it holds; its work is rescheduled. */
+  readonly leaseTtlMs: number
+  readonly heartbeatMs: number
+  /**
+   * Builds this coordinator's own server, so several coordinators can run in one process and a non-Node platform can
+   * supply its own. Defaults to `@effect/platform-node`'s WebSocket server.
+   */
+  readonly listen?: (input: ListenInput) => Effect.Effect<SocketServer.SocketServer['Service'], SocketServer.SocketServerError, Scope.Scope>
+}
+
+const encodeOutbound = Schema.encodeSync(CoordinatorMessageJson)
+const decodeInbound = Schema.decodeUnknownExit(WorkerMessageJson)
+
+const toHex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+
+const nodeListen = (input: ListenInput) => NodeSocketServer.makeWebSocket({ port: input.port, host: input.host, maxPayload: input.maxPayloadBytes })
+
+const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
+  address._tag === 'InetAddressV4' || address._tag === 'InetAddressV6' ? address.port : 0
+
+/**
+ * Accepts outbound worker connections, enrolls them with short-lived tokens and leases work to them.
+ * A lease is renewed by any message from the worker; a socket close is deliberately not trusted as a failure signal,
+ * because a partitioned or frozen worker keeps its socket open.
+ */
+export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (options: CoordinatorOptions) {
+  const random = yield* SecureRandom.SecureRandom
+  const events = yield* PubSub.unbounded<CoordinatorEvent>()
+  const sessions = new Map<string, WorkerSession>()
+  const tokens = new Map<string, number>()
+  const publish = (event: CoordinatorEvent) => PubSub.publishUnsafe(events, event)
+
+  const markLost = (session: WorkerSession, reason: string) =>
+    Effect.suspend(() => {
+      if (session.status === 'lost') return Effect.void
+      session.status = 'lost'
+      for (const pending of session.pending.values())
+        Deferred.doneUnsafe(pending, Effect.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
+      session.pending.clear()
+      publish({ _tag: 'WorkerLost', workerId: session.id, reason })
+      return session.connection.close(1001, 'lease lost')
+    })
+
+  const enroll = (connection: Connection, message: Extract<WorkerMessage, { _tag: 'Hello' }>) =>
+    Effect.suspend(() => {
+      const expiresAt = tokens.get(message.token)
+      const existing = sessions.get(message.workerId)
+      const reason =
+        expiresAt === undefined || expiresAt < Date.now()
+          ? 'enrollment token unknown or expired; ask the coordinator for a fresh one (fleet.enroll) and rejoin'
+          : existing?.status === 'live'
+            ? `worker id ${message.workerId} is already connected; start the worker with a unique id`
+            : undefined
+      if (reason !== undefined) {
+        publish({ _tag: 'EnrollmentDenied', workerId: message.workerId, reason })
+        return Effect.as(Effect.andThen(connection.send({ _tag: 'Denied', reason }), connection.close(1008, 'enrollment denied')), undefined)
+      }
+      const session: WorkerSession = {
+        id: message.workerId,
+        capabilities: message.capabilities,
+        connection,
+        cachedBlobs: new Set(message.cachedBlobs),
+        pending: new Map(),
+        lastHeardAt: Date.now(),
+        status: 'live',
+      }
+      sessions.set(session.id, session)
+      publish({ _tag: 'WorkerJoined', workerId: session.id })
+      return Effect.as(connection.send({ _tag: 'Welcome', heartbeatMs: options.heartbeatMs }), session)
+    })
+
+  const stop = Effect.succeed(undefined)
+
+  /** Routes one frame; yields the session to keep reading with, or undefined once the connection should stop being read. */
+  const receive = (connection: Connection, session: WorkerSession | undefined, frame: string): Effect.Effect<WorkerSession | undefined> =>
+    Effect.suspend(() => {
+      const decoded = decodeInbound(frame)
+      if (Exit.isFailure(decoded)) return Effect.andThen(connection.close(1003, 'invalid message'), stop)
+      const message = decoded.value
+      if (session === undefined) {
+        if (message._tag !== 'Hello') return Effect.andThen(connection.close(1008, 'send Hello with an enrollment token first'), stop)
+        return enroll(connection, message)
+      }
+      if (session.status === 'lost') return stop
+      session.lastHeardAt = Date.now()
+      if (message._tag === 'Heartbeat' || message._tag === 'Hello') return Effect.succeed(session)
+      const pending = session.pending.get(message.requestId)
+      if (pending === undefined) {
+        publish({ _tag: 'StaleReplyRejected', workerId: session.id, requestId: message.requestId })
+        return Effect.succeed(session)
+      }
+      session.pending.delete(message.requestId)
+      Deferred.doneUnsafe(pending, Effect.succeed(message))
+      return Effect.succeed(session)
+    })
+
+  const serveConnection = (socket: Socket.Socket) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const writer = yield* socket.writer
+        const connection: Connection = {
+          send: message => Effect.ignore(writer.write(encodeOutbound(message))),
+          close: (code, reason) => Effect.ignore(writer.write(new Socket.CloseEvent(code, reason))),
+        }
+        const pull = yield* Socket.readerString(socket)
+        let session: WorkerSession | undefined
+        let reading = true
+        while (reading) {
+          for (const frame of yield* pull) {
+            session = yield* receive(connection, session, frame)
+            reading = session !== undefined
+            if (!reading) break
+          }
+        }
+      }),
+    ).pipe(Effect.ignore)
+
+  const listen = options.listen ?? nodeListen
+  const server = yield* listen({
+    port: options.port ?? 0,
+    host: options.host ?? '127.0.0.1',
+    maxPayloadBytes: options.maxPayloadBytes ?? 256 * 1024 * 1024,
+  })
+  yield* Effect.forkScoped(server.run(serveConnection))
+
+  const liveSession = (workerId: string) =>
+    Effect.suspend(() => {
+      const session = sessions.get(workerId)
+      return session?.status === 'live' ? Effect.succeed(session) : Effect.fail(new WorkerUnavailable({ workerId, message: 'worker is not connected' }))
+    })
+
+  const watchLease = (session: WorkerSession) =>
+    Effect.suspend(() => {
+      const silentForMs = Date.now() - session.lastHeardAt
+      if (silentForMs <= options.leaseTtlMs) return Effect.void
+      return Effect.andThen(
+        markLost(session, `lease expired after ${silentForMs} ms of silence`),
+        Effect.fail(new LeaseExpired({ workerId: session.id, silentForMs })),
+      )
+    }).pipe(Effect.repeat(Schedule.spaced(Math.max(10, Math.floor(options.leaseTtlMs / 5)))), Effect.andThen(Effect.never))
+
+  /** One request to a worker, valid only while its lease holds. A reply that arrives after expiry finds no pending entry and is rejected. */
+  const request = (session: WorkerSession, build: (requestId: string) => CoordinatorMessage) =>
+    Effect.gen(function* () {
+      const requestId = yield* random.uuidV4()
+      const reply = yield* Deferred.make<WorkerMessage, WorkerUnavailable>()
+      session.pending.set(requestId, reply)
+      yield* session.connection.send(build(requestId))
+      return yield* Effect.raceFirst(Deferred.await(reply), watchLease(session)).pipe(Effect.ensuring(Effect.sync(() => session.pending.delete(requestId))))
+    })
+
+  const unexpectedReply = (session: WorkerSession, reply: WorkerMessage) => {
+    const message = reply._tag === 'Failed' ? reply.message : `unexpected ${reply._tag}`
+    return Effect.andThen(markLost(session, message), Effect.fail(new WorkerUnavailable({ workerId: session.id, message })))
+  }
+
+  const syncSnapshot = Effect.fn('worker sync-snapshot')(function* (workerId: string, snapshot: Snapshot) {
+    yield* Effect.annotateCurrentSpan({ workerId, snapshotId: snapshot.id, files: snapshot.manifest.length })
+    const session = yield* liveSession(workerId)
+    const need = yield* request(session, requestId => ({ _tag: 'Prepare', requestId, snapshotId: snapshot.id, manifest: snapshot.manifest }))
+    if (need._tag !== 'Need') return yield* unexpectedReply(session, need)
+    const blobs = yield* Effect.forEach(need.missing, hash => Effect.map(snapshot.readBlob(hash), content => ({ hash, content })), { concurrency: 16 })
+    const ready = yield* request(session, requestId => ({ _tag: 'Blobs', requestId, snapshotId: snapshot.id, blobs }))
+    if (ready._tag !== 'Ready') return yield* unexpectedReply(session, ready)
+    for (const entry of snapshot.manifest) session.cachedBlobs.add(entry.hash)
+    const stats: SyncStats = { workerId, blobs: blobs.length, bytes: blobs.reduce((total, blob) => total + blob.content.byteLength, 0) }
+    publish({ _tag: 'SnapshotSynced', workerId, snapshotId: snapshot.id, blobs: stats.blobs, bytes: stats.bytes })
+    yield* Effect.annotateCurrentSpan({ blobs: stats.blobs, bytes: stats.bytes })
+    return stats
+  })
+
+  const runShard = Effect.fn('worker run-shard')(function* (input: {
+    readonly workerId: string
+    readonly snapshotId: string
+    readonly shard: number
+    readonly attempt: number
+    readonly files: ReadonlyArray<string>
+  }) {
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, shard: input.shard, attempt: input.attempt, files: input.files.length })
+    const session = yield* liveSession(input.workerId)
+    publish({ _tag: 'ShardDispatched', workerId: input.workerId, shard: input.shard, attempt: input.attempt })
+    const done = yield* request(session, requestId => ({
+      _tag: 'RunShard',
+      requestId,
+      snapshotId: input.snapshotId,
+      leaseId: `${input.shard}:${input.attempt}`,
+      files: input.files,
+    }))
+    if (done._tag !== 'ShardDone') return yield* unexpectedReply(session, done)
+    return done.results
+  })
+
+  const runCommand = Effect.fn('worker run-command')(function* (input: {
+    readonly workerId: string
+    readonly snapshotId: string
+    readonly command: string
+    readonly cwd: string
+    readonly timeoutMs: number | undefined
+  }) {
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, snapshotId: input.snapshotId })
+    const session = yield* liveSession(input.workerId)
+    const done = yield* request(session, requestId => ({
+      _tag: 'RunCommand',
+      requestId,
+      snapshotId: input.snapshotId,
+      command: input.command,
+      cwd: input.cwd,
+      timeoutMs: input.timeoutMs,
+    }))
+    if (done._tag !== 'CommandDone') return yield* unexpectedReply(session, done)
+    return done.result
+  })
+
+  const address = server.address
+  const liveSessions = () => [...sessions.values()].filter(session => session.status === 'live')
+  const liveCount = () => liveSessions().length
+
+  return {
+    url: `ws://${options.host ?? '127.0.0.1'}:${portOf(address)}`,
+    events,
+    record: publish,
+    /** A token is reusable until it expires; nothing revokes it earlier. Expired ones are dropped as new ones are issued. */
+    issueEnrollmentToken: (ttlMs: number) =>
+      Effect.map(random.randomBytes(24), bytes => {
+        const now = Date.now()
+        for (const [token, expiresAt] of tokens) if (expiresAt < now) tokens.delete(token)
+        const token = toHex(bytes)
+        tokens.set(token, now + ttlMs)
+        return token
+      }),
+    liveWorkers: Effect.sync((): ReadonlyArray<WorkerInfo> => liveSessions()),
+    /** The least loaded live worker advertising `tool`: fewest outstanding requests, then most slots, then lowest id. */
+    pickWorker: (input: { readonly tool: string }): Effect.Effect<Option.Option<WorkerInfo>> =>
+      Effect.sync(() =>
+        Option.fromUndefinedOr(
+          liveSessions()
+            .filter(session => session.capabilities.tools.includes(input.tool) && session.capabilities.slots > 0)
+            .sort(
+              (left, right) => left.pending.size - right.pending.size || right.capabilities.slots - left.capabilities.slots || left.id.localeCompare(right.id),
+            )[0],
+        ),
+      ),
+    awaitWorkers: (count: number) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const joined = yield* PubSub.subscribe(events)
+          while (liveCount() < count) yield* PubSub.take(joined)
+        }),
+      ),
+    missingBytes: (workerId: string, snapshot: Snapshot) => {
+      const cached = sessions.get(workerId)?.cachedBlobs
+      return snapshot.manifest.filter(entry => !cached?.has(entry.hash)).reduce((total, entry) => total + entry.size, 0)
+    },
+    syncSnapshot,
+    runShard,
+    runCommand,
+  }
+})
+
+export type Coordinator = Effect.Success<ReturnType<typeof makeCoordinator>>

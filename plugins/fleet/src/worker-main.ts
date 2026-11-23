@@ -1,0 +1,89 @@
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { Config, Effect, Layer, Option, Path } from 'effect'
+import { Command, Flag } from 'effect/cli'
+import { runWorker } from './worker.ts'
+
+export interface JoinWorkerInput {
+  /** Coordinator URL, as `fleet.enroll` returned it. */
+  readonly url: string
+  /** Short-lived enrollment token from `fleet.enroll`; reusable until it expires. */
+  readonly token: string
+  /** Unique per coordinator: a second live connection with the same id is denied. */
+  readonly workerId: string
+  /** Blob cache and materialized snapshots. Default: `<TMPDIR>/maocode-worker-<workerId>`. */
+  readonly home?: string | undefined
+  /** Test processes and concurrent shards this worker runs. Default 1. */
+  readonly slots?: number | undefined
+  /** Advertised tools; the planner only assigns work requiring one of them. Default `['node']`. */
+  readonly tools?: ReadonlyArray<string> | undefined
+  /** Node executable used for test files. Default: this process's. */
+  readonly execPath?: string | undefined
+}
+
+/** Effect exposes no OS temporary directory, so this one adapter reads TMPDIR and falls back to /tmp. */
+const homeFor = (workerId: string) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const temporaryRoot = yield* Config.String('TMPDIR').pipe(Config.withDefault('/tmp'))
+    return path.join(temporaryRoot, `maocode-worker-${workerId}`)
+  })
+
+/** The worker daemon behind `mao worker join`: dial out, enroll, then serve until the connection closes. */
+export const joinWorker = (input: JoinWorkerInput) =>
+  Effect.gen(function* () {
+    const home = input.home ?? (yield* homeFor(input.workerId))
+    yield* Effect.scoped(
+      runWorker({
+        url: input.url,
+        token: input.token,
+        workerId: input.workerId,
+        homeDirectory: home,
+        slots: input.slots,
+        tools: input.tools,
+        execPath: input.execPath,
+      }),
+    )
+  })
+
+/** Usage: node plugins/fleet/src/worker-main.ts --url ws://host:port --id worker-1 [--home dir] [--slots 1] [--token …] */
+const join = Command.make(
+  'worker-join',
+  {
+    url: Flag.String('url').pipe(Flag.withDescription('Coordinator WebSocket URL, as fleet.enroll returned it.')),
+    id: Flag.String('id').pipe(Flag.withDescription('Worker id, unique per coordinator.')),
+    home: Flag.optional(Flag.String('home')).pipe(Flag.withDescription('Directory for the blob cache and materialized snapshots.')),
+    slots: Flag.Int('slots').pipe(Flag.withDefault(1), Flag.withDescription('Concurrent test processes this worker runs (default 1).')),
+    tools: Flag.optional(Flag.String('tools')).pipe(Flag.withDescription('Comma-separated advertised tools (default node).')),
+    token: Flag.String('token').pipe(
+      Flag.withDescription('Enrollment token from fleet.enroll; falls back to MAOCODE_ENROLLMENT_TOKEN.'),
+      Flag.withFallbackConfig(Config.String('MAOCODE_ENROLLMENT_TOKEN')),
+    ),
+  },
+  config =>
+    joinWorker({
+      url: config.url,
+      token: config.token,
+      workerId: config.id,
+      home: Option.getOrUndefined(config.home),
+      slots: config.slots,
+      tools: Option.getOrUndefined(
+        Option.map(config.tools, value =>
+          value
+            .split(',')
+            .map(tool => tool.trim())
+            .filter(tool => tool.length > 0),
+        ),
+      ),
+    }),
+)
+
+/** Parse `mao worker join` flags and serve: the single entry point a CLI command calls. */
+export const workerMain = (argv: ReadonlyArray<string>) => Command.runWith(join, { version: '0.0.0' })(argv)
+
+/** Node's layers, provided once. A CLI that embeds `workerMain` provides its own instead. */
+export const workerPlatformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeSocket.layerWebSocketConstructor)
+
+if (import.meta.main) workerMain(globalThis.process.argv.slice(2)).pipe(Effect.provide(workerPlatformLayer), NodeRuntime.runMain)

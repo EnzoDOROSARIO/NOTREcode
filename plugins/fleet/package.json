@@ -2,16 +2,16 @@
   "name": "@maocode/fleet",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "license": "MIT",
+  "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
-    "effect": "catalog:",
-    "@maocode/tools-core": "workspace:*",
     "@maocode/runs": "workspace:*",
-    "@effect/platform-node": "catalog:"
+    "@maocode/tools-core": "workspace:*",
+    "effect": "catalog:"
   }
 }

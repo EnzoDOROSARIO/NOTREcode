@@ -1,0 +1,178 @@
+# @maocode/fleet
+
+Remote work for this installation: workers dial out, enroll with a short-lived token, advertise what they can do, receive
+a content-addressed snapshot of the workspace and run test files or shell commands under a lease. Placement is a kernel
+operation (`tests.plan`, `fleet.run`'s placement decision) that estimates cost and explains itself, so a run is split
+across machines **only when the estimate says it is faster**, and a lost worker's work is rescheduled.
+
+Ported from [`poc/distributed`](../../poc/distributed) (it proved remote execution, the cost-model planner with a remote
+floor, delta workspace sync, and rescheduling after `kill -9`).
+
+## Operations
+
+| Id              | Kind     | What                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fleet.workers` | query    | Connected workers with the capabilities they advertise (`cpus`, `slots`, `tools`, `platform`) and how many blobs each has cached. Empty until a worker joins.                                                                                                                                                                                                                                                                                  |
+| `fleet.enroll`  | mutation | Issues a short-lived enrollment token (default 60 s, reusable until it expires) plus the coordinator URL workers dial. The connection is outbound, so no port forwarding, VPN or SSH is needed.                                                                                                                                                                                                                                                |
+| `tests.plan`    | query    | Estimates local versus worker-sharded execution of a test list and explains the winner. Checks a **remote floor** first so a tiny job stays local **without hashing the workspace**; otherwise hashes it and estimates transfer bytes per worker. Returns `{ chosen, reason, summary, local, remote?, remoteFloorMs?, snapshotId?, costModel }`.                                                                                               |
+| `tests.run`     | mutation | Runs each test file as its own process, here or sharded across workers — whichever `tests.plan` estimates is faster. A lost worker's lease expires, its shard returns to the pull queue, and leftover shards run here. Reuses the snapshot `tests.plan` hashed.                                                                                                                                                                                |
+| `fleet.run`     | mutation | Runs one shell command (the remote counterpart of tools-core's `shell.run`, named in the fleet namespace so fleet owns its contract) on a chosen worker (`workerId`), on an auto-picked worker (fewest outstanding requests, then most slots, then lowest id), or here (`placement: "local"`). `auto` falls back here when no worker advertises the required tool. Reports `status`, `exitCode`, stdout/stderr tails and the worker it ran on. |
+
+`tests.plan`, `tests.run` and `fleet.run` all resolve their workspace from tools-core's **`workspace.root`** operation when
+`workspace` is not passed, so a per-thread JJ workspace (or any workspace plugin) is what gets snapshotted and run in.
+Path-taking mutations say they run only when the user asked, as the kernel contract requires.
+
+## Exports (`src/index.ts`)
+
+| Export                                   | What                                                                                                                                                                                                                                                               |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fleetPlugin(options)`                   | The plugin (`fleet@1.0.0`): the operations above. Setup needs `FileSystem`, `Path`, `Digest`, `ChildProcessSpawner` and the coordinator. Options: `coordinator` (required), `costModel`, `requiredTool` (`node`), `tokenTtlMs` (60 s), `commandTimeoutMs` (2 min). |
+| `makeCoordinator(options)`               | The WebSocket server in a scope: enrollment tokens, sessions, heartbeats/leases, snapshot sync, shard and command dispatch, and an event `PubSub`. Options: `leaseTtlMs`, `heartbeatMs`, `port` (0), `host`, `maxPayloadBytes`, `listen` (server factory).         |
+| `runWorker(options)`                     | A worker daemon in a scope: dials out, enrolls, keeps a blob cache in `homeDirectory`, materializes snapshots with hard links, runs shards and commands.                                                                                                           |
+| `joinWorker(input)` / `workerMain(argv)` | The `mao worker join` seam and the standalone CLI entry. `workerPlatformLayer` is the Node layer set the standalone entry provides once.                                                                                                                           |
+| `PlacementPlanner`                       | The pure cost model: `estimateLocalMs`, `estimateRemoteFloorMs`, `estimateRemote`, `packFiles` (LPT), `eligibleWorkers`, `earlyDecision`, `compare`. Unit tests use it with no cluster.                                                                            |
+| `takeSnapshot(root)`                     | A sha256 manifest of the working copy on disk (uncommitted and untracked files included; `node_modules`, `.git` and `.jj` skipped). Reads blobs back only if they still hash.                                                                                      |
+| `runProcess` / `runTestFile`             | The process runner both placements share (timeout kills the process group; stdout/stderr tails are kept).                                                                                                                                                          |
+| Schemas and errors                       | `Placement`, `CostModel`, `TestFile`, `TestResult`, `CommandResult`, `CommandPlacement`, `TestsInput`, `FleetRunInput`, `PlacementFailed`, `NoSuchWorker`, `FleetFailure` (`FleetError` is their union).                                                           |
+
+## Usage
+
+```ts
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { makeKernel } from '@maocode/kernel'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { fleetEnroll, fleetPlugin, makeCoordinator, runWorker } from '@maocode/fleet'
+import { Effect, Layer } from 'effect'
+
+const program = Effect.gen(function* () {
+  // One coordinator per runtime; its scope owns the server and the sessions.
+  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator })])
+  const { url, token } = yield* kernel.invoke(fleetEnroll, {})
+  console.log(`on the other machine: mao worker join ${url} --token ${token}`)
+
+  // Same process, for a test or a single-machine setup:
+  yield* Effect.forkScoped(Effect.scoped(runWorker({ url, token, workerId: 'worker-1', homeDirectory: '/tmp/mao-worker-1' })))
+  yield* coordinator.awaitWorkers(1)
+  return kernel
+})
+
+program.pipe(
+  Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom, NodeSocket.layerWebSocketConstructor)),
+  Effect.scoped,
+)
+```
+
+Run it with the CLI: `mao op run fleet.enroll '{}'` prints the URL and token, then `mao worker join <url> --token <token>`
+(or `node plugins/fleet/src/worker-main.ts --url ws://… --id worker-1`, with `MAOCODE_ENROLLMENT_TOKEN` instead of
+`--token`). `workerMain` is the parser behind that command: a CLI that embeds fleet calls `joinWorker(input)` and provides
+its own platform layers.
+
+## Design decisions (carried from the PoC)
+
+1. **Outbound workers, short-lived tokens.** A worker opens the WebSocket and sends `Hello` with an enrollment token; the
+   coordinator denies unknown or expired tokens and duplicate live worker ids. No inbound port is opened on the worker.
+2. **Explainable placement with a remote floor.** Local cost is LPT bin packing over historical durations plus spawn cost.
+   The remote floor (sync round trip + worker startup + shard runtime, no transfer, no hash) is checked before the
+   workspace is hashed: a tiny job never pays for hashing. Only after that does the planner estimate per-shard transfer
+   bytes, snapshot hash time, and per-worker shard totals. Every decision carries `reason`, `summary`, the numbers and the
+   cost model that produced it.
+3. **Content-addressed snapshots from disk.** The manifest is taken from the working copy, so uncommitted and untracked
+   files are included; a blob is re-hashed when read back and refused if the file changed after the snapshot. Workers keep
+   a blob cache and receive only the blobs they lack (the delta-sync test measured 5 blobs on the first run, 2 on the second).
+4. **Hard-link materialization.** A worker builds `runs/<snapshotId>` from its blob cache with hard links, so a shard does
+   not copy the workspace.
+5. **Leases decide, not sockets.** A lease is renewed by any message. Socket close is deliberately not trusted (a frozen
+   or partitioned worker keeps its socket); a silent worker's lease expires and its pending requests fail. Fencing is
+   implicit: an expired request id is gone, so a late reply is rejected as stale rather than completing new work.
+6. **Explicit placement is never quietly downgraded.** `placement: "local"` runs here; `placement: "remote"` with no
+   eligible worker fails with a `PlacementFailed` hint instead of running here; `auto` (the default) picks a worker when
+   one is eligible and runs here otherwise, and says so in the placement `reason`.
+7. **Pull queue, advisory shards.** The plan names a worker per shard, but at run time synced workers pull from one queue
+   and run one shard at a time (using their slots inside the shard). A lost worker's shard goes back in the queue; if
+   every worker is lost the leftovers run here.
+8. **Placement goes through operations.** `tests.run` invokes `tests.plan` through the kernel, so the cost model is
+   replaceable by a contribution and placement is observable/guardable without touching the runner.
+9. **No timing assertions in tests.** The tests assert decisions and results; wall-clock claims live in `bench/wall-clock.ts`.
+
+## Tests
+
+- `test/planner.test.ts` — the cost model as pure functions: LPT packing, remote floor, slow links, eligibility, and the
+  early/compared decision vocabulary. No cluster.
+- `test/fleet.test.ts` — in-process workers over real loopback WebSockets and real `node` test processes: enrollment and a
+  forged token, capabilities, tiny job stays local without hashing, forced remote gives the same results, a big job
+  shards across 3 workers, a slow link keeps it local after hashing, `workspace.root` resolution, delta sync, and
+  `fleet.run` (chosen worker, auto-pick, subdirectory, local fallback, unknown worker, cwd escape, timeout).
+- `test/snapshot.test.ts` — snapshots skip `node_modules`, `.git` and `.jj`, and a blob read is refused when the file changed after the snapshot.
+- `test/worker-loss.system.test.ts` — the one cross-process claim: a `worker-main.ts` OS process is `SIGKILL`ed mid-shard;
+  its lease (400 ms) expires, the shard is rescheduled to the live worker, and every result is still correct.
+
+Leases are long (10 s) in the fast tests so a loaded machine cannot expire a live worker; only the worker-loss test runs a
+short lease and one worker process. Run `pnpm exec vitest run plugins/fleet`, or `node plugins/fleet/bench/wall-clock.ts`
+for the timings.
+
+## Platform
+
+No `node:*` imports and no direct `ws` dependency: the library asks for Effect platform services, entry points provide
+them once.
+
+| Need                                     | Effect service                                               | Provided by                                                                                                     |
+| ---------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Coordinator WebSocket server             | per-connection `Socket` from a server factory                | `makeCoordinator`'s default `listen` uses `NodeSocketServer.makeWebSocket`; a non-Node platform passes `listen` |
+| Worker WebSocket client                  | `Socket.makeWebSocket` over `Socket.WebSocketConstructor`    | `NodeSocket.layerWebSocketConstructor` (Node's global `WebSocket`)                                              |
+| Worker processes and test-file processes | `ChildProcess` / `ChildProcessSpawner` from `effect/process` | `NodeServices.layer`                                                                                            |
+| Snapshot walk, blob cache, hard links    | `FileSystem`, `Path`                                         | `NodeServices.layer`                                                                                            |
+| sha256 (snapshot, blob check)            | `Digest` from `effect/crypto`                                | `NodeCrypto.layerDigest`                                                                                        |
+| Enrollment tokens, request ids           | `SecureRandom`                                               | `NodeCrypto.layerSecureRandom`                                                                                  |
+
+Gaps, as in the PoC: Effect exposes no CPU count (the worker reports `navigator.hardwareConcurrency`) and no OS temporary
+directory (the standalone worker's default home comes from `$TMPDIR`, falling back to `/tmp`). The worker reports
+`process.platform` for its advertised platform.
+
+## Measured
+
+From `node plugins/fleet/bench/wall-clock.ts` on an Apple M4 (10 cores, Node v24.11.1), under load from parallel jobs;
+two runs:
+
+1. Tiny job (1 × 10 ms): planner `local-below-remote-floor`; warm medians local **60–98 ms** (est 80, remote floor 130) vs
+   forced remote **62–113 ms** (blobs cached).
+2. Big job (12 × 200 ms, 3 worker OS processes): `remote-cheaper`; remote **1114–1171 ms** (est 1132–1134) vs local
+   **2954–3113 ms** (est 3240): **2.7× faster**.
+3. Worker loss (9 × 250 ms, lease 500 ms, heartbeat 100 ms, kill -9 150 ms into a shard): finished **1660–1784 ms** after
+   the kill (1836–1970 ms total), **1 shard rescheduled**.
+
+## Open
+
+1. **Everything runs on one machine over loopback.** Bandwidth is a constant in the cost model, not measured. Workers on
+   the same Mac compete for the coordinator's cores, so the 2.7× is a lower bound for separate machines with free CPU and
+   an upper bound across a slow link.
+2. **Static cost model.** Defaults are calibrated by hand on one Mac. Learning per-worker startup/spawn cost and observed
+   bandwidth from past runs is the next step.
+3. **Blobs travel inline** in one JSON message (base64; 256 MB server `maxPayload`, no chunking, compression or
+   backpressure) and the worker blob cache is never garbage-collected.
+4. **Enrollment tokens are reusable until they expire**, and nothing authenticates the coordinator to the worker. Workers
+   run arbitrary commands with no sandbox (security hardening is a later plan).
+5. **Retries are unbounded** at the shard level; a shard that kills every worker it touches cycles through them.
+6. **Not durable.** Coordinator state (sessions, queue, results) is in memory: a coordinator crash loses the run. The
+   package already depends on `@maocode/runs`; registering `tests.run` as a run kind (pinned plan, journaled shards) is the
+   obvious next step and is deliberately not wired yet: `fleetPlugin` must stay usable without the runs plugin.
+7. **No artifact return** beyond stdout, stderr and an exit code, and `node_modules` is not synced or warmed (a worker needs
+   its own dependencies for the tests it runs).
+8. **No `tests.list`.** Callers pass the files and their historical durations; discovering test files and reading history
+   are separate capabilities.
+9. **Worker capabilities are cpus/slots/tools/platform only.** Architecture, repositories, accelerators and trust are
+   planned (`plans/05-execution-durability.md`, Fleet).
+10. **No test for `StaleReplyRejected` with a live but partitioned worker** (for example SIGSTOP then SIGCONT). The code
+    path exists; the PoC had the same gap.
+11. **Shard assignment in the plan is advisory** (the pull queue decides at run time), and a worker runs one shard at a
+    time even with several slots.
+
+## Kernel changes this package would want (not made here)
+
+1. **A per-invocation context handoff.** `tests.plan` hashes the workspace and `tests.run` reuses the snapshot through a
+   side map keyed by `snapshotId`; a scoped invocation context or a documented "operation returns a handle, the plugin owns
+   a store" pattern would make that explicit instead of a cache.
+2. **A durable run kind as the default wrapper for long remote runs**, so a coordinator restart resumes a sharded run
+   instead of losing it (see Open 6).

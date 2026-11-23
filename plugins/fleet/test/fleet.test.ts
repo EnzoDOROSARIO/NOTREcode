@@ -1,0 +1,222 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, PubSub, Stream } from 'effect'
+import type { CoordinatorEvent } from '../src/coordinator.ts'
+import { defaultCostModel, fleetRun, fleetWorkers, testsPlan, testsRun } from '../src/index.ts'
+import { runWorker } from '../src/worker.ts'
+import { expectedOutput, type FixtureTest, live, makeWorkspace, startCluster, testPath } from './cluster.ts'
+
+// Wall-clock claims (remote faster than local, tiny-job latency, time to recover from a kill) live in bench/wall-clock.ts.
+const tests = (count: number, ms: number, historicalMs?: number): ReadonlyArray<FixtureTest> =>
+  Array.from({ length: count }, (_, index) => ({ name: `t${String(index + 1).padStart(2, '0')}`, ms, historicalMs, fails: index === 2 }))
+
+const outcomes = (results: ReadonlyArray<{ readonly path: string; readonly exitCode: number; readonly output: string }>) =>
+  results.map(result => `${result.path} ${result.exitCode} ${result.output}`)
+
+const expectedOutcomes = (fixture: ReadonlyArray<FixtureTest>) =>
+  Effect.forEach(
+    [...fixture].sort((left, right) => left.name.localeCompare(right.name)),
+    test => Effect.map(expectedOutput(test), output => `${testPath(test)} ${test.fails ? 1 : 0} ${output}`),
+  )
+
+const firstEvent = <T extends CoordinatorEvent['_tag']>(
+  subscription: PubSub.Subscription<CoordinatorEvent>,
+  tag: T,
+  where: (event: Extract<CoordinatorEvent, { _tag: T }>) => boolean,
+) =>
+  Stream.fromSubscription(subscription).pipe(
+    Stream.filter((event): event is Extract<CoordinatorEvent, { _tag: T }> => event._tag === tag),
+    Stream.filter(where),
+    Stream.runHead,
+  )
+
+/** /bin/sh costs 250–500 ms per spawn on macOS (see tools-core's shell tests), so tests that run commands size their timeout. */
+const spawns = (count: number) => 1_000 + count * 700
+
+describe.concurrent('fleet', () => {
+  it.live('workers join with an enrollment token and advertise capabilities; a bad token is denied', () =>
+    live(
+      Effect.gen(function* () {
+        const cluster = yield* startCluster({ workers: 2 })
+        const workers = yield* cluster.kernel.invoke(fleetWorkers, {})
+        assert.deepStrictEqual(workers.map(worker => worker.id).sort(), ['worker-1', 'worker-2'])
+        assert.isTrue(workers.every(worker => worker.cpus > 0 && worker.slots === 1 && worker.tools.includes('node') && worker.cachedBlobs === 0))
+        assert.isTrue(workers.every(worker => worker.platform.length > 0))
+
+        const events = yield* PubSub.subscribe(cluster.coordinator.events)
+        const refused = yield* Effect.flip(Effect.scoped(runWorker({ ...cluster.join('intruder'), token: 'forged', slots: 1 })))
+        assert.include(refused.message, 'enrollment denied')
+        const denied = yield* firstEvent(events, 'EnrollmentDenied', () => true)
+        assert.isTrue(denied._tag === 'Some' && denied.value.workerId === 'intruder')
+        assert.strictEqual((yield* cluster.kernel.invoke(fleetWorkers, {})).length, 2)
+      }),
+    ),
+  )
+
+  it.live('a tiny job stays local without hashing the workspace, and matches a forced remote run', () =>
+    live(
+      Effect.gen(function* () {
+        const cluster = yield* startCluster({ workers: 2 })
+        const fixture = tests(1, 10)
+        const workspace = yield* makeWorkspace(fixture)
+        const input = { workspace: workspace.root, files: workspace.files, localSlots: 1 }
+        const run = yield* cluster.kernel.invoke(testsRun, input)
+        assert.strictEqual(run.placement.chosen, 'local')
+        assert.strictEqual(run.placement.reason, 'local-below-remote-floor')
+        assert.isUndefined(run.placement.snapshotId)
+        assert.isUndefined(run.placement.remote)
+        assert.deepStrictEqual(outcomes(run.results), yield* expectedOutcomes(fixture))
+        assert.isTrue(run.results.every(result => result.ranOn === 'local'))
+
+        const forcedRemote = yield* cluster.kernel.invoke(testsRun, { ...input, placement: 'remote' })
+        assert.strictEqual(forcedRemote.placement.reason, 'forced')
+        assert.deepStrictEqual(outcomes(forcedRemote.results), outcomes(run.results))
+        assert.isTrue(forcedRemote.results.every(result => result.ranOn.startsWith('worker-')))
+      }),
+    ),
+  )
+
+  it.live('a big job (by history) shards across 3 workers and gives the same results as local', () =>
+    live(
+      Effect.gen(function* () {
+        const cluster = yield* startCluster({ workers: 3 })
+        // The planner sees 3 × 1000 ms of history; the files themselves finish at once, so the run is cheap.
+        const fixture = tests(3, 0, 1_000)
+        const workspace = yield* makeWorkspace(fixture)
+        const input = { workspace: workspace.root, files: workspace.files, localSlots: 1 }
+        const remote = yield* cluster.kernel.invoke(testsRun, input)
+        assert.strictEqual(remote.placement.chosen, 'remote')
+        assert.strictEqual(remote.placement.reason, 'remote-cheaper')
+        assert.strictEqual(remote.placement.local.totalMs, 3 * 1_070)
+        assert.strictEqual(remote.placement.remote?.shards.length, 3)
+        assert.isDefined(remote.placement.snapshotId)
+        assert.deepStrictEqual(outcomes(remote.results), yield* expectedOutcomes(fixture))
+        assert.deepStrictEqual([...new Set(remote.results.map(result => result.ranOn))].sort(), ['worker-1', 'worker-2', 'worker-3'])
+
+        const local = yield* cluster.kernel.invoke(testsRun, { ...input, localSlots: 3, placement: 'local' })
+        assert.strictEqual(local.placement.reason, 'forced')
+        assert.deepStrictEqual(outcomes(local.results), outcomes(remote.results))
+      }),
+    ),
+  )
+
+  it.live('a slow link keeps the run local after hashing; the workspace root comes from workspace.root; no worker falls back', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = tests(3, 0, 10)
+        const workspace = yield* makeWorkspace(fixture)
+        // No `workspace` input: the root is resolved through tools-core's `workspace.root` operation.
+        const slowLink = yield* startCluster({ workers: 3, workspaceRoot: workspace.root, costModel: { ...defaultCostModel, bandwidthBytesPerMs: 1 } })
+        const empty = yield* startCluster({ workers: 0 })
+        const input = { files: workspace.files, localSlots: 1 }
+        const plan = yield* slowLink.kernel.invoke(testsPlan, input)
+        assert.strictEqual(plan.chosen, 'local')
+        assert.strictEqual(plan.reason, 'local-cheaper')
+        assert.isDefined(plan.snapshotId)
+        assert.isAbove(plan.remote?.transferBytes ?? 0, 0)
+        const noWorkers = yield* empty.kernel.invoke(testsPlan, input)
+        assert.strictEqual(noWorkers.reason, 'no-eligible-workers')
+        assert.include(noWorkers.summary, 'fleet.enroll')
+        // Forcing remote without a worker is an error with a recovery path, not a silent local run.
+        const forcedNoWorker = yield* Effect.flip(empty.kernel.invoke(testsPlan, { ...input, placement: 'remote' }))
+        assert.strictEqual(forcedNoWorker._tag, 'PlacementFailed')
+        assert.include(forcedNoWorker._tag === 'PlacementFailed' ? forcedNoWorker.hint : '', 'fleet.enroll')
+
+        const localCommand = yield* empty.kernel.invoke(fleetRun, { command: 'echo here', workspace: workspace.root })
+        assert.strictEqual(localCommand.placement.chosen, 'local')
+        assert.strictEqual(localCommand.placement.reason, 'no-eligible-workers')
+        assert.strictEqual(localCommand.result.ranOn, 'local')
+        assert.strictEqual(localCommand.result.stdout, 'here\n')
+      }),
+    ),
+  )
+
+  it.live('a second run transfers only the changed and new files', () =>
+    live(
+      Effect.gen(function* () {
+        const cluster = yield* startCluster({ workers: 2 })
+        const fixture = tests(2, 0)
+        const workspace = yield* makeWorkspace(fixture)
+        const input = { workspace: workspace.root, files: workspace.files, localSlots: 1, placement: 'remote' as const }
+        const first = yield* cluster.kernel.invoke(testsRun, input)
+        assert.strictEqual(first.synced.length, 2)
+        assert.isTrue(first.synced.every(sync => sync.blobs === 2 + 3))
+
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.writeFileString(path.join(workspace.root, 'tests', 't01.test.mjs'), '// edited, not committed\n', { flag: 'a' })
+        yield* fs.writeFileString(path.join(workspace.root, 'src', 'untracked-helper.mjs'), 'export const helper = 1\n')
+        const plan = yield* cluster.kernel.invoke(testsPlan, input)
+        const second = yield* cluster.kernel.invoke(testsRun, input)
+        assert.deepStrictEqual(
+          second.synced.map(sync => sync.blobs),
+          [2, 2],
+        )
+        assert.strictEqual(
+          second.synced.reduce((total, sync) => total + sync.bytes, 0),
+          plan.remote?.transferBytes ?? 0,
+        )
+        assert.deepStrictEqual(outcomes(second.results), yield* expectedOutcomes(fixture))
+      }),
+    ),
+  )
+
+  it.live(
+    'fleet.run runs on a chosen worker, auto-picks one, and runs in a subdirectory of the snapshot',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 2 })
+          const workspace = yield* makeWorkspace(tests(1, 0))
+          const input = { workspace: workspace.root }
+
+          const chosen = yield* cluster.kernel.invoke(fleetRun, { ...input, command: 'head -1 lib.mjs; exit 3', workerId: 'worker-2', cwd: 'src' })
+          assert.deepStrictEqual(chosen.placement, {
+            chosen: 'remote',
+            reason: 'chosen-worker',
+            summary: 'caller asked for worker worker-2',
+            workerId: 'worker-2',
+          })
+          assert.strictEqual(chosen.result.ranOn, 'worker-2')
+          assert.strictEqual(chosen.result.status, 'exited')
+          assert.strictEqual(chosen.result.exitCode, 3)
+          assert.strictEqual(chosen.result.cwd, 'src')
+          assert.include(chosen.result.stdout, 'node:crypto')
+
+          const auto = yield* cluster.kernel.invoke(fleetRun, { ...input, command: 'ls src' })
+          assert.strictEqual(auto.placement.chosen, 'remote')
+          assert.strictEqual(auto.placement.reason, 'auto-picked-worker')
+          assert.strictEqual(auto.result.cwd, '.')
+          assert.include(auto.result.stdout, 'lib.mjs')
+        }),
+      ),
+    spawns(3),
+  )
+
+  it.live('fleet.run runs here when asked, refuses an unknown worker and a cwd escape, and times out', () =>
+    live(
+      Effect.gen(function* () {
+        const cluster = yield* startCluster({ workers: 1 })
+        const workspace = yield* makeWorkspace(tests(1, 0))
+        const input = { workspace: workspace.root }
+
+        const here = yield* cluster.kernel.invoke(fleetRun, { ...input, command: 'echo local', placement: 'local' })
+        assert.strictEqual(here.placement.chosen, 'local')
+        assert.strictEqual(here.placement.reason, 'forced')
+        assert.strictEqual(here.result.ranOn, 'local')
+        assert.strictEqual(here.result.stdout, 'local\n')
+
+        const missing = yield* Effect.flip(cluster.kernel.invoke(fleetRun, { ...input, command: 'echo nope', workerId: 'ghost' }))
+        assert.strictEqual(missing._tag, 'NoSuchWorker')
+        assert.deepStrictEqual(missing._tag === 'NoSuchWorker' ? [...missing.live].sort() : [], ['worker-1'])
+
+        const escape = yield* Effect.flip(cluster.kernel.invoke(fleetRun, { ...input, command: 'echo nope', cwd: '../outside' }))
+        assert.strictEqual(escape._tag, 'FleetFailure')
+        assert.include(escape._tag === 'FleetFailure' ? escape.message : '', 'inside the workspace')
+
+        const timedOut = yield* cluster.kernel.invoke(fleetRun, { ...input, command: 'sleep 5', placement: 'remote', timeoutMs: 250 })
+        assert.strictEqual(timedOut.result.status, 'timedOut')
+        assert.isNull(timedOut.result.exitCode)
+      }),
+    ),
+  )
+})

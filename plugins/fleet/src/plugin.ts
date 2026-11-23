@@ -1,0 +1,282 @@
+import { contribute, definePlugin, invoke, Kernel } from '@maocode/kernel'
+import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { Effect, FileSystem, Option, Path } from 'effect'
+import type { Digest } from 'effect/crypto'
+import type { ChildProcessSpawner } from 'effect/process'
+import {
+  type CommandPlacement,
+  type CommandResult,
+  type CostModel,
+  fleetEnroll,
+  FleetFailure,
+  fleetRun,
+  type FleetRunInput,
+  fleetWorkers,
+  NoSuchWorker,
+  PlacementFailed,
+  type TestsInput,
+  testsPlan,
+  testsRun,
+} from './contracts.ts'
+import { defaultCostModel } from './contracts.ts'
+import type { Coordinator, LeaseExpired, WorkerUnavailable } from './coordinator.ts'
+import { PlacementPlanner } from './planner.ts'
+import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
+import { runSharded } from './run-sharded.ts'
+import { type Snapshot, SnapshotFailed, takeSnapshot } from './snapshot.ts'
+
+type PlatformServices = FileSystem.FileSystem | Path.Path | Digest.Digest | ChildProcessSpawner.ChildProcessSpawner
+
+export interface FleetOptions {
+  /** The coordinator this plugin serves. Build it in the runtime's scope with `makeCoordinator`. */
+  readonly coordinator: Coordinator
+  /** Overrides the calibrated cost model (`defaultCostModel`). */
+  readonly costModel?: CostModel | undefined
+  /** Tool a worker must advertise to receive shards and commands. Default `node`. */
+  readonly requiredTool?: string | undefined
+  /** Default lifetime of a `fleet.enroll` token. Default one minute. */
+  readonly tokenTtlMs?: number | undefined
+  /** Default timeout of a `fleet.run` command. Default two minutes. */
+  readonly commandTimeoutMs?: number | undefined
+}
+
+const workerFailure = (error: LeaseExpired | WorkerUnavailable | SnapshotFailed) =>
+  new FleetFailure({
+    message:
+      error._tag === 'LeaseExpired'
+        ? `${error.workerId} stopped heartbeating; its lease expired`
+        : error._tag === 'SnapshotFailed'
+          ? `${error.path}: ${error.message}`
+          : `${error.workerId}: ${error.message}`,
+    hint:
+      error._tag === 'SnapshotFailed'
+        ? error.hint
+        : 'Check `fleet.workers`; the worker may have left. Enroll a new one with `fleet.enroll`, or pass `placement: "local"` to run here.',
+  })
+
+/** A relative command working directory; `undefined` when it could escape the workspace. */
+const normalizeCwd = (cwd: string) => {
+  if (cwd.startsWith('/')) return undefined
+  const parts = cwd.split('/').filter(part => part !== '' && part !== '.')
+  if (parts.some(part => part === '..')) return undefined
+  return parts.length === 0 ? '.' : parts.join('/')
+}
+
+/**
+ * Remote work: workers dial out and enroll with a short-lived token, advertise capabilities, receive content-addressed
+ * workspace snapshots and run test files or commands under a lease. `tests.plan`, `tests.run` and `fleet.run` get their
+ * placement through operations, so another plugin can replace the cost model or observe placement without touching the runner.
+ */
+export const fleetPlugin = (options: FleetOptions) =>
+  definePlugin({
+    id: 'fleet',
+    version: '1.0.0',
+    operations: [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun],
+    setup: Effect.gen(function* () {
+      const services = yield* Effect.context<PlatformServices>()
+      const platformPath = yield* Path.Path
+      const coordinator = options.coordinator
+      const model = options.costModel ?? defaultCostModel
+      const requiredTool = options.requiredTool ?? 'node'
+      const tokenTtlMs = options.tokenTtlMs ?? 60_000
+      const commandTimeoutMs = options.commandTimeoutMs ?? 120_000
+      // Planning hashes the workspace; tests.run reuses that snapshot instead of hashing twice.
+      const snapshots = new Map<string, Snapshot>()
+      const remember = (snapshot: Snapshot) => {
+        if (snapshots.size >= 4) snapshots.clear()
+        snapshots.set(snapshot.id, snapshot)
+      }
+      const rootOf = (input: { readonly workspace?: string | undefined }) =>
+        input.workspace === undefined ? Effect.map(invoke(workspaceRoot, {}), result => result.root) : Effect.succeed(input.workspace)
+      const snapshotOf = (root: string) =>
+        takeSnapshot(root).pipe(
+          Effect.provide(services),
+          Effect.mapError(error => new PlacementFailed({ message: `${error.path}: ${error.message}`, hint: error.hint })),
+          Effect.map(snapshot => {
+            remember(snapshot)
+            return snapshot
+          }),
+        )
+      const eligibleWorkers = Effect.gen(function* () {
+        const live = yield* coordinator.liveWorkers
+        return live.filter(worker => worker.capabilities.tools.includes(requiredTool) && worker.capabilities.slots > 0)
+      })
+
+      const plan = Effect.fn('fleet tests-plan')(function* (input: TestsInput) {
+        const mode = input.placement ?? 'auto'
+        const live = yield* eligibleWorkers
+        const workers = live.map(worker => ({ id: worker.id, slots: worker.capabilities.slots, tools: worker.capabilities.tools }))
+        const localMs = PlacementPlanner.estimateLocalMs({ files: input.files, slots: input.localSlots, model })
+        const remoteFloorMs = workers.length === 0 ? undefined : PlacementPlanner.estimateRemoteFloorMs({ files: input.files, workers, model })
+        const local = { totalMs: localMs, slots: input.localSlots }
+        const early = PlacementPlanner.earlyDecision({ mode, localMs, workerCount: workers.length, requiredTool, remoteFloorMs })
+        if (early !== undefined) return { local, costModel: model, chosen: early.chosen, reason: early.reason, summary: early.summary, remoteFloorMs }
+        if (workers.length === 0)
+          return yield* new PlacementFailed({
+            message: `caller asked for worker placement, but no connected worker advertises ${requiredTool}`,
+            hint: 'Enroll one with fleet.enroll, then run `mao worker join <url> --token <token>` on the other machine; or ask for local placement.',
+          })
+
+        const snapshot = yield* snapshotOf(yield* rootOf(input))
+        const remote = PlacementPlanner.estimateRemote({
+          files: input.files,
+          workers,
+          missingBytes: workerId => coordinator.missingBytes(workerId, snapshot),
+          snapshotHashMs: snapshot.hashMs,
+          model,
+        })
+        const decision = PlacementPlanner.compare({ mode, localMs, remote })
+        return {
+          local,
+          costModel: model,
+          remote,
+          remoteFloorMs,
+          snapshotId: snapshot.id,
+          chosen: decision.chosen,
+          reason: decision.reason,
+          summary: decision.summary,
+        }
+      })
+
+      const runLocally = (root: string, input: TestsInput) => (paths: ReadonlyArray<string>) =>
+        Effect.forEach(paths, file => runTestFile({ directory: root, path: file, ranOn: 'local' }), { concurrency: input.localSlots }).pipe(
+          Effect.provide(services),
+        )
+
+      const run = Effect.fn('fleet tests-run')(function* (input: TestsInput) {
+        const startedAt = performance.now()
+        const kernel = yield* Kernel
+        const placement = yield* kernel.invoke(testsPlan, input)
+        yield* Effect.annotateCurrentSpan({ files: input.files.length, chosen: placement.chosen, reason: placement.reason })
+        const root = yield* rootOf(input)
+        // The plan may have been a separate invocation (its snapshot then left the cache): sync the current content.
+        const planned = placement.snapshotId === undefined ? undefined : snapshots.get(placement.snapshotId)
+        const snapshot = planned ?? (placement.remote === undefined ? undefined : yield* snapshotOf(root))
+        const runLocallyFor = runLocally(root, input)
+        const outcome =
+          placement.chosen === 'remote' && placement.remote !== undefined && snapshot !== undefined
+            ? yield* runSharded({ coordinator, snapshot, shards: placement.remote.shards, runLocally: runLocallyFor })
+            : { results: yield* runLocallyFor(input.files.map(file => file.path)), syncs: [], rescheduled: 0, ranLocallyAfterLoss: 0 }
+        return {
+          placement,
+          results: [...outcome.results].sort((left, right) => left.path.localeCompare(right.path)),
+          wallMs: performance.now() - startedAt,
+          synced: outcome.syncs,
+          rescheduledShards: outcome.rescheduled,
+          ranLocallyAfterLoss: outcome.ranLocallyAfterLoss,
+        }
+      })
+
+      const runCommand = Effect.fn('fleet run')(function* (input: FleetRunInput) {
+        const mode = input.placement ?? 'auto'
+        const cwd = normalizeCwd(input.cwd ?? '.')
+        if (cwd === undefined)
+          return yield* new FleetFailure({
+            message: `cwd ${String(input.cwd)} must be a relative path inside the workspace`,
+            hint: 'Pass a path like `packages/app`, or omit `cwd` to run at the workspace root.',
+          })
+        const timeoutMs = input.timeoutMs ?? commandTimeoutMs
+        const live = yield* coordinator.liveWorkers
+        const picked = Option.getOrUndefined(yield* coordinator.pickWorker({ tool: requiredTool }))
+
+        const placement = yield* Effect.gen(function* () {
+          if (mode === 'local') return { chosen: 'local', reason: 'forced', summary: 'caller asked for local placement' } satisfies CommandPlacement
+          if (input.workerId !== undefined) {
+            const worker = live.find(candidate => candidate.id === input.workerId)
+            if (worker === undefined)
+              return yield* new NoSuchWorker({
+                workerId: input.workerId,
+                live: live.map(candidate => candidate.id),
+                hint: 'List connected workers with fleet.workers, then pass a connected id or omit workerId to auto-pick one.',
+              })
+            return {
+              chosen: 'remote',
+              reason: 'chosen-worker',
+              summary: `caller asked for worker ${worker.id}`,
+              workerId: worker.id,
+            } satisfies CommandPlacement
+          }
+          if (picked === undefined) {
+            if (mode === 'remote')
+              return yield* new PlacementFailed({
+                message: `no connected worker advertises ${requiredTool}`,
+                hint: 'Enroll one with fleet.enroll, then run `mao worker join <url> --token <token>` on the other machine.',
+              })
+            return {
+              chosen: 'local',
+              reason: 'no-eligible-workers',
+              summary: `no connected worker advertises ${requiredTool}; running here`,
+            } satisfies CommandPlacement
+          }
+          return {
+            chosen: 'remote',
+            reason: 'auto-picked-worker',
+            summary: `picked ${picked.id} of ${live.length} connected workers (fewest outstanding requests first)`,
+            workerId: picked.id,
+          } satisfies CommandPlacement
+        })
+
+        if (placement.chosen === 'local') {
+          const root = yield* rootOf(input)
+          const outcome = yield* runProcess({
+            command: input.command,
+            directory: platformPath.join(root, cwd),
+            shell: true,
+            timeoutMs,
+            outputLimit: commandOutputLimit,
+          }).pipe(Effect.provide(services))
+          const result: CommandResult = {
+            command: input.command,
+            cwd,
+            status: outcome.status,
+            exitCode: outcome.exitCode,
+            stdout: outcome.stdout,
+            stderr: outcome.stderr,
+            durationMs: outcome.durationMs,
+            ranOn: 'local',
+          }
+          return { placement, result }
+        }
+        if (placement.workerId === undefined) return yield* new FleetFailure({ message: 'chosen a worker without an id', hint: 'Retry the call.' })
+        const workerId = placement.workerId
+        const root = yield* rootOf(input)
+        const snapshot = yield* snapshotOf(root)
+        yield* coordinator.syncSnapshot(workerId, snapshot).pipe(Effect.mapError(workerFailure))
+        const result = yield* coordinator
+          .runCommand({ workerId, snapshotId: snapshot.id, command: input.command, cwd, timeoutMs })
+          .pipe(Effect.mapError(workerFailure))
+        return { placement, result }
+      })
+
+      return [
+        contribute(fleetEnroll).impl({
+          name: 'coordinator',
+          strength: 'default',
+          run: input =>
+            Effect.map(coordinator.issueEnrollmentToken(input.ttlMs ?? tokenTtlMs), token => ({
+              url: coordinator.url,
+              token,
+              expiresInMs: input.ttlMs ?? tokenTtlMs,
+            })),
+        }),
+        contribute(fleetWorkers).impl({
+          name: 'coordinator',
+          strength: 'default',
+          run: () =>
+            Effect.map(coordinator.liveWorkers, workers =>
+              workers.map(worker => ({
+                id: worker.id,
+                cpus: worker.capabilities.cpus,
+                slots: worker.capabilities.slots,
+                tools: worker.capabilities.tools,
+                platform: worker.capabilities.platform,
+                cachedBlobs: worker.cachedBlobs.size,
+              })),
+            ),
+        }),
+        contribute(testsPlan).impl({ name: 'cost-model', strength: 'default', run: plan }),
+        contribute(testsRun).impl({ name: 'placement', strength: 'default', run }),
+        contribute(fleetRun).impl({ name: 'placement', strength: 'default', run: runCommand }),
+      ]
+    }),
+  })

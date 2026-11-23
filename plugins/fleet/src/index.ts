@@ -1,0 +1,41 @@
+export {
+  CommandPlacement,
+  CommandResult,
+  commandPlacementReasons,
+  CostModel,
+  defaultCostModel,
+  FleetError,
+  FleetFailure,
+  fleetEnroll,
+  fleetRun,
+  FleetRunInput,
+  fleetWorkers,
+  NoSuchWorker,
+  Placement,
+  placementReasons,
+  PlacementFailed,
+  RemoteEstimate,
+  ShardEstimate,
+  TestFile,
+  TestResult,
+  testsPlan,
+  testsRun,
+  TestsInput,
+  TestsRunOutput,
+  WorkerSummary,
+} from './contracts.ts'
+export {
+  type Coordinator,
+  type CoordinatorEvent,
+  type CoordinatorOptions,
+  LeaseExpired,
+  makeCoordinator,
+  type SyncStats,
+  WorkerUnavailable,
+} from './coordinator.ts'
+export { fleetPlugin, type FleetOptions } from './plugin.ts'
+export { PlacementPlanner, type ShardBin, type WorkerView } from './planner.ts'
+export { SnapshotFailed, takeSnapshot, type Snapshot } from './snapshot.ts'
+export { defaultExecPath, runProcess, runTestFile, type ProcessOutcome } from './run-process.ts'
+export { runWorker, WorkerError, type WorkerOptions } from './worker.ts'
+export { joinWorker, type JoinWorkerInput, workerMain, workerPlatformLayer } from './worker-main.ts'

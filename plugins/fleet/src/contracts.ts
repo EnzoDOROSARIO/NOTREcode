@@ -1,0 +1,226 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+/**
+ * The cost of moving work between this process and a worker. Everything is in milliseconds or bytes per millisecond,
+ * because the planner compares milliseconds only.
+ */
+export const CostModel = Schema.Struct({
+  /** Process start plus module load for one `node <file>` or one shell command; added to every unit of work. */
+  perFileSpawnMs: Schema.Number,
+  /** Per shard: dispatch, snapshot materialization in the worker's run directory, result return. */
+  workerStartupMs: Schema.Number,
+  /** Per worker: the Prepare → Need → Blobs → Ready exchange. */
+  syncRoundTripMs: Schema.Number,
+  /** Transfer cost of the bytes a worker is missing. A constant, not measured: see the README's Open items. */
+  bandwidthBytesPerMs: Schema.Number,
+})
+export type CostModel = typeof CostModel.Type
+
+/** Calibrated on an Apple M4: the spawn cost of one 200 ms test file was about 70 ms (README, Calibration). */
+export const defaultCostModel: CostModel = { perFileSpawnMs: 70, workerStartupMs: 40, syncRoundTripMs: 10, bandwidthBytesPerMs: 50_000 }
+
+export const TestFile = Schema.Struct({
+  path: Schema.String.annotate({ description: 'Test file path relative to the workspace root.' }),
+  historicalMs: Schema.Number.annotate({ description: 'How long this file took on previous runs; the planner packs shards from it.' }),
+})
+export type TestFile = typeof TestFile.Type
+
+export const TestResult = Schema.Struct({
+  path: Schema.String,
+  exitCode: Schema.Number,
+  /** stdout, then stderr, capped; the tail is kept because a summary comes last. */
+  output: Schema.String,
+  durationMs: Schema.Number,
+  /** `local`, or the worker id that ran the file. */
+  ranOn: Schema.String,
+})
+export type TestResult = typeof TestResult.Type
+
+/** One command's outcome, from the worker that ran it or from this process. */
+export const CommandResult = Schema.Struct({
+  command: Schema.String,
+  /** Working directory relative to the workspace root (`/`-separated); `.` for the root itself. */
+  cwd: Schema.String,
+  status: Schema.Literals(['exited', 'timedOut']),
+  /** Null when the process was killed by a signal (a timeout, or a lost worker's cleanup). */
+  exitCode: Schema.NullOr(Schema.Number),
+  stdout: Schema.String,
+  stderr: Schema.String,
+  durationMs: Schema.Number,
+  ranOn: Schema.String,
+})
+export type CommandResult = typeof CommandResult.Type
+
+export const placementReasons = ['forced', 'no-eligible-workers', 'local-below-remote-floor', 'local-cheaper', 'remote-cheaper'] as const
+export type PlacementReason = (typeof placementReasons)[number]
+
+export const ShardEstimate = Schema.Struct({
+  /** The worker the plan assigns the shard to. Advisory: at run time workers pull from a shared queue. */
+  workerId: Schema.String,
+  files: Schema.Array(Schema.String),
+  transferBytes: Schema.Number,
+  transferMs: Schema.Number,
+  runtimeMs: Schema.Number,
+  totalMs: Schema.Number,
+})
+export type ShardEstimate = typeof ShardEstimate.Type
+
+export const RemoteEstimate = Schema.Struct({
+  totalMs: Schema.Number,
+  snapshotHashMs: Schema.Number,
+  /** Bytes summed once per participating worker, not once per shard. */
+  transferBytes: Schema.Number,
+  shards: Schema.Array(ShardEstimate),
+})
+export type RemoteEstimate = typeof RemoteEstimate.Type
+
+/** A placement decision, with the numbers and the reason that produced it. */
+export const Placement = Schema.Struct({
+  chosen: Schema.Literals(['local', 'remote']),
+  reason: Schema.Literals(placementReasons),
+  summary: Schema.String,
+  local: Schema.Struct({ totalMs: Schema.Number, slots: Schema.Number }),
+  /** Absent when the planner never needed the full remote estimate (no workers, or local beats the remote floor). */
+  remote: Schema.optional(RemoteEstimate),
+  /** Remote cost with nothing to transfer: checked before hashing the workspace. */
+  remoteFloorMs: Schema.optional(Schema.Number),
+  /** Present once the workspace was hashed; `tests.run` reuses that snapshot instead of hashing again. */
+  snapshotId: Schema.optional(Schema.String),
+  costModel: CostModel,
+})
+export type Placement = typeof Placement.Type
+
+export const commandPlacementReasons = ['forced', 'no-eligible-workers', 'chosen-worker', 'auto-picked-worker'] as const
+
+export const CommandPlacement = Schema.Struct({
+  chosen: Schema.Literals(['local', 'remote']),
+  reason: Schema.Literals(commandPlacementReasons),
+  summary: Schema.String,
+  workerId: Schema.optional(Schema.String),
+})
+export type CommandPlacement = typeof CommandPlacement.Type
+
+export class PlacementFailed extends Schema.TaggedError<PlacementFailed>()('PlacementFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class NoSuchWorker extends Schema.TaggedError<NoSuchWorker>()('NoSuchWorker', {
+  workerId: Schema.String,
+  live: Schema.Array(Schema.String),
+  hint: Schema.String,
+}) {}
+
+export class FleetFailure extends Schema.TaggedError<FleetFailure>()('FleetFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const FleetError = Schema.Union([PlacementFailed, NoSuchWorker, FleetFailure])
+export type FleetError = typeof FleetError.Type
+
+const enrollHint = 'Run `mao worker join <url> --token <token>` on the other machine; the token is reusable until it expires.'
+
+export const WorkerSummary = Schema.Struct({
+  id: Schema.String,
+  cpus: Schema.Number,
+  slots: Schema.Number,
+  tools: Schema.Array(Schema.String),
+  platform: Schema.String,
+  /** Content-addressed blobs the worker already holds, so the next sync can skip them. */
+  cachedBlobs: Schema.Number,
+})
+export type WorkerSummary = typeof WorkerSummary.Type
+
+export const fleetWorkers = defineOperation({
+  id: 'fleet.workers',
+  kind: 'query',
+  description:
+    'Connected workers with the capabilities they advertise (cpus, slots, tools, platform) and how many workspace blobs each has cached. Empty until a worker joins with a fleet.enroll token.',
+  input: Schema.Struct({}),
+  output: Schema.Array(WorkerSummary),
+})
+
+export const fleetEnroll = defineOperation({
+  id: 'fleet.enroll',
+  kind: 'mutation',
+  description: `Issues a short-lived enrollment token for this coordinator, plus the URL workers dial out to. The worker opens the connection, so no port forwarding, VPN or SSH is needed. ${enrollHint} Runs only when the user asked.`,
+  input: Schema.Struct({
+    ttlMs: Schema.optional(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'How long the token stays valid. Default: the plugin option `tokenTtlMs`.' }),
+    ),
+  }),
+  output: Schema.Struct({ url: Schema.String, token: Schema.String, expiresInMs: Schema.Number }),
+})
+
+export const TestsInput = Schema.Struct({
+  workspace: Schema.optional(Schema.String.annotate({ description: "Workspace root to snapshot and run in. Default: the calling thread's `workspace.root`." })),
+  files: Schema.Array(TestFile),
+  /** Concurrent test processes this machine may run when the run stays local. */
+  localSlots: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  placement: Schema.optional(Schema.Literals(['auto', 'local', 'remote'])),
+})
+export type TestsInput = typeof TestsInput.Type
+
+export const testsPlan = defineOperation({
+  id: 'tests.plan',
+  kind: 'query',
+  description:
+    'Estimates local versus worker-sharded execution of a test list and explains which wins: local estimate, remote floor, transfer bytes and per-shard assignment. Hashes the workspace only when the full estimate is needed.',
+  input: TestsInput,
+  output: Placement,
+  error: PlacementFailed,
+})
+
+export const SyncStats = Schema.Struct({ workerId: Schema.String, blobs: Schema.Number, bytes: Schema.Number })
+
+export const TestsRunOutput = Schema.Struct({
+  placement: Placement,
+  results: Schema.Array(TestResult),
+  wallMs: Schema.Number,
+  synced: Schema.Array(SyncStats),
+  /** Shards whose worker was lost mid-run and that another worker (or this process) ran again. */
+  rescheduledShards: Schema.Number,
+  /** Files that ran here because every worker holding them was lost. */
+  ranLocallyAfterLoss: Schema.Number,
+})
+export type TestsRunOutput = typeof TestsRunOutput.Type
+
+export const testsRun = defineOperation({
+  id: 'tests.run',
+  kind: 'mutation',
+  description:
+    "Runs each test file as its own process, locally or sharded across workers, whichever tests.plan estimates is faster. A lost worker's lease expires and its shard is rescheduled; leftovers run here. Runs only when the user asked.",
+  input: TestsInput,
+  output: TestsRunOutput,
+  error: PlacementFailed,
+})
+
+export const FleetRunInput = Schema.Struct({
+  command: Schema.String.annotate({ description: 'Shell command, run through /bin/sh on the target.' }),
+  cwd: Schema.optional(Schema.String.annotate({ description: 'Working directory inside the workspace snapshot; `.` by default.' })),
+  workerId: Schema.optional(Schema.String.annotate({ description: 'Run on this worker. Unknown or disconnected ids fail instead of falling back.' })),
+  placement: Schema.optional(
+    Schema.Literals(['auto', 'local', 'remote']).annotate({
+      description: 'auto (default): a worker when one is eligible, here otherwise. remote: require a worker. local: run here.',
+    }),
+  ),
+  timeoutMs: Schema.optional(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+      description: 'Kill the process group after this long. Default: the plugin option `commandTimeoutMs`.',
+    }),
+  ),
+  workspace: Schema.optional(Schema.String.annotate({ description: "Workspace root to snapshot. Default: the calling thread's `workspace.root`." })),
+})
+export type FleetRunInput = typeof FleetRunInput.Type
+
+export const fleetRun = defineOperation({
+  id: 'fleet.run',
+  kind: 'mutation',
+  description:
+    'Runs one shell command on a chosen or auto-picked worker: the workspace is snapshotted, only the bytes the worker lacks are sent, and the command runs inside the materialized snapshot. Falls back to this machine when no worker is eligible and placement is auto. Runs only when the user asked.',
+  input: FleetRunInput,
+  output: Schema.Struct({ placement: CommandPlacement, result: CommandResult }),
+  error: FleetError,
+})
