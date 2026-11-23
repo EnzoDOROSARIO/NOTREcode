@@ -1,7 +1,9 @@
-import { Kernel, layer, type OperationDef, type Plugin, type UnaryKind } from '@maocode/kernel'
+import { Kernel, layer, type OperationDef, type UnaryKind } from '@maocode/kernel'
 import { Effect, Layer } from 'effect'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { SqlClient } from 'effect/sql'
 import { threadsCreate, threadsList } from './threads-contract.ts'
+import { makeThreadsSqlitePlugin } from './threads-sqlite-plugin.ts'
 
 const statusByTag = new Map([
   ['OperationDenied', 403],
@@ -34,8 +36,16 @@ const invokeRoute = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>) =>
     }).pipe(Effect.catch(errorResponse)),
   )
 
-const routes = Layer.mergeAll(invokeRoute(threadsCreate), invokeRoute(threadsList), HttpRouter.add('GET', '/health', HttpServerResponse.json({ ok: true })))
+/** `POST /invoke/threads.create`, `POST /invoke/threads.list` and `GET /health`; every handler needs the `Kernel`. */
+export const operationRoutes = Layer.mergeAll(
+  invokeRoute(threadsCreate),
+  invokeRoute(threadsList),
+  HttpRouter.add('GET', '/health', HttpServerResponse.json({ ok: true })),
+)
 
-/** One Fetch-API handler for every profile: workerd and Node 24 both speak `Request`/`Response`. */
-export const makeOperationsWebHandler = (options: { readonly plugins: ReadonlyArray<Plugin> }) =>
-  HttpRouter.toWebHandler(routes.pipe(Layer.provideMerge(layer(options.plugins))), { disableLogger: true })
+/**
+ * A kernel with the threads plugin over whichever `SqlClient` the profile provides. The Durable Object serves
+ * `operationRoutes` with `HttpRouter.toWebHandler`, Node with `HttpRouter.serve`.
+ */
+export const threadsKernelLayer = (options: { readonly adapter: string }) =>
+  Layer.unwrap(Effect.map(SqlClient.SqlClient, sql => layer([makeThreadsSqlitePlugin({ sql, adapter: options.adapter })])))

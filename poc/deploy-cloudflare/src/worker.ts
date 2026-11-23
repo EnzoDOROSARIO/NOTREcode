@@ -1,11 +1,11 @@
-import { Effect } from 'effect'
-import { type DurableObjectSql, durableObjectSqliteDriver } from './durable-object-sqlite-driver.ts'
+import { SqliteClient } from '@effect/sql-sqlite-do'
+import { Effect, Layer } from 'effect'
+import { HttpRouter } from 'effect/http'
 import { runKernelProbe } from './kernel-probe.ts'
-import { makeOperationsWebHandler } from './operations-http.ts'
-import { makeThreadsSqlitePlugin } from './threads-sqlite-plugin.ts'
+import { operationRoutes, threadsKernelLayer } from './operations-http.ts'
 
 interface DurableObjectContext {
-  readonly storage: { readonly sql: DurableObjectSql }
+  readonly storage: { readonly sql: SqliteClient.SqliteClientConfig['db'] }
 }
 
 interface ThreadsNamespace {
@@ -21,10 +21,11 @@ interface WorkerEnv {
  * object's own SQLite database. A plain class is enough for `fetch`; RPC would need `extends DurableObject`.
  */
 export class ThreadsObject {
-  readonly #web: ReturnType<typeof makeOperationsWebHandler>
+  readonly #web
 
   constructor(context: DurableObjectContext, _env: WorkerEnv) {
-    this.#web = makeOperationsWebHandler({ plugins: [makeThreadsSqlitePlugin({ driver: durableObjectSqliteDriver(context.storage.sql) })] })
+    const kernel = threadsKernelLayer({ adapter: 'sqlite-do' }).pipe(Layer.provide(SqliteClient.layer({ db: context.storage.sql })))
+    this.#web = HttpRouter.toWebHandler(operationRoutes.pipe(Layer.provideMerge(kernel)), { disableLogger: true })
   }
 
   fetch(request: Request): Promise<Response> {

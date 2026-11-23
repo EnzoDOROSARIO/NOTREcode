@@ -1,40 +1,31 @@
 import { contribute, definePlugin, type Plugin } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-import type { SqliteDriver, SqlValue } from './sqlite-driver.ts'
+import type { SqlClient, SqlError } from 'effect/sql'
 import { StorageFailure, type Thread, threadsCreate, threadsList } from './threads-contract.ts'
 
 const ThreadRow = Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.String, created_at: Schema.Number })
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(ThreadRow))
 
-const migration = `CREATE TABLE IF NOT EXISTS threads (
-  id TEXT PRIMARY KEY,
-  title TEXT NOT NULL,
-  project TEXT NOT NULL,
-  created_at INTEGER NOT NULL
-)`
-
 /**
- * Same contracts and same SQL in every profile; only the driver changes.
- * The driver is closed over because `Plugin.setup` can only require `Scope` (see README: proposed kernel change).
+ * Same contracts and same SQL in every profile; only the `SqlClient` layer changes (`@effect/sql-sqlite-node` on a VPS,
+ * `@effect/sql-sqlite-do` in a Durable Object). The client is closed over because `Plugin.setup` can only require `Scope`
+ * (see README: proposed kernel change). `adapter` names the profile in `StorageFailure`.
  */
-export const makeThreadsSqlitePlugin = (options: { readonly driver: SqliteDriver }): Plugin => {
-  const driver = options.driver
-  const run = (sql: string, params: ReadonlyArray<SqlValue> = []) =>
-    Effect.try({
-      try: () => driver.run({ sql, params }),
-      catch: cause => new StorageFailure({ adapter: driver.name, message: String(cause) }),
-    })
-  const query = (sql: string, params: ReadonlyArray<SqlValue>) =>
-    Effect.flatMap(run(sql, params), rows =>
-      Effect.mapError(decodeRows(rows), cause => new StorageFailure({ adapter: driver.name, message: `unexpected row shape: ${cause.message}` })),
-    )
+export const makeThreadsSqlitePlugin = (options: { readonly sql: SqlClient.SqlClient; readonly adapter: string }): Plugin => {
+  const sql = options.sql
+  const storageFailure = (error: SqlError.SqlError) => new StorageFailure({ adapter: options.adapter, message: error.message })
 
   return definePlugin({
     id: 'threads-sqlite',
     version: '0.0.0',
     operations: [threadsCreate, threadsList],
     setup: Effect.gen(function* () {
-      yield* run(migration)
+      yield* sql`CREATE TABLE IF NOT EXISTS threads (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        project TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )`.pipe(Effect.mapError(storageFailure))
       return [
         contribute(threadsCreate).impl({
           name: 'sqlite',
@@ -42,12 +33,9 @@ export const makeThreadsSqlitePlugin = (options: { readonly driver: SqliteDriver
           run: input =>
             Effect.gen(function* () {
               const thread: Thread = { id: crypto.randomUUID(), title: input.title, project: input.project, createdAt: Date.now() }
-              yield* run('INSERT INTO threads (id, title, project, created_at) VALUES (?, ?, ?, ?)', [
-                thread.id,
-                thread.title,
-                thread.project,
-                thread.createdAt,
-              ])
+              yield* sql`INSERT INTO threads (id, title, project, created_at) VALUES (${thread.id}, ${thread.title}, ${thread.project}, ${thread.createdAt})`.pipe(
+                Effect.mapError(storageFailure),
+              )
               return thread
             }),
         }),
@@ -55,7 +43,11 @@ export const makeThreadsSqlitePlugin = (options: { readonly driver: SqliteDriver
           name: 'sqlite',
           strength: 'default',
           run: input =>
-            query('SELECT id, title, project, created_at FROM threads WHERE project = ? ORDER BY created_at, rowid', [input.project]).pipe(
+            sql`SELECT id, title, project, created_at FROM threads WHERE project = ${input.project} ORDER BY created_at, rowid`.pipe(
+              Effect.mapError(storageFailure),
+              Effect.flatMap(rows =>
+                Effect.mapError(decodeRows(rows), cause => new StorageFailure({ adapter: options.adapter, message: `unexpected row shape: ${cause.message}` })),
+              ),
               Effect.map(rows => rows.map(row => ({ id: row.id, title: row.title, project: row.project, createdAt: row.created_at }))),
             ),
         }),

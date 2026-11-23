@@ -2,9 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { Context, Effect, Exit, Layer, Scope } from 'effect'
+import { HttpServer } from 'effect/http'
 import { unstable_startWorker } from 'wrangler'
 import { buildWorker } from '../src/build-worker.ts'
-import { startNodeServer } from '../src/node-server.ts'
+import { nodeServerLayer } from '../src/node-server.ts'
 
 const requests = 500
 type Send = (path: string, body: string) => Promise<Response>
@@ -26,10 +28,12 @@ const measure = async (profile: string, send: Send) => {
 }
 
 const directory = mkdtempSync(join(tmpdir(), 'maocode-bench-'))
-const node = startNodeServer({ databasePath: join(directory, 'bench.db'), port: 0 })
-const base = `http://127.0.0.1:${await node.listening}`
-await measure('node (node:http + node:sqlite)', (path, body) => fetch(`${base}${path}`, { method: 'POST', body }))
-await node.close()
+const scope = Effect.runSync(Scope.make())
+const services = await Effect.runPromise(Layer.buildWithScope(nodeServerLayer({ databasePath: join(directory, 'bench.db'), port: 0 }), scope))
+const address = Context.get(services, HttpServer.HttpServer).address
+const base = `http://127.0.0.1:${address._tag === 'UnixPathAddress' ? 0 : address.port}`
+await measure('node (NodeHttpServer + @effect/sql-sqlite-node)', (path, body) => fetch(`${base}${path}`, { method: 'POST', body }))
+await Effect.runPromise(Scope.close(scope, Exit.void))
 
 await buildWorker({ minify: true })
 const worker = await unstable_startWorker({

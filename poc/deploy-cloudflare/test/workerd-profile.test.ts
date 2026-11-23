@@ -1,15 +1,11 @@
+import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { Effect, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { unstable_startWorker } from 'wrangler'
 import { buildWorker } from '../src/build-worker.ts'
 import { ProbeResult } from '../src/kernel-probe.ts'
 import { Thread } from '../src/threads-contract.ts'
 
-const wranglerConfig = fileURLToPath(new URL('../wrangler.jsonc', import.meta.url))
 const decodeThread = Schema.decodeUnknownEffect(Thread)
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(Thread))
 const decodeProbe = Schema.decodeUnknownEffect(Schema.Array(ProbeResult))
@@ -17,11 +13,14 @@ const decodeProbe = Schema.decodeUnknownEffect(Schema.Array(ProbeResult))
 type DevWorker = Awaited<ReturnType<typeof unstable_startWorker>>
 
 /** Starts the prebuilt bundle in local workerd (Miniflare) with Durable Object SQLite persisted to `persist`. */
-const withWorkerd = <A, E>(persist: string, use: (worker: DevWorker) => Effect.Effect<A, E>) =>
+const withWorkerd = <A, E>(options: { readonly config: string; readonly persist: string }, use: (worker: DevWorker) => Effect.Effect<A, E>) =>
   Effect.acquireUseRelease(
     Effect.promise(async () => {
       const started = performance.now()
-      const worker = await unstable_startWorker({ config: wranglerConfig, dev: { server: { port: 0 }, inspector: false, persist, logLevel: 'warn' } })
+      const worker = await unstable_startWorker({
+        config: options.config,
+        dev: { server: { port: 0 }, inspector: false, persist: options.persist, logLevel: 'warn' },
+      })
       await worker.ready
       console.log(`workerd ready in ${Math.round(performance.now() - started)}ms`)
       return worker
@@ -41,38 +40,41 @@ const call = (worker: DevWorker, path: string, body?: JsonBody, installation = '
   })
 
 describe('Cloudflare profile: Worker + Durable Object SQLite in workerd', () => {
-  it.live(
-    'bundles for workerd, serves threads.create/list over HTTP, persists DO SQLite across restarts, isolates installations',
-    () =>
-      Effect.gen(function* () {
-        const bundle = yield* Effect.promise(() => buildWorker({ minify: true }))
-        console.log(`bundle ${bundle.bytes} B (${bundle.gzipBytes} B gzip) in ${bundle.milliseconds}ms`)
-        const persist = mkdtempSync(join(tmpdir(), 'maocode-workerd-'))
-        yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(persist, { recursive: true, force: true })))
+  it.layer(NodeServices.layer, { excludeTestServices: true })(it => {
+    it.effect(
+      'bundles for workerd, serves threads.create/list over HTTP, persists DO SQLite across restarts, isolates installations',
+      () =>
+        Effect.gen(function* () {
+          const bundle = yield* Effect.promise(() => buildWorker({ minify: true }))
+          console.log(`bundle ${bundle.bytes} B (${bundle.gzipBytes} B gzip) in ${bundle.milliseconds}ms`)
+          const path = yield* Path.Path
+          const config = path.join(yield* path.fromFileUrl(new URL('..', import.meta.url)), 'wrangler.jsonc')
+          const persist = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'maocode-workerd-' })
 
-        const created = yield* withWorkerd(persist, worker =>
-          Effect.gen(function* () {
-            const first = yield* call(worker, '/invoke/threads.create', { title: 'Fix login', project: 'p1' })
-            assert.strictEqual(first.status, 200)
-            yield* call(worker, '/invoke/threads.create', { title: 'Other', project: 'p2' })
-            yield* call(worker, '/invoke/threads.create', { title: 'Elsewhere', project: 'p1' }, 'other-installation')
-            const invalid = yield* call(worker, '/invoke/threads.create', { title: 42 })
-            assert.strictEqual(invalid.status, 400)
-            return yield* decodeThread(first.json)
-          }),
-        )
+          const created = yield* withWorkerd({ config, persist }, worker =>
+            Effect.gen(function* () {
+              const first = yield* call(worker, '/invoke/threads.create', { title: 'Fix login', project: 'p1' })
+              assert.strictEqual(first.status, 200)
+              yield* call(worker, '/invoke/threads.create', { title: 'Other', project: 'p2' })
+              yield* call(worker, '/invoke/threads.create', { title: 'Elsewhere', project: 'p1' }, 'other-installation')
+              const invalid = yield* call(worker, '/invoke/threads.create', { title: 42 })
+              assert.strictEqual(invalid.status, 400)
+              return yield* decodeThread(first.json)
+            }),
+          )
 
-        const listed = yield* withWorkerd(persist, worker =>
-          Effect.gen(function* () {
-            const response = yield* call(worker, '/invoke/threads.list', { project: 'p1' })
-            const probe = yield* call(worker, '/__probe')
-            return { threads: yield* decodeThreads(response.json), probe: yield* decodeProbe(probe.json) }
-          }),
-        )
-        assert.deepStrictEqual(listed.threads, [created])
-        for (const result of listed.probe) assert.isTrue(result.ok, `${result.name}: ${result.detail}`)
-        assert.strictEqual(listed.probe.length, 6)
-      }).pipe(Effect.scoped),
-    60_000,
-  )
+          const listed = yield* withWorkerd({ config, persist }, worker =>
+            Effect.gen(function* () {
+              const response = yield* call(worker, '/invoke/threads.list', { project: 'p1' })
+              const probe = yield* call(worker, '/__probe')
+              return { threads: yield* decodeThreads(response.json), probe: yield* decodeProbe(probe.json) }
+            }),
+          )
+          assert.deepStrictEqual(listed.threads, [created])
+          for (const result of listed.probe) assert.isTrue(result.ok, `${result.name}: ${result.detail}`)
+          assert.strictEqual(listed.probe.length, 6)
+        }),
+      60_000,
+    )
+  })
 })
