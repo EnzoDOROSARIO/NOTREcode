@@ -6,6 +6,7 @@
   "type": "module",
   "dependencies": {
     "@maocode/kernel": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "@effect/platform-node": "catalog:"
   }
 }

@@ -1,8 +1,19 @@
 {
-  "plugins": ["typescript", "oxc", "unicorn", "import"],
+  "plugins": [
+    "typescript",
+    "oxc",
+    "unicorn",
+    "import"
+  ],
   "jsPlugins": [
-    { "name": "antislop", "specifier": "./tooling/antislop/index.mjs" },
-    { "name": "effect-antislop", "specifier": "./tooling/antislop/effect/oxlint/index.mjs" }
+    {
+      "name": "antislop",
+      "specifier": "./tooling/antislop/index.mjs"
+    },
+    {
+      "name": "effect-antislop",
+      "specifier": "./tooling/antislop/effect/oxlint/index.mjs"
+    }
   ],
   "categories": {
     "correctness": "error"
@@ -12,7 +23,16 @@
     "antislop/no-broad-object-parameters": "error",
     "antislop/no-conditional-empty-object-spread": "warn",
     "antislop/no-known-value-widening": "warn",
-    "antislop/no-export-bag": ["error", { "minExports": 3, "excludePaths": ["**/src/index.ts", "**/test/**"] }],
+    "antislop/no-export-bag": [
+      "error",
+      {
+        "minExports": 3,
+        "excludePaths": [
+          "**/src/index.ts",
+          "**/test/**"
+        ]
+      }
+    ],
     "antislop/no-reflect-apply": "error",
     "antislop/no-reflect-get": "error",
     "antislop/no-passthrough-variable": "error",
@@ -25,11 +45,57 @@
     "effect-antislop/no-silent-error-swallow": "error",
     "effect-antislop/no-sequential-effect-yield-in-loop": [
       "error",
-      { "domainPaths": ["packages/*/src/", "poc/*/src/"], "excludePaths": [".test.", ".bench.", "/fixtures/"] }
+      {
+        "domainPaths": [
+          "packages/*/src/",
+          "poc/*/src/"
+        ],
+        "excludePaths": [
+          ".test.",
+          ".bench.",
+          "/fixtures/"
+        ]
+      }
     ],
     "effect-antislop/no-service-flat-map-facade": "error",
     "effect-antislop/no-untyped-readable-stream-error": "error",
-    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }]
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_"
+      }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "node:*"
+            ],
+            "message": "Use Effect platform services instead (FileSystem, Path, effect/process ChildProcess, effect/http HttpServer + NodeHttpServer, effect/socket + NodeSocket/NodeWS, effect/crypto, @effect/sql-sqlite-node). Platform layers are provided once at the entry point."
+          }
+        ]
+      }
+    ]
   },
-  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "tooling/antislop/**"]
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/node_modules/**",
+    "tooling/antislop/**"
+  ],
+  "overrides": [
+    {
+      "files": [
+        "**/bench/**",
+        "**/bench.ts",
+        "**/build-*.ts",
+        "vitest.config.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ]
 }

@@ -195,6 +195,15 @@ catalogs:
     '@effect/platform-browser':
       specifier: 4.1.5
       version: 4.1.5
+    '@effect/platform-node':
+      specifier: 4.1.5
+      version: 4.1.5
+    '@effect/sql-sqlite-do':
+      specifier: 4.1.5
+      version: 4.1.5
+    '@effect/sql-sqlite-node':
+      specifier: 4.1.5
+      version: 4.1.5
     '@effect/vitest':
       specifier: 4.1.5
       version: 4.1.5
@@ -299,6 +308,15 @@ importers:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
         version: 5.20261123.1
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/sql-sqlite-do':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -317,6 +335,9 @@ importers:
 
   poc/distributed:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -332,6 +353,12 @@ importers:
 
   poc/durability:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -344,6 +371,12 @@ importers:
 
   poc/federation:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -359,6 +392,9 @@ importers:
 
   poc/hmr:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -368,6 +404,12 @@ importers:
 
   poc/interop:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -377,24 +419,24 @@ importers:
 
   poc/multiplayer:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@types/ws':
-        specifier: 'catalog:'
-        version: 8.18.2
       effect:
         specifier: 'catalog:'
         version: 4.1.5
-      ws:
-        specifier: 'catalog:'
-        version: 8.23.0
       xstate:
         specifier: 'catalog:'
         version: 6.0.0-beta.5
 
   poc/observability:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -404,6 +446,12 @@ importers:
 
   poc/startup:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -419,6 +467,9 @@ importers:
       '@effect/platform-browser':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -716,6 +767,16 @@ packages:
 
   '@effect/sql-d1@4.1.5':
     resolution: {integrity: sha512-UBGAoDhy26GR2W0KvBtCASJRvYpM4Wadng1MaJbMEvwbasEbQ+KKiZpWICVe0JpSLp3vxbQTD+1l1JYzp30V2g==}
+    peerDependencies:
+      effect: ^4.1.5
+
+  '@effect/sql-sqlite-do@4.1.5':
+    resolution: {integrity: sha512-489bi5qSHj4g42Lrv4KeTI8faaOdjwuOx54xmbQxLisGkg50GAEXHbl6OD2cglsREAx2xj6YznFByvziFk7MBw==}
+    peerDependencies:
+      effect: ^4.1.5
+
+  '@effect/sql-sqlite-node@4.1.5':
+    resolution: {integrity: sha512-eo+1W3lX/2cT3ATzjqhya/WvnhEByjG7DWfmWSPcENG04jjywV5p0eZ+COr+4nsXTMSoA9H2TdaqYWTnXNM9Qw==}
     peerDependencies:
       effect: ^4.1.5
 
@@ -2909,6 +2970,14 @@ snapshots:
   '@effect/sql-d1@4.1.5(effect@4.1.5)':
     dependencies:
       '@cloudflare/workers-types': 5.20261123.1
+      effect: 4.1.5
+
+  '@effect/sql-sqlite-do@4.1.5(effect@4.1.5)':
+    dependencies:
+      effect: 4.1.5
+
+  '@effect/sql-sqlite-node@4.1.5(effect@4.1.5)':
+    dependencies:
       effect: 4.1.5
 
   '@effect/vitest@4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))':

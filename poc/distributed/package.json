@@ -8,6 +8,7 @@
     "@maocode/kernel": "workspace:*",
     "@types/ws": "catalog:",
     "effect": "catalog:",
-    "ws": "catalog:"
+    "ws": "catalog:",
+    "@effect/platform-node": "catalog:"
   }
 }

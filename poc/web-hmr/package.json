@@ -15,7 +15,8 @@
     "@maocode/kernel": "workspace:*",
     "effect": "catalog:",
     "foldkit": "catalog:",
-    "ws": "catalog:"
+    "ws": "catalog:",
+    "@effect/platform-node": "catalog:"
   },
   "devDependencies": {
     "@foldkit/devtools": "catalog:",
