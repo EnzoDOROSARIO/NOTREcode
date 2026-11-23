@@ -59,6 +59,7 @@ Verify against the installed version, not a README: read `node_modules/<pkg>` ty
 2. pnpm 12: exact versions everywhere (`saveExact`); a version two manifests share goes in the `catalog:` of `pnpm-workspace.yaml`. pnpm 12 has no `-s`: use `pnpm run <script>`.
 3. Checks: `pnpm run typecheck` (tsrs), `pnpm run lint` (oxlint + antislop), `pnpm run fmt` / `fmt:check` (oxfmt), `pnpm exec vitest run <path>`. Focused checks first; run the full set once before a final summary.
 4. Tests use `@effect/vitest` against real implementations. No mocks.
+5. **Tests are fast and deterministic.** `pnpm run test:unit` (in-process) is the inner loop; `pnpm run test:system` covers real processes, browsers and workerd. Default timeout is 2 s; a longer one is set per test with the reason. No fixed sleeps: wait on signals (Deferred, Queue, events, a child's ready line) and make timers (leases, probation, polls) configurable or drive them with `TestClock`. No wall-clock or performance assertions: speed claims live in `bench/` scripts. Spawn a process only when the claim is cross-process, and share it across tests.
 
 ## Performance: measure first
 
