@@ -5,7 +5,7 @@ import { contribute, definePlugin, type KernelShape, makeKernel, type Plugin, Ve
 import { Context, Deferred, Effect, Fiber, Layer, Option, Path } from 'effect'
 import { agentPlugin, approvalPolicyPlugin } from '../src/agent-plugins.ts'
 import { crashPoints } from '../src/crash-points.ts'
-import { durableRunsPlugin, type PluginServices } from '../src/durable-runs.ts'
+import { durableRunsPlugin } from '../src/durable-runs.ts'
 import { openJournal } from '../src/journal.ts'
 import { modelsInvoke, runsResume, runsSignal, runsStart, toolsExecute } from '../src/operations.ts'
 import { RunLifecycle } from '../src/run-machine.ts'
@@ -46,7 +46,7 @@ const restart = <A, E, R>(options: {
   Effect.gen(function* () {
     const events: Array<WorkerMessage> = []
     const record = crashPoints({ pauseBefore: Option.none(), pauseAfter: Option.none(), emit: event => Effect.sync(() => events.push(event)) })
-    const kernel = yield* makeKernel<PluginServices>([
+    const kernel = yield* makeKernel([
       agentPlugin({ version: options.agentVersion ?? '1.0.0' }),
       approvalPolicyPlugin,
       durableRunsPlugin(),
@@ -206,7 +206,7 @@ describe.concurrent('durable runs in one process', () => {
             }),
           ]),
         })
-        const kernel = yield* makeKernel<PluginServices>([agentPlugin(), gate, durableRunsPlugin()])
+        const kernel = yield* makeKernel([agentPlugin(), gate, durableRunsPlugin()])
         const run = yield* Effect.forkChild(kernel.invoke(runsStart, { runId: 'run-1', prompt: 'A, B', path: file }))
         yield* Deferred.await(planning)
         yield* kernel.invoke(runsSignal, { runId: 'run-1', signalId: 'cancel-1', kind: 'cancel', by: 'alice', reason: 'changed my mind' })
@@ -224,7 +224,7 @@ describe.concurrent('durable runs in one process', () => {
     withJournal(dir =>
       Effect.gen(function* () {
         const file = (yield* Path.Path).join(dir, 'out.txt')
-        const kernel = yield* makeKernel<PluginServices>([agentPlugin(), approvalPolicyPlugin, durableRunsPlugin()])
+        const kernel = yield* makeKernel([agentPlugin(), approvalPolicyPlugin, durableRunsPlugin()])
         const waiting = yield* kernel.invoke(runsStart, { runId: 'run-1', prompt: 'deploy', path: file })
         assert.strictEqual(waiting.state, 'waitingApproval')
         yield* kernel.invoke(runsSignal, { runId: 'run-1', signalId: 'reject-1', kind: 'reject', by: 'alice', reason: 'not on a friday' })

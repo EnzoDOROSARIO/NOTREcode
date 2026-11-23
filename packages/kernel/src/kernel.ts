@@ -205,9 +205,16 @@ const invocationKey = (invocation: Invocation, key: string | undefined): string 
   return `${scope.installation ?? ''}|${scope.org ?? ''}|${scope.user ?? ''}|${scope.project ?? ''}|${scope.thread ?? ''}|${invocation.participant.kind}:${invocation.participant.id}|${key ?? ''}`
 }
 
-export const makeKernel = <R = never>(plugins: ReadonlyArray<Plugin<R>>): Effect.Effect<KernelShape, GenerationRejected, Scope.Scope | R> =>
+/** The union of services a list of plugins needs, so plugins with different needs can be loaded together. */
+// oxlint-disable-next-line typescript/no-explicit-any -- matches any plugin to read its requirement
+type ServicesOf<P> = P extends Plugin<infer R> ? R : never
+
+// oxlint-disable-next-line typescript/no-explicit-any -- accepts plugins with any requirements; ServicesOf collects them
+export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
+  plugins: P,
+): Effect.Effect<KernelShape, GenerationRejected, Scope.Scope | ServicesOf<P[number]>> =>
   Effect.gen(function* () {
-    const services = yield* Effect.context<R>()
+    const services = yield* Effect.context<ServicesOf<P[number]>>()
     let nextId = 1
     const first = yield* buildGeneration(nextId++, plugins, services, undefined)
     if (first.errors.length > 0) {
@@ -444,6 +451,8 @@ export const makeKernel = <R = never>(plugins: ReadonlyArray<Plugin<R>>): Effect
     return kernel
   })
 
-export const layer = <R = never>(plugins: ReadonlyArray<Plugin<R>>): Layer.Layer<Kernel, GenerationRejected, R> => Layer.effect(Kernel, makeKernel(plugins))
+// oxlint-disable-next-line typescript/no-explicit-any -- see makeKernel
+export const layer = <const P extends ReadonlyArray<Plugin<any>>>(plugins: P): Layer.Layer<Kernel, GenerationRejected, ServicesOf<P[number]>> =>
+  Layer.effect(Kernel, makeKernel(plugins))
 
 export type { Contribution }

@@ -2,17 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
-import {
-  budgetsPlugin,
-  type DecisionRing,
-  decisionRing,
-  decisionsPlugin,
-  decisionsRecent,
-  memoryUsageStore,
-  tracingPlugin,
-  type UsageStore,
-  usagePlugin,
-} from '../src/index.ts'
+import { budgetsPlugin, decisionRing, decisionsPlugin, decisionsRecent, memoryUsageStore, tracingPlugin, usagePlugin } from '../src/index.ts'
 import { asBuilder, chatInvoke, chatPlugin } from './fixtures.ts'
 
 const services = Layer.mergeAll(memoryUsageStore, decisionRing({ capacity: 8 }))
@@ -22,7 +12,7 @@ const ask = (prompt: string) => ({ prompt, costMicros: 60 })
 describe('budgetsPlugin', () => {
   it.effect('denies a participant whose spend reached its budget; the verdict lands in decisions.recent', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel<UsageStore | DecisionRing>([
+      const kernel = yield* makeKernel([
         usagePlugin,
         decisionsPlugin,
         chatPlugin,
@@ -47,7 +37,7 @@ describe('budgetsPlugin', () => {
 
   it.effect('a windowed thread budget allows again once the window rolls', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel<UsageStore | DecisionRing>([
+      const kernel = yield* makeKernel([
         usagePlugin,
         chatPlugin,
         budgetsPlugin({ operations: ['chat.invoke'], budgets: [{ subject: 'thread', id: 'th-1', limitMicros: 50, windowMillis: 60_000 }] }),
@@ -75,7 +65,7 @@ describe('budgetsPlugin', () => {
 
   it.effect('explain shows the guard before the trace span and the implementation; unconfigured operations stay direct', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel<UsageStore | DecisionRing>([
+      const kernel = yield* makeKernel([
         tracingPlugin,
         usagePlugin,
         chatPlugin,

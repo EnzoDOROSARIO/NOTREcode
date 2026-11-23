@@ -10,7 +10,7 @@ import { Kernel, layer } from '@maocode/kernel'
 import { Effect, Layer, Schema } from 'effect'
 import { agentPlugin, approvalPolicyPlugin } from './agent-plugins.ts'
 import { crashPoints } from './crash-points.ts'
-import { durableRunsPlugin, type PluginServices } from './durable-runs.ts'
+import { durableRunsPlugin } from './durable-runs.ts'
 import { runsResume, runsSignal, runsStart } from './operations.ts'
 import { type Emit, serveCommands, withDefault } from './worker-events.ts'
 
@@ -46,7 +46,7 @@ const handle = (command: typeof RunCommand.Type, emit: Emit) =>
   }).pipe(
     Effect.catch(error => emit({ type: 'error', tag: error._tag, error })),
     Effect.provide(
-      layer<PluginServices>([
+      layer([
         agentPlugin({ version: command.agentVersion }),
         approvalPolicyPlugin,
         durableRunsPlugin(),

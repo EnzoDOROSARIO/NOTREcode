@@ -178,3 +178,22 @@ describe('plan identity and pins', () => {
     }),
   )
 })
+
+class Farewell extends Context.Service<Farewell, { readonly word: string }>()('test/Farewell') {}
+
+describe('plugin service inference', () => {
+  it.live('plugins needing different services load together and the kernel requires all of them', () =>
+    Effect.gen(function* () {
+      const hello = definePlugin({ id: 'hello', version: '1', setup: Effect.map(Effect.service(Greeting), () => []) })
+      const bye = definePlugin({ id: 'bye', version: '1', setup: Effect.map(Effect.service(Farewell), () => []) })
+      const kernel = yield* makeKernel([coreThreads, hello, bye]).pipe(
+        Effect.provideService(Greeting, { word: 'hi' }),
+        Effect.provideService(Farewell, { word: 'bye' }),
+      )
+      assert.deepStrictEqual(
+        (yield* kernel.generation).plugins.map(plugin => plugin.id),
+        ['core-threads', 'hello', 'bye'],
+      )
+    }),
+  )
+})
