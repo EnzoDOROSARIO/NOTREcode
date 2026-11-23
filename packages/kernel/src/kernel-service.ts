@@ -29,6 +29,11 @@ export interface GenerationInfo {
   readonly diagnostics: ReadonlyArray<string>
 }
 
+export interface ReloadOptions {
+  /** Reject the whole generation when any plugin's setup fails, instead of committing without it. */
+  readonly strict?: boolean
+}
+
 export interface Pin extends PinRef {
   readonly generation: number
   /** Lets the pinned generation close once nothing else uses it. The identity stays valid for resuming later. */
@@ -52,7 +57,7 @@ export interface KernelShape {
    * Plugin setups get the services the kernel was created with; a plugin needing anything else fails its setup and
    * is excluded with a diagnostic.
    */
-  readonly reload: (plugins: ReadonlyArray<Plugin<unknown>>) => Effect.Effect<GenerationInfo, GenerationRejected>
+  readonly reload: (plugins: ReadonlyArray<Plugin<unknown>>, options?: ReloadOptions) => Effect.Effect<GenerationInfo, GenerationRejected>
   readonly pin: Effect.Effect<Pin>
 }
 

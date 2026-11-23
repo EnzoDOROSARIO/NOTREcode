@@ -20,6 +20,7 @@ export const resolutionErrorKinds = [
   'DanglingConstraint',
   'ForceBelowOrg',
   'DuplicateOperation',
+  'SetupFailed',
 ] as const
 
 export class ResolutionError extends Schema.TaggedError<ResolutionError>()('ResolutionError', {

@@ -244,3 +244,17 @@ describe('resumable subscriptions', () => {
     }),
   )
 })
+
+describe('strict reload', () => {
+  it.live('a strict reload rejects the generation when a plugin setup fails, keeping the current one', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([coreThreads])
+      const broken = definePlugin({ id: 'broken', version: '1', setup: Effect.fail('boom') })
+      const rejected = yield* Effect.flip(kernel.reload([coreThreads, broken], { strict: true }))
+      assert.strictEqual(rejected.errors[0]?.kind, 'SetupFailed')
+      assert.strictEqual((yield* kernel.generation).id, 1)
+      const lenient = yield* kernel.reload([coreThreads, broken])
+      assert.match(lenient.diagnostics[0] ?? '', /broken failed to set up/)
+    }),
+  )
+})

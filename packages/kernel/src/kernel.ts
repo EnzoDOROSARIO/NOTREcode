@@ -426,9 +426,20 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
       generation: Effect.sync(() => current.info),
       generations: SubscriptionRef.changes(infoRef),
 
-      reload: nextPlugins =>
+      reload: (nextPlugins, options) =>
         Effect.gen(function* () {
           const built = yield* buildGeneration(nextId++, nextPlugins, services, current.info)
+          const failedSetups = options?.strict ? nextPlugins.filter(plugin => !built.generation.info.plugins.some(loaded => loaded.id === plugin.id)) : []
+          for (const plugin of failedSetups) {
+            built.errors.push(
+              new ResolutionError({
+                operationId: '*',
+                kind: 'SetupFailed',
+                involved: [plugin.id],
+                message: built.generation.info.diagnostics.find(line => line.includes(plugin.id)) ?? `${plugin.id} failed to set up`,
+              }),
+            )
+          }
           if (built.errors.length > 0) {
             yield* closeGeneration(built.generation)
             return yield* new GenerationRejected({ errors: built.errors })
