@@ -1,0 +1,15 @@
+{
+  "name": "maocode-threads",
+  "main": "dist/worker.js",
+  "compatibility_date": "2026-11-01",
+  "no_bundle": true,
+  "durable_objects": {
+    "bindings": [{ "name": "THREADS", "class_name": "ThreadsObject" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ThreadsObject"] }],
+  "vars": {
+    "MAOCODE_TOKEN": "local-test-token",
+    "MAOCODE_PARTICIPANT": "local-test",
+    "MAOCODE_PROBE": "1",
+  },
+}

@@ -2,8 +2,8 @@
   "name": "@maocode/deploy",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "license": "MIT",
+  "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
@@ -14,14 +14,14 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-do": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/transport": "workspace:*",
     "alchemy": "catalog:",
     "effect": "catalog:",
     "rolldown": "catalog:",
-    "wrangler": "catalog:",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/transport": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*"
+    "wrangler": "catalog:"
   }
 }

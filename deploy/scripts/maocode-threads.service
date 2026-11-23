@@ -1,0 +1,15 @@
+[Unit]
+Description=maocode server (VPS profile)
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/maocode
+Environment=MAOCODE_HOME=/var/lib/maocode
+EnvironmentFile=-/etc/maocode/env
+ExecStart=/usr/bin/env node deploy/src/vps.ts
+Restart=always
+RestartSec=5
+StateDirectory=maocode
+
+[Install]
+WantedBy=multi-user.target

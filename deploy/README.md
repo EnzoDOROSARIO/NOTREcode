@@ -1,0 +1,242 @@
+# @maocode/deploy — hosting the harness on Cloudflare and on a VPS
+
+Two entry points for the real packages, and the Alchemy stacks that ship them. Both run the same kernel
+(`@maocode/kernel`), the same threads plugin (`@maocode/threads`) and the same transport surface
+(`@maocode/transport`'s `makeTransportApp`); only the SQLite driver differs:
+
+1. **Cloudflare**: a Worker routes each installation to its own `ThreadsObject` Durable Object, which hosts the kernel
+   on the object's SQLite (`@maocode/storage-sqlite/durable-object`, i.e. `@effect/sql-sqlite-do`) and serves the
+   transport over Fetch.
+2. **VPS**: `deploy/src/vps.ts` boots `@maocode/runtime`'s `server` profile on Node 24 (`@effect/sql-sqlite-node`, the
+   transport bound by `@maocode/transport`'s `serve`), under systemd.
+
+Port of `poc/deploy-cloudflare` onto the real packages. The PoC proved the profile portability; this package is the
+product path. Ported from that README: the storage/HTTP/platform decisions, the workerd findings, and the open items
+that still apply.
+
+## Layout
+
+```
+src/index.ts              public API: makeWorkerApp, workerExposedOperations, WorkerAppOptions, vpsLayer
+src/worker-app.ts         kernel + threads plugin + Durable Object SQLite, mounted as the transport's Fetch app
+src/worker.ts             Worker entry: ThreadsObject Durable Object (one kernel per instance), installation routing
+src/kernel-probe.ts       gated `GET /probe`: kernel guards, streams, subscription restart, pins, explain (from the PoC)
+src/bundle.ts             the rolldown side-effect rule both bundles need to stay free of node: imports
+src/build-worker.ts       local workerd bundle (dist/worker.js) + input manifest, used by the test
+src/vps.ts                VPS entry: runtime server profile + NodeServices; `node src/vps.ts` runs it
+alchemy.cloudflare.ts     Cloudflare stack: async Worker + ThreadsObject Durable Object, secret token binding
+alchemy.vps.ts            VPS stack: Command.Exec → scripts/vps-deploy.sh (rsync + systemd), local state
+wrangler.jsonc            local workerd run of dist/worker.js only (tests); not used by Alchemy
+scripts/vps-deploy.sh     ships the repo over SSH, installs the unit, restarts, waits for the port
+scripts/maocode-threads.service  systemd unit for `node deploy/src/vps.ts`
+```
+
+## Public API
+
+| Export                    | What                                                                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `makeWorkerApp(options)`  | Builds the Fetch app for one Durable Object: `{ storage, token, participantId?, probe?, expose? }` → `{ handler, dispose }`. `handler(request)` returns a Response. |
+| `workerExposedOperations` | The allow-list the Worker serves: `threads.create/get/list/rename/archive/unarchive`.                                                                               |
+| `WorkerAppOptions`        | Those options; `probe: true` mounts the kernel probe, `expose` overrides the allow-list. An empty `token` refuses every request.                                    |
+| `vpsLayer(options?)`      | `server` profile on `NodeServices`, `project: null`; exports the runtime services. `if (import.meta.main)` launches it.                                             |
+
+Served operations (Worker): the allow-list above over `POST /invoke/<operation id>` with `Authorization: Bearer
+<MAOCODE_TOKEN>`, plus an unauthenticated `GET /health`. `x-maocode-installation` picks the Durable Object (one isolated
+SQLite database per installation; default `default`). With `MAOCODE_PROBE=1` (or `probe: true`) an unauthenticated
+`GET /probe` runs the kernel probe and returns one `{ name, ok, detail }` per feature. VPS: the runtime's default
+exposure (`threads.*`, `messages.*`, `runs.*`, `runtime.info`, …), same HTTP contract, no `/health` route.
+
+## Use
+
+```ts
+// Cloudflare, inside a Durable Object (`src/worker.ts`): build the app once, then serve every request.
+const app = makeWorkerApp({ storage: state.storage, token: env.MAOCODE_TOKEN })
+return app.handler(request)
+```
+
+```sh
+# VPS, as the systemd unit runs it
+MAOCODE_HOME=/var/lib/maocode node deploy/src/vps.ts
+```
+
+## Tests
+
+```sh
+pnpm exec vitest run deploy              # from the repo root: both test files
+pnpm exec vitest run --project system deploy   # worker only
+pnpm exec vitest run --project unit deploy     # VPS only
+```
+
+1. `test/worker.system.test.ts` (system): builds the Worker bundle for workerd and asserts it contains no `"node:…"` or
+   `"cloudflare:…"` import; starts it in local workerd through wrangler's `unstable_startWorker`; checks 401 without a
+   token and with a wrong token, 200 with the bound token, `createdBy` from the token participant, 400 for invalid input,
+   403 for an operation outside the allow-list, per-installation isolation; restarts workerd on the same `persist`
+   directory, asserts the threads are still there and that all six kernel-probe results are ok (guards, observe tap,
+   stream, timers, subscription restart + pin drift, `explain`).
+2. `test/vps.test.ts` (unit): boots `vpsLayer()` on a temp `MAOCODE_HOME` with a `config.json` and a secret token, serves
+   `runtime.info`/`threads.create`/`threads.list` over HTTP with auth (401 without a token), then boots again on the same
+   home and asserts the thread persisted.
+
+`wrangler.jsonc` binds a **local test** token (`local-test-token`), participant and `MAOCODE_PROBE=1` so the workerd test
+authenticates and probes like a deploy would. Deploys do not read that file.
+
+## Deploying with Alchemy
+
+Alchemy is the deployment tool for every non-local profile. Nothing below was run against a real account or host: this
+machine has no credentials. Commands run from `deploy/`.
+
+### Cloudflare (Worker + Durable Object)
+
+`alchemy.cloudflare.ts` declares an async Worker whose `main` is `src/worker.ts` (Alchemy bundles it), binding `THREADS`
+to the `ThreadsObject` Durable Object class (SQLite storage; Alchemy ships the `exports` migration), and binds
+`MAOCODE_TOKEN` from the environment as a `secret_text`. Its `build.input.treeshake` mirrors `src/bundle.ts`, so the
+deployed bundle is as free of `node:` imports as the tested one.
+
+```sh
+cd deploy
+
+# One-time: a profile with Cloudflare credentials, stored outside the repo.
+pnpm exec alchemy profile create prod
+pnpm exec alchemy profile edit --profile prod --add cloudflare
+
+# The bearer token every client presents. Anything random qualifies.
+export MAOCODE_TOKEN="$(node -e 'console.log(crypto.randomUUID())')"
+export ALCHEMY_PROFILE=prod
+
+pnpm exec alchemy plan --config alchemy.cloudflare.ts --stage prod     # preview: Worker + DO namespace
+pnpm exec alchemy deploy --config alchemy.cloudflare.ts --stage prod    # prints { url }
+
+URL=<url printed by deploy>
+curl "$URL/health"
+curl -X POST "$URL/invoke/threads.create" -H "authorization: Bearer $MAOCODE_TOKEN" -H 'x-maocode-installation: me' -H 'content-type: application/json' -d '{"title":"Fix login","project":"p1"}'
+curl -X POST "$URL/invoke/threads.list"   -H "authorization: Bearer $MAOCODE_TOKEN" -H 'x-maocode-installation: me' -H 'content-type: application/json' -d '{"project":"p1"}'
+
+pnpm exec alchemy logs --config alchemy.cloudflare.ts --stage prod
+pnpm exec alchemy destroy --config alchemy.cloudflare.ts --stage prod --yes
+```
+
+CI: set `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and `MAOCODE_TOKEN` and run the deploy with `--yes`. The free
+plan allows 3 MB gzip per Worker; this bundle is ~130 KB gzip, so more plugins fit.
+
+### VPS (Node + node:sqlite + systemd)
+
+`alchemy.vps.ts` binds the `Command.Exec` resource to `scripts/vps-deploy.sh`: rsync the repo to `/opt/maocode`, install
+with pnpm, install `scripts/maocode-threads.service`, restart it and wait for the port. It works with any SSH-reachable
+host that has Node ≥ 24.11 and pnpm; state is `Alchemy.localState()` (files on the deploying machine), and the command
+re-runs only when a shipped source changes.
+
+On the host (once), write the installation config and the secret env file:
+
+`/var/lib/maocode/config.json` — who may connect, and on which address/port:
+
+```json
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 7340,
+    "tokens": [{ "token": "secret:VPS", "participant": { "id": "alice", "kind": "human" } }]
+  }
+}
+```
+
+`/etc/maocode/env` (read by the unit, optional) — only the secret value, never in the repo:
+
+```sh
+MAOCODE_SECRET_VPS=<a long random string>
+```
+
+Then deploy from the repo:
+
+```sh
+cd deploy
+export MAOCODE_VPS_HOST=root@my-vps.example.com
+export MAOCODE_VPS_PORT=7340
+pnpm exec alchemy deploy --config alchemy.vps.ts --stage prod --yes
+
+curl -s -o /dev/null -w '%{http_code}\n' "http://my-vps.example.com:7340/"   # 404 means the server is bound
+curl -X POST "http://my-vps.example.com:7340/invoke/threads.create" -H 'authorization: Bearer <the VPS secret>' -H 'content-type: application/json' -d '{"title":"Fix login","project":"p1"}'
+```
+
+The runtime serves only `POST /invoke/<id>` (no `/health` route), so any HTTP status from `/` proves the server is up;
+`scripts/vps-deploy.sh` treats a non-`000` curl status as healthy.
+
+### AWS (deferred)
+
+Not implemented, and nothing to run. The VPS profile already runs on EC2 unchanged: point `MAOCODE_VPS_HOST` at the
+instance. The Alchemy-native route would be `@alchemy.run/aws` (installed, unused): an EC2 instance or ECS service
+running `src/vps.ts`, with storage either `node:sqlite` on an EBS volume (single writer) or Postgres behind the same
+`SqlClient` (`@effect/sql-pg`). Lambda is a poor fit for a long-lived kernel with subscriptions.
+
+## Design decisions carried from the PoC
+
+1. **One `SqlClient` contract, two drivers.** The threads plugin's setup yields `SqlClient`; the Durable Object provides
+   `durableObject(storage)` (the full storage handle, so `migrate`'s transactions and `_migrations` work), the VPS the
+   runtime's Node driver. Row decoding and SQL are shared.
+2. **The Fetch surface is the transport's own.** `makeTransportApp` gives auth (bearer token), `POST /invoke/:id`,
+   exposure, `CurrentInvocation` provenance and the kernel's `WireError` status mapping. The Worker only adds `/health`
+   and installation routing; the VPS uses the runtime's bound server.
+3. **An allow-list, not everything.** `workerExposedOperations` is the Worker's exposure: an unlisted operation is 403
+   even though the kernel loaded it.
+4. **One kernel per Durable Object instance.** Generations, in-flight counts and pins are memory-only and vanish on
+   eviction; a durable run that must resume stores its `PinRef { identity, plugins }` itself and fails with `PlanDrift`
+   when the code differs. Hot reload on Cloudflare is a deploy, not `kernel.reload` (it still works inside one instance).
+5. **Build once per instance, then serve.** The DO builds the app on its first request (inside the object's event
+   context, so SQLite transactions are legal) and reuses it for every later request.
+6. **`node:` never enters the Worker bundle.** `@maocode/transport`'s barrel re-exports `serve`, which imports
+   `node:http`; the transport app itself does not. Both bundles therefore mark `packages/*`, `plugins/*` and published
+   `@maocode/*` modules side-effect-free (`src/bundle.ts`), which lets rolldown drop `serve` and everything under it.
+   The workerd test asserts the result.
+7. **`makeTransportApp` is mounted on an `HttpRouter` catch-all, not on `HttpEffect.toWebHandlerLayer` directly.** In
+   workerd, `toWebHandlerLayer(makeTransportApp(...), layer)` never resolves the request (reproduced with only the
+   transport and a fake plugin); the same app served through `HttpRouter.toWebHandler` answers. The catch-all handler
+   builds the app per request from the route's context (two service lookups; the kernel layer is built once).
+8. **Diagnostics are opt-in.** The kernel probe (ported from the PoC) is mounted only with `MAOCODE_PROBE=1`, so a
+   deployed Worker exposes `/health` and the operation allow-list, not kernel internals. `wrangler.jsonc` sets the flag
+   for the workerd test only.
+9. **Alchemy async-Worker form.** `ThreadsObject` is a plain class, so `src/worker.ts` stays a plain module that the same
+   rolldown settings can bundle locally; the Effect-native `Cloudflare.DurableObject<Self>()` form would tie the runtime
+   to `@alchemy.run/cloudflare`.
+
+## Measurements (Apple M4, 24 GB, Node 24.11.1, wrangler 4.167.0, rolldown 1.3.3)
+
+| Measure                                                     | Result                                                   | Command                                    |
+| ----------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------ |
+| Worker bundle, minified (kernel + Effect + threads + probe) | 418,551 B, 132,176 B gzip, ~50–150 ms                    | `node deploy/src/build-worker.ts --minify` |
+| Same bundle, unminified                                     | 1,779,780 B, 408,940 B gzip, ~50 ms                      | `node deploy/src/build-worker.ts`          |
+| `deploy` tests                                              | 2 files, 2 tests passed, 2.4 s (workerd test ~1.0–1.5 s) | `pnpm exec vitest run deploy`              |
+| Rebuild reuse                                               | `reused: true` when no input changed (0 ms)              | `ensureWorker` inside the workerd test     |
+
+No deploy was run, so there is no deployed latency number. The PoC's latency bench
+(`poc/deploy-cloudflare/bench/request-latency.ts`) measures the same shapes against the PoC sources.
+
+## Open
+
+1. **No real deploy was run**: both stacks import and typecheck under Node, but `alchemy plan/deploy` needs credentials
+   and `scripts/vps-deploy.sh` needs a host. Unverified, including that Alchemy forwards `build.input.treeshake` to its
+   rolldown build as its source says (the local bundle is the only one asserted here).
+2. **Subscriptions are not served over the network.** The Worker serves unary operations only; a browser WebSocket
+   upgrade is not part of the Fetch app here (`request.upgrade` needs a server). `threads.watch`/`messages.watch` work
+   in-process only. Hibernatable WebSockets in the DO and SSE on the VPS are the two routes.
+3. **A single token per deployment.** Every caller shares `MAOCODE_TOKEN` and the same participant id
+   (`MAOCODE_PARTICIPANT`, kind `service`). Multi-tenant identity needs another `Authenticate` layer (per-installation
+   tokens), and the DO instance is chosen by a client-supplied header.
+4. **Detached `observe` taps can be cut.** Kernel observe contributions run in a `forkDetach` fiber; a tap still running
+   when the Worker returns its Response may be cancelled unless forwarded to `ctx.waitUntil`. Not tested.
+5. **No `/health` in the runtime's server profile.** The VPS deploy checks that the port answers at all; a first-class
+   health operation or route would be cleaner.
+6. **Two bundling paths share one rule, not one config.** `src/build-worker.ts` and `alchemy.cloudflare.ts` both import
+   `src/bundle.ts` for the side-effect rule, but the rest of the rolldown settings are written twice; a change to the
+   tested bundle settings must be mirrored in the stack (and vice versa). Deploying the prebuilt `dist/worker.js` with
+   `bundle: false` would remove the drift at the cost of an explicit build step.
+7. **`observe`/`waitUntil`, per-installation auth and a DO pin store are kernel/host changes**, not made here.
+8. **The PoC's latency bench was not ported.** `poc/deploy-cloudflare/bench/request-latency.ts` still measures both
+   profiles; this package reports bundle sizes only. A port would need the runtime server boot (temp home, config,
+   token) instead of the PoC's bare `nodeServerLayer`.
+
+## Kernel changes wanted (not made)
+
+1. **A background-work hook.** Expose a `BackgroundWork` reference (default `forkDetach`) a host can replace with
+   `ctx.waitUntil`, so `observe` taps are not lost when a Worker response completes.
+2. **A pluggable pin store.** Pins are memory-only; a durable run across DO eviction has to persist `PinRef` itself.
+3. **A Fetch-app helper that survives workerd.** `HttpEffect.toWebHandlerLayer` cannot host `makeTransportApp`
+   (`HttpRouter.toWebHandler` can); ideally the transport exposes a ready-made web handler.
