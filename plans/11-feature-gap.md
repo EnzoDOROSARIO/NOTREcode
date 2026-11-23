@@ -101,7 +101,7 @@ Ranking weighs: daily-driver value for the first milestone, fit with the operati
 
 Next tier: G23 (inventory correction, already built), G17 advisor, G26 per-model edit tools, G28 structured headless output, G31 import from other harnesses, G32 context inspector.
 
-## Proposed plan edits (need user approval)
+## Plan edits (applied 2026-11-23)
 
 1. Add G1, G2/G3, G4, G22 and G21 to the [03-harness.md](03-harness.md#capability-inventory) inventory, plus the inventory corrections above.
 2. Add G9 to the [08-security.md](08-security.md#floor-to-keep-from-day-1) floor.

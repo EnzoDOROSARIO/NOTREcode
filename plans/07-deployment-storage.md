@@ -10,7 +10,7 @@ Alchemy is the deployment and provisioning tool for every non-local profile: swi
 
 1. Cloudflare: Workers + Durable Objects control plane, R2 artifacts.
 2. VPS: control plane + worker daemon.
-3. AWS: control plane + worker.
+3. AWS: control plane + worker (`DEFERRED` 2026-11-23: after Cloudflare and VPS).
 
 Alchemy provisions infrastructure. It does not define runtime semantics: storage, durability and coordination guarantees remain the job of adapter plugins.
 

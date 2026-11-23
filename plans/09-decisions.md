@@ -37,6 +37,8 @@
 | CLI packaging             | `CANDIDATE`                    | Node + bundle + compile cache, Bun compile, scriptc, Porffor, Perry: pick by measured startup (startup PoC)                                                                                      | user 2026-11-23                        |
 | Desktop                   | `PREFERRED`                    | PWA first, optional WebView, no Electron                                                                                                                                                         | assistant T:1147                       |
 | Deployment                | `DECIDED`                      | Alchemy, with shipped examples for Cloudflare, VPS, AWS                                                                                                                                          | user T:2048, 2026-11-23                |
+| Agent runtimes            | `DECIDED`                      | `agent.run` is a first-class contract with several implementations: native loop and external agent CLIs (Claude Code, Codex, OpenCode, pi); in the first milestone                               | user 2026-11-23                        |
+| AWS deployment            | `DEFERRED`                     | Cloudflare and VPS Alchemy stacks first; AWS later                                                                                                                                               | user 2026-11-23                        |
 | Local storage             | `PREFERRED`                    | Files / SQLite; no Postgres or Redis                                                                                                                                                             | user T:1681                            |
 | Hosted storage            | `OPEN`                         | DO storage, Postgres, others by advertised capability                                                                                                                                            | —                                      |
 | Durability backend        | `CANDIDATE`                    | Local journal, Effect Workflow (`effect/workflow`, stable in 4.1), Durable Objects                                                                                                               | —                                      |
@@ -89,4 +91,4 @@
 11. Agents safely generating, testing and activating plugins and compositions.
 12. dshfiles reuse audit: reuse, adapt, redesign or drop.
 13. Reference hardware for the performance budgets.
-14. Which capabilities need first-class contracts now versus later plugins.
+14. Which capabilities need first-class contracts now versus later plugins. Decided so far: `agent.run` (several runtimes), `instructions.resolve`, `checkpoints.*`.
