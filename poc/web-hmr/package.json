@@ -13,9 +13,16 @@
   "dependencies": {
     "@effect/platform-browser": "catalog:",
     "@effect/platform-node": "catalog:",
+    "@foldkit/ui": "catalog:",
     "@maocode/kernel": "workspace:*",
     "effect": "catalog:",
-    "foldkit": "catalog:"
+    "foldkit": "catalog:",
+    "foldkit-bundle": "catalog:",
+    "foldkit-media": "catalog:",
+    "foldkit-mixins": "catalog:",
+    "foldkit-mixins-ui": "catalog:",
+    "foldkit-primitives": "catalog:",
+    "foldkit-surface": "catalog:"
   },
   "devDependencies": {
     "@foldkit/devtools": "catalog:",

@@ -71,7 +71,7 @@ HMR is a `MUST` for both frontend and server plugin code (user, 2026-11-23): a c
 
 ## Frontend
 
-1. Foldkit (`DECIDED`; Foldkit Plus packages `PREFERRED` where they fit; the user introduced it and states it is joining Effect, T:2060). The frontend is a plugin.
+1. Foldkit (`DECIDED`; the user introduced it and states it is joining Effect, T:2060). The frontend is a plugin. Foldkit Plus (`DECIDED` for `foldkit-bundle`, `foldkit-surface`, `foldkit-mixins` + `foldkit-mixins-ui`; agent packages deferred, remote/sync/durable/entity rejected so kernel operations stay the only data path): a UI contribution is a Bundle the shell places, its Surface is validated at startup, widgets and recipes are the design-system baseline. Proven on Foldkit 0.171 in [poc/web-hmr](../poc/web-hmr/README.md#foldkit-plus-adopted-on-foldkit-0171) (+51 kB gzip); its peers say `^0.170.0`, so exact pins plus a `peerDependencyRules` override, rechecked by that PoC on every Foldkit bump.
 2. DSH frontend reuse (`PREFERRED`, T:943–999): selectively vendor with pinned upstream commit, provenance, patch series and a sync command; keep framework runtime singletons (Cordis, React for islands) as dependencies to preserve runtime identity. Per-package table T:210–224.
 3. Desktop: PWA first, optional system WebView, no Electron (`PREFERRED`).
 

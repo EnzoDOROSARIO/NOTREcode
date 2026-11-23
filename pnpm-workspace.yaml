@@ -5,6 +5,13 @@ packages:
 saveExact: true
 
 catalog:
+  '@foldkit/ui': 0.171.0
+  'foldkit-bundle': 0.14.0
+  'foldkit-surface': 0.17.0
+  'foldkit-mixins': 0.28.0
+  'foldkit-mixins-ui': 0.29.0
+  'foldkit-primitives': 0.23.0
+  'foldkit-media': 0.11.0
   '@effect/sql-sqlite-bun': 4.1.5
   '@effect/sql-sqlite-node': 4.1.5
   '@effect/sql-sqlite-do': 4.1.5
@@ -91,3 +98,9 @@ minimumReleaseAgeExclude:
   - workerd@1.20261123.1
   - wrangler@4.167.0
   - xstate@6.0.0-beta.5
+
+# Foldkit Plus 0.x peers foldkit ^0.170.0 (= 0.170.x only); 0.171 is checked by poc/web-hmr's typecheck and tests.
+peerDependencyRules:
+  allowedVersions:
+    foldkit: 0.171.0
+    '@foldkit/ui': 0.171.0

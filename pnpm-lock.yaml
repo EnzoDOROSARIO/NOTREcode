@@ -213,6 +213,9 @@ catalogs:
     '@foldkit/devtools':
       specifier: 0.171.0
       version: 0.171.0
+    '@foldkit/ui':
+      specifier: 0.171.0
+      version: 0.171.0
     '@foldkit/vite-plugin':
       specifier: 0.29.1
       version: 0.29.1
@@ -231,6 +234,24 @@ catalogs:
     foldkit:
       specifier: 0.171.0
       version: 0.171.0
+    foldkit-bundle:
+      specifier: 0.14.0
+      version: 0.14.0
+    foldkit-media:
+      specifier: 0.11.0
+      version: 0.11.0
+    foldkit-mixins:
+      specifier: 0.28.0
+      version: 0.28.0
+    foldkit-mixins-ui:
+      specifier: 0.29.0
+      version: 0.29.0
+    foldkit-primitives:
+      specifier: 0.23.0
+      version: 0.23.0
+    foldkit-surface:
+      specifier: 0.17.0
+      version: 0.17.0
     oxfmt:
       specifier: 0.80.0
       version: 0.80.0
@@ -455,6 +476,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@foldkit/ui':
+        specifier: 'catalog:'
+        version: 0.171.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -464,6 +488,24 @@ importers:
       foldkit:
         specifier: 'catalog:'
         version: 0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)
+      foldkit-bundle:
+        specifier: 'catalog:'
+        version: 0.14.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
+      foldkit-media:
+        specifier: 'catalog:'
+        version: 0.11.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(sharp@0.35.5(@types/node@24.19.2))
+      foldkit-mixins:
+        specifier: 'catalog:'
+        version: 0.28.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1))
+      foldkit-mixins-ui:
+        specifier: 'catalog:'
+        version: 0.29.0(@foldkit/ui@0.171.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)))(effect@4.1.5)(foldkit-bundle@0.14.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)))(foldkit-media@0.11.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(sharp@0.35.5(@types/node@24.19.2)))(foldkit-mixins@0.28.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))(foldkit-primitives@0.23.0(effect@4.1.5)(foldkit-mixins@0.28.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)))(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
+      foldkit-primitives:
+        specifier: 'catalog:'
+        version: 0.23.0(effect@4.1.5)(foldkit-mixins@0.28.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
+      foldkit-surface:
+        specifier: 'catalog:'
+        version: 0.17.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
     devDependencies:
       '@foldkit/devtools':
         specifier: 'catalog:'
@@ -2085,6 +2127,9 @@ packages:
     resolution: {integrity: sha512-ei8Aos7ja0weRpFzJnEA9UHJ/7XQmqglbRwnf2ATjcB9Wq874VKH9kfjjirM6UhU2/E5fFYadylyhFldcqSidQ==}
     engines: {node: '>=18'}
 
+  csstype@3.2.4:
+    resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
+
   delayed-stream@1.0.0:
     resolution: {integrity: sha512-ZySD7Nf91aLB0RxL4KGrKHBXl7Eds1DAmEdcoVawXnLD7SDhpNgtuII2aAkg7a7QS41jxPSZ17p4VdGnMHk3MQ==}
     engines: {node: '>=0.4.0'}
@@ -2167,6 +2212,71 @@ packages:
 
   fflate@0.8.3:
     resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
+
+  foldkit-bundle@0.14.0:
+    resolution: {integrity: sha512-odo6MuWoISpJOsrd4IkhDJRRQdWVLBw8k7xRS6OpI8SWVRTJ3Pm3JcAx7ZC1PokqpX+1q35LjaU1F+uro9AaYA==}
+    peerDependencies:
+      effect: ^4.1.0
+      foldkit: ^0.170.0
+
+  foldkit-entity@0.20.0:
+    resolution: {integrity: sha512-c3D9tVr+KLkAOV+Yn0Rk/3RgAGTs0ba6WJRcCofWnt6PTmZi/0krj05s1c76Wu2beiQkRo4HuI9eoC8A+WZbQw==}
+    peerDependencies:
+      effect: ^4.1.0
+
+  foldkit-media@0.11.0:
+    resolution: {integrity: sha512-YN/wh9rW5i2sfft3FDGK6TWPVD5ec7JP3dyKxjaToBgsz+XXPL0zm7c58xK9iBi2IleTPgeM7Il4DEAaMdDxtQ==}
+    peerDependencies:
+      effect: ^4.1.0
+      sharp: '>=0.34.0'
+      unpic: ^4.0.0
+    peerDependenciesMeta:
+      sharp:
+        optional: true
+      unpic:
+        optional: true
+
+  foldkit-metadata@0.3.0:
+    resolution: {integrity: sha512-8HwiQm+Smk7dBpDoY7w19Yt67lT4F5Ce3kAl8/j4YWjrCiaSIxrNK5Jd8HQR7jO6EYjLZ7NqUgJuzSDMzEfOHA==}
+    peerDependencies:
+      effect: ^4.1.0
+
+  foldkit-mixins-ui@0.29.0:
+    resolution: {integrity: sha512-o4y1YrKaos87RYsFTYNecKaMKj2kS3YqNsxtrSnJZJk5nTRP2EHVr0m+eI/xoByZ5nUtW/28KFKur/dYb0SWFg==}
+    peerDependencies:
+      '@foldkit/ui': ^0.170.0
+      effect: ^4.1.0
+      foldkit: ^0.170.0
+      foldkit-bundle: ^0.14.0
+      foldkit-media: ^0.11.0
+      foldkit-mixins: ^0.28.0
+      foldkit-primitives: ^0.23.0
+
+  foldkit-mixins@0.28.0:
+    resolution: {integrity: sha512-mxdQoWITEUlAaA2GSfso7GPtKitcYbI49iefLNbGg+Jm7eQyg6Kaft61j2yZmcbUrlGzD9dRWN1U5BpO8xYUig==}
+    peerDependencies:
+      effect: ^4.1.0
+      foldkit: ^0.170.0
+      vite: ^8.0.0
+    peerDependenciesMeta:
+      vite:
+        optional: true
+
+  foldkit-primitives@0.23.0:
+    resolution: {integrity: sha512-wPQ/rbdT82CO9+5fqIB77z6qAJYwJm12QbC5IJjnIz5ou9kP6TiNDFcHD/iz+KkBgMGz4Wwc4eg6OuGqZR8NZA==}
+    peerDependencies:
+      effect: ^4.1.0
+      foldkit: ^0.170.0
+      foldkit-mixins: ^0.28.0
+    peerDependenciesMeta:
+      foldkit-mixins:
+        optional: true
+
+  foldkit-surface@0.17.0:
+    resolution: {integrity: sha512-WREbayB0lYfgL2tciqWeHz+4ylBfh6Tzwj6YyBKlghg1d7+HmATIGZMVLApK+2gd8Q8o4uh2+4eps84IQFDjhQ==}
+    peerDependencies:
+      effect: ^4.1.0
+      foldkit: ^0.170.0
 
   foldkit@0.171.0:
     resolution: {integrity: sha512-85T5T69XJd8S6hcjU9d8uXje8UmPf+WIvQvQVYyQvJYPo3L8iLl+W62Req7PxOiQtCw0AuSNPJfiyy+A1OBucA==}
@@ -2491,6 +2601,9 @@ packages:
     resolution: {integrity: sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g==}
     engines: {node: '>=18'}
 
+  thumbhash@0.1.1:
+    resolution: {integrity: sha512-kH5pKeIIBPQXAOni2AiY/Cu/NKdkFREdpH+TLdM0g6WA7RriCv0kPLgP731ady67MhTAqrVG/4mnEeibVuCJcg==}
+
   tinybench@6.2.4:
     resolution: {integrity: sha512-SQ52jEncXxbMCzJuY2A/jGIbbAu6NYsBWW7grz2pNE+EnzQdoGaoBfpk4qC/opE7qiUcGmGgaGIz5EoHdS1O9w==}
     engines: {node: '>=20.0.0'}
@@ -2539,6 +2652,9 @@ packages:
 
   unenv@2.0.0-rc.24:
     resolution: {integrity: sha512-i7qRCmY42zmCwnYlh9H2SvLEypEFGye5iRmEMKjcGi7zk9UquigRjFtTLz0TYqr0ZGLZhaMHl/foy1bZR+Cwlw==}
+
+  uqr@0.1.3:
+    resolution: {integrity: sha512-0rjE8iEJe4YmT9TOhwsZtqCMRLc5DXZUI2UEYUUg63ikBkqqE5EYWaI0etFe/5KUcmcYwLih2RND1kq+hrUJXA==}
 
   vite@8.3.8:
     resolution: {integrity: sha512-LzOn3h9rG/0vhLdXrV4yJ4QFA9eEoqCl+Yx+kGJd7aB9w6nfNgVHKSYwLPZUHrz4ZGa+t+kXjV9itvcHDLQouA==}
@@ -3768,6 +3884,8 @@ snapshots:
 
   cookie@1.1.1: {}
 
+  csstype@3.2.4: {}
+
   delayed-stream@1.0.0: {}
 
   detect-libc@2.1.2: {}
@@ -3851,6 +3969,65 @@ snapshots:
       picomatch: 4.0.7
 
   fflate@0.8.3: {}
+
+  foldkit-bundle@0.14.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)):
+    dependencies:
+      effect: 4.1.5
+      foldkit: 0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)
+
+  foldkit-entity@0.20.0(effect@4.1.5):
+    dependencies:
+      effect: 4.1.5
+      foldkit-metadata: 0.3.0(effect@4.1.5)
+
+  foldkit-media@0.11.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(sharp@0.35.5(@types/node@24.19.2)):
+    dependencies:
+      effect: 4.1.5
+      foldkit-surface: 0.17.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
+      thumbhash: 0.1.1
+    optionalDependencies:
+      sharp: 0.35.5(@types/node@24.19.2)
+    transitivePeerDependencies:
+      - foldkit
+
+  foldkit-metadata@0.3.0(effect@4.1.5):
+    dependencies:
+      effect: 4.1.5
+
+  foldkit-mixins-ui@0.29.0(@foldkit/ui@0.171.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)))(effect@4.1.5)(foldkit-bundle@0.14.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)))(foldkit-media@0.11.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(sharp@0.35.5(@types/node@24.19.2)))(foldkit-mixins@0.28.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))(foldkit-primitives@0.23.0(effect@4.1.5)(foldkit-mixins@0.28.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)))(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)):
+    dependencies:
+      '@foldkit/ui': 0.171.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
+      effect: 4.1.5
+      foldkit: 0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)
+      foldkit-bundle: 0.14.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
+      foldkit-media: 0.11.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(sharp@0.35.5(@types/node@24.19.2))
+      foldkit-mixins: 0.28.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1))
+      foldkit-primitives: 0.23.0(effect@4.1.5)(foldkit-mixins@0.28.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
+      uqr: 0.1.3
+
+  foldkit-mixins@0.28.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)):
+    dependencies:
+      csstype: 3.2.4
+      effect: 4.1.5
+      foldkit: 0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)
+      foldkit-surface: 0.17.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
+    optionalDependencies:
+      vite: 8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)
+
+  foldkit-primitives@0.23.0(effect@4.1.5)(foldkit-mixins@0.28.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)):
+    dependencies:
+      effect: 4.1.5
+      foldkit: 0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)
+      foldkit-bundle: 0.14.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))
+    optionalDependencies:
+      foldkit-mixins: 0.28.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1))
+
+  foldkit-surface@0.17.0(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)):
+    dependencies:
+      effect: 4.1.5
+      foldkit: 0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5)
+      foldkit-entity: 0.20.0(effect@4.1.5)
+      foldkit-metadata: 0.3.0(effect@4.1.5)
 
   foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5):
     dependencies:
@@ -4218,6 +4395,8 @@ snapshots:
 
   supports-color@10.2.2: {}
 
+  thumbhash@0.1.1: {}
+
   tinybench@6.2.4: {}
 
   tinyexec@1.3.1: {}
@@ -4279,6 +4458,8 @@ snapshots:
   unenv@2.0.0-rc.24:
     dependencies:
       pathe: 2.0.3
+
+  uqr@0.1.3: {}
 
   vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1):
     dependencies:

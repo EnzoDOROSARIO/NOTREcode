@@ -19,6 +19,7 @@ const layout = Effect.map(Path.Path, path => {
     historyDirectory: path.join(runtime, 'history'),
     pluginFile: path.join(pluginDirectory, 'titles.plugin.ts'),
     headingFile: path.join(root, 'src', 'web', 'heading.ts'),
+    threadListFile: path.join(root, 'src', 'web', 'thread-list.ts'),
     artifacts: path.join(root, 'artifacts'),
     artifact: (name: string) => path.join(root, 'artifacts', name),
     dev: path.join(root, 'src', 'dev.ts'),
@@ -90,16 +91,22 @@ describe('Foldkit web plugin with hot reload of UI and server plugins', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const paths = yield* layout
-          const { pluginFile, headingFile } = paths
+          const { pluginFile, headingFile, threadListFile } = paths
           yield* fs.remove(paths.runtime, { recursive: true, force: true })
           yield* fs.makeDirectory(paths.pluginDirectory, { recursive: true })
           yield* fs.makeDirectory(paths.artifacts, { recursive: true })
           yield* fs.copyFile(paths.pluginSource, pluginFile)
           const originalHeading = yield* Effect.acquireRelease(fs.readFileString(headingFile), source => Effect.orDie(fs.writeFileString(headingFile, source)))
           assert.include(originalHeading, "['Threads']")
+          yield* Effect.acquireRelease(fs.readFileString(threadListFile), source => Effect.orDie(fs.writeFileString(threadListFile, source)))
 
           const ready = yield* startDev(paths)
           const page = yield* openPage
+          const pageErrors: Array<string> = []
+          page.on('pageerror', error => pageErrors.push(error.message))
+          page.on('console', message => {
+            if (message.type() === 'error') pageErrors.push(message.text())
+          })
           const kernelSockets: Array<string> = []
           page.on('websocket', socket => {
             if (socket.url().startsWith(ready.kernelUrl.replace(/^http/, 'ws'))) kernelSockets.push(socket.url())
@@ -144,6 +151,18 @@ describe('Foldkit web plugin with hot reload of UI and server plugins', () => {
           yield* screenshot(page, paths.artifact('03-after-ui-edit.png'))
           assert.isUndefined(yield* Effect.promise(() => page.evaluate(() => document.documentElement.dataset.marker)), 'a UI edit is a full page reload')
           assert.include(yield* text(page, '#threads'), '[v4] alpha', 'threads come back from the server after the reload')
+
+          // Bundled contribution edits: the thread-list Bundle's module reloads the same way, and its slice of the Model survives.
+          const bundleMillis: Array<number> = []
+          for (const [index, label] of ['Start thread 1', 'Start thread 2', 'Start thread 3'].entries()) {
+            const from = index === 0 ? "const submitLabel = 'New thread'" : `const submitLabel = 'Start thread ${index}'`
+            bundleMillis.push(
+              yield* editUntilVisible({ page, file: threadListFile, from, to: `const submitLabel = '${label}'`, selector: '#new-thread', expected: label }),
+            )
+            assert.strictEqual(yield* Effect.promise(() => page.inputValue('#draft')), 'unsent draft', 'the draft survived the bundle reload')
+          }
+          assert.include(yield* text(page, '#threads'), '[v4] alpha', 'threads come back after the bundle reload')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
           const reconnects = (yield* stats).connectionsOpened - 1
 
           yield* Console.log(
@@ -152,11 +171,14 @@ describe('Foldkit web plugin with hot reload of UI and server plugins', () => {
               serverMedian: Math.round(median(serverMillis)),
               uiEditToVisibleMillis: uiMillis.map(Math.round),
               uiMedian: Math.round(median(uiMillis)),
+              bundleEditToVisibleMillis: bundleMillis.map(Math.round),
+              bundleMedian: Math.round(median(bundleMillis)),
               kernelReconnectsCausedByUiEdits: reconnects,
             }),
           )
           assert.isBelow(median(serverMillis), 1_000)
           assert.isBelow(median(uiMillis), 3_000)
+          assert.isBelow(median(bundleMillis), 3_000)
         }),
       60_000,
     )
