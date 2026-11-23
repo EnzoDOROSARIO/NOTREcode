@@ -2,17 +2,21 @@
   "name": "@maocode/storage-sqlite",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "license": "MIT",
+  "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts",
+    "./bun": "./src/bun.ts",
+    "./durable-object": "./src/durable-object.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "effect": "catalog:",
-    "@effect/sql-sqlite-node": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-bun": "catalog:",
     "@effect/sql-sqlite-do": "catalog:",
-    "@effect/platform-node": "catalog:"
+    "@effect/sql-sqlite-node": "catalog:",
+    "@maocode/kernel": "workspace:*",
+    "effect": "catalog:"
   }
 }
