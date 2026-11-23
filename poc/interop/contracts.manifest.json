@@ -1,0 +1,255 @@
+{
+  "manifestVersion": 1,
+  "encoding": "effect-canonical-json",
+  "operations": [
+    {
+      "id": "notes.create",
+      "kind": "mutation",
+      "description": "Creates a note. Runs only when the user asked.",
+      "fingerprint": "0afba52db9746eee",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "maocode:operation/notes.create/input",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "body": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["title", "body"],
+        "additionalProperties": true
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "maocode:operation/notes.create/output",
+        "$ref": "#/$defs/Note",
+        "$defs": {
+          "Slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "Note": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "slug": {
+                "$ref": "#/$defs/Slug"
+              },
+              "body": {
+                "type": "string"
+              },
+              "words": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["id", "title", "slug", "body", "words", "tags"],
+            "additionalProperties": true
+          }
+        }
+      },
+      "error": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "maocode:operation/notes.create/error",
+        "$ref": "#/$defs/NoteRejectedEncoded",
+        "$defs": {
+          "NoteRejectedEncoded": {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": ["NoteRejected"]
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": ["_tag", "reason"],
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    {
+      "id": "notes.list",
+      "kind": "query",
+      "description": "Lists notes, optionally filtered by tag.",
+      "fingerprint": "03caf40d096f0afa",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "maocode:operation/notes.list/input",
+        "type": "object",
+        "properties": {
+          "tag": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "maocode:operation/notes.list/output",
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Note"
+        },
+        "$defs": {
+          "Slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "Note": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "slug": {
+                "$ref": "#/$defs/Slug"
+              },
+              "body": {
+                "type": "string"
+              },
+              "words": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["id", "title", "slug", "body", "words", "tags"],
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    {
+      "id": "notes.watch",
+      "kind": "subscription",
+      "description": "Live list of notes.",
+      "fingerprint": "5eed6d3a6f12f9a0",
+      "onGenerationChange": "restart",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "maocode:operation/notes.watch/input",
+        "not": {
+          "type": "null"
+        }
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "maocode:operation/notes.watch/output",
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Note"
+        },
+        "$defs": {
+          "Slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "Note": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "slug": {
+                "$ref": "#/$defs/Slug"
+              },
+              "body": {
+                "type": "string"
+              },
+              "words": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["id", "title", "slug", "body", "words", "tags"],
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    {
+      "id": "text.slugify",
+      "kind": "query",
+      "description": "Turns free text into a URL slug.",
+      "fingerprint": "eb4d7b076dc0b31f",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "maocode:operation/text.slugify/input",
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": true
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "maocode:operation/text.slugify/output",
+        "type": "object",
+        "properties": {
+          "slug": {
+            "$ref": "#/$defs/Slug"
+          }
+        },
+        "required": ["slug"],
+        "additionalProperties": true,
+        "$defs": {
+          "Slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
+        }
+      }
+    }
+  ]
+}

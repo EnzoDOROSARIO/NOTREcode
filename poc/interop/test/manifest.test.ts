@@ -1,0 +1,87 @@
+import { readFileSync } from 'node:fs'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, JsonSchema, Schema, SchemaRepresentation } from 'effect'
+import { noteOperations, notesCreate, textSlugify } from '../src/contracts.ts'
+import { contractManifest } from '../src/manifest.ts'
+import { manifestPath, renderManifest } from '../src/write-manifest.ts'
+import { runPython } from './python.ts'
+
+const cases = [
+  {
+    operation: notesCreate,
+    values: [
+      { title: 'ok', body: '' },
+      { title: 'ok', body: 'b', tags: ['x'] },
+      { title: '', body: 'b' },
+      { title: 'ok' },
+      { title: 'ok', body: 'b', tags: [1] },
+      'not an object',
+    ],
+  },
+  { operation: textSlugify, values: [{ text: 'a' }, { text: '' }, {}, { text: 3 }] },
+]
+
+const validateInPython = (schema: unknown, values: ReadonlyArray<unknown>) =>
+  Effect.map(
+    runPython({
+      args: [
+        '-c',
+        'import json,sys; from maocode_client import validate; d=json.load(sys.stdin); print(json.dumps([not validate(d["schema"], v) for v in d["values"]]))',
+      ],
+      stdin: JSON.stringify({ schema, values }),
+    }),
+    stdout => Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Boolean)))(stdout),
+  )
+
+describe('language-neutral contract manifest', () => {
+  it('the checked-in manifest is regenerated from the Effect Schemas (run `node poc/interop/src/write-manifest.ts`)', () => {
+    // Compared parsed, since oxfmt owns the checked-in file's layout.
+    assert.deepStrictEqual(JSON.parse(readFileSync(manifestPath, 'utf8')), JSON.parse(renderManifest()))
+  })
+
+  it('every operation exports kind, fingerprint and JSON Schemas; the fingerprint follows the wire contract', () => {
+    const manifest = contractManifest(noteOperations)
+    assert.deepStrictEqual(
+      manifest.operations.map(operation => [operation.id, operation.kind]),
+      [
+        ['notes.create', 'mutation'],
+        ['notes.list', 'query'],
+        ['notes.watch', 'subscription'],
+        ['text.slugify', 'query'],
+      ],
+    )
+    const create = manifest.operations.find(operation => operation.id === 'notes.create')
+    assert.strictEqual(create?.error?.$ref, '#/$defs/NoteRejectedEncoded')
+    const widened = contractManifest([{ ...notesCreate, input: Schema.Struct({ title: Schema.String, body: Schema.String }) }])
+    assert.notStrictEqual(widened.operations[0]?.fingerprint, create?.fingerprint)
+    assert.strictEqual(contractManifest(noteOperations).operations[0]?.fingerprint, create?.fingerprint)
+  })
+
+  it.live('three validators agree on every sample: Effect decoder, Python JSON Schema validator, Effect Schema rebuilt from the JSON Schema', () =>
+    Effect.gen(function* () {
+      const manifest = contractManifest(noteOperations)
+      for (const { operation, values } of cases) {
+        const contract = manifest.operations.find(entry => entry.id === operation.id)
+        assert.isDefined(contract)
+        if (!contract) return
+        const effect = values.map(value => Schema.decodeUnknownResult(Schema.toCodecJson(operation.input))(value)._tag === 'Success')
+        const rebuilt = SchemaRepresentation.fromJsonSchemaDocument(JsonSchema.fromSchemaDraft2020_12(contract.input))
+        // The rebuilt schema has no transformations, so its type side is the wire shape and `is` is a full check.
+        const fromManifest = values.map(value => Schema.is(rebuilt)(value))
+        const python = yield* validateInPython(contract.input, values)
+        assert.deepStrictEqual(python, effect, `python vs effect on ${operation.id}`)
+        assert.deepStrictEqual(fromManifest, effect, `rebuilt vs effect on ${operation.id}`)
+      }
+    }),
+  )
+
+  it.live('output schemas with $defs and patterns: Python rejects a slug the Effect Schema rejects', () =>
+    Effect.gen(function* () {
+      const contract = contractManifest(noteOperations).operations.find(entry => entry.id === 'text.slugify')
+      const values = [{ slug: 'hello-world' }, { slug: 'Not A Slug' }, { slug: '-x' }]
+      const effect = values.map(value => Schema.decodeUnknownResult(Schema.toCodecJson(textSlugify.output))(value)._tag === 'Success')
+      assert.deepStrictEqual(effect, [true, false, false])
+      assert.deepStrictEqual(yield* validateInPython(contract?.output, values), effect)
+    }),
+  )
+})
