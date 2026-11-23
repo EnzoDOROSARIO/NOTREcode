@@ -1,6 +1,6 @@
 import * as NodeWS from '@effect/platform-node/NodeWS'
 import { assert, describe, it } from '@effect/vitest'
-import { type Participant, withInvocation } from '@maocode/kernel'
+import { type Participant, WireError, withInvocation } from '@maocode/kernel'
 import { Clock, Deferred, Effect, Fiber, Schedule, Schema, Stream } from 'effect'
 import { connect } from '../src/client.ts'
 import { startInstallation } from '../src/installation.ts'
@@ -175,9 +175,19 @@ describe.concurrent('multiplayer installation', () => {
             method: 'POST',
             headers: { authorization: 'Bearer hook-token' },
             body: JSON.stringify({ thread }),
-          }).then(response => response.json()),
+          }).then(async response => ({ status: response.status, error: Schema.decodeUnknownSync(WireError)(await response.json()) })),
         )
-        assert.match(JSON.stringify(wrongKind), /WrongKind/)
+        assert.strictEqual(wrongKind.status, 404)
+        assert.strictEqual(wrongKind.error._tag, 'ResolutionError')
+        assert.include(wrongKind.error._tag === 'ResolutionError' ? wrongKind.error.message : '', 'use streamEncoded')
+        const badInput = yield* Effect.promise(() =>
+          fetch(`${installation.url}/invoke/messages.send`, {
+            method: 'POST',
+            headers: { authorization: 'Bearer hook-token' },
+            body: JSON.stringify({ thread: 42 }),
+          }),
+        )
+        assert.strictEqual(badInput.status, 400, 'the kernel decodes the input with the operation Schema')
         // In-process callers use the same operation; provenance comes from the invocation, not the payload.
         const local = yield* installation.kernel
           .invoke(messagesSend, { thread, text: 'from cli' })

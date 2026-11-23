@@ -1,8 +1,10 @@
+import { WireError } from '@maocode/kernel'
 import { Schema } from 'effect'
 
 /**
  * One JSON frame per WebSocket message, adapted from poc/multiplayer. `input` and `output` carry values encoded
- * with the operation's own Schemas, so the transport stays generic over every registered operation.
+ * with the operation's own Schemas, so the transport stays generic over every registered operation; failures are the
+ * kernel's `WireError`.
  */
 const request = { id: Schema.String, operation: Schema.String, input: Schema.Unknown }
 
@@ -20,10 +22,11 @@ export const ServerFrame = Schema.Union([
   Schema.TaggedStruct('Result', { id: Schema.String, output: Schema.Unknown }),
   Schema.TaggedStruct('Element', { id: Schema.String, output: Schema.Unknown }),
   Schema.TaggedStruct('Complete', { id: Schema.String }),
-  Schema.TaggedStruct('Failure', { id: Schema.String, tag: Schema.String, message: Schema.String }),
+  Schema.TaggedStruct('Failure', { id: Schema.String, error: WireError }),
 ])
 export type ServerFrame = typeof ServerFrame.Type
 
 export const decodeClientFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(ClientFrame))
 export const decodeServerFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerFrame))
-export const encodeFrame = (frame: ClientFrame | ServerFrame): string => JSON.stringify(frame)
+export const encodeClientFrame = Schema.encodeSync(Schema.fromJsonString(ClientFrame))
+export const encodeServerFrame = Schema.encodeSync(Schema.fromJsonString(ServerFrame))

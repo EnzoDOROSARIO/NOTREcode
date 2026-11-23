@@ -1,7 +1,7 @@
-import type { OperationDef, StreamKind, UnaryKind } from '@maocode/kernel'
+import type { OperationDef, StreamKind, UnaryKind, WireError } from '@maocode/kernel'
 import { Cause, Context, Deferred, Effect, Layer, Queue, Schema, Stream, SubscriptionRef } from 'effect'
 import { Socket } from 'effect/socket'
-import { type ClientFrame, decodeServerFrame, encodeFrame, type ServerFrame } from '../protocol.ts'
+import { type ClientFrame, decodeServerFrame, encodeClientFrame, type ServerFrame } from '../protocol.ts'
 
 export class KernelRequestFailed extends Schema.TaggedError<KernelRequestFailed>()('KernelRequestFailed', {
   operation: Schema.String,
@@ -13,6 +13,21 @@ export const Connection = Schema.Struct({ connectionId: Schema.String, generatio
 export type Connection = typeof Connection.Type
 
 type RequestFrame = Extract<ServerFrame, { readonly id: string }>
+
+const detailOf = (error: WireError): string => {
+  switch (error._tag) {
+    case 'OperationDenied':
+    case 'ApprovalRequired':
+      return error.reason
+    case 'ResolutionError':
+    case 'InvalidInput':
+      return error.message
+    case 'PlanDrift':
+      return `behavior changed since ${error.expected}; reload the page`
+    case 'OperationFailed':
+      return JSON.stringify(error.error)
+  }
+}
 
 interface KernelClientShape {
   readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I) => Effect.Effect<O, KernelRequestFailed>
@@ -49,7 +64,7 @@ export const kernelClientLayer = (url: string) =>
       let nextId = 0
       const send = (frame: ClientFrame) =>
         writer
-          .write(encodeFrame(frame))
+          .write(encodeClientFrame(frame))
           .pipe(Effect.mapError(error => new KernelRequestFailed({ operation: 'send', tag: 'Disconnected', message: `${error.message}; reload the page` })))
 
       const route = (frame: ServerFrame) => {
@@ -82,13 +97,13 @@ export const kernelClientLayer = (url: string) =>
       const failure = (operation: string, frame: RequestFrame) =>
         new KernelRequestFailed({
           operation,
-          tag: frame._tag === 'Failure' ? frame.tag : 'UnexpectedFrame',
-          message: frame._tag === 'Failure' ? frame.message : frame._tag,
+          tag: frame._tag === 'Failure' ? frame.error._tag : 'UnexpectedFrame',
+          message: frame._tag === 'Failure' ? detailOf(frame.error) : frame._tag,
         })
 
       const invoke: KernelClientShape['invoke'] = (operation, input) =>
         Effect.gen(function* () {
-          const encoded = yield* Schema.encodeUnknownEffect(operation.input)(input)
+          const encoded = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input)
           const id = `r${++nextId}`
           const reply = yield* Deferred.make<RequestFrame>()
           pending.set(id, frame => Deferred.doneUnsafe(reply, Effect.succeed(frame)))
@@ -97,7 +112,7 @@ export const kernelClientLayer = (url: string) =>
             Effect.ensuring(Effect.sync(() => pending.delete(id))),
           )
           if (frame._tag !== 'Result') return yield* failure(operation.id, frame)
-          return yield* Schema.decodeUnknownEffect(operation.output)(frame.output)
+          return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(frame.output)
         }).pipe(
           Effect.mapError(error =>
             error instanceof KernelRequestFailed ? error : new KernelRequestFailed({ operation: operation.id, tag: 'InvalidValue', message: error.message }),
@@ -107,7 +122,7 @@ export const kernelClientLayer = (url: string) =>
       const stream: KernelClientShape['stream'] = (operation, input) =>
         Stream.callback<unknown, KernelRequestFailed>(queue =>
           Effect.gen(function* () {
-            const encoded = yield* Schema.encodeUnknownEffect(operation.input)(input).pipe(
+            const encoded = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(
               Effect.mapError(error => new KernelRequestFailed({ operation: operation.id, tag: 'InvalidValue', message: error.message })),
             )
             const id = `s${++nextId}`
@@ -129,7 +144,7 @@ export const kernelClientLayer = (url: string) =>
           }),
         ).pipe(
           Stream.mapEffect(output =>
-            Schema.decodeUnknownEffect(operation.output)(output).pipe(
+            Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(output).pipe(
               Effect.mapError(error => new KernelRequestFailed({ operation: operation.id, tag: 'InvalidValue', message: error.message })),
             ),
           ),

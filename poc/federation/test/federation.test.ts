@@ -1,7 +1,8 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { type Participant, withInvocation } from '@maocode/kernel'
+import { type Participant, WireError, withInvocation } from '@maocode/kernel'
 import { Context, Effect, Fiber, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { HttpClient, HttpClientRequest } from 'effect/http'
 import {
   capabilitiesAccept,
   capabilitiesGrant,
@@ -18,6 +19,7 @@ import {
 import { startInstallation } from '../src/installation.ts'
 import { NodeFederationLayer } from '../src/platform.ts'
 import { spawnHost } from '../src/spawn-host.ts'
+import { RequestPayload } from '../src/wire.ts'
 
 const tempDirectory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -138,7 +140,7 @@ describe.concurrent('federation: independent installations share one thread', ()
         yield* b.kernel.invoke(messagesSend, { resource, text: 'before move' }).pipe(as(bob))
         const bobWatch = yield* b.kernel.stream(messagesWatch, { resource }).pipe(Stream.take(3), Stream.runCollect, as(bob), Effect.forkChild)
 
-        yield* a.kernel.invoke(hostingExport, { resource, to: { installation: c.did, url: c.url }, confirm: true as const })
+        yield* a.kernel.invoke(hostingExport, { resource, to: { installation: c.did, url: c.url }, confirm: true })
 
         const afterMove = yield* b.kernel.invoke(messagesSend, { resource, text: 'after move' }).pipe(as(bob))
         assert.strictEqual(afterMove.resource, resource)
@@ -176,6 +178,39 @@ describe.concurrent('federation: independent installations share one thread', ()
         const forged = { record: { resource, installation: b.did, url: b.url, version: 99, issuedAt: Date.now() }, signature: forBob.capability.signature }
         const rejected = yield* Effect.flip(b.kernel.invoke(resourcesAnnounce, forged))
         assert.strictEqual(rejected._tag, 'InvalidRecord')
+      }),
+    ).pipe(Effect.provide(NodeFederationLayer)),
+  )
+
+  it.live('a validly signed peer request for a non-federated operation is denied before it reaches the kernel', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const [a, b] = yield* installations(['a', 'b'])
+        if (a === undefined || b === undefined) return assert.fail('installations did not start')
+        const bob = yield* b.participant('bob')
+        const { resource } = yield* a.kernel.invoke(threadsCreate, { title: 'shared' })
+        const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: allOperations, ttlMs: 60_000 })
+        const signer = yield* b.store.identityByDid(bob.id)
+        if (signer === undefined) return assert.fail('bob has no key on b')
+        const payload = Schema.encodeSync(RequestPayload)({
+          operation: hostingExport.id,
+          input: { resource, to: { installation: b.did, url: b.url }, confirm: true },
+          participant: { id: bob.id, kind: 'human', installation: b.did },
+          capability: invitation.capability,
+          audience: a.did,
+          correlationId: 'hijack',
+          nonce: 'n1',
+          issuedAt: Date.now(),
+        })
+        const client = yield* HttpClient.HttpClient
+        const response = yield* client.execute(
+          HttpClientRequest.post(`${a.url}/federation/call`).pipe(HttpClientRequest.bodyJsonUnsafe({ payload, signature: yield* signer.sign(payload) })),
+        )
+        const error = yield* Schema.decodeUnknownEffect(WireError)(yield* response.json)
+        assert.strictEqual(response.status, 403)
+        assert.strictEqual(error._tag, 'OperationDenied')
+        assert.include(error._tag === 'OperationDenied' ? error.reason : '', 'not federated')
+        assert.strictEqual((yield* a.kernel.invoke(resourcesResolve, { resource }))._tag, 'Local')
       }),
     ).pipe(Effect.provide(NodeFederationLayer)),
   )

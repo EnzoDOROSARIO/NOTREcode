@@ -1,11 +1,9 @@
 import { contribute, CurrentInvocation, definePlugin, type Participant } from '@maocode/kernel'
 import { Effect, PubSub, Stream } from 'effect'
-import type { SecureRandom } from 'effect/crypto'
-import { type Message, messagesList, messagesSend, messagesWatch, type ParticipantRef, ResourceMoved, threadsCreate, UnknownResource } from './contracts.ts'
-import type { KeyIdentity } from './identity.ts'
-import type { Store, ThreadState } from './store.ts'
-
-export type ThreadEvent = { readonly _tag: 'Appended'; readonly message: Message } | { readonly _tag: 'Moved'; readonly error: ResourceMoved }
+import { SecureRandom } from 'effect/crypto'
+import { messagesList, messagesSend, messagesWatch, type ParticipantRef, ResourceMoved, threadsCreate, UnknownResource } from './contracts.ts'
+import { LocalInstallation, ThreadEvents, ThreadStore } from './services.ts'
+import type { ThreadState } from './store.ts'
 
 const authorOf = (participant: Participant, installation: string): ParticipantRef => ({
   id: participant.id,
@@ -20,24 +18,23 @@ const hosted = (resource: string, state: ThreadState | undefined): Effect.Effect
 }
 
 /** The authoritative writer for threads this installation hosts: sequence numbers are assigned here and nowhere else. */
-export const threadsLocalPlugin = (deps: {
-  readonly store: Store
-  readonly installation: KeyIdentity
-  readonly events: PubSub.PubSub<ThreadEvent>
-  readonly random: SecureRandom.SecureRandom['Service']
-}) =>
-  definePlugin({
-    id: 'threads-local',
-    version: '0.0.0',
-    operations: [threadsCreate, messagesSend, messagesList, messagesWatch],
-    setup: Effect.sync(() => [
+export const threadsLocalPlugin = definePlugin({
+  id: 'threads-local',
+  version: '0.0.0',
+  operations: [threadsCreate, messagesSend, messagesList, messagesWatch],
+  setup: Effect.gen(function* () {
+    const store = yield* ThreadStore
+    const installation = (yield* LocalInstallation).identity
+    const events = yield* ThreadEvents
+    const random = yield* SecureRandom.SecureRandom
+    return [
       contribute(threadsCreate).impl({
         name: 'local',
         strength: 'default',
         run: input =>
           Effect.gen(function* () {
-            const resource = `mao://${deps.installation.multibase}/thread/${input.id ?? (yield* deps.random.uuidV4())}`
-            yield* deps.store.createThread({ resource, title: input.title })
+            const resource = `mao://${installation.multibase}/thread/${input.id ?? (yield* random.uuidV4())}`
+            yield* store.createThread({ resource, title: input.title })
             return { resource }
           }),
       }),
@@ -47,15 +44,15 @@ export const threadsLocalPlugin = (deps: {
         run: input =>
           Effect.gen(function* () {
             const invocation = yield* CurrentInvocation
-            const result = yield* deps.store.append({
+            const result = yield* store.append({
               resource: input.resource,
-              author: authorOf(invocation.participant, deps.installation.did),
+              author: authorOf(invocation.participant, installation.did),
               text: input.text,
               correlationId: invocation.correlationId,
             })
             if (result._tag === 'Missing') return yield* new UnknownResource({ resource: input.resource, reason: 'this installation does not host it' })
             if (result._tag === 'Moved') return yield* new ResourceMoved({ resource: input.resource, host: result.host })
-            yield* PubSub.publish(deps.events, { _tag: 'Appended', message: result.message })
+            yield* PubSub.publish(events, { _tag: 'Appended', message: result.message })
             return result.message
           }),
       }),
@@ -64,8 +61,8 @@ export const threadsLocalPlugin = (deps: {
         strength: 'default',
         run: input =>
           Effect.gen(function* () {
-            yield* hosted(input.resource, yield* deps.store.thread(input.resource))
-            return yield* deps.store.listMessages({ resource: input.resource })
+            yield* hosted(input.resource, yield* store.thread(input.resource))
+            return yield* store.listMessages({ resource: input.resource })
           }),
       }),
       contribute(messagesWatch).impl({
@@ -75,9 +72,9 @@ export const threadsLocalPlugin = (deps: {
           Stream.unwrap(
             Effect.gen(function* () {
               // Subscribe before reading the backlog so nothing published in between is lost.
-              const subscription = yield* PubSub.subscribe(deps.events)
-              yield* hosted(input.resource, yield* deps.store.thread(input.resource))
-              const backlog = yield* deps.store.listMessages({ resource: input.resource, after: input.after ?? 0 })
+              const subscription = yield* PubSub.subscribe(events)
+              yield* hosted(input.resource, yield* store.thread(input.resource))
+              const backlog = yield* store.listMessages({ resource: input.resource, after: input.after ?? 0 })
               const lastBacklogSeq = backlog.at(-1)?.seq ?? input.after ?? 0
               const live = Stream.fromSubscription(subscription).pipe(
                 Stream.mapEffect(event => {
@@ -90,5 +87,6 @@ export const threadsLocalPlugin = (deps: {
             }),
           ),
       }),
-    ]),
-  })
+    ]
+  }),
+})

@@ -1,7 +1,7 @@
-import type { OperationDef, StreamKind, UnaryKind } from '@maocode/kernel'
+import type { OperationDef, StreamKind, UnaryKind, WireError } from '@maocode/kernel'
 import { Cause, Deferred, Effect, Predicate, Queue, Schema, type Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
-import { type ClientFrame, decodeServerFrame, encodeFrame, type FailureInfo, type ServerFrame } from './protocol.ts'
+import { type ClientFrame, decodeServerFrame, encodeClientFrame, type ServerFrame } from './protocol.ts'
 
 export class RemoteFailure extends Schema.TaggedError<RemoteFailure>()('RemoteFailure', { tag: Schema.String, detail: Schema.String }) {}
 
@@ -14,7 +14,8 @@ export interface Client {
   readonly subscribe: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: I) => Stream.Stream<O, RemoteFailure>
 }
 
-const remote = (error: FailureInfo) => new RemoteFailure({ tag: error.tag, detail: error.message })
+const remote = (error: WireError) =>
+  new RemoteFailure({ tag: error._tag, detail: error._tag === 'OperationFailed' ? JSON.stringify(error.error) : error.message })
 
 // The `ws` constructor reports a refused handshake as "Unexpected server response: <status>"; the WebSocket API exposes no status.
 const openFailure = (error: Socket.SocketError) =>
@@ -62,7 +63,7 @@ export const connect = Effect.fn('client connect')(function* (options: {
   const pull = yield* Socket.readerString(socket).pipe(Effect.mapError(openFailure))
   const writer = yield* socket.writer
   const send = (frame: ClientFrame) =>
-    writer.write(encodeFrame(frame)).pipe(Effect.mapError(error => new RemoteFailure({ tag: 'Disconnected', detail: error.message })))
+    writer.write(encodeClientFrame(frame)).pipe(Effect.mapError(error => new RemoteFailure({ tag: 'Disconnected', detail: error.message })))
   yield* pull.pipe(
     Effect.flatMap(frames =>
       Effect.forEach(frames, raw => decodeServerFrame(raw).pipe(Effect.match({ onSuccess: route, onFailure: () => undefined })), { discard: true }),
@@ -79,7 +80,7 @@ export const connect = Effect.fn('client connect')(function* (options: {
       const id = `r${++nextId}`
       const deferred = Deferred.makeUnsafe<unknown, RemoteFailure>()
       pending.set(id, deferred)
-      const encoded = yield* Schema.encodeUnknownEffect(operation.input)(input)
+      const encoded = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input)
       yield* send({
         _tag: 'Invoke',
         id,
@@ -88,7 +89,7 @@ export const connect = Effect.fn('client connect')(function* (options: {
         ...(invokeOptions?.correlationId ? { correlationId: invokeOptions.correlationId } : {}),
       })
       const output = yield* Deferred.await(deferred).pipe(Effect.ensuring(Effect.sync(() => pending.delete(id))))
-      return yield* Schema.decodeUnknownEffect(operation.output)(output)
+      return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(output)
     }).pipe(Effect.mapError(error => (error instanceof RemoteFailure ? error : new RemoteFailure({ tag: 'SchemaError', detail: error.message }))))
 
   const subscribe: Client['subscribe'] = (operation, input) =>
@@ -103,9 +104,9 @@ export const connect = Effect.fn('client connect')(function* (options: {
           ),
         )
         streams.set(id, queue)
-        const encoded = yield* Schema.encodeUnknownEffect(operation.input)(input)
+        const encoded = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input)
         yield* send({ _tag: 'Subscribe', id, operation: operation.id, input: encoded })
-        const decodeOutput = Schema.decodeUnknownEffect(operation.output)
+        const decodeOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))
         return Stream.fromQueue(queue).pipe(Stream.mapEffect(output => decodeOutput(output)))
       }),
     ).pipe(Stream.mapError(error => (error instanceof RemoteFailure ? error : new RemoteFailure({ tag: 'SchemaError', detail: error.message }))))

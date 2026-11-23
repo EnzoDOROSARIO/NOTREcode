@@ -1,7 +1,19 @@
-import { contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, OperationDenied, Verdict } from '@maocode/kernel'
+import {
+  contribute,
+  CurrentInvocation,
+  definePlugin,
+  type InvokeError,
+  Kernel,
+  type OperationDef,
+  OperationDenied,
+  type StreamKind,
+  type UnaryKind,
+  Verdict,
+  WireError,
+} from '@maocode/kernel'
 import { Effect, Option, PubSub, Schema, Stream } from 'effect'
-import type { SecureRandom } from 'effect/crypto'
-import { type HttpClient, HttpClientRequest } from 'effect/http'
+import { SecureRandom } from 'effect/crypto'
+import { HttpClient, HttpClientRequest } from 'effect/http'
 import {
   capabilitiesAccept,
   capabilitiesGrant,
@@ -9,13 +21,13 @@ import {
   type Capability,
   FederatedRequest,
   type FederatedOperationId,
-  type FederationError,
+  FederationError,
   hostingExport,
   hostingImport,
   type HostRecord,
   HostUnreachable,
   InvalidRecord,
-  Message,
+  type Message,
   messagesList,
   messagesSend,
   messagesWatch,
@@ -30,17 +42,16 @@ import {
   threadsCreate,
   UnknownResource,
 } from './contracts.ts'
-import type { KeyIdentities, KeyIdentity } from './identity.ts'
-import type { Store } from './store.ts'
-import type { ThreadEvent } from './threads-local-plugin.ts'
-import { type FederatedCall, RequestPayload, WatchLine, WireError } from './wire.ts'
+import { KeyIdentities } from './identity.ts'
+import { LocalInstallation, ThreadEvents, ThreadStore } from './services.ts'
+import { RequestPayload, StreamLine } from './wire.ts'
 
 const maxMoveHops = 3
 
 const decodeWireError = Schema.decodeUnknownEffect(WireError)
-const decodeWatchLine = Schema.decodeUnknownEffect(Schema.fromJsonString(WatchLine))
-const decodeMessage = Schema.decodeUnknownEffect(Message)
-const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(Message))
+const decodeStreamLine = Schema.decodeUnknownEffect(Schema.fromJsonString(StreamLine))
+const decodeFederationError = Schema.decodeUnknownEffect(Schema.toCodecJson(FederationError))
+const decodeMessage = Schema.decodeUnknownEffect(Schema.toCodecJson(messagesWatch.output))
 const encodePayload = Schema.encodeSync(RequestPayload)
 
 /** Returns why the capability does not authorize the call, or undefined. Needs only the owner key in the resource id. */
@@ -76,149 +87,158 @@ const verifyHostRecord = (identities: KeyIdentities['Service'], signed: SignedHo
 
 const toHostUnreachable = (url: string) => (error: { readonly message: string }) => new HostUnreachable({ url, reason: error.message })
 
-export interface FederationDeps {
-  readonly store: Store
-  readonly installation: KeyIdentity
-  readonly url: string
-  readonly events: PubSub.PubSub<ThreadEvent>
-  readonly client: HttpClient.HttpClient
-  readonly identities: KeyIdentities['Service']
-  readonly random: SecureRandom.SecureRandom['Service']
+/** A remote failure as the caller would have seen it locally: the operation's own error, or the kernel error tagged with the remote host. */
+const fromWire = (error: WireError, host: HostRecord): Effect.Effect<never, FederationError | InvokeError> => {
+  if (error._tag === 'OperationFailed') return Effect.flatMap(Effect.mapError(decodeFederationError(error.error), toHostUnreachable(host.url)), Effect.fail)
+  if (error._tag === 'OperationDenied')
+    return Effect.fail(new OperationDenied({ operationId: error.operationId, reason: error.reason, by: `${host.installation}:${error.by}` }))
+  return Effect.fail(error)
 }
 
 /**
  * Makes resource location transparent: callers invoke `messages.*` with a resource id; this plugin decides
  * whether the local writer handles it or a signed request goes to the current host.
  */
-export const federationPlugin = (deps: FederationDeps) => {
-  const self = deps.installation
+export const federationPlugin = definePlugin({
+  id: 'federation',
+  version: '0.0.0',
+  operations: [capabilitiesGrant, capabilitiesRevoke, capabilitiesAccept, resourcesAnnounce, resourcesResolve, hostingExport, hostingImport],
+  setup: Effect.gen(function* () {
+    const store = yield* ThreadStore
+    const local = yield* LocalInstallation
+    const self = local.identity
+    const events = yield* ThreadEvents
+    const client = yield* HttpClient.HttpClient
+    const identities = yield* KeyIdentities
+    const random = yield* SecureRandom.SecureRandom
 
-  const signHostRecord = (record: HostRecord): Effect.Effect<SignedHostRecord> => Effect.map(self.sign(record), signature => ({ record, signature }))
+    const signHostRecord = (record: HostRecord): Effect.Effect<SignedHostRecord> => Effect.map(self.sign(record), signature => ({ record, signature }))
 
-  const requireOwner = (resource: string) =>
-    ownerDidOf(resource) === self.did
-      ? Effect.void
-      : Effect.fail(new UnknownResource({ resource, reason: 'only the owner installation can do this; ask the owner' }))
+    const requireOwner = (resource: string) =>
+      ownerDidOf(resource) === self.did
+        ? Effect.void
+        : Effect.fail(new UnknownResource({ resource, reason: 'only the owner installation can do this; ask the owner' }))
 
-  const announce = (signed: SignedHostRecord) =>
-    Effect.gen(function* () {
-      const record = yield* verifyHostRecord(deps.identities, signed)
-      const known = yield* deps.store.hostRecord(record.resource)
-      if (known !== undefined && known.record.version > record.version) return
-      if (known !== undefined && known.record.version === record.version && known.signature !== signed.signature) {
-        return yield* new InvalidRecord({ reason: `conflicting host records at version ${record.version}; the owner must issue a newer one` })
-      }
-      yield* deps.store.saveHostRecord(signed)
-    })
-
-  const signedRequest = (options: { readonly call: FederatedCall; readonly host: HostRecord; readonly operation: FederatedOperationId }) =>
-    Effect.gen(function* () {
-      const invocation = yield* CurrentInvocation
-      const participant = invocation.participant
-      const resource = options.call.input.resource
-      const signer = yield* deps.store.identityByDid(participant.id)
-      if (signer === undefined) {
-        return yield* new OperationDenied({
-          operationId: options.operation,
-          reason: `participant ${participant.id} holds no key on this installation; act as a participant created here`,
-          by: 'federation',
-        })
-      }
-      const capability = yield* deps.store.heldCapability({ resource, grantee: participant.id })
-      if (capability === undefined) {
-        return yield* new OperationDenied({
-          operationId: options.operation,
-          reason: `no capability for ${resource}; ask its owner for an invitation`,
-          by: 'federation',
-        })
-      }
-      const payload = encodePayload({
-        call: options.call,
-        participant: { id: participant.id, kind: participant.kind, installation: participant.installation ?? self.did },
-        capability,
-        audience: options.host.installation,
-        correlationId: invocation.correlationId,
-        nonce: yield* deps.random.uuidV4(),
-        issuedAt: Date.now(),
+    const announce = (signed: SignedHostRecord) =>
+      Effect.gen(function* () {
+        const record = yield* verifyHostRecord(identities, signed)
+        const known = yield* store.hostRecord(record.resource)
+        if (known !== undefined && known.record.version > record.version) return
+        if (known !== undefined && known.record.version === record.version && known.signature !== signed.signature) {
+          return yield* new InvalidRecord({ reason: `conflicting host records at version ${record.version}; the owner must issue a newer one` })
+        }
+        yield* store.saveHostRecord(signed)
       })
-      return { payload, signature: yield* signer.sign(payload) }
-    })
 
-  const post = (options: { readonly host: HostRecord; readonly path: string; readonly body: unknown }) => {
-    const url = `${options.host.url}${options.path}`
-    return deps.client
-      .execute(HttpClientRequest.post(url).pipe(HttpClientRequest.bodyJsonUnsafe(options.body)))
-      .pipe(
-        Effect.mapError(toHostUnreachable(url)),
-        Effect.withSpan('federation request', { attributes: { path: options.path, host: options.host.installation } }),
+    const signedRequest = <I>(options: {
+      readonly operation: OperationDef<I, unknown, FederationError, UnaryKind | StreamKind>
+      readonly input: I & { readonly resource: string }
+      readonly host: HostRecord
+    }) =>
+      Effect.gen(function* () {
+        const invocation = yield* CurrentInvocation
+        const participant = invocation.participant
+        const resource = options.input.resource
+        const signer = yield* store.identityByDid(participant.id)
+        if (signer === undefined) {
+          return yield* new OperationDenied({
+            operationId: options.operation.id,
+            reason: `participant ${participant.id} holds no key on this installation; act as a participant created here`,
+            by: 'federation',
+          })
+        }
+        const capability = yield* store.heldCapability({ resource, grantee: participant.id })
+        if (capability === undefined) {
+          return yield* new OperationDenied({
+            operationId: options.operation.id,
+            reason: `no capability for ${resource}; ask its owner for an invitation`,
+            by: 'federation',
+          })
+        }
+        const payload = encodePayload({
+          operation: options.operation.id,
+          input: yield* Schema.encodeEffect(Schema.toCodecJson(options.operation.input))(options.input).pipe(Effect.orDie),
+          participant: { id: participant.id, kind: participant.kind, installation: participant.installation ?? self.did },
+          capability,
+          audience: options.host.installation,
+          correlationId: invocation.correlationId,
+          nonce: yield* random.uuidV4(),
+          issuedAt: Date.now(),
+        })
+        return { payload, signature: yield* signer.sign(payload) }
+      })
+
+    const post = (options: { readonly host: HostRecord; readonly path: string; readonly body: unknown }) => {
+      const url = `${options.host.url}${options.path}`
+      return client
+        .execute(HttpClientRequest.post(url).pipe(HttpClientRequest.bodyJsonUnsafe(options.body)))
+        .pipe(
+          Effect.mapError(toHostUnreachable(url)),
+          Effect.withSpan('federation request', { attributes: { path: options.path, host: options.host.installation } }),
+        )
+    }
+
+    const rejectIfFederated = (location: { readonly host: SignedHostRecord }, resource: string) =>
+      Effect.flatMap(Effect.serviceOption(FederatedRequest), request =>
+        // Never proxy a peer's call onward: the peer must follow the owner-signed redirect itself.
+        Option.isSome(request) ? Effect.fail(new ResourceMoved({ resource, host: location.host })) : Effect.void,
       )
-  }
 
-  const remoteDenial = (error: WireError, host: HostRecord) =>
-    error._tag === 'OperationDenied'
-      ? new OperationDenied({ operationId: error.operationId, reason: error.reason, by: `${host.installation}:${error.by}` })
-      : error
-
-  const rejectIfFederated = (location: { readonly host: SignedHostRecord }, resource: string) =>
-    Effect.flatMap(Effect.serviceOption(FederatedRequest), request =>
-      // Never proxy a peer's call onward: the peer must follow the owner-signed redirect itself.
-      Option.isSome(request) ? Effect.fail(new ResourceMoved({ resource, host: location.host })) : Effect.void,
-    )
-
-  /** Unary forwarding: follows owner-signed `ResourceMoved` redirects, never trusts an unsigned one. */
-  const forwardUnary = <O, E>(options: {
-    readonly call: FederatedCall
-    readonly operation: FederatedOperationId
-    readonly local: () => Effect.Effect<O, E, Kernel>
-    readonly decode: (body: unknown) => Effect.Effect<O, Schema.SchemaError>
-  }) =>
-    Effect.gen(function* () {
-      const kernel = yield* Kernel
-      for (let hop = 0; hop < maxMoveHops; hop++) {
-        const location = yield* kernel.invoke(resourcesResolve, { resource: options.call.input.resource })
-        if (location._tag === 'Local') return yield* options.local()
-        yield* rejectIfFederated(location, options.call.input.resource)
-        const host = location.host.record
-        const body = yield* signedRequest({ call: options.call, host, operation: options.operation })
-        const response = yield* post({ host, path: '/federation/call', body })
-        const json = yield* response.json.pipe(Effect.mapError(toHostUnreachable(host.url)))
-        if (response.status === 200) return yield* options.decode(json).pipe(Effect.mapError(toHostUnreachable(host.url)))
-        const error = yield* decodeWireError(json).pipe(Effect.mapError(toHostUnreachable(host.url)))
-        if (error._tag !== 'ResourceMoved') return yield* Effect.fail(remoteDenial(error, host))
-        yield* kernel.invoke(resourcesAnnounce, error.host)
-      }
-      return yield* new HostUnreachable({ url: options.call.input.resource, reason: `moved more than ${maxMoveHops} times in one call; retry later` })
-    })
-
-  const capabilityGuard = (operation: FederatedOperationId) => (input: { readonly resource: string }) =>
-    Effect.gen(function* () {
-      const request = yield* Effect.serviceOption(FederatedRequest)
-      if (Option.isNone(request)) return Verdict.allow
-      const invocation = yield* CurrentInvocation
-      const denial = yield* capabilityDenial({
-        identities: deps.identities,
-        signed: request.value.capability,
-        resource: input.resource,
-        grantee: invocation.participant.id,
-        operation,
-        now: Date.now(),
+    /** Unary forwarding: follows owner-signed `ResourceMoved` redirects, never trusts an unsigned one. */
+    const forwardUnary = <I extends { readonly resource: string }, O>(options: {
+      readonly operation: OperationDef<I, O, FederationError, UnaryKind>
+      readonly input: I
+      readonly local: () => Effect.Effect<O, FederationError | InvokeError, Kernel>
+    }) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const resource = options.input.resource
+        for (let hop = 0; hop < maxMoveHops; hop++) {
+          const location = yield* kernel.invoke(resourcesResolve, { resource })
+          if (location._tag === 'Local') return yield* options.local()
+          yield* rejectIfFederated(location, resource)
+          const host = location.host.record
+          const body = yield* signedRequest({ operation: options.operation, input: options.input, host })
+          const response = yield* post({ host, path: '/federation/call', body })
+          const json = yield* response.json.pipe(Effect.mapError(toHostUnreachable(host.url)))
+          if (response.status === 200)
+            return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(options.operation.output))(json).pipe(Effect.mapError(toHostUnreachable(host.url)))
+          const error = yield* decodeWireError(json).pipe(
+            Effect.mapError(toHostUnreachable(host.url)),
+            Effect.flatMap(error => fromWire(error, host)),
+            Effect.flip,
+          )
+          if (error._tag !== 'ResourceMoved') return yield* Effect.fail(error)
+          yield* kernel.invoke(resourcesAnnounce, error.host)
+        }
+        return yield* new HostUnreachable({ url: resource, reason: `moved more than ${maxMoveHops} times in one call; retry later` })
       })
-      if (denial !== undefined) return Verdict.deny(denial)
-      if (yield* deps.store.isRevoked(request.value.capability.capability.id))
-        return Verdict.deny('capability was revoked by the owner; ask the owner for a new invitation')
-      return Verdict.allow
-    })
 
-  return definePlugin({
-    id: 'federation',
-    version: '0.0.0',
-    operations: [capabilitiesGrant, capabilitiesRevoke, capabilitiesAccept, resourcesAnnounce, resourcesResolve, hostingExport, hostingImport],
-    setup: Effect.sync(() => [
+    const capabilityGuard = (operation: FederatedOperationId) => (input: { readonly resource: string }) =>
+      Effect.gen(function* () {
+        const request = yield* Effect.serviceOption(FederatedRequest)
+        if (Option.isNone(request)) return Verdict.allow
+        const invocation = yield* CurrentInvocation
+        const denial = yield* capabilityDenial({
+          identities: identities,
+          signed: request.value.capability,
+          resource: input.resource,
+          grantee: invocation.participant.id,
+          operation,
+          now: Date.now(),
+        })
+        if (denial !== undefined) return Verdict.deny(denial)
+        if (yield* store.isRevoked(request.value.capability.capability.id))
+          return Verdict.deny('capability was revoked by the owner; ask the owner for a new invitation')
+        return Verdict.allow
+      })
+
+    return [
       contribute(threadsCreate).finalize({
         name: 'sign-host-record',
         map: output =>
-          signHostRecord({ resource: output.resource, installation: self.did, url: deps.url, version: 1, issuedAt: Date.now() }).pipe(
-            Effect.flatMap(deps.store.saveHostRecord),
+          signHostRecord({ resource: output.resource, installation: self.did, url: local.url, version: 1, issuedAt: Date.now() }).pipe(
+            Effect.flatMap(store.saveHostRecord),
             Effect.as(output),
           ),
       }),
@@ -228,10 +248,10 @@ export const federationPlugin = (deps: FederationDeps) => {
         strength: 'default',
         run: input =>
           Effect.gen(function* () {
-            const thread = yield* deps.store.thread(input.resource)
+            const thread = yield* store.thread(input.resource)
             if (thread !== undefined && thread.movedTo === undefined) return { _tag: 'Local' as const }
             if (thread?.movedTo !== undefined) return { _tag: 'Remote' as const, host: thread.movedTo }
-            const known = yield* deps.store.hostRecord(input.resource)
+            const known = yield* store.hostRecord(input.resource)
             if (known === undefined)
               return yield* new UnknownResource({ resource: input.resource, reason: 'no known host; accept an invitation from its owner first' })
             if (known.record.installation === self.did) return { _tag: 'Local' as const }
@@ -247,11 +267,11 @@ export const federationPlugin = (deps: FederationDeps) => {
         run: input =>
           Effect.gen(function* () {
             yield* requireOwner(input.resource)
-            const host = yield* deps.store.hostRecord(input.resource)
+            const host = yield* store.hostRecord(input.resource)
             if (host === undefined)
               return yield* new UnknownResource({ resource: input.resource, reason: 'no host record; create the thread on this installation first' })
             const capability: Capability = {
-              id: yield* deps.random.uuidV4(),
+              id: yield* random.uuidV4(),
               resource: input.resource,
               issuer: self.did,
               grantee: input.grantee,
@@ -265,7 +285,7 @@ export const federationPlugin = (deps: FederationDeps) => {
       contribute(capabilitiesRevoke).impl({
         name: 'local',
         strength: 'default',
-        run: input => deps.store.revoke({ resource: input.resource, capabilityId: input.capabilityId }),
+        run: input => store.revoke({ resource: input.resource, capabilityId: input.capabilityId }),
       }),
 
       contribute(capabilitiesAccept).impl({
@@ -275,7 +295,7 @@ export const federationPlugin = (deps: FederationDeps) => {
           Effect.gen(function* () {
             const capability = invitation.capability.capability
             const denial = yield* capabilityDenial({
-              identities: deps.identities,
+              identities: identities,
               signed: invitation.capability,
               resource: capability.resource,
               grantee: capability.grantee,
@@ -286,7 +306,7 @@ export const federationPlugin = (deps: FederationDeps) => {
             if (invitation.host.record.resource !== capability.resource)
               return yield* new InvalidRecord({ reason: 'invitation host record names another resource' })
             yield* announce(invitation.host)
-            yield* deps.store.holdCapability(invitation.capability)
+            yield* store.holdCapability(invitation.capability)
           }),
       }),
 
@@ -296,11 +316,11 @@ export const federationPlugin = (deps: FederationDeps) => {
         run: input =>
           Effect.gen(function* () {
             yield* requireOwner(input.resource)
-            const thread = yield* deps.store.thread(input.resource)
+            const thread = yield* store.thread(input.resource)
             if (thread === undefined || thread.movedTo !== undefined) {
               return yield* new UnknownResource({ resource: input.resource, reason: 'only the current host can export; export from where it is hosted' })
             }
-            const current = yield* deps.store.hostRecord(input.resource)
+            const current = yield* store.hostRecord(input.resource)
             const host = yield* signHostRecord({
               resource: input.resource,
               installation: input.to.installation,
@@ -309,14 +329,14 @@ export const federationPlugin = (deps: FederationDeps) => {
               issuedAt: Date.now(),
             })
             // Fence first: from here on this installation refuses writes, so there is never a second writer.
-            yield* deps.store.markMoved({ resource: input.resource, host })
-            const latest = yield* deps.store.thread(input.resource)
+            yield* store.markMoved({ resource: input.resource, host })
+            const latest = yield* store.thread(input.resource)
             const bundle: ThreadBundle = {
               host,
               title: thread.title,
               nextSeq: latest?.nextSeq ?? thread.nextSeq,
-              messages: yield* deps.store.listMessages({ resource: input.resource }),
-              revoked: yield* deps.store.revokedFor(input.resource),
+              messages: yield* store.listMessages({ resource: input.resource }),
+              revoked: yield* store.revokedFor(input.resource),
             }
             const signed = { bundle, signature: yield* self.sign(bundle) }
             yield* post({ host: host.record, path: '/federation/import', body: Schema.encodeSync(SignedBundle)(signed) }).pipe(
@@ -324,10 +344,10 @@ export const federationPlugin = (deps: FederationDeps) => {
                 response.status === 204 ? Effect.void : Effect.fail(new HostUnreachable({ url: input.to.url, reason: `import answered ${response.status}` })),
               ),
               // The new host did not take over: lift the fence so this installation stays the writer.
-              Effect.tapError(() => deps.store.markMoved({ resource: input.resource, host: undefined })),
+              Effect.tapError(() => store.markMoved({ resource: input.resource, host: undefined })),
             )
-            yield* deps.store.saveHostRecord(host)
-            yield* PubSub.publish(deps.events, { _tag: 'Moved', error: new ResourceMoved({ resource: input.resource, host }) })
+            yield* store.saveHostRecord(host)
+            yield* PubSub.publish(events, { _tag: 'Moved', error: new ResourceMoved({ resource: input.resource, host }) })
             return signed
           }),
       }),
@@ -337,14 +357,14 @@ export const federationPlugin = (deps: FederationDeps) => {
         strength: 'default',
         run: signed =>
           Effect.gen(function* () {
-            const record = yield* verifyHostRecord(deps.identities, signed.bundle.host)
+            const record = yield* verifyHostRecord(identities, signed.bundle.host)
             const owner = ownerDidOf(record.resource)
-            if (owner === undefined || !(yield* deps.identities.verify({ did: owner, payload: signed.bundle, signature: signed.signature }))) {
+            if (owner === undefined || !(yield* identities.verify({ did: owner, payload: signed.bundle, signature: signed.signature }))) {
               return yield* new InvalidRecord({ reason: 'bundle is not signed by the resource owner' })
             }
             if (record.installation !== self.did) return yield* new InvalidRecord({ reason: 'bundle hands the thread to another installation' })
             yield* announce(signed.bundle.host)
-            yield* deps.store.importThread(signed.bundle)
+            yield* store.importThread(signed.bundle)
           }),
       }),
 
@@ -356,20 +376,18 @@ export const federationPlugin = (deps: FederationDeps) => {
         name: 'route',
         run: (input, previous) =>
           forwardUnary({
-            call: { _tag: 'messages.send', input },
-            operation: 'messages.send',
+            operation: messagesSend,
+            input,
             local: () => Option.match(previous, { onNone: () => Effect.die('threads-local is missing'), onSome: next => next(input) }),
-            decode: decodeMessage,
           }),
       }),
       contribute(messagesList).impl({
         name: 'route',
         run: (input, previous) =>
           forwardUnary({
-            call: { _tag: 'messages.list', input },
-            operation: 'messages.list',
+            operation: messagesList,
+            input,
             local: () => Option.match(previous, { onNone: () => Effect.die('threads-local is missing'), onSome: next => next(input) }),
-            decode: decodeMessages,
           }),
       }),
       contribute(messagesWatch).impl({
@@ -386,13 +404,13 @@ export const federationPlugin = (deps: FederationDeps) => {
                   return Option.match(previous, { onNone: () => Stream.die('threads-local is missing'), onSome: next => next(resumed) })
                 yield* rejectIfFederated(location, input.resource)
                 const host = location.host.record
-                const body = yield* signedRequest({ call: { _tag: 'messages.watch', input: resumed }, host, operation: 'messages.watch' })
+                const body = yield* signedRequest({ operation: messagesWatch, input: resumed, host })
                 const response = yield* post({ host, path: '/federation/watch', body })
                 if (response.status !== 200) {
                   const json = yield* response.json.pipe(Effect.mapError(toHostUnreachable(host.url)))
                   return yield* decodeWireError(json).pipe(
                     Effect.mapError(toHostUnreachable(host.url)),
-                    Effect.flatMap(error => Effect.fail(remoteDenial(error, host))),
+                    Effect.flatMap(error => fromWire(error, host)),
                   )
                 }
                 return response.stream.pipe(
@@ -400,8 +418,10 @@ export const federationPlugin = (deps: FederationDeps) => {
                   Stream.decodeText,
                   Stream.splitLines,
                   Stream.filter(line => line.length > 0),
-                  Stream.mapEffect(line => Effect.mapError(decodeWatchLine(line), toHostUnreachable(host.url))),
-                  Stream.mapEffect(line => (line._tag === 'Message' ? Effect.succeed(line.message) : Effect.fail(remoteDenial(line, host)))),
+                  Stream.mapEffect(line => Effect.mapError(decodeStreamLine(line), toHostUnreachable(host.url))),
+                  Stream.mapEffect(line =>
+                    line._tag === 'Output' ? Effect.mapError(decodeMessage(line.output), toHostUnreachable(host.url)) : fromWire(line, host),
+                  ),
                 )
               }),
             ).pipe(
@@ -425,6 +445,6 @@ export const federationPlugin = (deps: FederationDeps) => {
           return attempt(0)
         },
       }),
-    ]),
-  })
-}
+    ]
+  }),
+})

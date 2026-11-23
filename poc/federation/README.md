@@ -6,7 +6,7 @@ Proves **P03** (no mandatory central authority; independent installations share 
 
 | Claim                                                                                                               | Evidence                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Installations are independent: own Ed25519 key, own sqlite file, own HTTP port, own kernel                          | [installation.ts](src/installation.ts); test 4 runs A in a **separate OS process**                                                                                   |
+| Installations are independent: own Ed25519 key, own sqlite file, own HTTP port, own kernel                          | [installation.ts](src/installation.ts); test 5 runs A in a **separate OS process**                                                                                   |
 | Self-certifying ids: `did:key:z6Mk…` derived from the public key; resource ids embed the owner key                  | [identity.ts](src/identity.ts), `mao://<owner multibase>/thread/<id>` in [contracts.ts](src/contracts.ts)                                                            |
 | A shares one thread with one participant of B through a signed capability `{resource, grantee, operations, expiry}` | `capabilities.grant` / `capabilities.accept`; the invitation round-trips through JSON (out-of-band link)                                                             |
 | B's caller does not know the thread is remote                                                                       | `federation` plugin contributes an `impl` (normal strength) over `threads-local` (default) for `messages.send/list/watch`; it resolves, signs, forwards or delegates |
@@ -16,6 +16,7 @@ Proves **P03** (no mandatory central authority; independent installations share 
 | Revocation: B's next call fails with `OperationDenied` (`by: <A did>:federation/capability`), nothing written       | test 2 (also: operation not in the capability → denied; another participant of B → denied)                                                                           |
 | Portable identity: A hands the thread to C; resource id and B's stored reference stay valid, live watch included    | test 3: `hosting.export` fences A, pushes an owner-signed bundle to C, A's watchers get an owner-signed `ResourceMoved`; B follows it, resumes at `after = lastSeq`  |
 | Hosting records are trusted only if the owner key signed them (no directory)                                        | test 3: forged host record → `InvalidRecord`                                                                                                                         |
+| A peer reaches only federated operations, even with a valid signature                                               | test 4: a signed `hosting.export` request gets `403 OperationDenied`; the thread stays local                                                                         |
 
 ## Platform
 
@@ -66,17 +67,17 @@ Same machine and command, but measured while ~15 other agent processes ran (load
 
 Isolated micro-benchmark under the same load: one Ed25519 sign + verify costs 0.165 ms with `effect/crypto` `Signature` (`NodeCrypto`) against 0.100 ms with `node:crypto` directly. That accounts for ~0.15 ms of a federated call (1 sign, 2 verifies), not the ~2 ms gap; re-run the bench on an idle machine before drawing conclusions about `NodeHttpServer` or `SqlClient` overhead.
 
-Tests: `vitest run poc/federation` → 4 passed, ~1.3 s total (850 ms of it spawning the host process). Mutation check: disabling the revocation lookup or the fence in `store.append` makes tests 2 and 3 fail.
+Tests: `vitest run poc/federation` → 5 passed, ~1.3 s total (850 ms of it spawning the host process). Mutation check: disabling the revocation lookup or the fence in `store.append` makes tests 2 and 3 fail.
 
 ## DX notes
 
 1. **Location transparency is one `impl` contribution.** Callers invoke `messages.send` with a resource id; the federation plugin decides local vs remote. `previous` is the local writer, so the federation plugin never re-implements storage.
 2. **Peer context rides in Effect context.** The server provides `FederatedRequest` and `withInvocation` (participant = remote did, correlation id from the request); the `admit` guard reads `Effect.serviceOption(FederatedRequest)`. Local calls skip capability checks with zero cost beyond a context lookup.
-3. **Guard denials are typed and serializable.** `OperationDenied` crosses HTTP as a Schema-encoded `WireError`; B re-raises it with `by` prefixed by the remote installation did, so provenance survives.
-4. **`invoke` widens literal inputs**: `confirm: true` infers `boolean` and fails against `Schema.Literal(true)`; tests need `true as const`.
-5. Circular wiring: the federation plugin needs the server URL, the server needs the kernel. Solved with a `Deferred<KernelShape>`; a kernel-provided "self" handle would remove that.
+3. **The host dispatches through the kernel boundary.** The signed request carries `{ operation, input }` with the input encoded by the operation's own Schema; [server.ts](src/server.ts) calls `kernel.invokeEncoded` / `streamEncoded`, so it holds no per-operation code and no error mapping. Failures are the kernel's `WireError`; a domain error (`ResourceMoved`, …) crosses as `OperationFailed` encoded with the operation's error Schema, and the caller decodes it with `FederationError` and re-raises `OperationDenied` with `by` prefixed by the remote installation did, so provenance survives. Generic dispatch would also reach `hosting.export` or `capabilities.grant`, which have no capability guard, so the host denies any operation outside `FederatedOperationId` first (test 4).
+4. ~~`invoke` widens literal inputs~~ Adopted: `invoke` takes `NoInfer<I>`; `confirm: true` type-checks without `as const`.
+5. ~~Circular wiring through a `Deferred<KernelShape>`~~ Adopted: the server binds its port first (`bindServer` returns the url), the kernel is created with that url as a service, then `serve({ kernel })` starts handling requests. No `Deferred`.
 6. The server is `NodeHttpServer.make` serving one `HttpServerRequest` → `HttpServerResponse` effect; client side uses `FetchHttpClient` + `HttpClientRequest`. `NodeHttpServer`'s default 20 s graceful shutdown made every scope close wait for open keep-alive/watch connections (test 1 took 3.1 s); `gracefulShutdownTimeout: 0` restores the old `closeAllConnections` behavior.
-7. `effect/crypto` signing is effectful, so `capabilityDenial`, host-record verification and `KeyIdentity.sign` return `Effect`s; plugins receive the `KeyIdentities` and `SecureRandom` services through their deps because contribution handlers carry no requirements.
+7. `effect/crypto` signing is effectful, so `capabilityDenial`, host-record verification and `KeyIdentity.sign` return `Effect`s. Both plugins are plain values whose `setup` yields what they need (`ThreadStore`, `LocalInstallation`, `ThreadEvents` from [services.ts](src/services.ts), plus `KeyIdentities`, `SecureRandom`, `HttpClient`); `makeKernel` requires them and [installation.ts](src/installation.ts) provides the per-installation three once. The previous `(deps) => definePlugin(...)` factories and their `FederationDeps` interface are gone.
 
 ## Limitations
 
@@ -91,9 +92,9 @@ Tests: `vitest run poc/federation` → 4 passed, ~1.3 s total (850 ms of it spaw
 
 ## Recommended kernel / plan changes
 
-1. **Kernel: `invoke`/`stream` should take `const I` or `NoInfer<I>`** for the input so literal schema fields (destructive opt-in `confirm: true`) type-check without `as const`.
+1. ~~Kernel: `invoke`/`stream` should take `NoInfer<I>`~~ Adopted.
 2. **Kernel: carry a typed "peer request" slot on `Invocation`** (e.g. `invocation.via?: { installation; credential }`) instead of a plugin-private Context service, so every guard and observe tap can see that a call came from a peer without importing the federation plugin.
-3. **Kernel: let a typed operation error be part of the `InvokeError` wire union** or expose one `WireError` schema; today each transport rebuilds `OperationDenied | ApprovalRequired | ResolutionError | InvalidInput` plus domain errors.
+3. ~~Kernel: expose one `WireError` schema~~ Adopted: the wire uses the kernel's `WireError`; [wire.ts](src/wire.ts) no longer rebuilds an error union.
 4. **Plan 04: adopt the handoff protocol tested here as the starting point for "authority transfer"**: fence → push owner-signed bundle (with revocations) → owner-signed host record `version+1` → `ResourceMoved` redirect carrying that record. Fencing epoch = host record version.
 5. **Plan 04/08: a resolver is an operation (`resources.resolve`)**, so `did:web`, DHT/Pkarr or invitation-link resolvers are contributions; owner-signed host records with monotonically increasing `version` are the only trust rule needed.
 6. **Plan 08: decide revocation propagation** (owner pushes to current host, or host pulls a revocation list signed by the owner).

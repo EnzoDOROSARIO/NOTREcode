@@ -1,28 +1,15 @@
-import { ApprovalRequired, InvalidInput, OperationDenied, ResolutionError } from '@maocode/kernel'
+import { WireError } from '@maocode/kernel'
 import { Schema } from 'effect'
-import {
-  HostUnreachable,
-  InvalidRecord,
-  Message,
-  messagesList,
-  messagesSend,
-  messagesWatch,
-  ParticipantRef,
-  ResourceMoved,
-  SignedCapability,
-  UnknownResource,
-} from './contracts.ts'
+import { ParticipantRef, SignedCapability } from './contracts.ts'
 
-export const FederatedCall = Schema.Union([
-  Schema.TaggedStruct('messages.send', { input: messagesSend.input }),
-  Schema.TaggedStruct('messages.list', { input: messagesList.input }),
-  Schema.TaggedStruct('messages.watch', { input: messagesWatch.input }),
-])
-export type FederatedCall = typeof FederatedCall.Type
-
-/** Signed by the participant key. `audience` pins it to one host so a captured request cannot be replayed elsewhere. */
+/**
+ * Signed by the participant key. `audience` pins it to one host so a captured request cannot be replayed elsewhere.
+ * `input` is the operation's input in its JSON codec form: the host decodes it with that codec (`invokeEncoded`).
+ * The host serves only federated operations; any other id is denied before it reaches the kernel.
+ */
 export const RequestPayload = Schema.Struct({
-  call: FederatedCall,
+  operation: Schema.String,
+  input: Schema.Unknown,
   participant: ParticipantRef,
   capability: SignedCapability,
   audience: Schema.String,
@@ -33,39 +20,22 @@ export const RequestPayload = Schema.Struct({
 export type RequestPayload = typeof RequestPayload.Type
 
 export const SignedRequest = Schema.Struct({ payload: RequestPayload, signature: Schema.String })
-export type SignedRequest = typeof SignedRequest.Type
-
-export const WireError = Schema.Union([
-  OperationDenied,
-  ApprovalRequired,
-  ResolutionError,
-  InvalidInput,
-  ResourceMoved,
-  UnknownResource,
-  HostUnreachable,
-  InvalidRecord,
-])
-export type WireError = typeof WireError.Type
-
-export const isWireError = Schema.is(WireError)
 
 export const wireStatus = (error: WireError): number => {
   switch (error._tag) {
     case 'OperationDenied':
     case 'ApprovalRequired':
       return 403
-    case 'ResourceMoved':
-      return 409
-    case 'UnknownResource':
-      return 404
     case 'InvalidInput':
-    case 'InvalidRecord':
       return 400
     case 'ResolutionError':
-    case 'HostUnreachable':
-      return 502
+      return 404
+    case 'PlanDrift':
+      return 409
+    case 'OperationFailed':
+      return 422
   }
 }
 
-export const WatchLine = Schema.Union([Schema.TaggedStruct('Message', { message: Message }), WireError])
-export type WatchLine = typeof WatchLine.Type
+/** One NDJSON line of a streamed call: an encoded output, or the typed error that ended the stream. */
+export const StreamLine = Schema.Union([Schema.TaggedStruct('Output', { output: Schema.Unknown }), WireError])
