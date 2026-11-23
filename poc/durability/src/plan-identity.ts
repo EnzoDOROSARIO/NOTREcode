@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto'
 import { type AnyOperation, Kernel } from '@maocode/kernel'
 import { Effect } from 'effect'
+import { Digest } from 'effect/crypto'
 
 export interface PlanIdentity {
   readonly hash: string
@@ -16,6 +16,7 @@ export interface PlanIdentity {
 export const planIdentity = (options: { readonly operations: ReadonlyArray<AnyOperation>; readonly extra?: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
+    const digest = yield* Digest.Digest
     const generation = yield* kernel.generation
     const versions = new Map(generation.plugins.map(plugin => [plugin.id, plugin.version]))
     const plans = yield* Effect.forEach(options.operations, operation => kernel.explain(operation))
@@ -27,7 +28,7 @@ export const planIdentity = (options: { readonly operations: ReadonlyArray<AnyOp
           .map(step => `${plan.operationId}|${step.phase}|${step.contribution}@${versions.get(step.plugin) ?? 'unknown'}`),
       ),
     ]
-    const hash = createHash('sha256').update(manifest.join('\n')).digest('hex').slice(0, 16)
+    const hash = (yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(manifest.join('\n')))).slice(0, 16)
     return { hash, manifest } satisfies PlanIdentity
   })
 

@@ -7,12 +7,19 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { SqliteClient } from '@effect/sql-sqlite-node'
 import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
-import { Effect, Option, Schema } from 'effect'
-import { openJournal } from './src/journal.ts'
+import { Effect, Layer, Option, Schema } from 'effect'
+import { type JournalOptions, openJournal } from './src/journal.ts'
 import { RunLifecycle } from './src/run-machine.ts'
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'maocode-durability-bench-'))
+
+/** The sqlite connection lives in the bench scope, not just while the journal opens. */
+const journalIn = (options: JournalOptions = {}) =>
+  Effect.flatMap(Layer.build(SqliteClient.layer({ filename: join(scratch(), 'journal.sqlite') })), context =>
+    Effect.provideContext(openJournal(options), context),
+  )
 
 const percentiles = (samples: Array<number>) => {
   const sorted = [...samples].sort((left, right) => left - right)
@@ -45,7 +52,7 @@ const iterations = 5000
 
 const inProcess = Effect.gen(function* () {
   for (const synchronous of ['FULL', 'NORMAL'] as const) {
-    const journal = yield* openJournal({ path: join(scratch(), 'journal.sqlite'), synchronous })
+    const journal = yield* journalIn({ synchronous })
     yield* journal.createRun({ runId: 'run', input: '{}', snapshot: RunLifecycle.initial('run').persisted, planIdentity: 'x', planManifest: '[]' })
     const epoch = yield* journal.claim('run')
     const samples: Array<number> = []
@@ -56,7 +63,7 @@ const inProcess = Effect.gen(function* () {
   }
 
   const kernel = yield* makeKernel([benchPlugin])
-  const journal = yield* openJournal({ path: join(scratch(), 'journal.sqlite') })
+  const journal = yield* journalIn()
   yield* journal.createRun({ runId: 'run', input: '{}', snapshot: RunLifecycle.initial('run').persisted, planIdentity: 'x', planManifest: '[]' })
   const epoch = yield* journal.claim('run')
   const durable = (key: string) =>

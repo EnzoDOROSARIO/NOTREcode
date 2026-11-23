@@ -39,29 +39,33 @@ runs.start / runs.resume / runs.signal      (operations, impl by plugin `durable
    └─────────────┘
         │ persisted snapshot (JSON) per transition
         ▼
-   node:sqlite journal: runs(snapshot, plan_identity, plan_manifest, epoch) · activities(run_id,key) · signals(run_id,signal_id)
+   SqlClient journal (@effect/sql-sqlite-node): runs(snapshot, plan_identity, plan_manifest, epoch) · activities(run_id,key) · signals(run_id,signal_id)
 ```
 
 1. [`run-machine.ts`](src/run-machine.ts): XState v6 machine `queued → running ⇄ waitingApproval → completed | failed | cancelled`, schemas from Effect Schema via `Schema.toStandardSchemaV1`. Each transition restores the actor from JSON, sends one event, persists, stops ("backend workflow" pattern from the xstate docs). The machine owns legality: `approve` while `running` or `cancel` after `completed` is rejected and not persisted, which makes re-applying a signal after a crash harmless.
-2. [`journal.ts`](src/journal.ts): three tables, WAL. Every write is **fenced** on the claim epoch (`UPDATE … WHERE epoch = ?` / `INSERT … SELECT … WHERE epoch = ?`), so a driver superseded by a newer resume cannot commit.
+2. [`journal.ts`](src/journal.ts): three tables, WAL, on the `SqlClient` in context. Every write is **fenced** on the claim epoch (`UPDATE … WHERE epoch = ? RETURNING` / `INSERT … SELECT … WHERE epoch = ? RETURNING`; no returned row → `StaleEpoch`), so a driver superseded by a newer resume cannot commit.
 3. [`durable-runs.ts`](src/durable-runs.ts): the driver. Activities are keyed `model:plan`, `tool:<step>`, `model:summary`, `approval:<tool>`; the tool receives `idempotencyKey = <runId>/<key>`.
 4. [`agent-plugins.ts`](src/agent-plugins.ts): stubbed `models.invoke` and a real `tools.execute` (append a line to a file, prefixed with its idempotency key, so a re-execution reconciles instead of duplicating), plus an `admit` guard that returns `Ask` for `deploy` without an approver. `ApprovalRequired` from the kernel is what parks the run: the approval policy is an ordinary plugin guard, not run-engine logic.
 5. [`run-worker.ts`](src/run-worker.ts): one process = one kernel. The test-only `crash-points` plugin is an `around` contribution in band `outermost` that blocks before/after a given tool call so the test can SIGKILL at an exact point.
 
-## Measured (Apple M4, Node 24.11.1, `bench.ts`, 2026-11-23)
+## Measured (Apple M4, Node 24.11.1, `bench.ts`)
 
-| Measurement                                                             | Result                                                                       |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| journal append (`commitActivity`, fenced insert), `synchronous=FULL`    | p50 37.2 µs, p99 264.8 µs (n=5000)                                           |
-| journal append, `synchronous=NORMAL`                                    | p50 13.0 µs, p99 138.3 µs (n=5000)                                           |
-| plain `kernel.invoke` (direct plan)                                     | p50 0.5 µs, p99 6.8 µs                                                       |
-| durable activity, first run (lookup + invoke + encode + fenced commit)  | p50 43.1 µs, p99 227.6 µs                                                    |
-| durable activity, replay (lookup + skip)                                | p50 2.5 µs, p99 16.1 µs                                                      |
-| custom journal, end to end in a fresh process                           | 1 activity 226 ms/process, 201 activities 238 ms → **≈0.06 ms per activity** |
-| `effect/workflow` (ClusterWorkflowEngine + SingleRunner + sqlite), same | 1 activity 241 ms/process, 201 activities 379 ms → **≈0.69 ms per activity** |
-| full suite `vitest run poc/durability`                                  | 12 tests, ≈12 s (dominated by process spawns and the spike's 3 s waits)      |
+`node:sqlite` columns: 2026-11-23, raw `DatabaseSync`, `node:fs`, `parseArgs`. Effect platform columns: same day after the migration to `SqlClient` + `FileSystem` + `effect/cli`, two runs, **load average 16–19** (other agents running), so process-level numbers are noisy and not like-for-like.
 
-Durability costs ~40 µs per activity on the journal, against model calls in the hundreds of milliseconds: negligible at run/turn/activity granularity, and confirms the plan's default of not persisting every operation call (a plain invoke is ~80× cheaper).
+| Measurement                                                             | `node:sqlite`                          | Effect platform (run 1 / run 2)                 |
+| ----------------------------------------------------------------------- | -------------------------------------- | ----------------------------------------------- |
+| journal append (`commitActivity`, fenced insert), `synchronous=FULL`    | p50 37.2 µs, p99 264.8 µs (n=5000)     | p50 49.3 / 51.5 µs, p99 270.2 / 304.2 µs        |
+| journal append, `synchronous=NORMAL`                                    | p50 13.0 µs, p99 138.3 µs (n=5000)     | p50 21.0 / 20.9 µs, p99 139.4 / 154.5 µs        |
+| plain `kernel.invoke` (direct plan)                                     | p50 0.5 µs, p99 6.8 µs                 | p50 0.5 / 0.6 µs, p99 3.4 / 2.9 µs              |
+| durable activity, first run (lookup + invoke + encode + fenced commit)  | p50 43.1 µs, p99 227.6 µs              | p50 54.5 / 59.5 µs, p99 312.1 / 362.3 µs        |
+| durable activity, replay (lookup + skip)                                | p50 2.5 µs, p99 16.1 µs                | p50 5.4 / 5.5 µs, p99 39.0 / 57.5 µs            |
+| custom journal, end to end in a fresh process                           | 226 ms boot, **≈0.06 ms per activity** | 515 / 564 ms boot, ≈1.15 / 0.59 ms per activity |
+| `effect/workflow` (ClusterWorkflowEngine + SingleRunner + sqlite), same | 241 ms boot, **≈0.69 ms per activity** | 655 / 542 ms boot, ≈1.75 / 2.43 ms per activity |
+| full suite `vitest run poc/durability`                                  | 12 tests, ≈12 s                        | 12 tests, ≈21 s                                 |
+
+The in-process journal rows are single-threaded and less load-sensitive: `SqlClient` adds ≈8–12 µs per statement over raw `DatabaseSync` (statement compile, semaphore, span). Process boot and per-activity process numbers need a re-run on an idle machine before drawing conclusions; the `effect/cli` + platform imports plausibly add part of the boot cost.
+
+Durability costs ~50 µs per activity on the journal, against model calls in the hundreds of milliseconds: negligible at run/turn/activity granularity, and confirms the plan's default of not persisting every operation call (a plain invoke is ~80× cheaper).
 
 ## Plan identity
 
@@ -74,7 +78,7 @@ Prototype ([`plan-identity.ts`](src/plan-identity.ts)): a manifest of `op|phase|
 
 ## Spike: `effect/workflow` as the backend
 
-[`workflow-spike/`](src/workflow-spike/) runs the same scenario with `Workflow`, `Activity`, `DurableDeferred` on `ClusterWorkflowEngine.layer` + `SingleRunner.layer({ runnerStorage: 'memory' })` + a SQL client on node:sqlite. `WorkflowEngine.layerMemory` is in-memory only and cannot survive a restart; the sqlite route needs the cluster engine.
+[`workflow-spike/`](src/workflow-spike/) runs the same scenario with `Workflow`, `Activity`, `DurableDeferred` on `ClusterWorkflowEngine.layer` + `SingleRunner.layer({ runnerStorage: 'memory' })` + `SqliteClient.layer` from `@effect/sql-sqlite-node`. `WorkflowEngine.layerMemory` is in-memory only and cannot survive a restart; the sqlite route needs the cluster engine.
 
 Fit (all verified by `workflow-spike.test.ts`):
 
@@ -85,15 +89,34 @@ Fit (all verified by `workflow-spike.test.ts`):
 
 Gaps:
 
-1. **No node:sqlite `SqlClient` installed.** `@effect/sql-sqlite-node` is not a dependency; I ported a trimmed copy ([`sqlite-client.ts`](src/workflow-spike/sqlite-client.ts), ~90 lines, MIT, provenance in header). Real use should add the package.
-2. **Same at-least-once gap**: a crash between the side effect and the activity reply duplicates it (test 2 asserts `A, A, B`). Activities must use `Activity.idempotencyKey` and a reconciling tool, exactly like the journal.
-3. **No plan pinning.** Replay with changed workflow code or plugin versions silently re-keys or misaligns activities. Plan identity must be added on top (store it in the payload or an annotation and check before `execute`).
-4. **No lifecycle view.** `poll` returns `Suspended` / `Complete(exit)`: it cannot distinguish waiting-for-approval from waiting-for-clock, nor cancelled from failed without inspecting the cause. The XState snapshot would still be needed for UI/explain.
-5. **Replay semantics leak.** Non-activity code in the workflow body re-runs on every replay (the `waiting-approval` event printed twice). Fine once known; a footgun for plugin authors who see an Effect and assume it runs once.
-6. **Cost:** ≈0.69 ms per activity vs ≈0.06 ms (11×), still negligible next to a model call. Process boot is about the same.
-7. API stability: in 4.1.5 the import path is the stable `effect/workflow` subpath, but every symbol is tagged `@stability unstable`. The plan doc still says `effect/unstable/*`; update it.
+1. **Same at-least-once gap**: a crash between the side effect and the activity reply duplicates it (test 2 asserts `A, A, B`). Activities must use `Activity.idempotencyKey` and a reconciling tool, exactly like the journal.
+2. **No plan pinning.** Replay with changed workflow code or plugin versions silently re-keys or misaligns activities. Plan identity must be added on top (store it in the payload or an annotation and check before `execute`).
+3. **No lifecycle view.** `poll` returns `Suspended` / `Complete(exit)`: it cannot distinguish waiting-for-approval from waiting-for-clock, nor cancelled from failed without inspecting the cause. The XState snapshot would still be needed for UI/explain.
+4. **Replay semantics leak.** Non-activity code in the workflow body re-runs on every replay (the `waiting-approval` event printed twice). Fine once known; a footgun for plugin authors who see an Effect and assume it runs once.
+5. **Cost:** ≈0.69 ms per activity vs ≈0.06 ms (11×) on the idle `node:sqlite` run, still negligible next to a model call. Process boot is about the same.
+6. API stability: in 4.1.5 the import path is the stable `effect/workflow` subpath, but every symbol is tagged `@stability unstable`. The plan doc still says `effect/unstable/*`; update it.
 
-**Recommendation:** keep `runs.*` as backend-neutral operations (done here) and treat `effect/workflow` on the cluster sqlite engine as a credible default backend (`CANDIDATE` → worth a follow-up with `@effect/sql-sqlite-node` installed). Either way, the XState lifecycle snapshot and the content-addressed plan identity stay above the backend: neither backend provides them.
+**Recommendation:** keep `runs.*` as backend-neutral operations (done here) and treat `effect/workflow` on the cluster sqlite engine as a credible default backend (`CANDIDATE`; the spike now runs on the real `@effect/sql-sqlite-node`). Either way, the XState lifecycle snapshot and the content-addressed plan identity stay above the backend: neither backend provides them.
+
+## Platform
+
+No `node:*` imports outside `bench.ts` (exempt). Library code takes Effect services from context; the entry points (`run-worker.ts`, `workflow-worker.ts`) provide `NodeServices.layer` + `NodeCrypto.layerDigest` once and run through `NodeRuntime.runMain`; tests provide the same layers per test.
+
+| Need                     | Effect service                                                                  | Where                                    |
+| ------------------------ | ------------------------------------------------------------------------------- | ---------------------------------------- |
+| Journal / workflow store | `SqlClient` (`effect/sql`) via `SqliteClient.layer` (`@effect/sql-sqlite-node`) | `journal.ts`, `workflow-worker.ts`       |
+| Plan identity sha256     | `Digest` (`effect/crypto`)                                                      | `plan-identity.ts`                       |
+| Tool file append         | `FileSystem`                                                                    | `agent-plugins.ts`, `workflow-worker.ts` |
+| Worker flags             | `Command` / `Flag` (`effect/cli`) on `Stdio`                                    | both workers                             |
+| Spawn + `kill -9`        | `ChildProcess` (`effect/process`), `handle.kill({ killSignal: 'SIGKILL' })`     | `test/worker-process.ts`                 |
+| Temp dirs, paths         | `FileSystem.makeTempDirectoryScoped`, `Path`                                    | tests                                    |
+
+Plugin factories that need a service (`agentPlugin`, `durableRunsPlugin`) are Effects that capture it, because a plugin `setup` may only require `Scope`. The journal path moved from `durableRunsPlugin({ journal: { path } })` to the `SqliteClient.layer({ filename })` the entry point provides.
+
+Effect platform gaps found:
+
+1. `ChildProcessHandle.exitCode` fails with a `PlatformError` on a signal death; the signal name only lives in the cause message (`Process interrupted due to receipt of signal: 'SIGKILL'`). `test/worker-process.ts` parses it.
+2. `NodeRuntime.runMain` does not exit on success, and the cluster runner leaves timers, so `workflow-worker.ts` exits from a custom `teardown`.
 
 ## DX notes
 

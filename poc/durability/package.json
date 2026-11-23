@@ -5,10 +5,10 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
     "@maocode/kernel": "workspace:*",
     "effect": "catalog:",
-    "xstate": "catalog:",
-    "@effect/platform-node": "catalog:",
-    "@effect/sql-sqlite-node": "catalog:"
+    "xstate": "catalog:"
   }
 }

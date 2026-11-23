@@ -1,5 +1,7 @@
-import { contribute, definePlugin, type InvokeError, Kernel, type OperationDef, type UnaryKind } from '@maocode/kernel'
+import { contribute, definePlugin, type InvokeError, Kernel, type OperationDef, type ResolutionError, type UnaryKind } from '@maocode/kernel'
 import { Effect, Option, Schema } from 'effect'
+import { Digest } from 'effect/crypto'
+import { SqlClient } from 'effect/sql'
 import { type JournalError, type JournalOptions, openJournal, type RunJournal, type StaleEpoch } from './journal.ts'
 import {
   modelsInvoke,
@@ -13,7 +15,7 @@ import {
   type ToolResult,
   toolsExecute,
 } from './operations.ts'
-import { diffManifests, planIdentity } from './plan-identity.ts'
+import { diffManifests, type PlanIdentity, planIdentity } from './plan-identity.ts'
 import { type RunEvent, RunLifecycle, runMachine, type RunView } from './run-machine.ts'
 
 /** Control flow: the run parked (approval wait, cancel, reject). Its state is already in the journal. */
@@ -34,9 +36,9 @@ const outcome = (runId: string, snapshot: string, output: string | null): RunOut
   return { runId, state: view.state, output, reason: view.reason, pendingApproval: view.pendingApproval }
 }
 
-const identity = planIdentity({ operations: pinnedOperations, extra: [machineEntry] })
+const pinnedIdentity = planIdentity({ operations: pinnedOperations, extra: [machineEntry] })
 
-const drive = (journal: RunJournal, runId: string, acceptDrift: boolean) =>
+const drive = (journal: RunJournal, identity: Effect.Effect<PlanIdentity, ResolutionError, Kernel>, runId: string, acceptDrift: boolean) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const row = yield* Effect.flatMap(journal.loadRun(runId), Option.match({ onNone: () => Effect.fail(new RunNotFound({ runId })), onSome: Effect.succeed }))
@@ -146,45 +148,51 @@ const drive = (journal: RunJournal, runId: string, acceptDrift: boolean) =>
     return outcome(runId, snapshot, output)
   }).pipe(Effect.scoped, Effect.withSpan('run drive', { attributes: { runId } }))
 
-export const durableRunsPlugin = (options: { readonly journal: JournalOptions; readonly version?: string }) =>
-  definePlugin({
-    id: 'durable-runs',
-    version: options.version ?? '0.1.0',
-    operations: [runsStart, runsResume, runsSignal],
-    setup: Effect.gen(function* () {
-      const journal = yield* openJournal(options.journal)
-      return [
-        contribute(runsStart).impl({
-          name: 'journal',
-          strength: 'default',
-          run: input =>
-            Effect.gen(function* () {
-              const pinned = yield* identity
-              yield* journal.createRun({
-                runId: input.runId,
-                input: JSON.stringify({ prompt: input.prompt, path: input.path }),
-                snapshot: RunLifecycle.initial(input.runId).persisted,
-                planIdentity: pinned.hash,
-                planManifest: JSON.stringify(pinned.manifest),
-              })
-              return yield* drive(journal, input.runId, false)
-            }),
-        }),
-        contribute(runsResume).impl({ name: 'journal', strength: 'default', run: input => drive(journal, input.runId, input.acceptDrift) }),
-        contribute(runsSignal).impl({
-          name: 'journal',
-          strength: 'default',
-          run: input =>
-            Effect.map(
-              journal.recordSignal({
-                runId: input.runId,
-                signalId: input.signalId,
-                kind: input.kind,
-                payload: JSON.stringify({ by: input.by, reason: input.reason }),
+/** Journals on the `SqlClient` and hashes plans with the `Digest` in context, both provided by the entry point. */
+export const durableRunsPlugin = (options: { readonly journal?: JournalOptions; readonly version?: string } = {}) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const digest = yield* Digest.Digest
+    const identity = Effect.provideService(pinnedIdentity, Digest.Digest, digest)
+    return definePlugin({
+      id: 'durable-runs',
+      version: options.version ?? '0.1.0',
+      operations: [runsStart, runsResume, runsSignal],
+      setup: Effect.gen(function* () {
+        const journal = yield* Effect.provideService(openJournal(options.journal), SqlClient.SqlClient, sql)
+        return [
+          contribute(runsStart).impl({
+            name: 'journal',
+            strength: 'default',
+            run: input =>
+              Effect.gen(function* () {
+                const pinned = yield* identity
+                yield* journal.createRun({
+                  runId: input.runId,
+                  input: JSON.stringify({ prompt: input.prompt, path: input.path }),
+                  snapshot: RunLifecycle.initial(input.runId).persisted,
+                  planIdentity: pinned.hash,
+                  planManifest: JSON.stringify(pinned.manifest),
+                })
+                return yield* drive(journal, identity, input.runId, false)
               }),
-              recorded => ({ recorded }),
-            ),
-        }),
-      ]
-    }),
+          }),
+          contribute(runsResume).impl({ name: 'journal', strength: 'default', run: input => drive(journal, identity, input.runId, input.acceptDrift) }),
+          contribute(runsSignal).impl({
+            name: 'journal',
+            strength: 'default',
+            run: input =>
+              Effect.map(
+                journal.recordSignal({
+                  runId: input.runId,
+                  signalId: input.signalId,
+                  kind: input.kind,
+                  payload: JSON.stringify({ by: input.by, reason: input.reason }),
+                }),
+                recorded => ({ recorded }),
+              ),
+          }),
+        ]
+      }),
+    })
   })
