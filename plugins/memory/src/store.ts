@@ -1,0 +1,217 @@
+import type { Migration } from '@maocode/storage-sqlite'
+import { Effect, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import type { SqlError } from 'effect/sql/SqlError'
+import { type Note, NoteKind, NoteScope, MemoryNoteNotFound, MemoryStorageFailure } from './contracts.ts'
+
+export const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-memory-notes',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE memory_notes (
+            id TEXT PRIMARY KEY,
+            scope TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            text TEXT NOT NULL,
+            tags TEXT NOT NULL,
+            project TEXT,
+            thread TEXT,
+            redactions INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL
+          )`,
+          sql`CREATE INDEX memory_notes_by_created ON memory_notes (created_at DESC)`,
+          sql`CREATE INDEX memory_notes_by_scope ON memory_notes (scope, created_at DESC)`,
+        ]),
+      ),
+    ),
+  },
+]
+
+const noteColumns = 'id, scope, kind, text, tags, project, thread, redactions, created_at'
+
+const TagsJson = Schema.fromJsonString(Schema.Array(Schema.String))
+
+const NoteFields = {
+  id: Schema.String,
+  scope: NoteScope,
+  kind: NoteKind,
+  text: Schema.String,
+  tags: TagsJson,
+  project: Schema.NullOr(Schema.String),
+  thread: Schema.NullOr(Schema.String),
+  redactions: Schema.Number,
+  created_at: Schema.Number,
+}
+
+const NoteRow = Schema.Struct(NoteFields)
+const RankedNoteRow = Schema.Struct({ ...NoteFields, bm25: Schema.Number })
+
+const decodeNotes = Schema.decodeUnknownEffect(Schema.Array(NoteRow))
+const decodeRankedNotes = Schema.decodeUnknownEffect(Schema.Array(RankedNoteRow))
+const encodeTags = Schema.encodeEffect(TagsJson)
+
+const storageFailure = (cause: { readonly message: string }) =>
+  new MemoryStorageFailure({
+    message: `memory storage failed: ${cause.message}`,
+    hint: 'check that the database file is writable and not held by another process, then retry',
+  })
+
+const failStorage = (cause: { readonly message: string }) => Effect.fail(storageFailure(cause))
+
+const toNote = (row: typeof NoteRow.Type): Note => ({
+  id: row.id,
+  scope: row.scope,
+  kind: row.kind,
+  text: row.text,
+  tags: row.tags,
+  project: row.project,
+  thread: row.thread,
+  redactions: row.redactions,
+  createdAt: row.created_at,
+})
+
+export interface NewNote {
+  readonly id: string
+  readonly scope: Note['scope']
+  readonly kind: Note['kind']
+  readonly text: string
+  readonly tags: ReadonlyArray<string>
+  readonly project: string | null
+  readonly thread: string | null
+  readonly redactions: number
+  readonly createdAt: number
+}
+
+export interface SearchCandidate {
+  readonly note: Note
+  /** Zero-based position in the backend's ranked list. */
+  readonly rank: number
+}
+
+export interface SearchOptions {
+  readonly scope?: Note['scope'] | undefined
+  readonly limit: number
+}
+
+const escapeLike = (term: string): string => term.replace(/[\\%_]/g, match => `\\${match}`)
+
+/**
+ * Creates the standalone FTS5 index when this SQLite build has FTS5 and backfills notes the index misses. A failure
+ * returns `false` (the caller searches with LIKE instead) rather than making memory unusable.
+ */
+export const prepareFullTextSearch = (sql: SqlClient.SqlClient) =>
+  Effect.gen(function* () {
+    yield* sql`CREATE VIRTUAL TABLE IF NOT EXISTS memory_notes_fts USING fts5(note_id UNINDEXED, text, tags)`
+    yield* sql`DELETE FROM memory_notes_fts WHERE note_id NOT IN (SELECT id FROM memory_notes)`
+    yield* sql`INSERT INTO memory_notes_fts (note_id, text, tags)
+      SELECT id, text, tags FROM memory_notes WHERE id NOT IN (SELECT note_id FROM memory_notes_fts)`
+    return true
+  }).pipe(Effect.catchTag('SqlError', () => Effect.succeed(false)))
+
+/** SQL for the memory plugin. Errors are the contract's: storage and row-shape failures become `MemoryStorageFailure`. */
+export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly fullTextSearch: boolean }) => {
+  const sql = options.sql
+  const noteFields = sql.literal(noteColumns)
+  // The FTS join exposes `text` and `tags` twice, so every selected note column is qualified there.
+  const rankedFields = sql.literal(
+    noteColumns
+      .split(', ')
+      .map(column => `n.${column}`)
+      .join(', '),
+  )
+  const scoped = (scope: Note['scope'] | undefined) => sql.and(scope === undefined ? [] : [sql`n.scope = ${scope}`])
+
+  const notes = (query: Effect.Effect<ReadonlyArray<unknown>, SqlError>) =>
+    query.pipe(
+      Effect.flatMap(decodeNotes),
+      Effect.mapError(storageFailure),
+      Effect.map(rows => rows.map(toNote)),
+    )
+
+  const writeIndex = (note: NewNote, tags: string) =>
+    options.fullTextSearch ? sql`INSERT INTO memory_notes_fts (note_id, text, tags) VALUES (${note.id}, ${note.text}, ${tags})` : Effect.void
+
+  return {
+    fullTextSearch: options.fullTextSearch,
+
+    insertNote: (note: NewNote) =>
+      Effect.gen(function* () {
+        const tags = yield* encodeTags(note.tags).pipe(Effect.mapError(storageFailure))
+        yield* sql`INSERT INTO memory_notes (id, scope, kind, text, tags, project, thread, redactions, created_at)
+          VALUES (${note.id}, ${note.scope}, ${note.kind}, ${note.text}, ${tags}, ${note.project}, ${note.thread}, ${note.redactions}, ${note.createdAt})`
+        yield* writeIndex(note, tags)
+        return toNote({
+          id: note.id,
+          scope: note.scope,
+          kind: note.kind,
+          text: note.text,
+          tags: note.tags,
+          project: note.project,
+          thread: note.thread,
+          redactions: note.redactions,
+          created_at: note.createdAt,
+        })
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    listNotes: (input: SearchOptions & { readonly kind?: Note['kind'] | undefined; readonly project?: string | undefined }) =>
+      notes(
+        sql`SELECT ${noteFields} FROM memory_notes n WHERE ${sql.and([
+          ...(input.scope === undefined ? [] : [sql`n.scope = ${input.scope}`]),
+          ...(input.kind === undefined ? [] : [sql`n.kind = ${input.kind}`]),
+          ...(input.project === undefined ? [] : [sql`n.project = ${input.project}`]),
+        ])} ORDER BY n.created_at DESC, n.id DESC LIMIT ${input.limit}`,
+      ),
+
+    /** Deletes the note and its index row in one transaction; an unknown id is a typed, recoverable error. */
+    forgetNote: (id: string) =>
+      Effect.gen(function* () {
+        const deleted = yield* sql`DELETE FROM memory_notes WHERE id = ${id} RETURNING id`
+        if (deleted.length === 0)
+          return yield* Effect.fail(
+            new MemoryNoteNotFound({
+              id,
+              hint: 'check the id; `memory.list` and `memory.search` list existing notes',
+            }),
+          )
+        if (options.fullTextSearch) yield* sql`DELETE FROM memory_notes_fts WHERE note_id = ${id}`
+        return { id, forgotten: true }
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    searchFullText: (input: SearchOptions & { readonly match: string }) =>
+      sql`SELECT ${rankedFields}, bm25(memory_notes_fts) AS bm25
+          FROM memory_notes_fts
+          JOIN memory_notes n ON n.id = memory_notes_fts.note_id
+          WHERE memory_notes_fts MATCH ${input.match} AND ${scoped(input.scope)}
+          ORDER BY bm25(memory_notes_fts)
+          LIMIT ${input.limit}`.pipe(
+        Effect.flatMap(decodeRankedNotes),
+        Effect.mapError(storageFailure),
+        Effect.map(rows => rows.map((row, rank): SearchCandidate => ({ note: toNote(row), rank }))),
+      ),
+
+    searchLike: (input: SearchOptions & { readonly terms: ReadonlyArray<string> }) =>
+      notes(
+        sql`SELECT ${noteFields} FROM memory_notes n WHERE ${sql.and([
+          sql.or(
+            input.terms.map(term => {
+              const pattern = `%${escapeLike(term)}%`
+              return sql`(n.text LIKE ${pattern} ESCAPE '\\' OR n.tags LIKE ${pattern} ESCAPE '\\')`
+            }),
+          ),
+          ...(input.scope === undefined ? [] : [sql`n.scope = ${input.scope}`]),
+        ])} ORDER BY n.created_at DESC, n.id DESC LIMIT ${input.limit}`,
+      ),
+
+    /** Personal and team notes always qualify; project and thread notes only when the digest names them. */
+    digestNotes: (input: { readonly project?: string | undefined; readonly thread?: string | undefined; readonly limit: number }) =>
+      notes(
+        sql`SELECT ${noteFields} FROM memory_notes n WHERE ${sql.or([
+          sql`n.scope IN ('personal', 'team')`,
+          ...(input.project === undefined ? [] : [sql`n.project = ${input.project}`]),
+          ...(input.thread === undefined ? [] : [sql`n.thread = ${input.thread}`]),
+        ])} ORDER BY n.created_at DESC, n.id DESC LIMIT ${input.limit}`,
+      ),
+  }
+}
