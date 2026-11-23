@@ -41,6 +41,10 @@ describe('VPS profile: @effect/sql-sqlite-node + NodeHttpServer', () => {
             yield* post(base, '/invoke/threads.create', { title: 'Other', project: 'p2' })
             const invalid = yield* post(base, '/invoke/threads.create', { title: 42 })
             assert.strictEqual(invalid.status, 400)
+            assert.deepInclude(invalid.json, { _tag: 'InvalidInput', operationId: 'threads.create' })
+            const unknown = yield* post(base, '/invoke/threads.nope', {})
+            assert.strictEqual(unknown.status, 404)
+            assert.deepInclude(unknown.json, { _tag: 'ResolutionError', kind: 'UnknownOperation' })
             return yield* decodeThread(first.json)
           }),
         )

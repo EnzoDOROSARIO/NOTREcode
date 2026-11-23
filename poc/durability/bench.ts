@@ -54,7 +54,7 @@ const iterations = 5000
 const inProcess = Effect.gen(function* () {
   for (const synchronous of ['FULL', 'NORMAL'] as const) {
     const journal = yield* journalIn({ synchronous })
-    yield* journal.createRun({ runId: 'run', input: '{}', snapshot: RunLifecycle.initial('run').persisted, planIdentity: 'x', planManifest: '[]' })
+    yield* journal.createRun({ runId: 'run', input: '{}', snapshot: RunLifecycle.initial('run').persisted, pin: { identity: 'x', plugins: [] } })
     const epoch = yield* journal.claim('run')
     const samples: Array<number> = []
     for (let index = 0; index < iterations; index++) {
@@ -65,7 +65,7 @@ const inProcess = Effect.gen(function* () {
 
   const kernel = yield* makeKernel([benchPlugin])
   const journal = yield* journalIn()
-  yield* journal.createRun({ runId: 'run', input: '{}', snapshot: RunLifecycle.initial('run').persisted, planIdentity: 'x', planManifest: '[]' })
+  yield* journal.createRun({ runId: 'run', input: '{}', snapshot: RunLifecycle.initial('run').persisted, pin: { identity: 'x', plugins: [] } })
   const epoch = yield* journal.claim('run')
   const durable = (key: string) =>
     Effect.gen(function* () {

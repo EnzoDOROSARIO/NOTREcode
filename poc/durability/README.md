@@ -4,17 +4,17 @@ Proves **P04 (durable, correct execution)** from [plans/05-execution-durability.
 
 ## What it proves
 
-| Scenario                                                                      | Test                                                      | Result                                                                                                                         |
-| ----------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `kill -9` after side effect A committed, before B; restart in another process | `durability.test.ts` › kill -9 after side effect A…       | A runs once, B runs, run `completed`                                                                                           |
-| `kill -9` after the side effect, **before** its journal commit                | › kill -9 between a side effect and its journal commit…   | A re-executes, sees its idempotency key in the file, `reconciled`; no duplicate line                                           |
-| Approval wait survives restart; signal delivered by another process           | › an approval wait survives restart…                      | `waitingApproval` persisted; early resume does nothing; duplicate signal id deduped; resume completes                          |
-| Plan pinning across restart                                                   | › a run pinned to plugin versions refuses…                | resume with `agent-basics@2.0.0` fails with `PlanDrift` listing missing/added steps; `acceptDrift: true` re-pins and completes |
-| Cancellation                                                                  | › cancellation takes effect at the next activity boundary | `cancelled`, no side effect, resume stays `cancelled`                                                                          |
-| Rejected approval                                                             | › a rejected approval fails the run…                      | `failed` with the reason, tool never runs                                                                                      |
-| Fencing                                                                       | › a superseded driver cannot commit                       | stale claim epoch → `StaleEpoch`                                                                                               |
-| Plan identity                                                                 | `plan identity` › …                                       | see [Plan identity](#plan-identity)                                                                                            |
-| Spike: same scenarios on `effect/workflow` + sqlite                           | `workflow-spike.test.ts` (4 tests)                        | crash-skip, crash-between-commit duplicates, cross-process approval, durable interrupt all pass                                |
+| Scenario                                                                      | Test                                                      | Result                                                                                                                                                                                            |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kill -9` after side effect A committed, before B; restart in another process | `durability.test.ts` › kill -9 after side effect A…       | A runs once, B runs, run `completed`                                                                                                                                                              |
+| `kill -9` after the side effect, **before** its journal commit                | › kill -9 between a side effect and its journal commit…   | A re-executes, sees its idempotency key in the file, `reconciled`; no duplicate line                                                                                                              |
+| Approval wait survives restart; signal delivered by another process           | › an approval wait survives restart…                      | `waitingApproval` persisted; early resume does nothing; duplicate signal id deduped; resume completes                                                                                             |
+| Plan pinning across restart                                                   | › a run pinned to plugin versions refuses…                | resume with `agent-basics@2.0.0` fails with the kernel `PlanDrift { added: [agent-basics@2.0.0], removed: [agent-basics@1.0.0] }` before anything runs; `acceptDrift: true` re-pins and completes |
+| Cancellation                                                                  | › cancellation takes effect at the next activity boundary | `cancelled`, no side effect, resume stays `cancelled`                                                                                                                                             |
+| Rejected approval                                                             | › a rejected approval fails the run…                      | `failed` with the reason, tool never runs                                                                                                                                                         |
+| Fencing                                                                       | › a superseded driver cannot commit                       | stale claim epoch → `StaleEpoch`                                                                                                                                                                  |
+| Plan identity                                                                 | `plan identity` › …                                       | the stored pin is the kernel identity; a guard-only plugin added is drift, see [Plan identity](#plan-identity)                                                                                    |
+| Spike: same scenarios on `effect/workflow` + sqlite                           | `workflow-spike.test.ts` (4 tests)                        | crash-skip, crash-between-commit duplicates, cross-process approval, durable interrupt all pass                                                                                                   |
 
 ## How to run
 
@@ -36,19 +36,19 @@ Each test file boots **one** real child process (`crashWorker` in [`test/worker-
 ```
 runs.start / runs.resume / runs.signal      (operations, impl by plugin `durable-runs`)
         │
-        ▼ drive(runId)  — claim epoch, check plan identity, kernel.pin
+        ▼ kernel.invoke(runs.drive, { runId }, { pin: stored PinRef })  — kernel refuses with PlanDrift; nested calls inherit the pin
    ┌─────────────┐  activity(key, op, input):
    │ XState v6   │    journal hit  → decode result, skip
-   │ run machine │    journal miss → drain signals → kernel.invoke(op, {pin}) → commit(key, result, epoch)
+   │ run machine │    journal miss → drain signals → kernel.invoke(op) → commit(key, result, epoch)
    └─────────────┘
         │ persisted snapshot (JSON) per transition
         ▼
-   SqlClient journal (@effect/sql-sqlite-node): runs(snapshot, plan_identity, plan_manifest, epoch) · activities(run_id,key) · signals(run_id,signal_id)
+   SqlClient journal (@effect/sql-sqlite-node): runs(snapshot, pin_identity, pin_plugins, epoch) · activities(run_id,key) · signals(run_id,signal_id)
 ```
 
 1. [`run-machine.ts`](src/run-machine.ts): XState v6 machine `queued → running ⇄ waitingApproval → completed | failed | cancelled`, schemas from Effect Schema via `Schema.toStandardSchemaV1`. Each transition restores the actor from JSON, sends one event, persists, stops ("backend workflow" pattern from the xstate docs). The machine owns legality: `approve` while `running` or `cancel` after `completed` is rejected and not persisted, which makes re-applying a signal after a crash harmless.
 2. [`journal.ts`](src/journal.ts): three tables, WAL, on the `SqlClient` in context. Every write is **fenced** on the claim epoch (`UPDATE … WHERE epoch = ? RETURNING` / `INSERT … SELECT … WHERE epoch = ? RETURNING`; no returned row → `StaleEpoch`), so a driver superseded by a newer resume cannot commit.
-3. [`durable-runs.ts`](src/durable-runs.ts): the driver. Activities are keyed `model:plan`, `tool:<step>`, `model:summary`, `approval:<tool>`; the tool receives `idempotencyKey = <runId>/<key>`.
+3. [`durable-runs.ts`](src/durable-runs.ts): the driver. `runs.start` stores `kernel.pin`'s `{ identity, plugins }` on the run row; `runs.start`/`runs.resume` invoke the internal `runs.drive` operation with that `PinRef`, so the kernel fails with `PlanDrift` before the drive claims the run, and every activity the drive invokes inherits the pin through `CurrentPin`. `runs.drive` carries `version: durable-run@<machine version>`, so a lifecycle machine change is part of the identity. Activities are keyed `model:plan`, `tool:<step>`, `model:summary`, `approval:<tool>`; the tool receives `idempotencyKey = <runId>/<key>`.
 4. [`agent-plugins.ts`](src/agent-plugins.ts): stubbed `models.invoke` and a real `tools.execute` (append a line to a file, prefixed with its idempotency key, so a re-execution reconciles instead of duplicating), plus an `admit` guard that returns `Ask` for `deploy` without an approver. `ApprovalRequired` from the kernel is what parks the run: the approval policy is an ordinary plugin guard, not run-engine logic.
 5. [`run-worker.ts`](src/run-worker.ts): one kernel per command, commands read as JSON lines from stdin ([`worker-events.ts`](src/worker-events.ts)). The test-only [`crash-points`](src/crash-points.ts) plugin is an `around` contribution in band `outermost` that reports each tool call and blocks before/after a given one so the test can SIGKILL at an exact point; the in-process restarts reuse it to record tool calls.
 
@@ -75,12 +75,9 @@ Durability costs ~50 µs per activity on the journal, against model calls in the
 
 ## Plan identity
 
-Kernel generation ids are process-local counters, and `explain().planHash` hashes `generation|opId|steps`. Measured in the `plan identity` test:
+Adopted from the kernel (the prototype `src/plan-identity.ts` is deleted). A run stores the `PinRef { identity, plugins }` that `kernel.pin` returns: `identity` is the kernel's content address of every loaded plugin `id@version` and operation `id@version`, the same in any process with the same plugins, so a resume in a new process after kill -9 runs without drift (the three crash tests). A different plugin set fails with the kernel `PlanDrift { expected, actual, added, removed }`; `runs.resume { acceptDrift: true }` re-pins on the current plugins.
 
-1. Same plugins, new generation (`reload`) → **different** `planHash`. Useless as a cross-restart pin.
-2. `agent-basics@2.0.0` instead of `1.0.0` → **same** `planHash` (it only sees contribution ids). Cannot detect a behavior upgrade.
-
-Prototype ([`plan-identity.ts`](src/plan-identity.ts)): a manifest of `op|phase|plugin/contribution@pluginVersion` for every non-`admit` step of the operations a run uses, plus `machine|durable-run@1`, hashed with sha256. Stored on the run row with the manifest. On resume: equal → continue; different → `PlanDrift { missing, added, recovery }`, and `runs.resume { acceptDrift: true }` re-pins. Guards are deliberately excluded, matching the `DECIDED` rule that guards come from the current generation; the test checks adding an approval plugin does not change the identity.
+Trade-off against the prototype: the prototype hashed only non-`admit` steps of the operations a run uses, so adding a guard plugin was not drift (guards come from the current generation). The kernel identity covers every plugin, so adding or upgrading any plugin, guard-only or unrelated, is drift; the `plan identity` test pins that behavior (`audit-guard@1.0.0` added → `PlanDrift`). See proposed change 1.
 
 ## Spike: `effect/workflow` as the backend
 
@@ -111,13 +108,12 @@ No `node:*` imports outside `bench.ts` (exempt). Library code takes Effect servi
 | Need                     | Effect service                                                                  | Where                              |
 | ------------------------ | ------------------------------------------------------------------------------- | ---------------------------------- |
 | Journal / workflow store | `SqlClient` (`effect/sql`) via `SqliteClient.layer` (`@effect/sql-sqlite-node`) | `journal.ts`, `agent-run.ts`       |
-| Plan identity sha256     | `Digest` (`effect/crypto`)                                                      | `plan-identity.ts`                 |
 | Tool file append         | `FileSystem`                                                                    | `agent-plugins.ts`, `agent-run.ts` |
 | Worker commands          | JSON lines on `Stdio.stdin`, decoded with Effect Schema                         | `worker-events.ts`, both workers   |
 | Spawn + `kill -9`        | `ChildProcess` (`effect/process`), `handle.kill({ killSignal: 'SIGKILL' })`     | `test/worker-process.ts`           |
 | Temp dirs, paths         | `FileSystem.makeTempDirectoryScoped`, `Path`                                    | tests                              |
 
-Plugin factories that need a service (`agentPlugin`, `durableRunsPlugin`) are Effects that capture it, because a plugin `setup` may only require `Scope`. The journal path moved from `durableRunsPlugin({ journal: { path } })` to the `SqliteClient.layer({ filename })` the entry point provides.
+Plugins that need a service (`agentPlugin` → `FileSystem`, `durableRunsPlugin` → `SqlClient`) require it in `setup`; the entry point provides it once to `makeKernel`/`layer` (adopted; they were Effects capturing the service before). Mixed plugins need an explicit type argument, `makeKernel<PluginServices>([...])`, see proposed change 2. `NodeCrypto.layerDigest` is only provided for the `effect/workflow` spike now.
 
 Effect platform gaps found:
 
@@ -132,7 +128,7 @@ Effect platform gaps found:
 3. `xstate/durable` (`createDurable`) exists in 6.0.0-beta.5 and is the closest XState analogue to a workflow engine. Not used: the run is driven by Effect, and XState only needs persisted lifecycle state.
 4. Kernel `ApprovalRequired` maps cleanly onto a durable wait. The approver must be passed back in the input (`approvedBy`) so the guard can allow the re-invocation, and the approval is journaled as its own activity so it survives restart.
 5. `Effect.never` holds no timer: a worker blocked on it lets Node exit by itself ("unsettled top-level await"), racing the test's SIGKILL. Crash points sleep instead.
-6. Inner `kernel.invoke` calls must pass `{ pin }` by hand; nothing propagates the pin.
+6. ~~Inner `kernel.invoke` calls must pass `{ pin }` by hand.~~ Adopted: `runs.drive` is invoked pinned and its activities inherit the pin through `CurrentPin`.
 
 ## Limitations
 
@@ -146,8 +142,11 @@ Effect platform gaps found:
 
 ## Recommended kernel and plan changes
 
-1. **Content-addressed plan identity in the kernel.** Make `explain()` return a `behaviorHash` computed from `(opId, ordered non-admit steps, plugin id@version, contribution name)` with **no generation id**, next to the existing generation-scoped `planHash`. Better: plugins declare a per-contribution `version` or the kernel hashes the contribution source, so a code change without a version bump is still drift.
-2. **Pin by identity, not by generation number.** `invoke(op, input, { pin })` accepts a plan identity: the kernel finds a retained generation whose identity matches, or fails with a typed `PlanDrift { missing, added }`. Today `pin` is a process-local integer and silently falls back to `current` when the generation is gone (`generationFor` returns `current` on a miss), which is the wrong default for durable runs.
-3. **Pin propagation.** A `CurrentPin` `Context.Reference` set by a pinned invocation so contributions that `yield* Kernel` and invoke other operations stay on the same plan.
-4. **`explain` with input/match keys.** Plan identity for operations with `matchKey` or scoped contributions depends on the key; `explain(op, invocation, input?)` would let a run pin the plans it can actually hit.
-5. **Plan:** in [05-execution-durability.md](../../plans/05-execution-durability.md), Effect Workflow and Cluster are importable from `effect/workflow` / `effect/cluster` in 4.1.5, still API-unstable. Answer open question 4 ("plugin removed"): `PlanDrift` with a recovery path (reinstall the pinned versions or accept drift) is the proposed default.
+Adopted from the kernel: content-addressed plan identity (`GenerationInfo.identity`), pin by identity with a typed `PlanDrift` instead of a silent fallback, pin propagation (`CurrentPin`), plugin setups requiring services, `NoInfer` inputs (`as const` dropped from `runs.signal` calls).
+
+Still proposed:
+
+1. **Guards out of the pinned identity.** The `DECIDED` rule says guards come from the current generation, yet a guard-only plugin change is drift for a pinned run. Either hash only non-`admit` contributions (the prototype's choice) or let a plugin mark itself `guardOnly`.
+2. **`makeKernel` / `layer` should union plugin services.** `makeKernel([agentPlugin(), durableRunsPlugin()])` with `Plugin<FileSystem>` and `Plugin<SqlClient>` fails to infer `R`; a `<const P extends ReadonlyArray<Plugin<any>>>` signature returning `ServicesOf<P[number]>` would infer it.
+3. **`PlanDrift` recovery path.** The kernel error has no `recovery` text; the PoC moved it into the `runs.resume` description. A `recovery` field (or an operation id to call) would keep the error self-explaining at every boundary.
+4. **Plan:** in [05-execution-durability.md](../../plans/05-execution-durability.md), Effect Workflow and Cluster are importable from `effect/workflow` / `effect/cluster` in 4.1.5, still API-unstable. Answer open question 4 ("plugin removed"): `PlanDrift` with a recovery path (reinstall the pinned versions or accept drift) is the proposed default.

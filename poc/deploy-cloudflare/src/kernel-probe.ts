@@ -1,4 +1,4 @@
-import { contribute, defineOperation, definePlugin, makeKernel, OperationDenied, Verdict } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel, OperationDenied, PlanDrift, Verdict } from '@maocode/kernel'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 
 const echo = defineOperation({ id: 'probe.echo', kind: 'mutation', input: Schema.String, output: Schema.String })
@@ -69,7 +69,7 @@ export const runKernelProbe = Effect.gen(function* () {
   const pin = yield* kernel.pin
   results.push(
     yield* check(
-      'subscription restarts on reload; pinned run keeps v1',
+      'subscription restarts on reload; pinned run keeps v1, then drifts once released',
       Effect.gen(function* () {
         const seen: Array<string> = []
         const first = yield* Deferred.make<void>()
@@ -83,10 +83,14 @@ export const runKernelProbe = Effect.gen(function* () {
         yield* kernel.reload([versioned('v2', yield* Deferred.make<string>())])
         yield* Deferred.await(second)
         yield* Fiber.interrupt(fiber)
-        const pinned = yield* kernel.invoke(echo, 'x', { pin: pin.generation })
+        const pinned = yield* kernel.invoke(echo, 'x', { pin })
         const current = yield* kernel.invoke(echo, 'x')
         yield* pin.release
-        return { ok: seen.join(',') === 'v1,v2' && pinned === 'v1:x' && current === 'v2:x', detail: `${seen.join(',')} pinned=${pinned} current=${current}` }
+        const drift = yield* Effect.flip(kernel.invoke(echo, 'x', { pin }))
+        return {
+          ok: seen.join(',') === 'v1,v2' && pinned === 'v1:x' && current === 'v2:x' && drift instanceof PlanDrift,
+          detail: `${seen.join(',')} pinned=${pinned} current=${current} released=${drift._tag}`,
+        }
       }),
     ),
     yield* check(

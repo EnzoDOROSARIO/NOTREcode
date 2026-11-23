@@ -1,45 +1,54 @@
-import { Kernel, layer, type OperationDef, type UnaryKind } from '@maocode/kernel'
-import { Effect, Layer } from 'effect'
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { SqlClient } from 'effect/sql'
-import { threadsCreate, threadsList } from './threads-contract.ts'
-import { makeThreadsSqlitePlugin } from './threads-sqlite-plugin.ts'
+import { Kernel, layer, WireError } from '@maocode/kernel'
+import { Effect, Layer, Option, Schema } from 'effect'
+import { HttpRouter, HttpServerResponse } from 'effect/http'
+import { threadsSqlitePlugin } from './threads-sqlite-plugin.ts'
 
-const statusByTag = new Map([
-  ['OperationDenied', 403],
-  ['ApprovalRequired', 409],
-  ['InvalidInput', 400],
-  ['SchemaError', 400],
-  ['HttpServerError', 400],
-  ['ResolutionError', 500],
-  ['StorageFailure', 503],
-])
+const InvokeRequest = Schema.Struct({ pathParams: Schema.Struct({ id: Schema.String }), body: Schema.Unknown })
 
-const tagOf = (error: unknown): string =>
-  typeof error === 'object' && error !== null && '_tag' in error && typeof error._tag === 'string' ? error._tag : 'UnknownError'
+/** An operation's own failure crosses encoded; its `_tag` picks the status. */
+const FailureTag = Schema.Struct({ _tag: Schema.String })
+const failureStatus = new Map([['StorageFailure', 503]])
 
-const errorResponse = (error: unknown) => {
-  const tag = tagOf(error)
-  return HttpServerResponse.json({ error: tag, message: error instanceof Error ? error.message : String(error) }, { status: statusByTag.get(tag) ?? 500 })
+const statusOf = (error: WireError): number => {
+  switch (error._tag) {
+    case 'OperationDenied':
+      return 403
+    case 'ApprovalRequired':
+    case 'PlanDrift':
+      return 409
+    case 'InvalidInput':
+      return 400
+    case 'ResolutionError':
+      return error.kind === 'UnknownOperation' ? 404 : 500
+    case 'OperationFailed':
+      return Option.match(Schema.decodeUnknownOption(FailureTag)(error.error), { onNone: () => 500, onSome: failure => failureStatus.get(failure._tag) ?? 500 })
+  }
 }
 
-/** Exposes one unary operation as `POST /invoke/<id>`: the contract's schemas decode the body and encode the reply. */
-const invokeRoute = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>) =>
+const wireResponse = (error: WireError) =>
+  Effect.map(Schema.encodeEffect(WireError)(error), body => HttpServerResponse.jsonUnsafe(body, { status: statusOf(error) }))
+
+/**
+ * `POST /invoke/<operation id>` for every unary operation the kernel has: the kernel decodes the body with the
+ * operation's input Schema, runs guards, and encodes the output and errors. `GET /health`.
+ */
+export const operationRoutes = Layer.mergeAll(
   HttpRouter.add(
     'POST',
-    `/invoke/${operation.id}`,
+    '/invoke/:id',
     Effect.gen(function* () {
-      const input = yield* HttpServerRequest.schemaBodyJson(operation.input)
+      const request = yield* HttpRouter.schemaJson(InvokeRequest)
       const kernel = yield* Kernel
-      const output = yield* kernel.invoke(operation, input)
-      return yield* HttpServerResponse.schemaJson(operation.output)(output)
-    }).pipe(Effect.catch(errorResponse)),
-  )
-
-/** `POST /invoke/threads.create`, `POST /invoke/threads.list` and `GET /health`; every handler needs the `Kernel`. */
-export const operationRoutes = Layer.mergeAll(
-  invokeRoute(threadsCreate),
-  invokeRoute(threadsList),
+      return HttpServerResponse.jsonUnsafe(yield* kernel.invokeEncoded(request.pathParams.id, request.body))
+    }).pipe(
+      Effect.catchTags({
+        HttpServerError: error => Effect.succeed(HttpServerResponse.jsonUnsafe({ _tag: 'BadRequest', message: error.message }, { status: 400 })),
+        SchemaError: error => Effect.succeed(HttpServerResponse.jsonUnsafe({ _tag: 'BadRequest', message: error.message }, { status: 400 })),
+      }),
+      Effect.catch(wireResponse),
+      Effect.orDie,
+    ),
+  ),
   HttpRouter.add('GET', '/health', HttpServerResponse.json({ ok: true })),
 )
 
@@ -47,5 +56,4 @@ export const operationRoutes = Layer.mergeAll(
  * A kernel with the threads plugin over whichever `SqlClient` the profile provides. The Durable Object serves
  * `operationRoutes` with `HttpRouter.toWebHandler`, Node with `HttpRouter.serve`.
  */
-export const threadsKernelLayer = (options: { readonly adapter: string }) =>
-  Layer.unwrap(Effect.map(SqlClient.SqlClient, sql => layer([makeThreadsSqlitePlugin({ sql, adapter: options.adapter })])))
+export const threadsKernelLayer = (options: { readonly adapter: string }) => layer([threadsSqlitePlugin(options)])

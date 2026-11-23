@@ -1,7 +1,7 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation, PlanDrift } from '@maocode/kernel'
 import { Schema } from 'effect'
 import { JournalError, StaleEpoch } from './journal.ts'
-import { RunState } from './run-machine.ts'
+import { runMachine, RunState } from './run-machine.ts'
 
 export const ModelStep = Schema.Struct({ key: Schema.String, line: Schema.String })
 
@@ -25,15 +25,6 @@ export const toolsExecute = defineOperation({
 })
 
 export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', { runId: Schema.String }) {}
-
-export class PlanDrift extends Schema.TaggedError<PlanDrift>()('PlanDrift', {
-  runId: Schema.String,
-  pinned: Schema.String,
-  current: Schema.String,
-  missing: Schema.Array(Schema.String),
-  added: Schema.Array(Schema.String),
-  recovery: Schema.String,
-}) {}
 
 const RunError = Schema.Union([RunNotFound, PlanDrift, JournalError, StaleEpoch])
 
@@ -60,8 +51,20 @@ export const runsStart = defineOperation({
 export const runsResume = defineOperation({
   id: 'runs.resume',
   kind: 'mutation',
-  description: 'Resumes a run from its journal. `acceptDrift` re-pins a run whose plugins changed.',
+  description:
+    'Resumes a run from its journal on the plugins it was pinned to. On PlanDrift, reinstall the `removed` plugin versions, or resume with `acceptDrift: true` to re-pin the run on the current plugins.',
   input: Schema.Struct({ runId: Schema.String, acceptDrift: Schema.Boolean }),
+  output: RunOutcome,
+  error: RunError,
+})
+
+/** The run engine itself is pinned: its version names the lifecycle machine, so a machine change is drift too. */
+export const runsDrive = defineOperation({
+  id: 'runs.drive',
+  kind: 'mutation',
+  version: `${runMachine.id}@${runMachine.version ?? 'unversioned'}`,
+  description: 'Drives a run on the plugins it is pinned to; runs.start and runs.resume call it with the run pin. Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.String }),
   output: RunOutcome,
   error: RunError,
 })

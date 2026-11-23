@@ -1,3 +1,4 @@
+import type { PinRef } from '@maocode/kernel'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 
@@ -16,8 +17,8 @@ const RunRow = Schema.Struct({
   run_id: Schema.String,
   input: Schema.String,
   snapshot: Schema.String,
-  plan_identity: Schema.String,
-  plan_manifest: Schema.String,
+  pin_identity: Schema.String,
+  pin_plugins: Schema.fromJsonString(Schema.Array(Schema.String)),
   epoch: Schema.Number,
   output: Schema.NullOr(Schema.String),
 })
@@ -37,8 +38,7 @@ export interface NewRun {
   readonly runId: string
   readonly input: string
   readonly snapshot: string
-  readonly planIdentity: string
-  readonly planManifest: string
+  readonly pin: PinRef
 }
 
 export interface RunJournal {
@@ -53,12 +53,7 @@ export interface RunJournal {
     readonly snapshot: string
     readonly output?: string
   }) => Effect.Effect<void, JournalError | StaleEpoch>
-  readonly repin: (options: {
-    readonly runId: string
-    readonly epoch: number
-    readonly planIdentity: string
-    readonly planManifest: string
-  }) => Effect.Effect<void, JournalError | StaleEpoch>
+  readonly repin: (options: { readonly runId: string; readonly epoch: number; readonly pin: PinRef }) => Effect.Effect<void, JournalError | StaleEpoch>
   readonly findActivity: (runId: string, key: string) => Effect.Effect<Option.Option<string>, JournalError>
   readonly commitActivity: (options: {
     readonly runId: string
@@ -86,8 +81,8 @@ const schema = [
   run_id TEXT PRIMARY KEY,
   input TEXT NOT NULL,
   snapshot TEXT NOT NULL,
-  plan_identity TEXT NOT NULL,
-  plan_manifest TEXT NOT NULL,
+  pin_identity TEXT NOT NULL,
+  pin_plugins TEXT NOT NULL,
   epoch INTEGER NOT NULL DEFAULT 0,
   output TEXT,
   updated_at INTEGER NOT NULL
@@ -144,13 +139,13 @@ export const openJournal = (options: JournalOptions = {}): Effect.Effect<RunJour
         query('createRun')(
           Effect.flatMap(
             now,
-            at => sql`INSERT OR IGNORE INTO runs (run_id, input, snapshot, plan_identity, plan_manifest, updated_at)
-              VALUES (${run.runId}, ${run.input}, ${run.snapshot}, ${run.planIdentity}, ${run.planManifest}, ${at}) RETURNING run_id`,
+            at => sql`INSERT OR IGNORE INTO runs (run_id, input, snapshot, pin_identity, pin_plugins, updated_at)
+              VALUES (${run.runId}, ${run.input}, ${run.snapshot}, ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}) RETURNING run_id`,
           ).pipe(Effect.map(rows => rows.length > 0)),
         ),
       loadRun: runId =>
         query('loadRun')(
-          sql`SELECT run_id, input, snapshot, plan_identity, plan_manifest, epoch, output FROM runs WHERE run_id = ${runId}`.pipe(
+          sql`SELECT run_id, input, snapshot, pin_identity, pin_plugins, epoch, output FROM runs WHERE run_id = ${runId}`.pipe(
             Effect.flatMap(decodeRuns),
             Effect.map(rows => Option.fromUndefinedOr(rows[0])),
           ),
@@ -180,7 +175,7 @@ export const openJournal = (options: JournalOptions = {}): Effect.Effect<RunJour
           'repin',
           Effect.flatMap(
             now,
-            at => sql`UPDATE runs SET plan_identity = ${options.planIdentity}, plan_manifest = ${options.planManifest}, updated_at = ${at}
+            at => sql`UPDATE runs SET pin_identity = ${options.pin.identity}, pin_plugins = ${JSON.stringify(options.pin.plugins)}, updated_at = ${at}
               WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING run_id`,
           ),
         ),

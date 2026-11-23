@@ -3,7 +3,6 @@
  * concurrently and prints one JSON event per line on stdout, tagged with the command id. Tests SIGKILL
  * it at a crash point and recover the journal in another process.
  */
-import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
@@ -11,7 +10,7 @@ import { Kernel, layer } from '@maocode/kernel'
 import { Effect, Layer, Schema } from 'effect'
 import { agentPlugin, approvalPolicyPlugin } from './agent-plugins.ts'
 import { crashPoints } from './crash-points.ts'
-import { durableRunsPlugin } from './durable-runs.ts'
+import { durableRunsPlugin, type PluginServices } from './durable-runs.ts'
 import { runsResume, runsSignal, runsStart } from './operations.ts'
 import { type Emit, serveCommands, withDefault } from './worker-events.ts'
 
@@ -47,13 +46,13 @@ const handle = (command: typeof RunCommand.Type, emit: Emit) =>
   }).pipe(
     Effect.catch(error => emit({ type: 'error', tag: error._tag, error })),
     Effect.provide(
-      Layer.unwrap(
-        Effect.map(Effect.all([agentPlugin({ version: command.agentVersion }), durableRunsPlugin()]), ([agent, durable]) =>
-          layer([agent, approvalPolicyPlugin, durable, crashPoints({ pauseBefore: command.pauseBefore, pauseAfter: command.pauseAfter, emit })]),
-        ),
-      ),
+      layer<PluginServices>([
+        agentPlugin({ version: command.agentVersion }),
+        approvalPolicyPlugin,
+        durableRunsPlugin(),
+        crashPoints({ pauseBefore: command.pauseBefore, pauseAfter: command.pauseAfter, emit }),
+      ]).pipe(Layer.provide(SqliteClient.layer({ filename: command.db }))),
     ),
-    Effect.provide(SqliteClient.layer({ filename: command.db })),
   )
 
-serveCommands({ schema: RunCommand, handle }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest)), NodeRuntime.runMain)
+serveCommands({ schema: RunCommand, handle }).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

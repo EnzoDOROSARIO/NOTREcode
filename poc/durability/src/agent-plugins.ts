@@ -14,32 +14,29 @@ const appendOnce = (fs: FileSystem.FileSystem) => (input: typeof toolsExecute.in
 
 /** Appends through the `FileSystem` in context, provided by the entry point. */
 export const agentPlugin = (options: { readonly version?: string } = {}) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    return definePlugin({
-      id: 'agent-basics',
-      version: options.version ?? '1.0.0',
-      operations: [modelsInvoke, toolsExecute],
-      setup: Effect.succeed([
-        contribute(modelsInvoke).impl({
-          name: 'stub-model',
-          strength: 'default',
-          run: input =>
-            Effect.succeed({
-              text: input.phase === 'plan' ? `plan for ${input.prompt}` : `done: ${input.prompt}`,
-              steps:
-                input.phase === 'plan'
-                  ? input.prompt
-                      .split(',')
-                      .map(step => step.trim())
-                      .filter(step => step.length > 0)
-                      .map(step => ({ key: step, line: step }))
-                  : [],
-            }),
-        }),
-        contribute(toolsExecute).impl({ name: 'append-line', strength: 'default', run: appendOnce(fs) }),
-      ]),
-    })
+  definePlugin({
+    id: 'agent-basics',
+    version: options.version ?? '1.0.0',
+    operations: [modelsInvoke, toolsExecute],
+    setup: Effect.map(Effect.service(FileSystem.FileSystem), fs => [
+      contribute(modelsInvoke).impl({
+        name: 'stub-model',
+        strength: 'default',
+        run: input =>
+          Effect.succeed({
+            text: input.phase === 'plan' ? `plan for ${input.prompt}` : `done: ${input.prompt}`,
+            steps:
+              input.phase === 'plan'
+                ? input.prompt
+                    .split(',')
+                    .map(step => step.trim())
+                    .filter(step => step.length > 0)
+                    .map(step => ({ key: step, line: step }))
+                : [],
+          }),
+      }),
+      contribute(toolsExecute).impl({ name: 'append-line', strength: 'default', run: appendOnce(fs) }),
+    ]),
   })
 
 export const approvalPolicyPlugin = definePlugin({

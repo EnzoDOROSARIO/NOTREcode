@@ -1,15 +1,13 @@
-import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it, layer } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, type KernelShape, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin, type KernelShape, makeKernel, type Plugin, Verdict } from '@maocode/kernel'
 import { Context, Deferred, Effect, Fiber, Layer, Option, Path } from 'effect'
 import { agentPlugin, approvalPolicyPlugin } from '../src/agent-plugins.ts'
 import { crashPoints } from '../src/crash-points.ts'
-import { durableRunsPlugin } from '../src/durable-runs.ts'
+import { durableRunsPlugin, type PluginServices } from '../src/durable-runs.ts'
 import { openJournal } from '../src/journal.ts'
 import { modelsInvoke, runsResume, runsSignal, runsStart, toolsExecute } from '../src/operations.ts'
-import { planIdentity } from '../src/plan-identity.ts'
 import { RunLifecycle } from '../src/run-machine.ts'
 import type { WorkerMessage } from '../src/worker-events.ts'
 import { crashWorker, fileLines, journalWorker, scratchDir, type WorkerRun } from './worker-process.ts'
@@ -18,7 +16,7 @@ const executed = (events: ReadonlyArray<WorkerMessage>) =>
   events.filter(event => event.type === 'tool-executed').map(event => `${String(event.key)}:${String(event.outcome)}`)
 const outcomeOf = (events: ReadonlyArray<WorkerMessage>) => events.find(event => event.type === 'outcome')
 
-const platform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest)
+const platform = NodeServices.layer
 
 /** A fresh directory with `journal.sqlite` behind the `SqlClient` for the whole body. */
 const withJournal = <A, E, R>(body: (dir: string) => Effect.Effect<A, E, R>) =>
@@ -42,13 +40,19 @@ const runFiles = Effect.gen(function* () {
 const restart = <A, E, R>(options: {
   readonly db: string
   readonly agentVersion?: string
+  readonly extra?: ReadonlyArray<Plugin>
   readonly use: (session: { readonly kernel: KernelShape; readonly executed: () => ReadonlyArray<string> }) => Effect.Effect<A, E, R>
 }) =>
   Effect.gen(function* () {
     const events: Array<WorkerMessage> = []
     const record = crashPoints({ pauseBefore: Option.none(), pauseAfter: Option.none(), emit: event => Effect.sync(() => events.push(event)) })
-    const plugins = [yield* agentPlugin({ version: options.agentVersion ?? '1.0.0' }), approvalPolicyPlugin, yield* durableRunsPlugin(), record]
-    const kernel = yield* makeKernel(plugins)
+    const kernel = yield* makeKernel<PluginServices>([
+      agentPlugin({ version: options.agentVersion ?? '1.0.0' }),
+      approvalPolicyPlugin,
+      durableRunsPlugin(),
+      record,
+      ...(options.extra ?? []),
+    ])
     return yield* options.use({ kernel, executed: () => executed(events) })
   }).pipe(Effect.scoped, Effect.provide(SqliteClient.layer({ filename: options.db })))
 
@@ -176,8 +180,7 @@ describe.concurrent('durable runs in one process', () => {
 
       const drift = yield* restart({ db, agentVersion: '2.0.0', use: session => Effect.flip(session.kernel.invoke(runsResume, resume)) })
       if (drift._tag !== 'PlanDrift') return assert.fail(`expected PlanDrift, got ${drift._tag}`)
-      assert.deepStrictEqual(drift.missing, ['models.invoke|impl|agent-basics/stub-model@1.0.0', 'tools.execute|impl|agent-basics/append-line@1.0.0'])
-      assert.deepStrictEqual(drift.added, ['models.invoke|impl|agent-basics/stub-model@2.0.0', 'tools.execute|impl|agent-basics/append-line@2.0.0'])
+      assert.deepStrictEqual([drift.added, drift.removed], [['agent-basics@2.0.0'], ['agent-basics@1.0.0']])
       assert.deepStrictEqual(yield* fileLines(file), [])
 
       const accepted = yield* restart({ db, agentVersion: '2.0.0', use: session => session.kernel.invoke(runsResume, { runId: 'run-1', acceptDrift: true }) })
@@ -203,10 +206,10 @@ describe.concurrent('durable runs in one process', () => {
             }),
           ]),
         })
-        const kernel = yield* makeKernel([yield* agentPlugin(), gate, yield* durableRunsPlugin()])
+        const kernel = yield* makeKernel<PluginServices>([agentPlugin(), gate, durableRunsPlugin()])
         const run = yield* Effect.forkChild(kernel.invoke(runsStart, { runId: 'run-1', prompt: 'A, B', path: file }))
         yield* Deferred.await(planning)
-        yield* kernel.invoke(runsSignal, { runId: 'run-1', signalId: 'cancel-1', kind: 'cancel' as const, by: 'alice', reason: 'changed my mind' })
+        yield* kernel.invoke(runsSignal, { runId: 'run-1', signalId: 'cancel-1', kind: 'cancel', by: 'alice', reason: 'changed my mind' })
         yield* Deferred.succeed(release, undefined)
         const outcome = yield* Fiber.join(run)
         assert.deepInclude(outcome, { state: 'cancelled', reason: 'changed my mind' })
@@ -221,10 +224,10 @@ describe.concurrent('durable runs in one process', () => {
     withJournal(dir =>
       Effect.gen(function* () {
         const file = (yield* Path.Path).join(dir, 'out.txt')
-        const kernel = yield* makeKernel([yield* agentPlugin(), approvalPolicyPlugin, yield* durableRunsPlugin()])
+        const kernel = yield* makeKernel<PluginServices>([agentPlugin(), approvalPolicyPlugin, durableRunsPlugin()])
         const waiting = yield* kernel.invoke(runsStart, { runId: 'run-1', prompt: 'deploy', path: file })
         assert.strictEqual(waiting.state, 'waitingApproval')
-        yield* kernel.invoke(runsSignal, { runId: 'run-1', signalId: 'reject-1', kind: 'reject' as const, by: 'alice', reason: 'not on a friday' })
+        yield* kernel.invoke(runsSignal, { runId: 'run-1', signalId: 'reject-1', kind: 'reject', by: 'alice', reason: 'not on a friday' })
         const outcome = yield* kernel.invoke(runsResume, { runId: 'run-1', acceptDrift: false })
         assert.deepInclude(outcome, { state: 'failed', reason: 'not on a friday' })
         assert.deepStrictEqual(yield* fileLines(file), [])
@@ -236,7 +239,7 @@ describe.concurrent('durable runs in one process', () => {
     withJournal(() =>
       Effect.gen(function* () {
         const journal = yield* openJournal()
-        yield* journal.createRun({ runId: 'run-1', input: '{}', snapshot: RunLifecycle.initial('run-1').persisted, planIdentity: 'x', planManifest: '[]' })
+        yield* journal.createRun({ runId: 'run-1', input: '{}', snapshot: RunLifecycle.initial('run-1').persisted, pin: { identity: 'x', plugins: [] } })
         const stale = yield* journal.claim('run-1')
         const fresh = yield* journal.claim('run-1')
         const error = yield* Effect.flip(journal.commitActivity({ runId: 'run-1', epoch: stale, key: 'tool:A', result: '{}' }))
@@ -248,34 +251,18 @@ describe.concurrent('durable runs in one process', () => {
 })
 
 describe.concurrent('plan identity', () => {
-  it.live('explain().planHash is generation-scoped; a content identity is stable across reloads and sees versions', () =>
-    withJournal(() =>
-      Effect.gen(function* () {
-        const durable = yield* durableRunsPlugin()
-        const agent = yield* agentPlugin()
-        const identityOf = (kernel: typeof Kernel.Service) => Effect.provideService(planIdentity({ operations: [modelsInvoke, toolsExecute] }), Kernel, kernel)
-        const restarted = yield* makeKernel([agent, durable])
-
-        const kernel = yield* makeKernel([agent, durable])
-        const before = yield* kernel.explain(toolsExecute)
-        const identity = yield* identityOf(kernel)
-        yield* kernel.reload([yield* agentPlugin(), durable])
-        const sameContent = yield* kernel.explain(toolsExecute)
-        assert.notStrictEqual(sameContent.planHash, before.planHash, 'same plugins, new generation, new planHash')
-        assert.deepStrictEqual(yield* identityOf(kernel), identity)
-        assert.deepStrictEqual(yield* identityOf(restarted), identity, 'another kernel instance (a restart) computes the same identity')
-
-        const otherKernel = yield* makeKernel([yield* agentPlugin({ version: '2.0.0' }), durable])
-        assert.strictEqual((yield* otherKernel.explain(toolsExecute)).planHash, before.planHash, 'a different plugin version, same planHash')
-        assert.notStrictEqual((yield* identityOf(otherKernel)).hash, identity.hash)
-
-        const guarded = yield* makeKernel([agent, approvalPolicyPlugin, durable])
-        assert.deepStrictEqual(
-          yield* identityOf(guarded),
-          identity,
-          'guards are re-evaluated on the current generation, so they are not part of the pinned identity',
-        )
-      }),
-    ).pipe(Effect.provide(platform)),
+  it.live('the stored pin is the kernel identity of every plugin, so even a guard-only plugin change is drift', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* runFiles
+      yield* restart({ db, use: session => session.kernel.invoke(runsStart, { runId: 'run-1', prompt: 'deploy', path: file }) })
+      const audit = definePlugin({
+        id: 'audit-guard',
+        version: '1.0.0',
+        setup: Effect.succeed([contribute(toolsExecute).admit({ name: 'audit', guard: () => Effect.succeed(Verdict.allow) })]),
+      })
+      const drift = yield* restart({ db, extra: [audit], use: session => Effect.flip(session.kernel.invoke(runsResume, resume)) })
+      if (drift._tag !== 'PlanDrift') return assert.fail(`expected PlanDrift, got ${drift._tag}`)
+      assert.deepStrictEqual([drift.added, drift.removed], [['audit-guard@1.0.0'], []])
+    }).pipe(Effect.provide(platform)),
   )
 })
