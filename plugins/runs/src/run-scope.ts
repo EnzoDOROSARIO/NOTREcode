@@ -1,4 +1,5 @@
 import { Context, Effect, Option, Schema } from 'effect'
+import { type ApprovalDecision, ApprovalMode } from './approval.ts'
 import type { JournalError, StaleEpoch } from './contracts.ts'
 import { describe, isRunControl, type RunControl } from './run-control.ts'
 
@@ -12,8 +13,11 @@ export interface RunScopeShape {
   readonly failed: (name: string, idempotencyKey: string, error: string) => Effect.Effect<void, JournalError>
   readonly commit: (name: string, idempotencyKey: string, result: string) => Effect.Effect<void, JournalError | StaleEpoch>
   readonly nextApprovalKey: Effect.Effect<string>
-  /** Persists the wait, applies signals that already arrived, and returns the approver or suspends the run. */
-  readonly approval: (key: string, reason: string) => Effect.Effect<string, RunControl>
+  /**
+   * Persists the wait, applies signals that already arrived, and returns the journaled decision. A rejection only
+   * resumes the body when it waits with `onReject: 'return'`; otherwise it fails the run and this suspends.
+   */
+  readonly approval: (key: string, reason: string, onReject: ApprovalMode) => Effect.Effect<ApprovalDecision, RunControl>
 }
 
 export class RunScope extends Context.Service<RunScope, RunScopeShape>()('maocode/runs/RunScope') {}
@@ -65,10 +69,34 @@ export const activity = <A, E, R>(name: string, effect: ActivityEffect<A, E, R>,
  * Waits for a human approval inside a run body. The wait is persisted (`waitingApproval`) and the run suspends; a
  * `runs.approve` from any process resumes it and this returns the approver. `key` names the wait across replays; it
  * defaults to the position of the call in the body, which is stable as long as the body is deterministic.
+ *
+ * `onReject` decides what a rejection does. The default (`'fail'`) fails the run, and `runs.retry` asks again. With
+ * `'return'` the rejection is journaled and the call returns `{ _tag: 'Rejected', by, reason? }` instead, so the body
+ * can tell a model or an operator and keep going; a replay returns the same decision without asking again.
  */
-export const awaitApproval = (reason: string, options: { readonly key?: string } = {}): Effect.Effect<{ readonly by: string }, RunControl, RunScope> =>
-  Effect.gen(function* () {
+export interface AwaitApprovalOptions {
+  readonly key?: string
+  readonly onReject?: ApprovalMode
+}
+
+export function awaitApproval(
+  reason: string,
+  options?: AwaitApprovalOptions & { readonly onReject?: 'fail' },
+): Effect.Effect<{ readonly by: string }, RunControl, RunScope>
+export function awaitApproval(
+  reason: string,
+  options: AwaitApprovalOptions & { readonly onReject: 'return' },
+): Effect.Effect<ApprovalDecision, RunControl, RunScope>
+export function awaitApproval(
+  reason: string,
+  options: AwaitApprovalOptions = {},
+): Effect.Effect<ApprovalDecision | { readonly by: string }, RunControl, RunScope> {
+  return Effect.gen(function* () {
     const scope = yield* RunScope
     const key = options.key === undefined ? yield* scope.nextApprovalKey : `approval:${options.key}`
-    return { by: yield* scope.approval(key, reason) }
+    const onReject = options.onReject ?? 'fail'
+    const decision = yield* scope.approval(key, reason, onReject)
+    if (onReject === 'return') return decision
+    return decision._tag === 'Approved' ? { by: decision.by } : decision
   })
+}

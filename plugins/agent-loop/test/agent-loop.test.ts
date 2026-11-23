@@ -4,12 +4,12 @@ import { contribute, definePlugin, Kernel, Verdict, withInvocation } from '@maoc
 import { fsRead } from '@maocode/tools-core/contracts'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { usageReport } from '@maocode/observability'
-import { type RunEventBody, runsApprove, runsGet, runsWatch, type RunState } from '@maocode/runs'
+import { type RunEventBody, runsApprove, runsGet, runsReject, runsWatch, type RunState } from '@maocode/runs'
 import { Runtime } from '@maocode/runtime'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, type Scope, Stream } from 'effect'
 import { agentContext, agentEvents, agentInterrupt, agentRun, agentsGet, agentsList, agentSteer } from '../src/index.ts'
-import { countEdits, fixtureTools, modelHold, scratch, session } from './harness.ts'
+import { countEdits, fixtureApproval, fixtureTools, modelHold, type RecordedCall, scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
 
@@ -235,6 +235,90 @@ describe('agent loop', () => {
           const messages = yield* messagesOf(threadId)
           const answer = messages.at(-1)?.parts.find(part => part._tag === 'Text')
           assert.include(answer?._tag === 'Text' ? answer.text : '', '"created":true', 'the model got the tool result after the approval')
+        }),
+      )
+    }),
+  )
+
+  live('an approved call re-runs as the agent under an approval grant, so its provenance stays the agent', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<RecordedCall>>([])
+      const after: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.record'] }] },
+          plugins: [fixtureApproval(calls)],
+          turns: [
+            // Keys in the model's order, not the schema's: the grant must still match the call the kernel admits.
+            { toolCalls: [{ name: 'fixture_record', params: { count: 1, note: 'one' } }] },
+            request => {
+              after.push(request)
+              return { text: ['recorded'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('record one')
+          const parked = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(parked.state, 'waitingApproval')
+          assert.deepStrictEqual(yield* Ref.get(calls), [], 'the call does not run before the approval')
+
+          const approved = yield* kernel.invoke(runsApprove, { runId: parked.runId })
+          assert.strictEqual(approved.run.state, 'completed')
+          assert.deepStrictEqual(
+            yield* Ref.get(calls),
+            [{ participant: 'agent:default', kind: 'agent', onBehalfOf: 'local' }],
+            'the approved call kept the agent as its participant, with the user it acts for',
+          )
+          assert.include(lastText(after[0] ?? { model, messages: [] }), 'agent:default', 'the model got the result of the agent-provenance call')
+        }),
+      )
+    }),
+  )
+
+  live('a rejected call reaches the model as an error result and the turn continues', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<RecordedCall>>([])
+      const after: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.record'] }] },
+          plugins: [fixtureApproval(calls)],
+          turns: [
+            { toolCalls: [{ name: 'fixture_record', params: { note: 'one', count: 1 } }] },
+            request => {
+              after.push(request)
+              return { text: ['understood, not recording'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('record one')
+          const parked = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(parked.state, 'waitingApproval')
+
+          const rejected = yield* kernel.invoke(runsReject, { runId: parked.runId, reason: 'not this time' })
+          assert.strictEqual(rejected.run.state, 'completed', 'the turn continues instead of failing the run')
+          assert.deepStrictEqual(yield* Ref.get(calls), [], 'the rejected call never ran')
+
+          const toolMessage = after[0]?.messages.at(-1)
+          const result = toolMessage?.role === 'tool' ? toolMessage.content[0] : undefined
+          assert.deepInclude(result, { name: 'fixture_record', isError: true })
+          assert.include(JSON.stringify(result?.result), 'not this time', 'the model sees the reason')
+          assert.include(JSON.stringify(result?.result), 'rejected', 'the model is told the call was rejected')
+
+          const messages = yield* messagesOf(threadId)
+          const part = messages.flatMap(message => message.parts).find(candidate => candidate._tag === 'ToolResult')
+          assert.deepInclude(part, { _tag: 'ToolResult', isError: true, callId: 'call-0-0' })
+          assert.include(JSON.stringify(part), 'not this time')
         }),
       )
     }),

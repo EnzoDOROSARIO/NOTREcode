@@ -97,7 +97,7 @@ export const runsRetry = defineOperation({
   id: 'runs.retry',
   kind: 'mutation',
   description:
-    'Retries a failed run: committed activities are skipped, the failed one runs again, a rejected approval is asked again. `rePin: true` retries on the current plugins. Runs only when the user asked.',
+    'Retries a failed run: committed activities are skipped, the failed one runs again, a rejection that failed the run is asked again. `rePin: true` retries on the current plugins. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, rePin }),
   output: RunSummary,
   error: RunError,
@@ -137,8 +137,9 @@ export const runsApprove = defineOperation({
 export const runsReject = defineOperation({
   id: 'runs.reject',
   kind: 'mutation',
-  description: 'Rejects the approval a run waits for; the run fails with the reason and runs.retry asks again. Idempotent. Runs only when the user asked.',
-  input: Schema.Struct({ runId: Schema.String, approval: approvalKey, reason: Schema.String }),
+  description:
+    'Rejects the approval a run waits for. A body that asked to handle rejections gets `{ _tag: "Rejected", by, reason? }` and continues; otherwise the run fails with the reason and runs.retry asks again. Idempotent. Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.String, approval: approvalKey, reason: Schema.optionalKey(Schema.String) }),
   output: Signalled,
   error: RunError,
 })

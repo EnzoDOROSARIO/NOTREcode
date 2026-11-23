@@ -110,6 +110,8 @@ export const agentRun = defineOperation({
   }),
   output: Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: RunState }),
   error: Schema.Union([AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
+  // External runtimes (Claude Code, Codex) contribute impls matched on their agent ids; the native loop serves the rest.
+  matchKey: input => input.agent ?? 'default',
 })
 
 export const agentSteer = defineOperation({

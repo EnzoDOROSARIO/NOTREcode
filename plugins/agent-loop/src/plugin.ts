@@ -44,7 +44,7 @@ const runErrorTags = ['RunNotFound', 'UnknownRunKind', 'RunStateConflict', 'Jour
 export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
   definePlugin({
     id: 'agent-loop',
-    version: '0.1.0',
+    version: '0.2.0',
     operations,
     setup: Effect.gen(function* () {
       const settings = resolveSettings(yield* Schema.decodeUnknownEffect(AgentLoopSettings)(options))

@@ -1,6 +1,7 @@
 import { invoke } from '@maocode/kernel'
 import { runsRecover } from './contracts.ts'
 
+export type { ApprovalDecision, ApprovalMode } from './approval.ts'
 export {
   JournalError,
   PendingApproval,
@@ -33,7 +34,7 @@ export {
 } from './contracts.ts'
 export { runKind } from './run-kind.ts'
 export type { RunControl } from './run-control.ts'
-export { activity, awaitApproval, RunScope, type ActivityEffect, type ActivityOptions } from './run-scope.ts'
+export { activity, awaitApproval, RunScope, type ActivityEffect, type ActivityOptions, type AwaitApprovalOptions } from './run-scope.ts'
 export { runsPlugin, type RunsOptions } from './runs-plugin.ts'
 
 /** Call once at boot, forked: resumes every run a crash or restart left queued or running, and reports drifted ones. */

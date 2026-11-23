@@ -74,7 +74,8 @@ export type RunRow = typeof RunRow.Type
 
 const SignalKind = Schema.Literals(['approve', 'reject', 'cancel', 'pause'])
 export type SignalKind = typeof SignalKind.Type
-export const SignalPayload = Schema.Struct({ key: Schema.NullOr(Schema.String), by: Schema.String, reason: Schema.String })
+/** `reason` is absent when a rejection did not give one; approve, cancel and pause always set one. */
+export const SignalPayload = Schema.Struct({ key: Schema.NullOr(Schema.String), by: Schema.String, reason: Schema.optionalKey(Schema.String) })
 const SignalRow = Schema.Struct({ signal_id: Schema.String, kind: SignalKind, payload: Schema.fromJsonString(SignalPayload) })
 export type SignalRow = typeof SignalRow.Type
 const EventRow = Schema.Struct({ seq: Schema.Number, run_id: Schema.String, at: Schema.Number, body: Schema.fromJsonString(RunEventBody) })

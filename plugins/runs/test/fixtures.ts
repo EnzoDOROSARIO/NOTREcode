@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { contribute, defineOperation, definePlugin, invoke, type KernelShape, makeKernel, type Plugin } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
-import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
-import { activity, awaitApproval, runKind, runsPlugin } from '../src/index.ts'
+import { activity, type ApprovalDecision, awaitApproval, runKind, runsPlugin } from '../src/index.ts'
 
 const AppendResult = Schema.Struct({ idempotencyKey: Schema.String, outcome: Schema.Literals(['appended', 'reconciled']) })
 
@@ -60,6 +60,56 @@ export const linesPlugin = (options: { readonly version?: string } = {}) =>
   })
 
 export type Emit = (event: { readonly type: string; readonly key?: string; readonly outcome?: string }) => Effect.Effect<void>
+
+const ApprovalOutput = Schema.Struct({
+  decision: Schema.Literals(['approved', 'rejected']),
+  by: Schema.String,
+  reason: Schema.optionalKey(Schema.String),
+})
+type ApprovalOutput = typeof ApprovalOutput.Type
+
+const decisionOutput = (decision: ApprovalDecision): ApprovalOutput =>
+  decision._tag === 'Approved'
+    ? { decision: 'approved', by: decision.by }
+    : decision.reason === undefined
+      ? { decision: 'rejected', by: decision.by }
+      : { decision: 'rejected', by: decision.by, reason: decision.reason }
+
+/**
+ * Registers `fixture.approval`: one soft approval wait whose journaled decision the body returns, so a rejection
+ * resumes the run instead of failing it. `fixture.approval-retry` dies after the wait `failAfterRejection` times, so a
+ * test can fail the run after the decision and check that `runs.retry` replays the rejection instead of asking again.
+ */
+export const approvalPlugin = (options: { readonly failAfterRejection?: number } = {}) =>
+  definePlugin({
+    id: 'fixture-approval',
+    version: '1.0.0',
+    setup: Effect.gen(function* () {
+      const failures = yield* Ref.make(options.failAfterRejection ?? 0)
+      return [
+        ...runKind({
+          kind: 'fixture.approval',
+          description: 'Waits for an approval that may be rejected without failing the run.',
+          input: Schema.Struct({}),
+          output: ApprovalOutput,
+          run: () => Effect.map(awaitApproval('soft approval', { onReject: 'return' }), decisionOutput),
+        }),
+        ...runKind({
+          kind: 'fixture.approval-retry',
+          description: 'Soft approval wait, then a body that can fail once so runs.retry replays the decision.',
+          input: Schema.Struct({}),
+          output: ApprovalOutput,
+          run: () =>
+            Effect.gen(function* () {
+              const decision = yield* awaitApproval('soft approval', { onReject: 'return' })
+              const left = yield* Ref.getAndUpdate(failures, count => Math.max(0, count - 1))
+              if (left > 0) yield* Effect.die('failed after the rejection')
+              return decisionOutput(decision)
+            }),
+        }),
+      ]
+    }),
+  })
 
 /** `Effect.never` holds no timer, so Node would exit on its own before the test's SIGKILL lands. */
 const hang = Effect.andThen(Effect.sleep('1 hour'), Effect.die('crash point was not killed'))

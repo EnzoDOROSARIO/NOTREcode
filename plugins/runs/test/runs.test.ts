@@ -19,7 +19,7 @@ import {
   runsStart,
   runsWatch,
 } from '../src/index.ts'
-import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
+import { approvalPlugin, fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
 
 const lines = (file: string, ...values: ReadonlyArray<string>) => ({ kind: 'fixture.lines', input: { path: file, lines: values }, runId: 'run-1' })
 
@@ -129,6 +129,79 @@ describe.concurrent('durable runs across in-process restarts', () => {
             const approved = yield* session.kernel.invoke(runsApprove, { runId: 'run-1' })
             assert.strictEqual(approved.run.state, 'completed')
             assert.deepStrictEqual(session.appended(), ['deploy:appended'])
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a rejection a body returns continues the run; the journaled decision answers the wait once', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      yield* restart({
+        db,
+        plugins: [approvalPlugin()],
+        use: session =>
+          Effect.gen(function* () {
+            const parked = yield* session.kernel.invoke(runsStart, { kind: 'fixture.approval', input: {}, runId: 'run-1' })
+            assert.deepStrictEqual(parked.state, 'waitingApproval')
+            assert.deepStrictEqual(parked.pendingApproval, { key: 'approval:1', reason: 'soft approval', onReject: 'return' })
+
+            const rejected = yield* session.kernel.invoke(runsReject, { runId: 'run-1', reason: 'not on a friday' })
+            assert.deepInclude(rejected.run, { state: 'completed', reason: null })
+            const detail = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+            assert.deepStrictEqual(detail.output, { decision: 'rejected', by: 'local', reason: 'not on a friday' })
+            assert.deepStrictEqual(
+              detail.activities.map(entry => entry.name),
+              ['approval:1'],
+              'the decision is journaled under the wait key',
+            )
+
+            // The decision settles the wait: a late approve or another reject is a redelivery, not a new question.
+            assert.isFalse((yield* session.kernel.invoke(runsApprove, { runId: 'run-1' })).recorded)
+            assert.isFalse((yield* session.kernel.invoke(runsReject, { runId: 'run-1', approval: 'approval:1', reason: 'again' })).recorded)
+            assert.strictEqual((yield* session.kernel.invoke(runsResume, { runId: 'run-1' })).state, 'completed')
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a returned rejection without a reason is replayed on retry instead of being asked again', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      yield* restart({
+        db,
+        plugins: [approvalPlugin({ failAfterRejection: 1 })],
+        use: session =>
+          Effect.gen(function* () {
+            const parked = yield* session.kernel.invoke(runsStart, { kind: 'fixture.approval-retry', input: {}, runId: 'run-1' })
+            assert.strictEqual(parked.state, 'waitingApproval')
+
+            const failed = yield* session.kernel.invoke(runsReject, { runId: 'run-1' })
+            assert.deepInclude(failed.run, { state: 'failed', reason: 'defect: failed after the rejection' })
+
+            const retried = yield* session.kernel.invoke(runsRetry, { runId: 'run-1' })
+            assert.strictEqual(retried.state, 'completed', 'the replay reads the journaled rejection, it does not park again')
+            const detail = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+            assert.deepStrictEqual(detail.output, { decision: 'rejected', by: 'local' })
+            assert.deepStrictEqual(detail.pendingApproval, null)
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('an approval on a returned wait resumes the body with Approved and the approver', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      yield* restart({
+        db,
+        plugins: [approvalPlugin()],
+        use: session =>
+          Effect.gen(function* () {
+            yield* session.kernel.invoke(runsStart, { kind: 'fixture.approval', input: {}, runId: 'run-1' })
+            const approved = yield* session.kernel.invoke(runsApprove, { runId: 'run-1' })
+            assert.strictEqual(approved.run.state, 'completed')
+            const detail = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+            assert.deepStrictEqual(detail.output, { decision: 'approved', by: 'local' })
           }),
       })
     }).pipe(Effect.provide(platform)),
@@ -260,6 +333,15 @@ describe.concurrent('durable runs across in-process restarts', () => {
 })
 
 describe.concurrent('runs operations', () => {
+  it.effect('a snapshot persisted by machine version 2 still applies after the version bump', () =>
+    Effect.sync(() => {
+      const legacy = JSON.parse(RunLifecycle.initial('run-1').persisted)
+      legacy.machine.version = '2'
+      const step = RunLifecycle.apply(JSON.stringify(legacy), { type: 'start' })
+      assert.deepInclude(step.view, { state: 'running' })
+    }),
+  )
+
   it.live('watch replays lifecycle and activity events and resumes after a cursor without gaps or repeats', () =>
     Effect.gen(function* () {
       const { db, file } = yield* scratch

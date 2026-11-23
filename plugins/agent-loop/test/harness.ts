@@ -1,5 +1,5 @@
 import { NodeServices } from '@effect/platform-node'
-import { contribute, defineOperation, definePlugin, type Kernel, type Plugin } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, type Kernel, type Plugin, Verdict } from '@maocode/kernel'
 import { instructionsPlugin } from '@maocode/instructions'
 import { modelsInvoke } from '@maocode/models/contracts'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
@@ -104,6 +104,49 @@ export const fixtureBig = defineOperation({
   input: Schema.Struct({ size: Schema.Int }),
   output: Schema.Struct({ text: Schema.String }),
 })
+
+export const fixtureRecord = defineOperation({
+  id: 'fixture.record',
+  kind: 'mutation',
+  description: 'Records the participant that called it.',
+  input: Schema.Struct({ note: Schema.String, count: Schema.Int }),
+  output: Schema.Struct({ participant: Schema.String, kind: Schema.String, onBehalfOf: Schema.optionalKey(Schema.String) }),
+})
+export type RecordedCall = typeof fixtureRecord.output.Type
+
+/**
+ * `fixture.record` asks when an agent calls it (a human is allowed, as tools-core's guards do) and records who really
+ * ran the implementation, so a test can tell an agent-provenance call from one run as the approver.
+ */
+export const fixtureApproval = (calls: Ref.Ref<ReadonlyArray<RecordedCall>>) =>
+  definePlugin({
+    id: 'fixture-approval',
+    version: '1.0.0',
+    operations: [fixtureRecord],
+    setup: Effect.succeed([
+      contribute(fixtureRecord).admit({
+        name: 'agents-ask',
+        guard: () =>
+          Effect.map(Effect.service(CurrentInvocation), invocation =>
+            invocation.participant.kind === 'agent' ? Verdict.ask(`agent ${invocation.participant.id} asks before fixture.record`) : Verdict.allow,
+          ),
+      }),
+      contribute(fixtureRecord).impl({
+        name: 'record',
+        run: () =>
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const onBehalfOf = invocation.participant.onBehalfOf
+            const call: RecordedCall =
+              onBehalfOf === undefined
+                ? { participant: invocation.participant.id, kind: invocation.participant.kind }
+                : { participant: invocation.participant.id, kind: invocation.participant.kind, onBehalfOf: onBehalfOf.id }
+            yield* Ref.update(calls, previous => [...previous, call])
+            return call
+          }),
+      }),
+    ]),
+  })
 
 /** Tools a test controls: `fixture.wait` signals `reached` and blocks until `release`; `fixture.big` returns `size` characters. */
 export const fixtureTools = (gates: { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }) =>

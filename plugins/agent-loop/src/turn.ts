@@ -1,4 +1,4 @@
-import { type Invocation, Kernel, type Participant, WireError, withInvocation } from '@maocode/kernel'
+import { type AnyOperation, type Invocation, Kernel, type Participant, WireError, withApproval, withInvocation } from '@maocode/kernel'
 import { activity, awaitApproval, RunScope } from '@maocode/runs'
 import { type MessagePart, messagesList, participantKinds } from '@maocode/threads/contracts'
 import { Deferred, Effect, Schema } from 'effect'
@@ -77,6 +77,17 @@ export const hasPending = (input: { readonly threadId: string; readonly seenThro
     const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.seenThrough, limit: 500 })
     return page.messages.some(message => !(message.author.kind === 'agent' && message.author.id === input.selfId))
   })
+
+/**
+ * The input string a grant is compared against. The kernel admits a grant on `JSON.stringify` of the decoded input,
+ * whose key order is the schema's, not the model's. An undecodable input falls back to its raw form, so the grant never
+ * matches and the kernel reports `InvalidInput` as usual.
+ */
+const grantInputOf = (operation: AnyOperation, input: typeof Schema.Json.Type) =>
+  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(
+    Effect.map(decoded => JSON.stringify(decoded)),
+    Effect.orElseSucceed(() => JSON.stringify(input)),
+  )
 
 /** Runs one tool call as an operation. Approval asks come back as `NeedsApproval`; every other refusal or failure is an error result for the model. */
 const runTool = (call: ToolCallRecord, as: Invocation) =>
@@ -168,7 +179,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const toolStep = (step: number, index: number, call: ToolCallRecord) =>
       Effect.gen(function* () {
         const name = `step:${step}:tool:${index}`
-        const asksFirst = agent.approvalMode === 'ask' && call.operationId !== null && (yield* kernel.operation(call.operationId)).kind === 'mutation'
+        const operation = call.operationId === null ? undefined : yield* kernel.operation(call.operationId)
+        const asksFirst = agent.approvalMode === 'ask' && operation !== undefined && operation.kind === 'mutation'
         const first = yield* activity(
           name,
           Effect.gen(function* () {
@@ -179,10 +191,22 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           { output: ToolOutcome },
         )
         if (first._tag === 'Done') return first
-        const approval = yield* awaitApproval(`${agent.id} wants to run ${call.operationId ?? call.toolName}: ${first.reason}`, { key: name })
-        // The approver authorized this one call: it runs as them, so the approval guard (which exempts humans) lets it through.
-        const approver: Invocation = { participant: { id: approval.by, kind: 'human' }, scope: as.scope, correlationId: as.correlationId }
-        const second = yield* activity(`${name}:approved`, runTool(call, approver), { output: ToolOutcome })
+        if (operation === undefined)
+          return {
+            _tag: 'Done' as const,
+            output: { error: `unknown tool ${call.toolName}; call one of the offered tools` },
+            isError: true,
+          } satisfies ToolOutcome
+        const approval = yield* awaitApproval(`${agent.id} wants to run ${operation.id}: ${first.reason}`, { key: name, onReject: 'return' })
+        if (approval._tag === 'Rejected') {
+          // The rejection is an answer to the model, not the end of the turn: an error result it can read and react to.
+          const reason = approval.reason === undefined ? '' : `: ${approval.reason}`
+          const output = { error: `the user rejected ${operation.id}${reason}; do not retry this call unless the user asks`, rejectedBy: approval.by }
+          return { _tag: 'Done' as const, output, isError: true } satisfies ToolOutcome
+        }
+        // The grant admits the guard's Ask for this exact call only, so the call keeps the agent as its participant.
+        const grant = { operationId: operation.id, input: yield* grantInputOf(operation, call.input), by: approval.by }
+        const second = yield* activity(`${name}:approved`, runTool(call, as).pipe(withApproval(grant)), { output: ToolOutcome })
         return second._tag === 'Done'
           ? second
           : { _tag: 'Done' as const, output: { error: `still not allowed after approval: ${second.reason}` }, isError: true }

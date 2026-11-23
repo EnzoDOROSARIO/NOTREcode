@@ -1,6 +1,7 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel, type PinRef } from '@maocode/kernel'
 import { migrate } from '@maocode/storage-sqlite'
 import { type Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { ApprovalDecision } from './approval.ts'
 import {
   type RecoveryReport,
   RunNotFound,
@@ -28,9 +29,12 @@ import { type Journal, makeJournal, migrations, type RunRow, type SignalRow } fr
 import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machine.ts'
 import { CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 
-const Envelope = Schema.fromJsonString(Schema.Struct({ value: Schema.String }))
-const decodeApprover = Schema.decodeUnknownEffect(Envelope)
-const encodeApprover = Schema.encodeEffect(Envelope)
+/** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
+const StoredApproval = Schema.Union([Schema.Struct({ decision: ApprovalDecision }), Schema.Struct({ value: Schema.String })])
+const decodeStoredApproval = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredApproval))
+const encodeDecision = Schema.encodeEffect(Schema.fromJsonString(Schema.Struct({ decision: ApprovalDecision })))
+const decisionOfStored = (stored: typeof StoredApproval.Type): ApprovalDecision =>
+  'decision' in stored ? stored.decision : { _tag: 'Approved', by: stored.value }
 
 const pinOf = (row: RunRow): PinRef => ({ identity: row.pin_identity, plugins: row.pin_plugins })
 
@@ -78,29 +82,46 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
         return true
       })
 
-    const approvedBy = (key: string) =>
+    const decisionOf = (key: string) =>
       Effect.flatMap(
         journal.findActivity(runId, key),
         Option.match({
           onNone: () => Effect.succeedNone,
-          onSome: stored => Effect.map(Effect.orDie(decodeApprover(stored)), envelope => Option.some(envelope.value)),
+          onSome: stored => Effect.map(Effect.orDie(decodeStoredApproval(stored)), envelope => Option.some(decisionOfStored(envelope))),
         }),
       )
+
+    const commitDecision = (key: string, decision: ApprovalDecision) =>
+      Effect.gen(function* () {
+        const result = yield* Effect.orDie(encodeDecision({ decision }))
+        yield* journal.commitActivity({ runId, epoch, name: key, idempotencyKey: `${runId}/${key}`, result })
+      })
 
     /** A signal for a wait that is no longer pending is consumed without effect, which makes redelivery harmless. */
     const applySignal = (signal: SignalRow) =>
       Effect.gen(function* () {
         const current = view()
-        const forPending = current.state === 'waitingApproval' && current.pendingApproval?.key === signal.payload.key
-        if (signal.kind === 'approve' && forPending && signal.payload.key !== null) {
-          if (Option.isNone(yield* approvedBy(signal.payload.key))) {
-            const result = yield* Effect.orDie(encodeApprover({ value: signal.payload.by }))
-            yield* journal.commitActivity({ runId, epoch, name: signal.payload.key, idempotencyKey: `${runId}/${signal.payload.key}`, result })
+        const pending = current.state === 'waitingApproval' ? current.pendingApproval : null
+        if (pending !== null && pending.key === signal.payload.key) {
+          if (signal.kind === 'approve') {
+            if (Option.isNone(yield* decisionOf(pending.key))) yield* commitDecision(pending.key, { _tag: 'Approved', by: signal.payload.by })
+            yield* transition({ type: 'approve' })
           }
-          yield* transition({ type: 'approve' })
+          if (signal.kind === 'reject') {
+            // A body that handles rejections keeps running; the journaled decision is what it reads on resume.
+            if (pending.onReject === 'return') {
+              const decision: ApprovalDecision =
+                signal.payload.reason === undefined
+                  ? { _tag: 'Rejected', by: signal.payload.by }
+                  : { _tag: 'Rejected', by: signal.payload.by, reason: signal.payload.reason }
+              if (Option.isNone(yield* decisionOf(pending.key))) yield* commitDecision(pending.key, decision)
+              yield* transition({ type: 'rejectSoft' })
+            } else {
+              yield* transition({ type: 'reject', reason: signal.payload.reason ?? 'rejected' })
+            }
+          }
         }
-        if (signal.kind === 'reject' && forPending) yield* transition({ type: 'reject', reason: signal.payload.reason })
-        if (signal.kind === 'cancel') yield* transition({ type: 'cancel', reason: signal.payload.reason })
+        if (signal.kind === 'cancel') yield* transition({ type: 'cancel', reason: signal.payload.reason ?? 'cancelled' })
         if (signal.kind === 'pause') yield* transition({ type: 'pause' })
         yield* journal.consumeSignal({ runId, epoch, signalId: signal.signal_id })
       })
@@ -121,16 +142,16 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
         failed: (name, idempotencyKey, error) => journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status: 'failed', error }),
         commit: (name, idempotencyKey, result) => journal.commitActivity({ runId, epoch, name, idempotencyKey, result }),
         nextApprovalKey: Effect.sync(() => `approval:${++approvals}`),
-        approval: (key, reason) =>
+        approval: (key, reason, onReject) =>
           Effect.gen(function* () {
-            const already = yield* approvedBy(key)
+            const already = yield* decisionOf(key)
             if (Option.isSome(already)) return already.value
             yield* boundary
-            yield* transition({ type: 'approvalRequested', key, reason })
+            yield* transition({ type: 'approvalRequested', key, reason, onReject: onReject === 'return' ? 'return' : null })
             // An approval delivered before the wait was persisted is applied here instead of being lost.
             yield* drain
-            const approved = yield* approvedBy(key)
-            if (Option.isSome(approved) && view().state === 'running') return approved.value
+            const decided = yield* decisionOf(key)
+            if (Option.isSome(decided)) return decided.value
             return yield* new RunSuspended()
           }),
       }
@@ -212,7 +233,7 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
   const caller = Effect.map(Effect.service(CurrentInvocation), invocation => invocation.participant.id)
 
   /** Approve and reject target the pending wait; the signal id names the wait, so a redelivery is recorded once. */
-  const answer = (input: { readonly runId: string; readonly approval?: string; readonly kind: 'approve' | 'reject'; readonly reason: string }) =>
+  const answer = (input: { readonly runId: string; readonly approval?: string; readonly kind: 'approve' | 'reject'; readonly reason?: string }) =>
     Effect.gen(function* () {
       const row = yield* load(input.runId)
       const view = RunLifecycle.read(row.snapshot)
@@ -227,11 +248,13 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
           `run ${input.runId} is not waiting for approval ${key ?? '(none)'}; read the pending approval with runs.get`,
         )
       }
+      const by = yield* caller
+      const payload = input.reason === undefined ? { key, by } : { key, by, reason: input.reason }
       const recorded = yield* journal.recordSignal({
         runId: input.runId,
         signalId: `${input.kind}:${key}:${view.approvalRequests}`,
         kind: input.kind,
-        payload: { key, by: yield* caller, reason: input.reason },
+        payload,
       })
       return { recorded, run: yield* kick(input.runId) }
     })
@@ -339,7 +362,7 @@ export interface RunsOptions {
 export const runsPlugin = (options: RunsOptions = {}) =>
   definePlugin({
     id: 'runs',
-    version: options.version ?? '0.1.0',
+    version: options.version ?? '0.2.0',
     operations: [
       runsStart,
       runsResume,

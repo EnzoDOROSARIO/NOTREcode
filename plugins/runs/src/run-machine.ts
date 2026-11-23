@@ -1,12 +1,14 @@
 import { Schema } from 'effect'
 import { createActor, setup, type Snapshot } from 'xstate'
 import { restoreActor } from 'xstate/persist'
+import { ApprovalMode } from './approval.ts'
 
 export const runStates = ['queued', 'running', 'waitingApproval', 'paused', 'completed', 'failed', 'cancelled'] as const
 export const RunState = Schema.Literals(runStates)
 export type RunState = typeof RunState.Type
 
-export const PendingApproval = Schema.Struct({ key: Schema.String, reason: Schema.String })
+/** `onReject: 'return'` marks a wait whose rejection resumes the body instead of failing the run; absent means fail. */
+export const PendingApproval = Schema.Struct({ key: Schema.String, reason: Schema.String, onReject: Schema.optionalKey(ApprovalMode) })
 export type PendingApproval = typeof PendingApproval.Type
 
 const RunContext = Schema.Struct({
@@ -19,6 +21,8 @@ const RunContext = Schema.Struct({
 
 const noPayload = Schema.toStandardSchemaV1(Schema.Struct({}))
 const withReason = Schema.toStandardSchemaV1(Schema.Struct({ reason: Schema.String }))
+/** `onReject` is required here (nullable) so the event payload is complete; the persisted state omits it when absent. */
+const approvalRequested = Schema.toStandardSchemaV1(Schema.Struct({ key: Schema.String, reason: Schema.String, onReject: Schema.NullOr(ApprovalMode) }))
 
 /**
  * The run lifecycle only. Effect owns activities and their side effects; the machine owns which transitions are
@@ -31,9 +35,11 @@ export const runMachine = setup({
     input: Schema.toStandardSchemaV1(Schema.Struct({ runId: Schema.String })),
     events: {
       start: noPayload,
-      approvalRequested: Schema.toStandardSchemaV1(PendingApproval),
+      approvalRequested,
       approve: noPayload,
       reject: withReason,
+      /** A rejection the body asked to handle: the run keeps running and the body reads the journaled decision. */
+      rejectSoft: noPayload,
       pause: noPayload,
       resume: noPayload,
       finish: noPayload,
@@ -44,7 +50,9 @@ export const runMachine = setup({
   },
 }).createMachine({
   id: 'durable-run',
-  version: '2',
+  version: '3',
+  /** v3 only adds the optional `onReject` to a persisted wait, so a v2 snapshot resumes as-is after rePin. */
+  migrate: snapshot => snapshot,
   context: ({ input }) => ({ runId: input.runId, pendingApproval: null, approvalRequests: 0, reason: null }),
   initial: 'queued',
   states: {
@@ -58,7 +66,12 @@ export const runMachine = setup({
       on: {
         approvalRequested: ({ context, event }) => ({
           target: 'waitingApproval',
-          context: { ...context, pendingApproval: { key: event.key, reason: event.reason }, approvalRequests: context.approvalRequests + 1 },
+          context: {
+            ...context,
+            pendingApproval:
+              event.onReject === null ? { key: event.key, reason: event.reason } : { key: event.key, reason: event.reason, onReject: event.onReject },
+            approvalRequests: context.approvalRequests + 1,
+          },
         }),
         pause: { target: 'paused' },
         finish: { target: 'completed' },
@@ -70,6 +83,7 @@ export const runMachine = setup({
       on: {
         approve: ({ context }) => ({ target: 'running', context: { ...context, pendingApproval: null } }),
         reject: ({ context, event }) => ({ target: 'failed', context: { ...context, pendingApproval: null, reason: event.reason } }),
+        rejectSoft: ({ context }) => ({ target: 'running', context: { ...context, pendingApproval: null } }),
         cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, pendingApproval: null, reason: event.reason } }),
       },
     },
