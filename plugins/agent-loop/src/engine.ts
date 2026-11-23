@@ -1,0 +1,71 @@
+import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
+import { type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
+import { type MessagePart, messagesList, messagesSend } from '@maocode/threads/contracts'
+import { Deferred, Effect, type Schema, Stream } from 'effect'
+
+/**
+ * Posts a message once per `key`: the key is the message's correlation id, so a step re-run after a crash finds the
+ * message it already posted instead of posting it twice.
+ */
+export const postOnce = (input: {
+  readonly threadId: string
+  readonly parts: readonly [MessagePart, ...Array<MessagePart>]
+  readonly key: string
+  readonly as: Invocation
+}) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const recent = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 50 })
+    const existing = recent.messages.find(message => message.correlationId === input.key)
+    if (existing) return existing
+    return yield* kernel.invoke(messagesSend, { thread: input.threadId, parts: input.parts }).pipe(withInvocation({ ...input.as, correlationId: input.key }))
+  })
+
+export interface ModelAnswer {
+  readonly text: string
+  readonly reasoning: string
+  readonly toolCalls: ReadonlyArray<{ readonly id: string; readonly name: string; readonly params: Schema.Json }>
+  readonly finishReason: string | undefined
+  /** True when `abort` cut the stream before the model finished. */
+  readonly interrupted: boolean
+}
+
+/** Streams one model call, reporting deltas as they arrive. `abort` cuts the call at once. */
+export const callModel = (input: {
+  readonly request: ModelRequest
+  readonly as: Invocation
+  readonly onText?: (delta: string) => Effect.Effect<void>
+  readonly onReasoning?: (delta: string) => Effect.Effect<void>
+  readonly abort?: Deferred.Deferred<void>
+}) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    let text = ''
+    let reasoning = ''
+    let finishReason: string | undefined
+    const toolCalls: Array<ModelAnswer['toolCalls'][number]> = []
+    const parts = kernel.stream(modelsInvoke, input.request)
+    const abort = input.abort
+    yield* (abort === undefined ? parts : Stream.interruptWhen(parts, Deferred.await(abort))).pipe(
+      Stream.runForEach(part => {
+        switch (part._tag) {
+          case 'TextDelta':
+            text += part.delta
+            return input.onText?.(part.delta) ?? Effect.void
+          case 'ReasoningDelta':
+            reasoning += part.delta
+            return input.onReasoning?.(part.delta) ?? Effect.void
+          case 'ToolCall':
+            toolCalls.push({ id: part.id, name: part.name, params: part.params })
+            return Effect.void
+          case 'Finish':
+            finishReason = part.reason
+            return Effect.void
+        }
+      }),
+      withInvocation(input.as),
+    )
+    const interrupted = finishReason === undefined && abort !== undefined && (yield* Deferred.isDone(abort))
+    const answer: ModelAnswer = { text, reasoning, toolCalls, finishReason, interrupted }
+    return answer
+  })

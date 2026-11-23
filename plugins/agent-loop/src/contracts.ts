@@ -1,0 +1,231 @@
+import { defineOperation } from '@maocode/kernel'
+import { ModelId, ModelMessage, ToolSpec } from '@maocode/models/contracts'
+import { RunState } from '@maocode/runs'
+import { ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { Schema } from 'effect'
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
+
+/** The run kind every native turn runs as (`runs.start { kind: 'agent.turn' }`). */
+export const turnRunKind = 'agent.turn'
+
+/**
+ * `inherit`: the installation's approval guards decide (tools-core `approvals`). `ask`: on top of them, the loop asks
+ * before every mutation the agent calls. A mode can only tighten the guards, never loosen them.
+ */
+export const AgentApprovalMode = Schema.Literals(['inherit', 'ask'])
+export type AgentApprovalMode = typeof AgentApprovalMode.Type
+
+/** A named agent as configured. Omitted fields take the plugin defaults. */
+export const AgentDefinition = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/)),
+  description: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(ModelId),
+  systemPrompt: Schema.optionalKey(Schema.String),
+  /** Operation ids the agent may call as tools. Streaming operations are never offered. */
+  tools: Schema.optionalKey(Schema.Array(Schema.String)),
+  approvalMode: Schema.optionalKey(AgentApprovalMode),
+  maxSteps: Schema.optionalKey(PositiveCount),
+})
+export type AgentDefinition = typeof AgentDefinition.Type
+
+export const CompactionSettings = Schema.Struct({
+  /** Compact automatically before a model call whose prompt passes the threshold. On by default: without it a long thread fails once it outgrows the window. */
+  enabled: Schema.optionalKey(Schema.Boolean),
+  /** Context window in tokens for models not listed in `contextWindows`. */
+  contextWindow: Schema.optionalKey(PositiveCount),
+  contextWindows: Schema.optionalKey(Schema.Record(Schema.String, PositiveCount)),
+  /** Fraction of the window the estimated prompt may fill before compaction runs. */
+  threshold: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0.05, maximum: 1 }))),
+  /** User turns kept verbatim at the end of the prompt. */
+  keepRecentTurns: Schema.optionalKey(PositiveCount),
+  /** Older tool results longer than this (JSON characters) are pruned before anything is summarized. */
+  pruneMinChars: Schema.optionalKey(PositiveCount),
+  /** Model that writes summaries; defaults to the turn's model. */
+  model: Schema.optionalKey(ModelId),
+})
+export type CompactionSettings = typeof CompactionSettings.Type
+
+/** Plugin configuration (`plugins.builtin.agent-loop.config` once the runtime lists it). */
+export const AgentLoopSettings = Schema.Struct({
+  agents: Schema.optionalKey(Schema.Array(AgentDefinition)),
+  /** The agent `agent.run` uses without `agent`. Defaults to `default`, which exists even when `agents` does not list it. */
+  defaultAgent: Schema.optionalKey(Schema.String),
+  /** Model for agents that name none. */
+  defaultModel: Schema.optionalKey(ModelId),
+  /** Model calls per run before the loop stops; agents may set their own. */
+  maxSteps: Schema.optionalKey(PositiveCount),
+  compaction: Schema.optionalKey(CompactionSettings),
+})
+export type AgentLoopSettings = typeof AgentLoopSettings.Type
+
+export const AgentTool = Schema.Struct({
+  operationId: Schema.String,
+  /** The name the model sees: the operation id with every character outside `[A-Za-z0-9_-]` replaced by `_`. */
+  toolName: Schema.String,
+  /** False when no loaded plugin defines the operation, or it streams. */
+  available: Schema.Boolean,
+})
+
+export const AgentInfo = Schema.Struct({
+  id: Schema.String,
+  description: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  systemPrompt: Schema.String,
+  tools: Schema.Array(AgentTool),
+  approvalMode: AgentApprovalMode,
+  maxSteps: PositiveCount,
+  isDefault: Schema.Boolean,
+})
+export type AgentInfo = typeof AgentInfo.Type
+
+export class AgentNotFound extends Schema.TaggedError<AgentNotFound>()('AgentNotFound', {
+  agent: Schema.String,
+  known: Schema.Array(Schema.String),
+  hint: Schema.String,
+}) {}
+
+export class AgentModelMissing extends Schema.TaggedError<AgentModelMissing>()('AgentModelMissing', { agent: Schema.String, hint: Schema.String }) {}
+
+export class NothingToRun extends Schema.TaggedError<NothingToRun>()('NothingToRun', { thread: Schema.String, hint: Schema.String }) {}
+
+export class AgentRunNotFound extends Schema.TaggedError<AgentRunNotFound>()('AgentRunNotFound', { runId: Schema.String, hint: Schema.String }) {}
+
+/** A dependency (runs, threads, models) failed; `message` names it and `hint` says what to do. */
+export class AgentLoopFailure extends Schema.TaggedError<AgentLoopFailure>()('AgentLoopFailure', { message: Schema.String, hint: Schema.String }) {}
+
+const ThreadErrors = [ThreadNotFound, ThreadArchived, ThreadsStorageFailure] as const
+
+export const agentRun = defineOperation({
+  id: 'agent.run',
+  kind: 'mutation',
+  description:
+    "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked.",
+  input: Schema.Struct({
+    threadId: Schema.String,
+    model: Schema.optionalKey(ModelId),
+    agent: Schema.optionalKey(Schema.String),
+    wait: Schema.optionalKey(Schema.Boolean),
+  }),
+  output: Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: RunState }),
+  error: Schema.Union([AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
+})
+
+export const agentSteer = defineOperation({
+  id: 'agent.steer',
+  kind: 'mutation',
+  description:
+    'Posts a user message to the thread of a turn. A running turn reads it at its next model call; if the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.String, text: Schema.NonEmptyString }),
+  output: Schema.Struct({ runId: Schema.String, messageSeq: Count, delivered: Schema.Literals(['next-step', 'new-run']) }),
+  error: Schema.Union([AgentRunNotFound, AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
+})
+
+export const agentInterrupt = defineOperation({
+  id: 'agent.interrupt',
+  kind: 'mutation',
+  description:
+    'Stops a turn: a model call in flight in this process is cut at once, a running tool finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. Runs only when the user asked; agent.run starts a new turn.',
+  input: Schema.Struct({ runId: Schema.String, reason: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ runId: Schema.String, state: RunState }),
+  error: Schema.Union([AgentRunNotFound, AgentLoopFailure]),
+})
+
+export const agentsList = defineOperation({
+  id: 'agents.list',
+  kind: 'query',
+  description: 'The configured agents (always including the default one) with their model, system prompt, tools and approval mode.',
+  input: Schema.Struct({}),
+  output: Schema.Array(AgentInfo),
+})
+
+export const agentsGet = defineOperation({
+  id: 'agents.get',
+  kind: 'query',
+  description: 'One configured agent; `tools[].available` says which allowed operations are loaded.',
+  input: Schema.Struct({ id: Schema.String }),
+  output: AgentInfo,
+  error: AgentNotFound,
+})
+
+export const AgentContext = Schema.Struct({
+  agent: Schema.String,
+  model: Schema.String,
+  system: Schema.String,
+  messages: Schema.Array(ModelMessage),
+  tools: Schema.Array(ToolSpec),
+  estimatedTokens: Count,
+  /** Highest message seq the prompt includes. */
+  through: Count,
+  /** Instruction files that were included, in order. */
+  instructions: Schema.Array(Schema.String),
+})
+export type AgentContext = typeof AgentContext.Type
+
+export const agentContext = defineOperation({
+  id: 'agent.context',
+  kind: 'query',
+  description:
+    "The exact prompt the agent's next model call on a thread would send: system prompt with instructions, messages after compaction, tools, and the token estimate.",
+  input: Schema.Struct({ threadId: Schema.String, agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(ModelId) }),
+  output: AgentContext,
+  error: Schema.Union([AgentNotFound, AgentModelMissing, AgentLoopFailure, ...ThreadErrors]),
+})
+
+export const CompactResult = Schema.Struct({
+  compacted: Schema.Boolean,
+  /** Tool-call ids whose results are now replaced by a placeholder in the prompt. */
+  pruned: Schema.Array(Schema.String),
+  /** Seq of the last message the summary replaces, null when nothing was summarized. */
+  summarizedThrough: Schema.NullOr(Count),
+  tokensBefore: Count,
+  tokensAfter: Count,
+  /** Seq of the compaction marker message, null when nothing changed. */
+  markerSeq: Schema.NullOr(Count),
+})
+export type CompactResult = typeof CompactResult.Type
+
+export const contextCompact = defineOperation({
+  id: 'context.compact',
+  kind: 'mutation',
+  description:
+    "Shrinks a thread's agent prompt: prunes large old tool results first, then summarizes older turns through a model call, keeping recent turns verbatim. Writes a compaction marker message; the stored messages are never changed. Without `force` it does nothing below the threshold. Spends model tokens: runs only when the user asked or a turn needs it.",
+  input: Schema.Struct({
+    threadId: Schema.String,
+    agent: Schema.optionalKey(Schema.String),
+    model: Schema.optionalKey(ModelId),
+    force: Schema.optionalKey(Schema.Boolean),
+    /** Makes a retried compaction return the marker an earlier attempt wrote instead of writing a second one. */
+    idempotencyKey: Schema.optionalKey(Schema.String),
+  }),
+  output: CompactResult,
+  error: Schema.Union([AgentNotFound, AgentModelMissing, AgentLoopFailure, ...ThreadErrors]),
+})
+
+const EventBase = { runId: Schema.String, threadId: Schema.String, step: Count }
+
+/** Live progress of turns in this process. Durable state is in the thread and the run journal; these are the partial updates. */
+export const AgentEvent = Schema.Union([
+  Schema.TaggedStruct('StepStarted', EventBase),
+  Schema.TaggedStruct('TextDelta', { ...EventBase, delta: Schema.String }),
+  Schema.TaggedStruct('ReasoningDelta', { ...EventBase, delta: Schema.String }),
+  Schema.TaggedStruct('ToolCalled', { ...EventBase, callId: Schema.String, operationId: Schema.String, input: Schema.Json }),
+  Schema.TaggedStruct('ToolFinished', { ...EventBase, callId: Schema.String, isError: Schema.Boolean }),
+  Schema.TaggedStruct('ApprovalNeeded', { ...EventBase, callId: Schema.String, reason: Schema.String }),
+  Schema.TaggedStruct('Compacted', { ...EventBase, pruned: Count, summarizedThrough: Schema.NullOr(Count) }),
+  Schema.TaggedStruct('StepFinished', { ...EventBase, finishReason: Schema.String, messageSeq: Schema.NullOr(Count) }),
+  Schema.TaggedStruct('TurnFinished', { ...EventBase, stopReason: Schema.Literals(['stop', 'max-steps', 'interrupted']) }),
+])
+export type AgentEvent = typeof AgentEvent.Type
+
+export const agentEvents = defineOperation({
+  id: 'agent.events',
+  kind: 'subscription',
+  description:
+    'Live progress of agent turns running in this process (text and reasoning deltas, tool calls, approvals, compaction), filtered by run or thread. Completed steps are messages in the thread; read them with messages.watch.',
+  input: Schema.Struct({ runId: Schema.optionalKey(Schema.String), threadId: Schema.optionalKey(Schema.String) }),
+  output: AgentEvent,
+})
+
+export const operations = [agentRun, agentSteer, agentInterrupt, agentsList, agentsGet, agentContext, contextCompact, agentEvents] as const

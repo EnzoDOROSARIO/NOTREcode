@@ -1,0 +1,115 @@
+import { CurrentInvocation, type Invocation } from '@maocode/kernel'
+import type { ModelMessage } from '@maocode/models/contracts'
+import { Effect } from 'effect'
+import { assemblePrompt, threadMessages } from './context.ts'
+import type { CompactResult } from './contracts.ts'
+import { callModel, postOnce } from './engine.ts'
+import { type CompactionMarker, Conversation, partKinds } from './history.ts'
+import type { ResolvedAgent, ResolvedCompaction } from './settings.ts'
+
+const summarizerSystem = [
+  'You summarize the earlier part of a conversation between a user and a coding agent so the agent can continue without it.',
+  'Keep: the goal and constraints the user stated, decisions made, files and commands involved, what was done and verified, and open problems.',
+  'Drop: chit-chat, repeated tool output, and anything already superseded. Write plain prose and short lists, no preamble.',
+].join(' ')
+
+export interface CompactInput {
+  readonly threadId: string
+  readonly agent: ResolvedAgent
+  readonly model: string
+  readonly settings: ResolvedCompaction
+  readonly force: boolean
+  readonly idempotencyKey: string | undefined
+}
+
+/** The invocation the marker and the summary call run as: the agent, for whoever asked. */
+const asAgent = (agent: ResolvedAgent, caller: Invocation, threadId: string, correlationId: string): Invocation => ({
+  participant:
+    caller.participant.id === agent.participantId
+      ? caller.participant
+      : { id: agent.participantId, kind: 'agent', onBehalfOf: caller.participant.onBehalfOf ?? caller.participant },
+  scope: { ...caller.scope, thread: threadId },
+  correlationId,
+})
+
+/**
+ * The default `context.compact`: prune large tool results older than the kept turns; if the prompt still passes the
+ * threshold (or `force`), summarize everything before the kept turns with one model call. The result is a marker
+ * message the prompt builder applies; stored messages never change.
+ */
+export const compactThread = (input: CompactInput) =>
+  Effect.gen(function* () {
+    const caller = yield* CurrentInvocation
+    const messages = yield* threadMessages(input.threadId)
+    if (input.idempotencyKey !== undefined) {
+      const earlier = messages.find(message => message.correlationId === input.idempotencyKey && Conversation.markerOf(message) !== undefined)
+      const marker = earlier === undefined ? undefined : Conversation.markerOf(earlier)
+      if (earlier !== undefined && marker !== undefined)
+        return {
+          compacted: true,
+          pruned: marker.pruned,
+          summarizedThrough: marker.throughSeq,
+          tokensBefore: marker.tokensBefore,
+          tokensAfter: marker.tokensAfter,
+          markerSeq: earlier.seq,
+        } satisfies CompactResult
+    }
+    const { prompt } = yield* assemblePrompt({ threadId: input.threadId, agent: input.agent, model: input.model, messages })
+    const limit = Math.floor(input.settings.windowOf(input.model) * input.settings.threshold)
+    const tokensBefore = prompt.estimatedTokens
+    const unchanged: CompactResult = { compacted: false, pruned: [], summarizedThrough: null, tokensBefore, tokensAfter: tokensBefore, markerSeq: null }
+    if (!input.force && tokensBefore <= limit) return unchanged
+
+    const history = prompt.history
+    const { head } = Conversation.split(history.entries, input.settings.keepRecentTurns)
+    const newlyPruned = Conversation.largeResults(head, input.settings.pruneMinChars).filter(id => !history.pruned.has(id))
+    const pruned = new Set([...history.pruned, ...newlyPruned])
+    const estimate = (messagesAfter: ReadonlyArray<ModelMessage>) =>
+      Math.ceil(JSON.stringify({ system: prompt.system, messages: messagesAfter, tools: prompt.tools }).length / 4)
+    const afterPruning = estimate(Conversation.toModelMessages({ ...history, pruned }))
+
+    const correlationId = input.idempotencyKey ?? caller.correlationId
+    const as = asAgent(input.agent, caller, input.threadId, correlationId)
+    const write = (marker: CompactionMarker) =>
+      Effect.map(
+        postOnce({
+          threadId: input.threadId,
+          parts: [{ _tag: 'Extension', kind: partKinds.compaction, data: { ...marker, pruned: [...marker.pruned] } }],
+          key: correlationId,
+          as,
+        }),
+        message =>
+          ({
+            compacted: true,
+            pruned: marker.pruned,
+            summarizedThrough: marker.throughSeq,
+            tokensBefore,
+            tokensAfter: marker.tokensAfter,
+            markerSeq: message.seq,
+          }) satisfies CompactResult,
+      )
+
+    if (head.length === 0 || (!input.force && afterPruning <= limit)) {
+      if (newlyPruned.length === 0) return unchanged
+      return yield* write({ summary: null, throughSeq: null, pruned: newlyPruned, tokensBefore, tokensAfter: afterPruning })
+    }
+
+    const transcript = Conversation.transcript(Conversation.toModelMessages({ entries: head, summary: history.summary, pruned }))
+    const answer = yield* callModel({
+      request: {
+        model: input.settings.model ?? input.model,
+        system: summarizerSystem,
+        messages: [{ role: 'user', content: `Summarize this conversation:\n\n${transcript}` }],
+      },
+      as,
+    })
+    const throughSeq = head.reduce((max, entry) => Math.max(max, entry.seq), 0)
+    const summarized = { ...history, entries: history.entries.filter(entry => entry.seq > throughSeq), summary: { text: answer.text, throughSeq }, pruned }
+    return yield* write({
+      summary: answer.text,
+      throughSeq,
+      pruned: newlyPruned,
+      tokensBefore,
+      tokensAfter: estimate(Conversation.toModelMessages(summarized)),
+    })
+  }).pipe(Effect.withSpan('context compact', { attributes: { threadId: input.threadId, agent: input.agent.id, force: input.force } }))

@@ -1,0 +1,243 @@
+import { type Invocation, Kernel, type Participant, WireError, withInvocation } from '@maocode/kernel'
+import { activity, awaitApproval, RunScope } from '@maocode/runs'
+import { type MessagePart, messagesList, participantKinds } from '@maocode/threads/contracts'
+import { Deferred, Effect, Schema } from 'effect'
+import { assemblePrompt } from './context.ts'
+import { type AgentEvent, contextCompact } from './contracts.ts'
+import { callModel, postOnce } from './engine.ts'
+import { partKinds, type StepMeta } from './history.ts'
+import type { ResolvedAgent, Settings } from './settings.ts'
+
+export const TurnInput = Schema.Struct({
+  threadId: Schema.String,
+  agent: Schema.String,
+  model: Schema.String,
+  /** The participant the agent acts for. */
+  user: Schema.Struct({ id: Schema.String, kind: Schema.Literals(participantKinds) }),
+  project: Schema.NullOr(Schema.String),
+})
+export type TurnInput = typeof TurnInput.Type
+
+export const TurnOutput = Schema.Struct({
+  steps: Schema.Int,
+  stopReason: Schema.Literals(['stop', 'max-steps']),
+  /** Highest thread seq the last model call saw; messages after it that the agent did not write are still pending. */
+  seenThrough: Schema.Int,
+})
+export type TurnOutput = typeof TurnOutput.Type
+
+const ToolCallRecord = Schema.Struct({ callId: Schema.String, toolName: Schema.String, operationId: Schema.NullOr(Schema.String), input: Schema.Json })
+type ToolCallRecord = typeof ToolCallRecord.Type
+
+const ModelStep = Schema.Struct({
+  interrupted: Schema.Boolean,
+  toolCalls: Schema.Array(ToolCallRecord),
+  finishReason: Schema.NullOr(Schema.String),
+  promptThrough: Schema.Int,
+  messageSeq: Schema.NullOr(Schema.Int),
+})
+
+const ToolOutcome = Schema.Union([
+  Schema.TaggedStruct('Done', { output: Schema.Json, isError: Schema.Boolean }),
+  Schema.TaggedStruct('NeedsApproval', { reason: Schema.String }),
+])
+type ToolOutcome = typeof ToolOutcome.Type
+
+const Nothing = Schema.Struct({})
+const Seq = Schema.Int
+
+const encodeWireError = Schema.encodeUnknownEffect(Schema.toCodecJson(WireError))
+const toJson = Schema.decodeUnknownEffect(Schema.Json)
+
+/** Who an agent acts as: itself, for the user who started the turn, scoped to the thread. */
+const agentInvocation = (input: {
+  readonly agent: ResolvedAgent
+  readonly user: Participant
+  readonly threadId: string
+  readonly project: string | undefined
+  readonly correlationId: string
+}): Invocation => ({
+  participant: { id: input.agent.participantId, kind: 'agent', onBehalfOf: input.user },
+  scope: input.project === undefined ? { thread: input.threadId } : { project: input.project, thread: input.threadId },
+  correlationId: input.correlationId,
+})
+
+export interface TurnDeps {
+  readonly settings: Settings
+  readonly publish: (event: AgentEvent) => Effect.Effect<void>
+  /** In-process cut of a model call in flight; registered per drive, completed by agent.interrupt. */
+  readonly registerAbort: (runId: string) => Effect.Effect<Deferred.Deferred<void>>
+  readonly unregisterAbort: (runId: string) => Effect.Effect<void>
+}
+
+/** True when someone other than the agent posted after `seenThrough`: the turn has input it has not answered. */
+export const hasPending = (input: { readonly threadId: string; readonly seenThrough: number; readonly selfId: string }) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.seenThrough, limit: 500 })
+    return page.messages.some(message => !(message.author.kind === 'agent' && message.author.id === input.selfId))
+  })
+
+/** Runs one tool call as an operation. Approval asks come back as `NeedsApproval`; every other refusal or failure is an error result for the model. */
+const runTool = (call: ToolCallRecord, as: Invocation) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    if (call.operationId === null)
+      return { _tag: 'Done', output: { error: `unknown tool ${call.toolName}; call one of the offered tools` }, isError: true } satisfies ToolOutcome
+    return yield* kernel.invokeEncoded(call.operationId, call.input).pipe(
+      withInvocation(as),
+      Effect.flatMap(toJson),
+      Effect.map((output): ToolOutcome => ({ _tag: 'Done', output, isError: false })),
+      Effect.catch(error =>
+        Effect.gen(function* () {
+          if (error._tag === 'ApprovalRequired') return { _tag: 'NeedsApproval', reason: error.reason } satisfies ToolOutcome
+          if (error._tag === 'SchemaError') return yield* Effect.die(error)
+          const output = yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson))
+          return { _tag: 'Done', output, isError: true } satisfies ToolOutcome
+        }),
+      ),
+    )
+  })
+
+/** The body of an `agent.turn` run: model call, tool calls, repeat, each step journaled so a resume skips what committed. */
+export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const scope = yield* RunScope
+    const runId = scope.runId
+    const agent: ResolvedAgent = yield* deps.settings.agent(input.agent)
+    const user: Participant = { id: input.user.id, kind: input.user.kind }
+    const project = input.project ?? undefined
+    const as = agentInvocation({ agent, user, threadId: input.threadId, project, correlationId: runId })
+    const compaction = deps.settings.compaction
+    const abort = yield* deps.registerAbort(runId)
+    yield* Effect.addFinalizer(() => deps.unregisterAbort(runId))
+    const base = { runId, threadId: input.threadId }
+
+    const modelStep = (step: number, key: string) =>
+      Effect.gen(function* () {
+        yield* deps.publish({ _tag: 'StepStarted', ...base, step })
+        let assembled = yield* assemblePrompt({ threadId: input.threadId, agent, model: input.model })
+        const limit = Math.floor(compaction.windowOf(input.model) * compaction.threshold)
+        if (compaction.enabled && assembled.prompt.estimatedTokens > limit) {
+          const result = yield* kernel
+            .invoke(contextCompact, { threadId: input.threadId, agent: agent.id, model: input.model, idempotencyKey: `${key}/compact` })
+            .pipe(withInvocation(as))
+          if (result.compacted) {
+            yield* deps.publish({ _tag: 'Compacted', ...base, step, pruned: result.pruned.length, summarizedThrough: result.summarizedThrough })
+            assembled = yield* assemblePrompt({ threadId: input.threadId, agent, model: input.model })
+          }
+        }
+        const { prompt, toolset } = assembled
+        const answer = yield* callModel({
+          request: { model: input.model, system: prompt.system, messages: prompt.messages, tools: prompt.tools },
+          as,
+          onText: delta => deps.publish({ _tag: 'TextDelta', ...base, step, delta }),
+          onReasoning: delta => deps.publish({ _tag: 'ReasoningDelta', ...base, step, delta }),
+          abort,
+        })
+        const toolCalls: Array<ToolCallRecord> = answer.interrupted
+          ? []
+          : answer.toolCalls.map(call => ({
+              callId: call.id,
+              toolName: call.name,
+              operationId: toolset.operationOf.get(call.name)?.id ?? null,
+              input: call.params,
+            }))
+        const meta: StepMeta = { runId, step, promptThrough: prompt.through }
+        const content: Array<MessagePart> = []
+        if (answer.reasoning.length > 0) content.push({ _tag: 'Extension', kind: partKinds.reasoning, data: { text: answer.reasoning } })
+        if (answer.text.length > 0) content.push({ _tag: 'Text', text: answer.text })
+        for (const call of toolCalls) content.push({ _tag: 'ToolCall', callId: call.callId, tool: call.operationId ?? call.toolName, input: call.input })
+        const posted =
+          content.length === 0
+            ? null
+            : yield* postOnce({ threadId: input.threadId, parts: [{ _tag: 'Extension', kind: partKinds.step, data: meta }, ...content], key, as })
+        for (const call of toolCalls)
+          yield* deps.publish({ _tag: 'ToolCalled', ...base, step, callId: call.callId, operationId: call.operationId ?? call.toolName, input: call.input })
+        yield* deps.publish({ _tag: 'StepFinished', ...base, step, finishReason: answer.finishReason ?? 'interrupted', messageSeq: posted?.seq ?? null })
+        return {
+          interrupted: answer.interrupted,
+          toolCalls,
+          finishReason: answer.finishReason ?? null,
+          promptThrough: prompt.through,
+          messageSeq: posted?.seq ?? null,
+        }
+      })
+
+    const toolStep = (step: number, index: number, call: ToolCallRecord) =>
+      Effect.gen(function* () {
+        const name = `step:${step}:tool:${index}`
+        const asksFirst = agent.approvalMode === 'ask' && call.operationId !== null && (yield* kernel.operation(call.operationId)).kind === 'mutation'
+        const first = yield* activity(
+          name,
+          Effect.gen(function* () {
+            const outcome: ToolOutcome = asksFirst ? { _tag: 'NeedsApproval', reason: `agent ${agent.id} asks before every change` } : yield* runTool(call, as)
+            if (outcome._tag === 'NeedsApproval') yield* deps.publish({ _tag: 'ApprovalNeeded', ...base, step, callId: call.callId, reason: outcome.reason })
+            return outcome
+          }),
+          { output: ToolOutcome },
+        )
+        if (first._tag === 'Done') return first
+        const approval = yield* awaitApproval(`${agent.id} wants to run ${call.operationId ?? call.toolName}: ${first.reason}`, { key: name })
+        // The approver authorized this one call: it runs as them, so the approval guard (which exempts humans) lets it through.
+        const approver: Invocation = { participant: { id: approval.by, kind: 'human' }, scope: as.scope, correlationId: as.correlationId }
+        const second = yield* activity(`${name}:approved`, runTool(call, approver), { output: ToolOutcome })
+        return second._tag === 'Done'
+          ? second
+          : { _tag: 'Done' as const, output: { error: `still not allowed after approval: ${second.reason}` }, isError: true }
+      })
+
+    let seenThrough = 0
+    for (let step = 1; ; step++) {
+      if (step > agent.maxSteps) {
+        yield* activity(
+          `step:${step}:limit`,
+          ({ idempotencyKey }) =>
+            postOnce({
+              threadId: input.threadId,
+              parts: [{ _tag: 'Text', text: `Stopped after ${agent.maxSteps} model calls (maxSteps). Send a message or call agent.run to continue.` }],
+              key: idempotencyKey,
+              as,
+            }).pipe(Effect.map(message => message.seq)),
+          { output: Seq },
+        )
+        yield* deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'max-steps' })
+        return { steps: agent.maxSteps, stopReason: 'max-steps', seenThrough } satisfies TurnOutput
+      }
+      const answer = yield* activity(`step:${step}:model`, ({ idempotencyKey }) => modelStep(step, idempotencyKey), { output: ModelStep })
+      seenThrough = Math.max(seenThrough, answer.promptThrough)
+      if (answer.interrupted) {
+        // The cancel recorded by agent.interrupt applies at this boundary and suspends the run as cancelled.
+        yield* activity(`step:${step}:interrupted`, deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'interrupted' }).pipe(Effect.as({})), {
+          output: Nothing,
+        })
+        continue
+      }
+      if (answer.toolCalls.length === 0) {
+        const pending = yield* activity(`step:${step}:pending`, hasPending({ threadId: input.threadId, seenThrough, selfId: agent.participantId }), {
+          output: Schema.Boolean,
+        })
+        if (pending) continue
+        yield* deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'stop' })
+        return { steps: step, stopReason: 'stop', seenThrough } satisfies TurnOutput
+      }
+      const results: Array<MessagePart> = []
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- tool calls run in the order the model gave them, each journaled
+      for (const [index, call] of answer.toolCalls.entries()) {
+        const outcome = yield* toolStep(step, index, call)
+        if (outcome._tag !== 'Done') continue
+        results.push({ _tag: 'ToolResult', callId: call.callId, output: outcome.output, isError: outcome.isError })
+        yield* deps.publish({ _tag: 'ToolFinished', ...base, step, callId: call.callId, isError: outcome.isError })
+      }
+      const meta: StepMeta = { runId, step, promptThrough: answer.promptThrough }
+      yield* activity(
+        `step:${step}:results`,
+        ({ idempotencyKey }) =>
+          postOnce({ threadId: input.threadId, parts: [{ _tag: 'Extension', kind: partKinds.step, data: meta }, ...results], key: idempotencyKey, as }).pipe(
+            Effect.map(message => message.seq),
+          ),
+        { output: Seq },
+      )
+    }
+  }).pipe(Effect.scoped)

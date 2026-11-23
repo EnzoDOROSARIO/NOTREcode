@@ -1,0 +1,455 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, definePlugin, Kernel, Verdict, withInvocation } from '@maocode/kernel'
+import { fsRead } from '@maocode/tools-core/contracts'
+import type { ModelRequest } from '@maocode/models/contracts'
+import { usageReport } from '@maocode/observability'
+import { type RunEventBody, runsApprove, runsGet, runsWatch, type RunState } from '@maocode/runs'
+import { Runtime } from '@maocode/runtime'
+import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Deferred, Effect, Fiber, Option, Ref, type Scope, Stream } from 'effect'
+import { agentContext, agentEvents, agentInterrupt, agentRun, agentsGet, agentsList, agentSteer } from '../src/index.ts'
+import { countEdits, fixtureTools, modelHold, scratch, session } from './harness.ts'
+
+const model = 'scripted/default'
+
+const startThread = (text: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const thread = yield* kernel.invoke(threadsCreate, { title: 'task' })
+    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+    return thread.id
+  })
+
+const messagesOf = (threadId: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(messagesList, { thread: threadId, limit: 500 }), page => page.messages))
+
+const denyReads = definePlugin({
+  id: 'fixture-deny',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(fsRead).admit({
+      name: 'no-secrets',
+      match: { participant: 'agent' },
+      guard: input => Effect.succeed(input.path === 'secret.txt' ? Verdict.deny('agents may not read secrets') : Verdict.allow),
+    }),
+  ]),
+})
+
+const settledStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled', 'waitingApproval', 'paused']
+
+/** Waits on the run journal (not on time) until the run completes, fails, is cancelled or parks. */
+const settled = (runId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const event = yield* kernel.stream(runsWatch, { runId }).pipe(
+      Stream.map(entry => entry.event),
+      Stream.filter((event): event is Extract<RunEventBody, { _tag: 'Lifecycle' }> => event._tag === 'Lifecycle' && settledStates.includes(event.state)),
+      Stream.runHead,
+    )
+    return Option.getOrThrow(event)
+  })
+
+const lastText = (request: ModelRequest) => {
+  const last = request.messages.at(-1)
+  return last === undefined ? '' : JSON.stringify(last)
+}
+
+const kinds = (messages: ReadonlyArray<Message>) =>
+  messages.map(message => `${message.author.id}:${message.parts.map(part => (part._tag === 'Extension' ? part.kind : part._tag)).join('+')}`)
+
+/** Every test runs on the real platform (temp directories, SQLite files). */
+const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)))
+
+describe('agent loop', () => {
+  live('runs a multi-step turn that reads and edits a file, streaming events, with instructions and usage per thread', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.write('notes.txt', 'hello world\n')
+      yield* dirs.write('AGENTS.md', 'Always answer in English.')
+      const requests: Array<ModelRequest> = []
+      const record = (request: ModelRequest) => requests.push(request)
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: model },
+          turns: [
+            request => {
+              record(request)
+              return {
+                reasoning: ['look first'],
+                text: ['Reading.'],
+                toolCalls: [{ name: 'fs_read', params: { path: 'notes.txt' } }],
+                usage: { inputTokens: 50, outputTokens: 5 },
+              }
+            },
+            request => {
+              record(request)
+              return {
+                toolCalls: [{ name: 'fs_edit', params: { path: 'notes.txt', edits: [{ old: 'hello', new: 'goodbye' }] } }],
+                usage: { inputTokens: 80, outputTokens: 9 },
+              }
+            },
+            request => {
+              record(request)
+              return { text: ['Done: ', 'renamed.'], usage: { inputTokens: 90, outputTokens: 4 } }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('Say goodbye instead of hello in notes.txt')
+          const events = yield* Effect.forkChild(
+            kernel.stream(agentEvents, { threadId }).pipe(
+              Stream.takeUntil(event => event._tag === 'TurnFinished'),
+              Stream.runCollect,
+            ),
+            { startImmediately: true },
+          )
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.deepInclude(run, { started: true, state: 'completed' })
+          assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
+
+          assert.include(requests[0]?.system ?? '', 'Always answer in English.', 'instructions for the workspace are in the system prompt')
+          assert.deepStrictEqual(
+            requests[0]?.tools?.map(tool => tool.name),
+            ['fs_read', 'fs_write', 'fs_edit', 'fs_applyPatch', 'fs_glob', 'fs_grep', 'shell_run', 'shell_output', 'shell_kill'],
+          )
+          assert.include(lastText(requests[1] ?? { model, messages: [] }), 'hello world', 'the read result reaches the next model call')
+          assert.include(lastText(requests[2] ?? { model, messages: [] }), '"exact":1')
+
+          const messages = yield* messagesOf(threadId)
+          assert.deepStrictEqual(kinds(messages), [
+            'local:Text',
+            'agent:default:agent.step+agent.reasoning+Text+ToolCall',
+            'agent:default:agent.step+ToolResult',
+            'agent:default:agent.step+ToolCall',
+            'agent:default:agent.step+ToolResult',
+            'agent:default:agent.step+Text',
+          ])
+          assert.deepStrictEqual(
+            messages[1]?.onBehalfOf,
+            { id: 'local', kind: 'human', installation: null },
+            'the agent acts for the user who started the turn',
+          )
+          assert.deepInclude(
+            messages[1]?.parts.find(part => part._tag === 'ToolCall'),
+            { tool: 'fs.read', input: { path: 'notes.txt' } },
+          )
+
+          const streamed = Array.from(yield* Fiber.join(events))
+          assert.deepStrictEqual(
+            streamed.flatMap(event => (event._tag === 'TextDelta' ? [event.delta] : [])),
+            ['Reading.', 'Done: ', 'renamed.'],
+          )
+          assert.deepStrictEqual(
+            streamed.flatMap(event => (event._tag === 'ToolCalled' ? [event.operationId] : [])),
+            ['fs.read', 'fs.edit'],
+          )
+          assert.deepInclude(streamed.at(-1), { _tag: 'TurnFinished', stopReason: 'stop', step: 3 })
+
+          const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread', thread: threadId })
+          assert.deepInclude(usage.groups[0], { key: threadId, calls: 3, inputTokens: 220, outputTokens: 18 })
+
+          const again = yield* Effect.flip(kernel.invoke(agentRun, { threadId }))
+          assert.strictEqual(again._tag, 'NothingToRun', 'nothing pending once the agent answered')
+        }),
+      )
+    }),
+  )
+
+  live('lists configured agents with their tools; a missing model or agent fails with a hint', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          turns: [],
+          agentLoop: { agents: [{ id: 'reviewer', model, tools: ['fs.read', 'fs.missing', 'agent.events'], approvalMode: 'ask', systemPrompt: 'Review.' }] },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const agents = yield* kernel.invoke(agentsList, {})
+          assert.deepStrictEqual(
+            agents.map(agent => [agent.id, agent.isDefault, agent.model]),
+            [
+              ['default', true, null],
+              ['reviewer', false, model],
+            ],
+          )
+          const reviewer = yield* kernel.invoke(agentsGet, { id: 'reviewer' })
+          assert.deepStrictEqual(reviewer.tools, [
+            { operationId: 'fs.read', toolName: 'fs_read', available: true },
+            { operationId: 'fs.missing', toolName: 'fs_missing', available: false },
+            { operationId: 'agent.events', toolName: 'agent_events', available: false },
+          ])
+          const threadId = yield* startThread('hi')
+          const noModel = yield* Effect.flip(kernel.invoke(agentRun, { threadId }))
+          assert.strictEqual(noModel._tag, 'AgentModelMissing')
+          const unknown = yield* Effect.flip(kernel.invoke(agentRun, { threadId, agent: 'nobody' }))
+          assert.deepInclude(unknown, { _tag: 'AgentNotFound', known: ['default', 'reviewer'] })
+          const context = yield* kernel.invoke(agentContext, { threadId, agent: 'reviewer' })
+          assert.deepStrictEqual(
+            context.tools.map(tool => tool.name),
+            ['fs_read'],
+          )
+          assert.deepStrictEqual(context.messages, [{ role: 'user', content: 'hi' }])
+        }),
+      )
+    }),
+  )
+
+  live('an approval guard parks the turn; runs.approve runs the tool and the turn continues; agents cannot approve', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: model },
+          approvals: { defaultMode: 'ask' },
+          turns: [{ toolCalls: [{ name: 'fs_write', params: { path: 'new.txt', content: 'created' } }] }, request => ({ text: [`saw ${lastText(request)}`] })],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('create new.txt')
+          const parked = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(parked.state, 'waitingApproval')
+          const detail = yield* kernel.invoke(runsGet, { runId: parked.runId })
+          assert.include(detail.pendingApproval?.reason ?? '', 'fs.write')
+          assert.isFalse(yield* dirs.exists('new.txt'), 'nothing written before the approval')
+
+          const byAgent = yield* Effect.flip(
+            kernel
+              .invoke(runsApprove, { runId: parked.runId })
+              .pipe(withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: threadId }, correlationId: 'self-approve' })),
+          )
+          assert.strictEqual(byAgent._tag, 'OperationDenied')
+
+          const approved = yield* kernel.invoke(runsApprove, { runId: parked.runId })
+          assert.strictEqual(approved.run.state, 'completed')
+          assert.strictEqual(yield* dirs.read('new.txt'), 'created')
+          const messages = yield* messagesOf(threadId)
+          const answer = messages.at(-1)?.parts.find(part => part._tag === 'Text')
+          assert.include(answer?._tag === 'Text' ? answer.text : '', '"created":true', 'the model got the tool result after the approval')
+        }),
+      )
+    }),
+  )
+
+  live('a steering message posted while a tool runs reaches the next model call, after the tool result', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const reached = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const seen: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools({ reached, release })],
+          turns: [
+            { toolCalls: [{ name: 'fixture_wait', params: {} }] },
+            request => {
+              seen.push(request)
+              return { text: ['ok, also doing that'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('start')
+          const run = yield* kernel.invoke(agentRun, { threadId })
+          yield* Deferred.await(reached)
+          const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'also update the docs' })
+          assert.deepInclude(steer, { runId: run.runId, delivered: 'next-step' })
+          const joined = yield* kernel.invoke(agentRun, { threadId })
+          assert.deepInclude(joined, { runId: run.runId, started: false }, 'a second agent.run joins the active turn')
+          yield* Deferred.succeed(release, undefined)
+          assert.strictEqual((yield* settled(run.runId)).state, 'completed')
+          assert.deepStrictEqual(
+            seen[0]?.messages.map(message => message.role),
+            ['user', 'assistant', 'tool', 'user'],
+          )
+          assert.deepStrictEqual(seen[0]?.messages.at(-1), { role: 'user', content: 'also update the docs' })
+        }),
+      )
+    }),
+  )
+
+  live('interrupt cuts a model call in flight and cancels the run; a steer after it starts a new turn', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const reached = yield* Deferred.make<void>()
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: model },
+          plugins: [modelHold({ holdOnCall: 1, reached })],
+          turns: [{ text: ['partial answer'] }, { text: ['fresh start'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('long task')
+          const run = yield* kernel.invoke(agentRun, { threadId })
+          yield* Deferred.await(reached)
+          yield* kernel.invoke(agentInterrupt, { runId: run.runId, reason: 'user stopped it' })
+          const final = yield* settled(run.runId)
+          assert.deepInclude(final, { state: 'cancelled', reason: 'user stopped it' })
+          const messages = yield* messagesOf(threadId)
+          assert.deepStrictEqual(
+            messages.at(-1)?.parts.filter(part => part._tag === 'Text'),
+            [{ _tag: 'Text', text: 'partial answer' }],
+            'the partial text is kept',
+          )
+
+          const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'try again' })
+          assert.strictEqual(steer.delivered, 'new-run')
+          assert.notStrictEqual(steer.runId, run.runId)
+          assert.strictEqual((yield* settled(steer.runId)).state, 'completed')
+          const answer = (yield* messagesOf(threadId)).at(-1)?.parts.find(part => part._tag === 'Text')
+          assert.deepStrictEqual(answer, { _tag: 'Text', text: 'fresh start' })
+        }),
+      )
+    }),
+  )
+
+  live('a restart on the same home resumes the turn without re-running the committed edit', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.write('notes.txt', 'one\n')
+      const edits = yield* Ref.make(0)
+      const reached = yield* Deferred.make<void>()
+      const common = { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: model } }
+      const threadId = yield* session(
+        {
+          ...common,
+          plugins: [modelHold({ holdOnCall: 2, reached }), countEdits(edits)],
+          turns: [
+            {
+              toolCalls: [
+                { name: 'fs_read', params: { path: 'notes.txt' } },
+                { name: 'fs_edit', params: { path: 'notes.txt', edits: [{ old: 'one', new: 'one two' }] } },
+              ],
+            },
+            { text: ['never delivered'] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const id = yield* startThread('append two')
+          const run = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: id, wait: true }))
+          yield* Deferred.await(reached)
+          // The process dies while the second model call is in flight: the run stays `running` in the journal.
+          yield* Fiber.interrupt(run)
+          return id
+        }),
+      )
+      assert.strictEqual(yield* Ref.get(edits), 1)
+
+      yield* session(
+        {
+          ...common,
+          plugins: [modelHold({ reached }), countEdits(edits)],
+          turns: [request => ({ text: [`resumed after ${lastText(request).length > 0 ? 'results' : 'nothing'}`] })],
+        },
+        Effect.gen(function* () {
+          const runtime = yield* Runtime
+          const report = Option.getOrThrow(yield* runtime.recovery)
+          assert.deepStrictEqual(
+            report.resumed.map(run => run.state),
+            ['completed'],
+          )
+          const messages = yield* messagesOf(threadId)
+          assert.deepStrictEqual(kinds(messages), [
+            'local:Text',
+            'agent:default:agent.step+ToolCall+ToolCall',
+            'agent:default:agent.step+ToolResult+ToolResult',
+            'agent:default:agent.step+Text',
+          ])
+        }),
+      )
+      assert.strictEqual(yield* Ref.get(edits), 1, 'the committed edit ran once')
+      assert.strictEqual(yield* dirs.read('notes.txt'), 'one two\n')
+    }),
+  )
+  live('a denied tool call comes back to the model as an error result; maxSteps ends the turn with a notice', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const seen: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: model, maxSteps: 2 },
+          plugins: [denyReads],
+          turns: [
+            { toolCalls: [{ name: 'fs_read', params: { path: 'secret.txt' } }] },
+            request => {
+              seen.push(request)
+              return { toolCalls: [{ name: 'fs_glob', params: { pattern: '*' } }] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('read secret.txt')
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(run.state, 'completed')
+          const denied = seen[0]?.messages.at(-1)
+          assert.deepInclude(denied?.role === 'tool' ? denied.content[0] : undefined, {
+            isError: true,
+            result: { _tag: 'OperationDenied', operationId: 'fs.read', reason: 'agents may not read secrets', by: 'fixture-deny/no-secrets' },
+          })
+          const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+          assert.deepStrictEqual(detail.output, { steps: 2, stopReason: 'max-steps', seenThrough: 3 })
+          const notice = (yield* messagesOf(threadId)).at(-1)?.parts[0]
+          assert.include(notice?._tag === 'Text' ? notice.text : '', 'Stopped after 2 model calls')
+        }),
+      )
+    }),
+  )
+
+  live("an agent with approvalMode 'ask' runs queries freely and asks before each mutation, even without approval guards", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'careful', model, approvalMode: 'ask' }] },
+          turns: [
+            {
+              toolCalls: [
+                { name: 'fs_glob', params: { pattern: '*' } },
+                { name: 'fs_write', params: { path: 'out.txt', content: 'ok' } },
+              ],
+            },
+            { text: ['written'] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('write out.txt')
+          const parked = yield* kernel.invoke(agentRun, { threadId, agent: 'careful', wait: true })
+          assert.strictEqual(parked.state, 'waitingApproval')
+          const detail = yield* kernel.invoke(runsGet, { runId: parked.runId })
+          assert.include(detail.pendingApproval?.reason ?? '', 'agent careful asks before every change')
+          assert.includeMembers(
+            detail.activities.map(entry => entry.name),
+            ['step:1:model', 'step:1:tool:0', 'step:1:tool:1'],
+          )
+          assert.isFalse(yield* dirs.exists('out.txt'))
+          const approved = yield* kernel.invoke(runsApprove, { runId: parked.runId })
+          assert.strictEqual(approved.run.state, 'completed')
+          assert.strictEqual(yield* dirs.read('out.txt'), 'ok')
+        }),
+      )
+    }),
+  )
+})

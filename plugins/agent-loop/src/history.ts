@@ -1,0 +1,233 @@
+import type { ModelMessage, ToolSpec } from '@maocode/models/contracts'
+import type { Message, MessagePart } from '@maocode/threads/contracts'
+import { Option, Schema } from 'effect'
+import { toolNameOf } from './tools.ts'
+
+/** Extension part kinds the loop writes into its own messages. */
+export const partKinds = {
+  /** `{ runId, step, promptThrough }` on every message a step posts: the prompt that step saw ended at `promptThrough`. */
+  step: 'agent.step',
+  reasoning: 'agent.reasoning',
+  /** A compaction marker: see `CompactionMarker`. */
+  compaction: 'agent.compaction',
+} as const
+
+export const StepMeta = Schema.Struct({ runId: Schema.String, step: Schema.Int, promptThrough: Schema.Int })
+export type StepMeta = typeof StepMeta.Type
+
+const ReasoningData = Schema.Struct({ text: Schema.String })
+
+export const CompactionMarker = Schema.Struct({
+  /** Replaces every message with `seq <= throughSeq` when present. */
+  summary: Schema.NullOr(Schema.String),
+  throughSeq: Schema.NullOr(Schema.Int),
+  /** Tool-call ids whose results the prompt replaces with a placeholder. */
+  pruned: Schema.Array(Schema.String),
+  tokensBefore: Schema.Int,
+  tokensAfter: Schema.Int,
+})
+export type CompactionMarker = typeof CompactionMarker.Type
+
+const decodeStep = Schema.decodeUnknownOption(StepMeta)
+const decodeReasoning = Schema.decodeUnknownOption(ReasoningData)
+const decodeMarker = Schema.decodeUnknownOption(CompactionMarker)
+
+const extension = <A>(parts: ReadonlyArray<MessagePart>, kind: string, decode: (data: Schema.Json) => Option.Option<A>) => {
+  for (const part of parts) if (part._tag === 'Extension' && part.kind === kind) return Option.getOrUndefined(decode(part.data))
+  return undefined
+}
+
+const markerOf = (message: Message) => extension(message.parts, partKinds.compaction, decodeMarker)
+const stepOf = (message: Message) => extension(message.parts, partKinds.step, decodeStep)
+
+export const prunedPlaceholder = { pruned: 'Output removed to save context; call the tool again if you need it.' }
+const missingResult = { error: 'No result: the turn stopped before this tool ran. Call it again if it is still needed.' }
+
+export type Entry =
+  | { readonly _tag: 'Self'; readonly seq: number; readonly message: Message }
+  | { readonly _tag: 'User'; readonly seq: number; readonly text: string }
+
+export interface ThreadHistory {
+  /** Conversation entries after the latest summary, in prompt order. */
+  readonly entries: ReadonlyArray<Entry>
+  readonly summary: { readonly text: string; readonly throughSeq: number } | undefined
+  readonly pruned: ReadonlySet<string>
+  /** Highest seq of any message considered, markers included. */
+  readonly through: number
+}
+
+const userText = (message: Message): string | undefined => {
+  const pieces = message.parts.flatMap(part => {
+    if (part._tag === 'Text') return [part.text]
+    if (part._tag === 'AttachmentRef') return [`[attachment ${part.name ?? part.uri} (${part.mediaType}): ${part.uri}]`]
+    return []
+  })
+  if (pieces.length === 0) return undefined
+  const text = pieces.join('\n')
+  return message.author.kind === 'agent' ? `[${message.author.id}] ${text}` : text
+}
+
+/**
+ * Reads a thread as one agent sees it. Messages the agent posted are its own turns; everything else is user input.
+ * A user message posted while a step was running (seq after that step's `promptThrough`) is placed after the step's
+ * output and tool results, so a steering message never splits a tool call from its result.
+ */
+const historyOf = (messages: ReadonlyArray<Message>, selfId: string): ThreadHistory => {
+  const own = (message: Message) => message.author.kind === 'agent' && message.author.id === selfId
+  const pruned = new Set<string>()
+  let summary: ThreadHistory['summary']
+  let through = 0
+  for (const message of messages) {
+    through = Math.max(through, message.seq)
+    if (!own(message)) continue
+    const marker = markerOf(message)
+    if (marker === undefined) continue
+    for (const id of marker.pruned) pruned.add(id)
+    if (marker.summary !== null && marker.throughSeq !== null && (summary === undefined || marker.throughSeq >= summary.throughSeq))
+      summary = { text: marker.summary, throughSeq: marker.throughSeq }
+  }
+  const after = summary?.throughSeq ?? 0
+  const selves: Array<{ readonly seq: number; readonly promptThrough: number | undefined }> = []
+  const raw: Array<Entry> = []
+  for (const message of messages) {
+    if (message.seq <= after) continue
+    if (own(message)) {
+      if (markerOf(message) !== undefined) continue
+      selves.push({ seq: message.seq, promptThrough: stepOf(message)?.promptThrough })
+      raw.push({ _tag: 'Self', seq: message.seq, message })
+      continue
+    }
+    const text = userText(message)
+    if (text !== undefined) raw.push({ _tag: 'User', seq: message.seq, text })
+  }
+  const keyOf = (entry: Entry) => {
+    if (entry._tag === 'Self') return entry.seq
+    let key = entry.seq
+    for (const self of selves) if (self.seq > entry.seq && self.promptThrough !== undefined && self.promptThrough < entry.seq) key = Math.max(key, self.seq)
+    return key
+  }
+  const keyed = raw.map(entry => ({ entry, key: keyOf(entry), rank: entry._tag === 'Self' ? 0 : 1 }))
+  keyed.sort((left, right) => left.key - right.key || left.rank - right.rank || left.entry.seq - right.entry.seq)
+  return { entries: keyed.map(item => item.entry), summary, pruned, through }
+}
+
+const summaryPreface = (text: string) => `Summary of the earlier conversation (older messages were compacted):\n\n${text}`
+
+/** Converts entries to model messages, closing tool calls that never got a result so the prompt stays valid. */
+const toModelMessages = (history: Pick<ThreadHistory, 'entries' | 'summary' | 'pruned'>): Array<ModelMessage> => {
+  const out: Array<ModelMessage> = []
+  const open = new Map<string, string>()
+  const closeOpen = () => {
+    if (open.size === 0) return
+    const content = [...open].map(([id, name]) => ({ _tag: 'ToolResult' as const, id, name, result: missingResult, isError: true }))
+    open.clear()
+    const last = out.at(-1)
+    if (last?.role === 'tool') out[out.length - 1] = { role: 'tool', content: [...last.content, ...content] }
+    else out.push({ role: 'tool', content })
+  }
+  const pushUser = (text: string) => {
+    closeOpen()
+    const last = out.at(-1)
+    if (last?.role === 'user') out[out.length - 1] = { role: 'user', content: `${last.content}\n\n${text}` }
+    else out.push({ role: 'user', content: text })
+  }
+  if (history.summary) pushUser(summaryPreface(history.summary.text))
+  for (const entry of history.entries) {
+    if (entry._tag === 'User') {
+      pushUser(entry.text)
+      continue
+    }
+    const assistant: Array<Extract<ModelMessage, { role: 'assistant' }>['content'][number]> = []
+    const results: Array<Extract<ModelMessage, { role: 'tool' }>['content'][number]> = []
+    for (const part of entry.message.parts) {
+      if (part._tag === 'Text') assistant.push({ _tag: 'Text', text: part.text })
+      if (part._tag === 'Extension' && part.kind === partKinds.reasoning) {
+        const reasoning = Option.getOrUndefined(decodeReasoning(part.data))
+        if (reasoning) assistant.push({ _tag: 'Reasoning', text: reasoning.text })
+      }
+      if (part._tag === 'ToolCall') assistant.push({ _tag: 'ToolCall', id: part.callId, name: toolNameOf(part.tool), params: part.input })
+      if (part._tag === 'ToolResult') {
+        const name = open.get(part.callId)
+        if (name === undefined) continue
+        open.delete(part.callId)
+        results.push({
+          _tag: 'ToolResult',
+          id: part.callId,
+          name,
+          result: history.pruned.has(part.callId) ? prunedPlaceholder : part.output,
+          isError: part.isError,
+        })
+      }
+    }
+    if (assistant.length > 0) {
+      closeOpen()
+      out.push({ role: 'assistant', content: assistant })
+      for (const part of assistant) if (part._tag === 'ToolCall') open.set(part.id, part.name)
+    }
+    if (results.length > 0) {
+      const last = out.at(-1)
+      if (last?.role === 'tool') out[out.length - 1] = { role: 'tool', content: [...last.content, ...results] }
+      else out.push({ role: 'tool', content: results })
+    }
+  }
+  closeOpen()
+  return out
+}
+
+/** About four characters per token, as the models plugin estimates unreported usage. */
+const estimateTokens = (prompt: { readonly system: string; readonly messages: ReadonlyArray<ModelMessage>; readonly tools: ReadonlyArray<ToolSpec> }) =>
+  Math.ceil(JSON.stringify(prompt).length / 4)
+
+/** User turns (runs of consecutive user entries) start at these entry indexes. */
+const turnStarts = (entries: ReadonlyArray<Entry>) =>
+  entries.flatMap((entry, index) => (entry._tag === 'User' && (index === 0 || entries[index - 1]?._tag !== 'User') ? [index] : []))
+
+/**
+ * Splits the history before the `keep`-th last user turn. The cut moves to an earlier turn until every kept message has
+ * a higher seq than every summarized one, so "every message up to `throughSeq`" names exactly the summarized part.
+ */
+const splitForCompaction = (entries: ReadonlyArray<Entry>, keep: number) => {
+  const starts = turnStarts(entries)
+  let cut = starts.length >= keep ? (starts[starts.length - keep] ?? 0) : 0
+  const maxSeq = (slice: ReadonlyArray<Entry>) => slice.reduce((max, entry) => Math.max(max, entry.seq), 0)
+  const minSeq = (slice: ReadonlyArray<Entry>) => slice.reduce((min, entry) => Math.min(min, entry.seq), Number.POSITIVE_INFINITY)
+  // A cut lands only before a user turn, so a tool call and its result are never split.
+  while (cut > 0 && (entries[cut]?._tag !== 'User' || minSeq(entries.slice(cut)) <= maxSeq(entries.slice(0, cut)))) cut--
+  return { head: entries.slice(0, cut), tail: entries.slice(cut) }
+}
+
+/** Results in `entries` whose JSON is longer than `minChars`. */
+const largeResults = (entries: ReadonlyArray<Entry>, minChars: number) =>
+  entries.flatMap(entry =>
+    entry._tag === 'Self'
+      ? entry.message.parts.flatMap(part => (part._tag === 'ToolResult' && JSON.stringify(part.output).length > minChars ? [part.callId] : []))
+      : [],
+  )
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)} […${text.length - max} characters omitted]` : text)
+
+/** A plain-text transcript for the summarizer. */
+const transcriptOf = (messages: ReadonlyArray<ModelMessage>) =>
+  messages
+    .flatMap(message => {
+      if (message.role === 'user') return [`User: ${message.content}`]
+      if (message.role === 'tool')
+        return message.content.map(part => `Tool result (${part.name}${part.isError ? ', error' : ''}): ${clip(JSON.stringify(part.result), 4_000)}`)
+      return message.content.map(part => {
+        if (part._tag === 'Text') return `Assistant: ${part.text}`
+        if (part._tag === 'Reasoning') return `Assistant (thinking): ${clip(part.text, 2_000)}`
+        return `Assistant called ${part.name} with ${clip(JSON.stringify(part.params), 2_000)}`
+      })
+    })
+    .join('\n\n')
+
+/** How the loop reads a thread: its own turns, user input, compaction markers, and the prompt they become. */
+export class Conversation {
+  static readonly of = historyOf
+  static readonly markerOf = markerOf
+  static readonly toModelMessages = toModelMessages
+  static readonly estimateTokens = estimateTokens
+  static readonly split = splitForCompaction
+  static readonly largeResults = largeResults
+  static readonly transcript = transcriptOf
+}

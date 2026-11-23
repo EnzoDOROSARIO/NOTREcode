@@ -1,0 +1,104 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Message, MessagePart } from '@maocode/threads/contracts'
+import { type CompactionMarker, Conversation, partKinds } from '../src/history.ts'
+import { toolNameOf } from '../src/tools.ts'
+
+const self = 'agent:default'
+
+const message = (seq: number, author: 'user' | 'self', parts: ReadonlyArray<MessagePart>): Message => ({
+  id: `m${seq}`,
+  thread: 't',
+  seq,
+  parts: [...parts],
+  author: author === 'self' ? { id: self, kind: 'agent', installation: null } : { id: 'ana', kind: 'human', installation: null },
+  onBehalfOf: null,
+  correlationId: `c${seq}`,
+  at: seq,
+})
+
+const step = (promptThrough: number): MessagePart => ({ _tag: 'Extension', kind: partKinds.step, data: { runId: 'r', step: 1, promptThrough } })
+const text = (value: string): MessagePart => ({ _tag: 'Text', text: value })
+const call = (callId: string): MessagePart => ({ _tag: 'ToolCall', callId, tool: 'fs.read', input: { path: 'a' } })
+const result = (callId: string): MessagePart => ({ _tag: 'ToolResult', callId, output: { content: 'x' }, isError: false })
+
+describe('history', () => {
+  it('maps operation ids to model tool names', () => {
+    assert.strictEqual(toolNameOf('fs.applyPatch'), 'fs_applyPatch')
+    assert.strictEqual(toolNameOf('plugin/op.name'), 'plugin_op_name')
+  })
+
+  it('places a message posted during a step after that step, never between a tool call and its result', () => {
+    const history = Conversation.of(
+      [
+        message(1, 'user', [text('go')]),
+        message(2, 'self', [step(1), call('c1')]),
+        message(3, 'user', [text('steer')]),
+        message(4, 'self', [step(1), result('c1')]),
+      ],
+      self,
+    )
+    assert.deepStrictEqual(
+      Conversation.toModelMessages(history).map(entry => entry.role),
+      ['user', 'assistant', 'tool', 'user'],
+    )
+  })
+
+  it('closes a tool call that never got a result, so the prompt stays valid', () => {
+    const messages = Conversation.toModelMessages(
+      Conversation.of([message(1, 'user', [text('go')]), message(2, 'self', [step(1), call('c1')]), message(3, 'user', [text('again')])], self),
+    )
+    assert.deepStrictEqual(
+      messages.map(entry => entry.role),
+      ['user', 'assistant', 'tool', 'user'],
+    )
+    const closed = messages[2]?.role === 'tool' ? messages[2].content[0] : undefined
+    assert.deepInclude(closed, { id: 'c1', name: 'fs_read', isError: true })
+  })
+
+  it('applies the latest compaction marker: summary first, pruned results replaced', () => {
+    const marker = (seq: number, data: Pick<CompactionMarker, 'summary' | 'throughSeq' | 'pruned'>): Message =>
+      message(seq, 'self', [{ _tag: 'Extension', kind: partKinds.compaction, data: { tokensBefore: 0, tokensAfter: 0, ...data } }])
+    const history = Conversation.of(
+      [
+        message(1, 'user', [text('old')]),
+        message(2, 'self', [step(1), call('c1')]),
+        message(3, 'self', [step(1), result('c1')]),
+        message(4, 'user', [text('new')]),
+        message(5, 'self', [step(4), call('c2')]),
+        message(6, 'self', [step(4), result('c2')]),
+        marker(7, { summary: null, throughSeq: null, pruned: ['c2'] }),
+        marker(8, { summary: 'old stuff', throughSeq: 3, pruned: [] }),
+      ],
+      self,
+    )
+    const messages = Conversation.toModelMessages(history)
+    assert.deepStrictEqual(messages[0], { role: 'user', content: 'Summary of the earlier conversation (older messages were compacted):\n\nold stuff\n\nnew' })
+    const pruned = messages[2]?.role === 'tool' ? messages[2].content[0]?.result : undefined
+    assert.deepStrictEqual(pruned, { pruned: 'Output removed to save context; call the tool again if you need it.' })
+    assert.strictEqual(history.through, 8)
+  })
+
+  it('moves the compaction cut to an earlier turn when a kept message has a lower seq than a summarized one', () => {
+    // The steer (seq 5) is ordered after the step's result (seq 6): cutting before it would summarize seq 6 but keep seq 5.
+    const history = Conversation.of(
+      [
+        message(1, 'user', [text('old')]),
+        message(2, 'self', [step(1), text('ok')]),
+        message(3, 'user', [text('go')]),
+        message(4, 'self', [step(3), call('c1')]),
+        message(5, 'user', [text('steer')]),
+        message(6, 'self', [step(3), result('c1')]),
+      ],
+      self,
+    )
+    const { head, tail } = Conversation.split(history.entries, 1)
+    assert.deepStrictEqual(
+      head.map(entry => entry.seq),
+      [1, 2],
+    )
+    assert.deepStrictEqual(
+      tail.map(entry => entry.seq),
+      [3, 4, 6, 5],
+    )
+  })
+})
