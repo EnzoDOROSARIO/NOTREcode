@@ -1,44 +1,36 @@
-import { type ChildProcess, spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import { Effect } from 'effect'
-
-const workerMain = fileURLToPath(new URL('./worker-main.ts', import.meta.url))
+import { Effect, Path } from 'effect'
+import { ChildProcess } from 'effect/process'
 
 export interface WorkerProcess {
   readonly workerId: string
   readonly pid: number
-  readonly kill: (signal: NodeJS.Signals) => Effect.Effect<void>
+  /** Signals the worker's process group (the worker and the test processes it started) and waits for it to exit. */
+  readonly kill: (signal: ChildProcess.Signal) => Effect.Effect<void>
 }
 
-const exited = (child: ChildProcess) =>
-  Effect.callback<void>(resume => {
-    if (child.exitCode !== null || child.signalCode !== null) return resume(Effect.void)
-    child.once('exit', () => resume(Effect.void))
+/**
+ * Starts `worker-main.ts` as a separate OS process (the same thing `<cli> worker join` would run on another machine).
+ * Closing the scope sends SIGTERM and waits for the exit.
+ */
+export const spawnWorkerProcess = Effect.fn('worker spawn')(function* (input: {
+  readonly url: string
+  readonly token: string
+  readonly workerId: string
+  readonly homeDirectory: string
+}) {
+  const path = yield* Path.Path
+  const workerMain = yield* path.fromFileUrl(new URL('./worker-main.ts', import.meta.url))
+  const handle = yield* ChildProcess.make(process.execPath, [workerMain, '--url', input.url, '--id', input.workerId, '--home', input.homeDirectory], {
+    env: { MAOCODE_ENROLLMENT_TOKEN: input.token },
+    extendEnv: true,
+    stdin: 'ignore',
+    stdout: 'inherit',
+    stderr: 'inherit',
   })
-
-/** Starts `worker-main.ts` as a separate OS process (the same thing `<cli> worker join` would run on another machine). */
-export const spawnWorkerProcess = (input: { readonly url: string; readonly token: string; readonly workerId: string; readonly homeDirectory: string }) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const child = spawn(process.execPath, [workerMain, '--url', input.url, '--id', input.workerId, '--home', input.homeDirectory], {
-        env: { ...process.env, MAOCODE_ENROLLMENT_TOKEN: input.token },
-        stdio: ['ignore', 'inherit', 'inherit'],
-      })
-      return child
-    }),
-    child =>
-      Effect.suspend(() => {
-        child.kill('SIGTERM')
-        return exited(child)
-      }),
-  ).pipe(
-    Effect.map((child): WorkerProcess => ({
-      workerId: input.workerId,
-      pid: child.pid ?? -1,
-      kill: signal =>
-        Effect.suspend(() => {
-          child.kill(signal)
-          return exited(child)
-        }),
-    })),
-  )
+  const worker: WorkerProcess = {
+    workerId: input.workerId,
+    pid: handle.pid,
+    kill: signal => Effect.ignore(handle.kill({ killSignal: signal })),
+  }
+  return worker
+})

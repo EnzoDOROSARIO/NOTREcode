@@ -1,11 +1,9 @@
-import { appendFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, PubSub, Stream } from 'effect'
+import { Effect, Fiber, FileSystem, Path, PubSub, Stream } from 'effect'
 import type { CoordinatorEvent } from '../src/coordinator.ts'
 import { fleetWorkers, testsPlan, testsRun } from '../src/tests-plugin.ts'
 import { spawnWorkerProcess } from '../src/worker-process.ts'
-import { expectedOutput, type FixtureTest, makeWorkspace, startCluster, testPath } from './cluster.ts'
+import { expectedOutput, type FixtureTest, makeWorkspace, platformLayer, startCluster, testPath } from './cluster.ts'
 
 const tests = (count: number, ms: number): ReadonlyArray<FixtureTest> =>
   Array.from({ length: count }, (_, index) => ({ name: `t${String(index + 1).padStart(2, '0')}`, ms, fails: index === 2 }))
@@ -14,7 +12,10 @@ const outcomes = (results: ReadonlyArray<{ readonly path: string; readonly exitC
   results.map(result => `${result.path} ${result.exitCode} ${result.output}`)
 
 const expectedOutcomes = (fixture: ReadonlyArray<FixtureTest>) =>
-  [...fixture].sort((left, right) => left.name.localeCompare(right.name)).map(test => `${testPath(test)} ${test.fails ? 1 : 0} ${expectedOutput(test)}`)
+  Effect.forEach(
+    [...fixture].sort((left, right) => left.name.localeCompare(right.name)),
+    test => Effect.map(expectedOutput(test), output => `${testPath(test)} ${test.fails ? 1 : 0} ${output}`),
+  )
 
 const firstEvent = <T extends CoordinatorEvent['_tag']>(
   events: PubSub.PubSub<CoordinatorEvent>,
@@ -40,12 +41,13 @@ describe('distributed tests.run', () => {
 
         const denied = yield* Effect.forkChild(firstEvent(cluster.coordinator.events, 'EnrollmentDenied', () => true))
         yield* Effect.sleep(10)
-        yield* spawnWorkerProcess({ url: cluster.coordinator.url, token: 'forged', workerId: 'intruder', homeDirectory: join(cluster.homes, 'intruder') })
+        const path = yield* Path.Path
+        yield* spawnWorkerProcess({ url: cluster.coordinator.url, token: 'forged', workerId: 'intruder', homeDirectory: path.join(cluster.homes, 'intruder') })
         const event = yield* Fiber.join(denied)
         assert.isTrue(event._tag === 'Some' && event.value.workerId === 'intruder')
         assert.strictEqual((yield* cluster.kernel.invoke(fleetWorkers, {})).length, 2)
       }),
-    ),
+    ).pipe(Effect.provide(platformLayer)),
   )
 
   it.live('a tiny job stays local without hashing the workspace', () =>
@@ -70,7 +72,7 @@ describe('distributed tests.run', () => {
         assert.strictEqual(run.placement.chosen, 'local')
         assert.strictEqual(run.placement.reason, 'local-below-remote-floor')
         assert.isUndefined(run.placement.snapshotId)
-        assert.deepStrictEqual(outcomes(run.results), expectedOutcomes(fixture))
+        assert.deepStrictEqual(outcomes(run.results), yield* expectedOutcomes(fixture))
         assert.isTrue(run.results.every(result => result.ranOn === 'local'))
         assert.deepStrictEqual(outcomes(forcedRemote.results), outcomes(run.results))
         // Wall-clock comparison is reported, not asserted: the ~15 ms margin is noise on a loaded machine. The claim under test is the planner's decision.
@@ -78,7 +80,7 @@ describe('distributed tests.run', () => {
           `tiny job (1 × 10 ms, warm medians of 3): local ${Math.round(localMs)} ms (est ${Math.round(run.placement.local.totalMs)}, remote floor ${Math.round(run.placement.remoteFloorMs ?? 0)}), forced remote ${Math.round(remoteMs)} ms (blobs cached)`,
         )
       }),
-    ),
+    ).pipe(Effect.provide(platformLayer)),
   )
 
   it.live('a big job shards across 3 worker processes, is faster than local, and gives the same results', () =>
@@ -97,7 +99,7 @@ describe('distributed tests.run', () => {
         const remote = yield* cluster.kernel.invoke(testsRun, input)
         const local = yield* cluster.kernel.invoke(testsRun, { ...input, placement: 'local' })
         assert.strictEqual(remote.placement.chosen, 'remote')
-        assert.deepStrictEqual(outcomes(remote.results), expectedOutcomes(fixture))
+        assert.deepStrictEqual(outcomes(remote.results), yield* expectedOutcomes(fixture))
         assert.deepStrictEqual(outcomes(local.results), outcomes(remote.results))
         assert.deepStrictEqual([...new Set(remote.results.map(result => result.ranOn))].sort(), ['worker-1', 'worker-2', 'worker-3'])
         assert.isBelow(remote.wallMs, local.wallMs)
@@ -105,7 +107,7 @@ describe('distributed tests.run', () => {
           `big job (12 × 200 ms): remote ${Math.round(remote.wallMs)} ms (est ${Math.round(plan.remote?.totalMs ?? 0)}), local ${Math.round(local.wallMs)} ms (est ${Math.round(plan.local.totalMs)})`,
         )
       }),
-    ),
+    ).pipe(Effect.provide(platformLayer)),
   )
 
   it.live('a second run transfers only the changed and new files', () =>
@@ -119,8 +121,10 @@ describe('distributed tests.run', () => {
         assert.strictEqual(first.synced.length, 3)
         assert.isTrue(first.synced.every(sync => sync.blobs === 6 + 3))
 
-        appendFileSync(join(workspace.root, 'tests', 't01.test.mjs'), '// edited, not committed\n')
-        writeFileSync(join(workspace.root, 'src', 'untracked-helper.mjs'), 'export const helper = 1\n')
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.writeFileString(path.join(workspace.root, 'tests', 't01.test.mjs'), '// edited, not committed\n', { flag: 'a' })
+        yield* fs.writeFileString(path.join(workspace.root, 'src', 'untracked-helper.mjs'), 'export const helper = 1\n')
         const plan = yield* cluster.kernel.invoke(testsPlan, input)
         const changedBytes = plan.remote?.transferBytes ?? 0
         const second = yield* cluster.kernel.invoke(testsRun, input)
@@ -132,12 +136,12 @@ describe('distributed tests.run', () => {
           second.synced.reduce((total, sync) => total + sync.bytes, 0),
           changedBytes,
         )
-        assert.deepStrictEqual(outcomes(second.results), expectedOutcomes(fixture))
+        assert.deepStrictEqual(outcomes(second.results), yield* expectedOutcomes(fixture))
         console.log(
           `delta sync: first ${first.synced.map(sync => sync.bytes).join('/')} B per worker, second ${second.synced.map(sync => sync.bytes).join('/')} B`,
         )
       }),
-    ),
+    ).pipe(Effect.provide(platformLayer)),
   )
 
   it.live('kill -9 of a worker mid-shard: its lease expires, the shard is rescheduled, the result is still correct', () =>
@@ -165,10 +169,10 @@ describe('distributed tests.run', () => {
         assert.strictEqual(lost?._tag === 'WorkerLost' ? lost.workerId : undefined, victim.workerId)
         assert.isTrue(lost?._tag === 'WorkerLost' && lost.reason.startsWith('lease expired'))
         assert.strictEqual(run.rescheduledShards, 1)
-        assert.deepStrictEqual(outcomes(run.results), expectedOutcomes(fixture))
+        assert.deepStrictEqual(outcomes(run.results), yield* expectedOutcomes(fixture))
         assert.isFalse(run.results.some(result => result.ranOn === victim.workerId))
         console.log(`worker loss: run finished ${Math.round(performance.now() - killedAt)} ms after kill -9, total ${Math.round(run.wallMs)} ms`)
       }),
-    ),
+    ).pipe(Effect.provide(platformLayer)),
   )
 })

@@ -1,31 +1,37 @@
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { parseArgs } from 'node:util'
-import { Effect } from 'effect'
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { Config, Effect, Layer, Option, Path } from 'effect'
+import { Command, Flag } from 'effect/cli'
 import { runWorker } from './worker.ts'
 
 // Usage: MAOCODE_ENROLLMENT_TOKEN=… node worker-main.ts --url ws://host:port --id worker-1 [--home dir] [--slots 1]
-const { values } = parseArgs({
-  options: { url: { type: 'string' }, id: { type: 'string' }, home: { type: 'string' }, slots: { type: 'string', default: '1' } },
-})
-const token = process.env.MAOCODE_ENROLLMENT_TOKEN
-if (values.url === undefined || values.id === undefined || token === undefined) {
-  console.error('worker join needs --url, --id and the MAOCODE_ENROLLMENT_TOKEN environment variable (issue one with fleet.enroll)')
-  process.exit(2)
-}
-
-const exit = await Effect.runPromiseExit(
-  Effect.scoped(
-    runWorker({
-      url: values.url,
-      token,
-      workerId: values.id,
-      homeDirectory: values.home ?? join(tmpdir(), `maocode-worker-${values.id}`),
-      slots: Number(values.slots),
-    }),
-  ),
+const join = Command.make(
+  'worker-join',
+  {
+    url: Flag.String('url'),
+    id: Flag.String('id'),
+    home: Flag.optional(Flag.String('home')),
+    slots: Flag.Int('slots').pipe(Flag.withDefault(1)),
+    token: Flag.String('token').pipe(Flag.withFallbackConfig(Config.String('MAOCODE_ENROLLMENT_TOKEN'))),
+  },
+  Effect.fn('worker join')(function* (flags) {
+    const path = yield* Path.Path
+    const temporaryRoot = yield* Config.String('TMPDIR').pipe(Config.withDefault('/tmp'))
+    yield* Effect.scoped(
+      runWorker({
+        url: flags.url,
+        token: flags.token,
+        workerId: flags.id,
+        homeDirectory: Option.getOrElse(flags.home, () => path.join(temporaryRoot, `maocode-worker-${flags.id}`)),
+        slots: flags.slots,
+      }),
+    )
+  }),
 )
-if (exit._tag === 'Failure') {
-  console.error(String(exit.cause))
-  process.exit(1)
-}
+
+Command.run(join, { version: '0.0.0' }).pipe(
+  Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeSocket.layerWebSocketConstructor)),
+  NodeRuntime.runMain,
+)

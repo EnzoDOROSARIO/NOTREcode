@@ -1,7 +1,5 @@
-import { createHash } from 'node:crypto'
-import { readdir, readFile } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
-import { Effect, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Digest } from 'effect/crypto'
 import type { FileEntry } from './protocol.ts'
 
 export class SnapshotError extends Schema.TaggedError<SnapshotError>()('SnapshotError', {
@@ -20,49 +18,66 @@ export interface Snapshot {
 }
 
 const ignoredDirectories = new Set(['node_modules', '.git', '.jj'])
+const textEncoder = new TextEncoder()
 
-export const sha256 = (content: Uint8Array | string): string => createHash('sha256').update(content).digest('hex')
-
-const listFiles = (root: string): Effect.Effect<ReadonlyArray<string>, SnapshotError> =>
-  Effect.tryPromise({
-    try: () => readdir(root, { recursive: true, withFileTypes: true }),
-    catch: error => new SnapshotError({ path: root, message: String(error) }),
-  }).pipe(
-    Effect.map(entries =>
-      entries
-        .filter(entry => entry.isFile())
-        .map(entry => relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'))
-        .filter(path => !path.split('/').some(segment => ignoredDirectories.has(segment)))
-        .sort(),
-    ),
-  )
-
-const readWorkspaceFile = (root: string, path: string) =>
-  Effect.tryPromise({ try: () => readFile(join(root, path)), catch: error => new SnapshotError({ path, message: String(error) }) })
+/** Walks `root` without descending into ignored directories; paths are `/`-separated and relative to `root`. */
+const listFiles = Effect.fn('snapshot list-files')(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const walk = (relative: string): Effect.Effect<ReadonlyArray<string>, SnapshotError> =>
+    fs.readDirectoryEntries(path.join(root, relative)).pipe(
+      Effect.mapError(error => new SnapshotError({ path: relative === '' ? root : relative, message: error.message })),
+      Effect.flatMap(entries =>
+        Effect.forEach(
+          entries,
+          entry => {
+            const child = relative === '' ? entry.name : `${relative}/${entry.name}`
+            if (entry.type === 'Directory') return ignoredDirectories.has(entry.name) ? Effect.succeed([]) : walk(child)
+            return Effect.succeed(entry.type === 'File' ? [child] : [])
+          },
+          { concurrency: 16 },
+        ),
+      ),
+      Effect.map(nested => nested.flat()),
+    )
+  return [...(yield* walk(''))].sort()
+})
 
 /** Snapshots the working copy as it is on disk, so uncommitted and untracked files are included. */
 export const takeSnapshot = Effect.fn('snapshot take')(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const digest = yield* Digest.Digest
+  const hash = (content: Uint8Array) => digest.digestHex(Digest.sha256, content)
+  const readWorkspaceFile = (relative: string) =>
+    fs.readFile(path.join(root, relative)).pipe(Effect.mapError(error => new SnapshotError({ path: relative, message: error.message })))
+
   const startedAt = performance.now()
   const paths = yield* listFiles(root)
   const manifest = yield* Effect.forEach(
     paths,
-    path => Effect.map(readWorkspaceFile(root, path), content => ({ path, hash: sha256(content), size: content.byteLength })),
+    relative =>
+      Effect.flatMap(readWorkspaceFile(relative), content =>
+        Effect.map(hash(content), contentHash => ({ path: relative, hash: contentHash, size: content.byteLength })),
+      ),
     { concurrency: 16 },
   )
   const pathByHash = new Map(manifest.map(entry => [entry.hash, entry.path]))
   yield* Effect.annotateCurrentSpan({ files: manifest.length })
   const snapshot: Snapshot = {
-    id: sha256(JSON.stringify(manifest)).slice(0, 16),
+    id: (yield* hash(textEncoder.encode(JSON.stringify(manifest)))).slice(0, 16),
     root,
     manifest,
     bytes: manifest.reduce((total, entry) => total + entry.size, 0),
     hashMs: performance.now() - startedAt,
-    readBlob: hash =>
+    readBlob: contentHash =>
       Effect.gen(function* () {
-        const path = pathByHash.get(hash)
-        if (path === undefined) return yield* new SnapshotError({ path: hash, message: 'blob is not part of this snapshot' })
-        const content = yield* readWorkspaceFile(root, path)
-        if (sha256(content) !== hash) return yield* new SnapshotError({ path, message: 'file changed after the snapshot; take a new snapshot and retry' })
+        const relative = pathByHash.get(contentHash)
+        if (relative === undefined) return yield* new SnapshotError({ path: contentHash, message: 'blob is not part of this snapshot' })
+        const content = yield* readWorkspaceFile(relative)
+        if ((yield* hash(content)) !== contentHash) {
+          return yield* new SnapshotError({ path: relative, message: 'file changed after the snapshot; take a new snapshot and retry' })
+        }
         return content
       }),
   }

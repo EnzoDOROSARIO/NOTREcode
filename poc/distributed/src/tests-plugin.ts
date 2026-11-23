@@ -1,4 +1,6 @@
-import { Effect, Schema } from 'effect'
+import { Effect, type FileSystem, type Path, Schema } from 'effect'
+import type { Digest } from 'effect/crypto'
+import type { ChildProcessSpawner } from 'effect/process'
 import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
 import type { Coordinator } from './coordinator.ts'
 import { type CostModel, defaultCostModel, Placement, PlacementPlanner, TestFile } from './planner.ts'
@@ -65,8 +67,15 @@ export const testsRun = defineOperation({
 
 const placementFailed = (message: string) => ({ _tag: 'PlacementFailed' as const, message })
 
-export const distributedTestsPlugin = (options: { readonly coordinator: Coordinator; readonly costModel?: CostModel }) =>
-  definePlugin({
+type PlatformServices = FileSystem.FileSystem | Path.Path | Digest.Digest | ChildProcessSpawner.ChildProcessSpawner
+
+/** Reads the platform services from the caller once, so the operations run with whatever layer the entry point provided. */
+export const makeDistributedTestsPlugin = Effect.fn('distributed-tests make')(function* (options: {
+  readonly coordinator: Coordinator
+  readonly costModel?: CostModel
+}) {
+  const services = yield* Effect.context<PlatformServices>()
+  return definePlugin({
     id: 'distributed-tests',
     version: '0.0.0',
     operations: [fleetEnroll, fleetWorkers, testsPlan, testsRun],
@@ -107,7 +116,10 @@ export const distributedTestsPlugin = (options: { readonly coordinator: Coordina
             summary: `local ${Math.round(local.totalMs)} ms ≤ remote floor ${Math.round(remoteFloorMs)} ms (no transfer); workspace not even hashed`,
           }
         }
-        const snapshot = yield* takeSnapshot(input.workspace).pipe(Effect.mapError(error => placementFailed(`${error.path}: ${error.message}`)))
+        const snapshot = yield* takeSnapshot(input.workspace).pipe(
+          Effect.mapError(error => placementFailed(`${error.path}: ${error.message}`)),
+          Effect.provide(services),
+        )
         remember(snapshot)
         const remote = PlacementPlanner.estimateRemote({
           files: input.files,
@@ -130,7 +142,7 @@ export const distributedTestsPlugin = (options: { readonly coordinator: Coordina
       })
 
       const runLocally = (input: TestsInput) => (paths: ReadonlyArray<string>) =>
-        runTestFiles({ directory: input.workspace, paths, slots: input.localSlots, ranOn: 'local' })
+        runTestFiles({ directory: input.workspace, paths, slots: input.localSlots, ranOn: 'local' }).pipe(Effect.provide(services))
 
       const run = Effect.fn('tests run')(function* (input: TestsInput) {
         const startedAt = performance.now()
@@ -177,3 +189,4 @@ export const distributedTestsPlugin = (options: { readonly coordinator: Coordina
       ]
     }),
   })
+})
