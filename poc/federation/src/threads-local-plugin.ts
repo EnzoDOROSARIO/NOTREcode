@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto'
 import { contribute, CurrentInvocation, definePlugin, type Participant } from '@maocode/kernel'
 import { Effect, PubSub, Stream } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { type Message, messagesList, messagesSend, messagesWatch, type ParticipantRef, ResourceMoved, threadsCreate, UnknownResource } from './contracts.ts'
 import type { KeyIdentity } from './identity.ts'
 import type { Store, ThreadState } from './store.ts'
@@ -20,7 +20,12 @@ const hosted = (resource: string, state: ThreadState | undefined): Effect.Effect
 }
 
 /** The authoritative writer for threads this installation hosts: sequence numbers are assigned here and nowhere else. */
-export const threadsLocalPlugin = (deps: { readonly store: Store; readonly installation: KeyIdentity; readonly events: PubSub.PubSub<ThreadEvent> }) =>
+export const threadsLocalPlugin = (deps: {
+  readonly store: Store
+  readonly installation: KeyIdentity
+  readonly events: PubSub.PubSub<ThreadEvent>
+  readonly random: SecureRandom.SecureRandom['Service']
+}) =>
   definePlugin({
     id: 'threads-local',
     version: '0.0.0',
@@ -31,7 +36,7 @@ export const threadsLocalPlugin = (deps: { readonly store: Store; readonly insta
         strength: 'default',
         run: input =>
           Effect.gen(function* () {
-            const resource = `mao://${deps.installation.multibase}/thread/${input.id ?? randomUUID()}`
+            const resource = `mao://${deps.installation.multibase}/thread/${input.id ?? (yield* deps.random.uuidV4())}`
             yield* deps.store.createThread({ resource, title: input.title })
             return { resource }
           }),

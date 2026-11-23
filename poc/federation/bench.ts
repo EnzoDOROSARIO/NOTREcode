@@ -5,6 +5,7 @@ import { withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { capabilitiesAccept, capabilitiesGrant, federatedOperations, messagesList, messagesSend, threadsCreate } from './src/contracts.ts'
 import { startInstallation } from './src/installation.ts'
+import { NodeFederationLayer } from './src/platform.ts'
 import { spawnHost } from './src/spawn-host.ts'
 
 const iterations = Number(process.argv[2] ?? 1000)
@@ -53,6 +54,6 @@ const main = Effect.gen(function* () {
     yield* measure('local messages.list (A on A, growing thread)', a.kernel.invoke(messagesList, { resource }).pipe(asAlice)),
   ]
   console.table(results)
-}).pipe(Effect.scoped)
+}).pipe(Effect.scoped, Effect.provide(NodeFederationLayer))
 
 await Effect.runPromise(main)

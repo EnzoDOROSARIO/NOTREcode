@@ -5,11 +5,9 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@types/ws": "catalog:",
-    "effect": "catalog:",
-    "ws": "catalog:",
     "@effect/platform-node": "catalog:",
-    "@effect/sql-sqlite-node": "catalog:"
+    "@effect/sql-sqlite-node": "catalog:",
+    "@maocode/kernel": "workspace:*",
+    "effect": "catalog:"
   }
 }

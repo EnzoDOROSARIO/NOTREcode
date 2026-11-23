@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto'
 import { contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, OperationDenied, Verdict } from '@maocode/kernel'
 import { Effect, Option, PubSub, Schema, Stream } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
 import { type HttpClient, HttpClientRequest } from 'effect/http'
 import {
   capabilitiesAccept,
@@ -30,7 +30,7 @@ import {
   threadsCreate,
   UnknownResource,
 } from './contracts.ts'
-import { type KeyIdentity, KeyIdentities } from './identity.ts'
+import type { KeyIdentities, KeyIdentity } from './identity.ts'
 import type { Store } from './store.ts'
 import type { ThreadEvent } from './threads-local-plugin.ts'
 import { type FederatedCall, RequestPayload, WatchLine, WireError } from './wire.ts'
@@ -43,32 +43,36 @@ const decodeMessage = Schema.decodeUnknownEffect(Message)
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(Message))
 const encodePayload = Schema.encodeSync(RequestPayload)
 
-/** Returns why the capability does not authorize the call, or undefined. Pure: only the owner key in the resource id is needed. */
+/** Returns why the capability does not authorize the call, or undefined. Needs only the owner key in the resource id. */
 export const capabilityDenial = (options: {
+  readonly identities: KeyIdentities['Service']
   readonly signed: SignedCapability
   readonly resource: string
   readonly grantee: string
   readonly operation: FederatedOperationId
   readonly now: number
-}): string | undefined => {
-  const capability = options.signed.capability
-  const owner = ownerDidOf(options.resource)
-  if (capability.resource !== options.resource) return 'capability is for another resource'
-  if (owner === undefined || capability.issuer !== owner) return 'capability was not issued by the resource owner'
-  if (!KeyIdentities.verify({ did: capability.issuer, payload: capability, signature: options.signed.signature })) return 'capability signature is invalid'
-  if (capability.grantee !== options.grantee) return 'capability was granted to another participant'
-  if (!capability.operations.includes(options.operation)) return `capability does not include ${options.operation}`
-  if (capability.expiresAt <= options.now) return 'capability expired; ask the owner for a new invitation'
-  return undefined
-}
+}): Effect.Effect<string | undefined> =>
+  Effect.gen(function* () {
+    const capability = options.signed.capability
+    const owner = ownerDidOf(options.resource)
+    if (capability.resource !== options.resource) return 'capability is for another resource'
+    if (owner === undefined || capability.issuer !== owner) return 'capability was not issued by the resource owner'
+    if (!(yield* options.identities.verify({ did: capability.issuer, payload: capability, signature: options.signed.signature })))
+      return 'capability signature is invalid'
+    if (capability.grantee !== options.grantee) return 'capability was granted to another participant'
+    if (!capability.operations.includes(options.operation)) return `capability does not include ${options.operation}`
+    if (capability.expiresAt <= options.now) return 'capability expired; ask the owner for a new invitation'
+    return undefined
+  })
 
-const verifyHostRecord = (signed: SignedHostRecord): Effect.Effect<HostRecord, InvalidRecord> => {
-  const owner = ownerDidOf(signed.record.resource)
-  if (owner === undefined || !KeyIdentities.verify({ did: owner, payload: signed.record, signature: signed.signature })) {
-    return Effect.fail(new InvalidRecord({ reason: `host record for ${signed.record.resource} is not signed by its owner key; discard it and re-resolve` }))
-  }
-  return Effect.succeed(signed.record)
-}
+const verifyHostRecord = (identities: KeyIdentities['Service'], signed: SignedHostRecord): Effect.Effect<HostRecord, InvalidRecord> =>
+  Effect.gen(function* () {
+    const owner = ownerDidOf(signed.record.resource)
+    if (owner === undefined || !(yield* identities.verify({ did: owner, payload: signed.record, signature: signed.signature }))) {
+      return yield* new InvalidRecord({ reason: `host record for ${signed.record.resource} is not signed by its owner key; discard it and re-resolve` })
+    }
+    return signed.record
+  })
 
 const toHostUnreachable = (url: string) => (error: { readonly message: string }) => new HostUnreachable({ url, reason: error.message })
 
@@ -78,6 +82,8 @@ export interface FederationDeps {
   readonly url: string
   readonly events: PubSub.PubSub<ThreadEvent>
   readonly client: HttpClient.HttpClient
+  readonly identities: KeyIdentities['Service']
+  readonly random: SecureRandom.SecureRandom['Service']
 }
 
 /**
@@ -87,7 +93,7 @@ export interface FederationDeps {
 export const federationPlugin = (deps: FederationDeps) => {
   const self = deps.installation
 
-  const signHostRecord = (record: HostRecord): SignedHostRecord => ({ record, signature: self.sign(record) })
+  const signHostRecord = (record: HostRecord): Effect.Effect<SignedHostRecord> => Effect.map(self.sign(record), signature => ({ record, signature }))
 
   const requireOwner = (resource: string) =>
     ownerDidOf(resource) === self.did
@@ -96,7 +102,7 @@ export const federationPlugin = (deps: FederationDeps) => {
 
   const announce = (signed: SignedHostRecord) =>
     Effect.gen(function* () {
-      const record = yield* verifyHostRecord(signed)
+      const record = yield* verifyHostRecord(deps.identities, signed)
       const known = yield* deps.store.hostRecord(record.resource)
       if (known !== undefined && known.record.version > record.version) return
       if (known !== undefined && known.record.version === record.version && known.signature !== signed.signature) {
@@ -132,10 +138,10 @@ export const federationPlugin = (deps: FederationDeps) => {
         capability,
         audience: options.host.installation,
         correlationId: invocation.correlationId,
-        nonce: randomUUID(),
+        nonce: yield* deps.random.uuidV4(),
         issuedAt: Date.now(),
       })
-      return { payload, signature: signer.sign(payload) }
+      return { payload, signature: yield* signer.sign(payload) }
     })
 
   const post = (options: { readonly host: HostRecord; readonly path: string; readonly body: unknown }) => {
@@ -189,7 +195,8 @@ export const federationPlugin = (deps: FederationDeps) => {
       const request = yield* Effect.serviceOption(FederatedRequest)
       if (Option.isNone(request)) return Verdict.allow
       const invocation = yield* CurrentInvocation
-      const denial = capabilityDenial({
+      const denial = yield* capabilityDenial({
+        identities: deps.identities,
         signed: request.value.capability,
         resource: input.resource,
         grantee: invocation.participant.id,
@@ -210,9 +217,9 @@ export const federationPlugin = (deps: FederationDeps) => {
       contribute(threadsCreate).finalize({
         name: 'sign-host-record',
         map: output =>
-          Effect.as(
-            deps.store.saveHostRecord(signHostRecord({ resource: output.resource, installation: self.did, url: deps.url, version: 1, issuedAt: Date.now() })),
-            output,
+          signHostRecord({ resource: output.resource, installation: self.did, url: deps.url, version: 1, issuedAt: Date.now() }).pipe(
+            Effect.flatMap(deps.store.saveHostRecord),
+            Effect.as(output),
           ),
       }),
 
@@ -244,14 +251,14 @@ export const federationPlugin = (deps: FederationDeps) => {
             if (host === undefined)
               return yield* new UnknownResource({ resource: input.resource, reason: 'no host record; create the thread on this installation first' })
             const capability: Capability = {
-              id: randomUUID(),
+              id: yield* deps.random.uuidV4(),
               resource: input.resource,
               issuer: self.did,
               grantee: input.grantee,
               operations: input.operations,
               expiresAt: Date.now() + input.ttlMs,
             }
-            return { capability: { capability, signature: self.sign(capability) }, host }
+            return { capability: { capability, signature: yield* self.sign(capability) }, host }
           }),
       }),
 
@@ -267,7 +274,8 @@ export const federationPlugin = (deps: FederationDeps) => {
         run: invitation =>
           Effect.gen(function* () {
             const capability = invitation.capability.capability
-            const denial = capabilityDenial({
+            const denial = yield* capabilityDenial({
+              identities: deps.identities,
               signed: invitation.capability,
               resource: capability.resource,
               grantee: capability.grantee,
@@ -293,7 +301,7 @@ export const federationPlugin = (deps: FederationDeps) => {
               return yield* new UnknownResource({ resource: input.resource, reason: 'only the current host can export; export from where it is hosted' })
             }
             const current = yield* deps.store.hostRecord(input.resource)
-            const host = signHostRecord({
+            const host = yield* signHostRecord({
               resource: input.resource,
               installation: input.to.installation,
               url: input.to.url,
@@ -310,7 +318,7 @@ export const federationPlugin = (deps: FederationDeps) => {
               messages: yield* deps.store.listMessages({ resource: input.resource }),
               revoked: yield* deps.store.revokedFor(input.resource),
             }
-            const signed = { bundle, signature: self.sign(bundle) }
+            const signed = { bundle, signature: yield* self.sign(bundle) }
             yield* post({ host: host.record, path: '/federation/import', body: Schema.encodeSync(SignedBundle)(signed) }).pipe(
               Effect.flatMap(response =>
                 response.status === 204 ? Effect.void : Effect.fail(new HostUnreachable({ url: input.to.url, reason: `import answered ${response.status}` })),
@@ -329,9 +337,9 @@ export const federationPlugin = (deps: FederationDeps) => {
         strength: 'default',
         run: signed =>
           Effect.gen(function* () {
-            const record = yield* verifyHostRecord(signed.bundle.host)
+            const record = yield* verifyHostRecord(deps.identities, signed.bundle.host)
             const owner = ownerDidOf(record.resource)
-            if (owner === undefined || !KeyIdentities.verify({ did: owner, payload: signed.bundle, signature: signed.signature })) {
+            if (owner === undefined || !(yield* deps.identities.verify({ did: owner, payload: signed.bundle, signature: signed.signature }))) {
               return yield* new InvalidRecord({ reason: 'bundle is not signed by the resource owner' })
             }
             if (record.installation !== self.did) return yield* new InvalidRecord({ reason: 'bundle hands the thread to another installation' })

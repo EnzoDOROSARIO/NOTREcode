@@ -1,4 +1,6 @@
-import { createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject, sign, verify } from 'node:crypto'
+import { Context, Effect, Layer, Result } from 'effect'
+import { Signature } from 'effect/crypto'
+import { Base64Url } from 'effect/encoding'
 
 const base58Alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 /** Multicodec varint for an Ed25519 public key, as did:key prescribes. */
@@ -38,25 +40,18 @@ const decodeBase58 = (text: string): Uint8Array | undefined => {
   return Uint8Array.from(bytes)
 }
 
-/** Multibase (base58btc, `z` prefix) of the multicodec-tagged public key: the self-certifying part of a did:key. */
-const publicKeyMultibase = (publicKey: KeyObject): string => {
-  const raw = Buffer.from(publicKey.export({ format: 'jwk' }).x ?? '', 'base64url')
-  return `z${encodeBase58(Uint8Array.from([...ed25519Multicodec, ...raw]))}`
-}
+/** Multibase (base58btc, `z` prefix) of the multicodec-tagged raw public key: the self-certifying part of a did:key. */
+const multibaseFromRaw = (raw: Uint8Array): string => `z${encodeBase58(Uint8Array.from([...ed25519Multicodec, ...raw]))}`
 
 const didFromMultibase = (multibase: string): string => `did:key:${multibase}`
 
 const multibaseFromDid = (did: string): string | undefined => (did.startsWith('did:key:z') ? did.slice('did:key:'.length) : undefined)
 
-const publicKeyFromMultibase = (multibase: string): KeyObject | undefined => {
+const rawFromMultibase = (multibase: string): Uint8Array | undefined => {
   if (!multibase.startsWith('z')) return undefined
   const bytes = decodeBase58(multibase.slice(1))
   if (!bytes || bytes.length !== 34 || bytes[0] !== ed25519Multicodec[0] || bytes[1] !== ed25519Multicodec[1]) return undefined
-  try {
-    return createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(bytes.slice(2)).toString('base64url') }, format: 'jwk' })
-  } catch {
-    return undefined
-  }
+  return bytes.slice(2)
 }
 
 /** Deterministic JSON: sorted keys at every level, so signer and verifier hash the same bytes. */
@@ -71,34 +66,65 @@ const canonicalJson = (value: unknown): string => {
   return JSON.stringify(value)
 }
 
+const utf8 = new TextEncoder()
+const canonicalBytes = (payload: unknown): Uint8Array => utf8.encode(canonicalJson(payload))
+
 export interface KeyIdentity {
   readonly did: string
   readonly multibase: string
-  readonly privateKeyPkcs8: Uint8Array
-  readonly sign: (payload: unknown) => string
+  /** The 32-byte Ed25519 seed: the only secret, stored by the installation. */
+  readonly seed: Uint8Array
+  readonly sign: (payload: unknown) => Effect.Effect<string>
 }
 
-const identityFromPrivateKey = (privateKey: KeyObject): KeyIdentity => {
-  const multibase = publicKeyMultibase(createPublicKey(privateKey))
-  return {
-    did: didFromMultibase(multibase),
-    multibase,
-    privateKeyPkcs8: privateKey.export({ format: 'der', type: 'pkcs8' }),
-    sign: payload => sign(null, Buffer.from(canonicalJson(payload)), privateKey).toString('base64url'),
-  }
+export interface VerifyOptions {
+  readonly did: string
+  readonly payload: unknown
+  readonly signature: string
 }
+
+const make = Effect.gen(function* () {
+  const signature = yield* Signature.Signature
+
+  const identityFromPrivateKey = Effect.fn('identity restore')(function* (privateKey: Signature.PrivateKey<Signature.Ed25519>) {
+    const multibase = multibaseFromRaw(yield* Signature.toBytes(yield* signature.publicKeyOf(privateKey)))
+    return {
+      did: didFromMultibase(multibase),
+      multibase,
+      seed: yield* Signature.toBytes(privateKey),
+      sign: payload => signature.sign(privateKey, canonicalBytes(payload)).pipe(Effect.map(Base64Url.encode), Effect.orDie),
+    } satisfies KeyIdentity
+  })
+
+  const verify = (options: VerifyOptions): Effect.Effect<boolean> => {
+    const multibase = multibaseFromDid(options.did)
+    const raw = multibase === undefined ? undefined : rawFromMultibase(multibase)
+    const signed = Base64Url.decode(options.signature)
+    if (raw === undefined || Result.isFailure(signed)) return Effect.succeed(false)
+    return Signature.publicKey(Signature.ed25519, raw).pipe(
+      Effect.flatMap(publicKey => signature.verify(publicKey, signed.success, canonicalBytes(options.payload))),
+      Effect.orElseSucceed(() => false),
+    )
+  }
+
+  return KeyIdentities.of({
+    generate: signature.generateKeyPair(Signature.ed25519).pipe(
+      Effect.flatMap(pair => identityFromPrivateKey(pair.privateKey)),
+      Effect.orDie,
+    ),
+    restore: seed => Signature.privateKey(Signature.ed25519, seed).pipe(Effect.flatMap(identityFromPrivateKey), Effect.orDie),
+    verify,
+  })
+})
 
 /** Self-certifying Ed25519 identities: the did embeds the public key, so verification needs no directory and no network. */
-export class KeyIdentities {
-  static readonly generate = (): KeyIdentity => identityFromPrivateKey(generateKeyPairSync('ed25519').privateKey)
-
-  static readonly restore = (privateKeyPkcs8: Uint8Array): KeyIdentity =>
-    identityFromPrivateKey(createPrivateKey({ key: Buffer.from(privateKeyPkcs8), format: 'der', type: 'pkcs8' }))
-
-  static readonly verify = (options: { readonly did: string; readonly payload: unknown; readonly signature: string }): boolean => {
-    const multibase = multibaseFromDid(options.did)
-    const publicKey = multibase === undefined ? undefined : publicKeyFromMultibase(multibase)
-    if (!publicKey) return false
-    return verify(null, Buffer.from(canonicalJson(options.payload)), publicKey, Buffer.from(options.signature, 'base64url'))
+export class KeyIdentities extends Context.Service<
+  KeyIdentities,
+  {
+    readonly generate: Effect.Effect<KeyIdentity>
+    readonly restore: (seed: Uint8Array) => Effect.Effect<KeyIdentity>
+    readonly verify: (options: VerifyOptions) => Effect.Effect<boolean>
   }
+>()('poc-federation/KeyIdentities') {
+  static readonly layer = Layer.effect(KeyIdentities, make)
 }

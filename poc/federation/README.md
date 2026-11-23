@@ -6,7 +6,7 @@ Proves **P03** (no mandatory central authority; independent installations share 
 
 | Claim                                                                                                               | Evidence                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Installations are independent: own Ed25519 key, own `node:sqlite` file, own HTTP port, own kernel                   | [installation.ts](src/installation.ts); test 4 runs A in a **separate OS process**                                                                                   |
+| Installations are independent: own Ed25519 key, own sqlite file, own HTTP port, own kernel                          | [installation.ts](src/installation.ts); test 4 runs A in a **separate OS process**                                                                                   |
 | Self-certifying ids: `did:key:z6Mk…` derived from the public key; resource ids embed the owner key                  | [identity.ts](src/identity.ts), `mao://<owner multibase>/thread/<id>` in [contracts.ts](src/contracts.ts)                                                            |
 | A shares one thread with one participant of B through a signed capability `{resource, grantee, operations, expiry}` | `capabilities.grant` / `capabilities.accept`; the invitation round-trips through JSON (out-of-band link)                                                             |
 | B's caller does not know the thread is remote                                                                       | `federation` plugin contributes an `impl` (normal strength) over `threads-local` (default) for `messages.send/list/watch`; it resolves, signs, forwards or delegates |
@@ -16,6 +16,22 @@ Proves **P03** (no mandatory central authority; independent installations share 
 | Revocation: B's next call fails with `OperationDenied` (`by: <A did>:federation/capability`), nothing written       | test 2 (also: operation not in the capability → denied; another participant of B → denied)                                                                           |
 | Portable identity: A hands the thread to C; resource id and B's stored reference stay valid, live watch included    | test 3: `hosting.export` fences A, pushes an owner-signed bundle to C, A's watchers get an owner-signed `ResourceMoved`; B follows it, resumes at `after = lastSeq`  |
 | Hosting records are trusted only if the owner key signed them (no directory)                                        | test 3: forged host record → `InvalidRecord`                                                                                                                         |
+
+## Platform
+
+No `node:*` import outside [bench.ts](bench.ts) (lint-exempt) and one adapter line. Platform services are provided once per entry point by `NodeFederationLayer` in [platform.ts](src/platform.ts): [host-process.ts](src/host-process.ts) (`NodeRuntime.runMain`), the tests and the bench.
+
+| Need                           | Effect service                                                                                                         | Where                                                                                                    |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Ed25519 keys, sign/verify      | `effect/crypto` `Signature` (`NodeCrypto.layer`), wrapped in the `KeyIdentities` service; keys stored as 32-byte seeds | [identity.ts](src/identity.ts)                                                                           |
+| Nonces, thread/capability ids  | `effect/crypto` `SecureRandom.uuidV4`                                                                                  | [federation-plugin.ts](src/federation-plugin.ts), [threads-local-plugin.ts](src/threads-local-plugin.ts) |
+| HTTP server                    | `effect/http` `HttpServerRequest` / `HttpServerResponse` (streamed NDJSON for watch) on `NodeHttpServer.make`          | [server.ts](src/server.ts)                                                                               |
+| HTTP client                    | `effect/http` `HttpClient` (`FetchHttpClient.layer`)                                                                   | [federation-plugin.ts](src/federation-plugin.ts)                                                         |
+| sqlite                         | `effect/sql` `SqlClient` via `@effect/sql-sqlite-node` (`BEGIN IMMEDIATE` transactions), one client per installation   | [store.ts](src/store.ts)                                                                                 |
+| Separate host process          | `effect/process` `ChildProcess.make` (`NodeServices.layer`); scope close sends SIGTERM and waits for exit              | [spawn-host.ts](src/spawn-host.ts)                                                                       |
+| Paths, temp dirs, argv, stdout | `Path.fromFileUrl`, `FileSystem.makeTempDirectoryScoped`, `Stdio.args` / `Stdio.stdout`                                | spawn-host, tests, host-process                                                                          |
+
+Remaining `node:*` import: `createServer` from `node:http` in [server.ts](src/server.ts), the argument `NodeHttpServer.make` requires (`@effect/platform-node` 4.1.5 has no factory-less variant). `process.execPath` / `process.pid` are globals, not imports.
 
 ## Run
 
@@ -37,7 +53,20 @@ Second of two consecutive runs (first run: same order of magnitude, federated p5
 
 A federated write costs ~0.43 ms over a local one on loopback: two kernel invocations (B route + resolve, A guard + impl), one Ed25519 sign + one verify of the request plus one verify of the capability, canonical JSON, Schema decode on both ends, fetch keep-alive. Real networks add RTT on top. `messages.list` is slow because it decodes every row each call; unrelated to federation.
 
-Tests: `vitest run poc/federation` → 4 passed, ~0.6 s total. Mutation check: disabling the revocation lookup or the fence in `store.append` makes tests 2 and 3 fail.
+### After the Effect platform migration
+
+Same machine and command, but measured while ~15 other agent processes ran (load average 19), so the comparison is unreliable; second of two runs:
+
+| Call                                                | p50 ms | p95 ms | p99 ms | mean ms |
+| --------------------------------------------------- | -----: | -----: | -----: | ------: |
+| local `messages.send` (A on A)                      |  0.142 |  0.518 |  0.901 |   0.206 |
+| federated `messages.send` (B → A, same process)     |  2.508 |  5.198 | 13.851 |   2.898 |
+| federated `messages.send` (B → A, separate process) |  2.393 |  4.890 |  7.760 |   2.623 |
+| local `messages.list` (A on A, growing thread)      |  5.707 |  9.949 | 17.572 |   6.240 |
+
+Isolated micro-benchmark under the same load: one Ed25519 sign + verify costs 0.165 ms with `effect/crypto` `Signature` (`NodeCrypto`) against 0.100 ms with `node:crypto` directly. That accounts for ~0.15 ms of a federated call (1 sign, 2 verifies), not the ~2 ms gap; re-run the bench on an idle machine before drawing conclusions about `NodeHttpServer` or `SqlClient` overhead.
+
+Tests: `vitest run poc/federation` → 4 passed, ~1.3 s total (850 ms of it spawning the host process). Mutation check: disabling the revocation lookup or the fence in `store.append` makes tests 2 and 3 fail.
 
 ## DX notes
 
@@ -46,7 +75,8 @@ Tests: `vitest run poc/federation` → 4 passed, ~0.6 s total. Mutation check: d
 3. **Guard denials are typed and serializable.** `OperationDenied` crosses HTTP as a Schema-encoded `WireError`; B re-raises it with `by` prefixed by the remote installation did, so provenance survives.
 4. **`invoke` widens literal inputs**: `confirm: true` infers `boolean` and fails against `Schema.Literal(true)`; tests need `true as const`.
 5. Circular wiring: the federation plugin needs the server URL, the server needs the kernel. Solved with a `Deferred<KernelShape>`; a kernel-provided "self" handle would remove that.
-6. `effect/http` 4.1.5 has no Node server adapter (that lives in `@effect/platform-node`, not installed); [server.ts](src/server.ts) bridges `node:http` by hand. The client side uses `FetchHttpClient` + `HttpClientRequest`.
+6. The server is `NodeHttpServer.make` serving one `HttpServerRequest` → `HttpServerResponse` effect; client side uses `FetchHttpClient` + `HttpClientRequest`. `NodeHttpServer`'s default 20 s graceful shutdown made every scope close wait for open keep-alive/watch connections (test 1 took 3.1 s); `gracefulShutdownTimeout: 0` restores the old `closeAllConnections` behavior.
+7. `effect/crypto` signing is effectful, so `capabilityDenial`, host-record verification and `KeyIdentity.sign` return `Effect`s; plugins receive the `KeyIdentities` and `SecureRandom` services through their deps because contribution handlers carry no requirements.
 
 ## Limitations
 
