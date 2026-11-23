@@ -1,0 +1,27 @@
+{
+  "name": "@maocode/deploy",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@alchemy.run/aws": "catalog:",
+    "@alchemy.run/cloudflare": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/sql-sqlite-do": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
+    "alchemy": "catalog:",
+    "effect": "catalog:",
+    "rolldown": "catalog:",
+    "wrangler": "catalog:",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/transport": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "name": "@maocode/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@effect/platform-browser": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@foldkit/ui": "catalog:",
+    "effect": "catalog:",
+    "foldkit": "catalog:",
+    "foldkit-bundle": "catalog:",
+    "foldkit-media": "catalog:",
+    "foldkit-mixins": "catalog:",
+    "foldkit-mixins-ui": "catalog:",
+    "foldkit-primitives": "catalog:",
+    "foldkit-surface": "catalog:",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/transport": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/plugin-host": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/observability": "workspace:*"
+  },
+  "devDependencies": {
+    "@foldkit/devtools": "catalog:",
+    "@foldkit/vite-plugin": "catalog:",
+    "@playwright/test": "catalog:",
+    "vite": "catalog:"
+  }
+}
