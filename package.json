@@ -1,0 +1,29 @@
+{
+  "name": "maocode",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run fmt:check && pnpm run test",
+    "typecheck": "tsrs --noEmit --fast -p tsconfig.json",
+    "typecheck:tsc": "tsc --noEmit -p tsconfig.json",
+    "lint": "oxlint",
+    "fmt": "oxfmt packages poc tooling plans README.md --config .oxfmtrc.json",
+    "fmt:check": "oxfmt --check packages poc tooling plans README.md --config .oxfmtrc.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "tsrs": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=24.11.0"
+  }
+}
