@@ -1,0 +1,15 @@
+[Unit]
+Description=maocode threads (VPS profile)
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/maocode
+Environment=MAOCODE_DB=/var/lib/maocode/maocode.db
+Environment=PORT=3000
+ExecStart=/usr/bin/env node poc/deploy-cloudflare/src/node-server.ts
+Restart=always
+RestartSec=5
+StateDirectory=maocode
+
+[Install]
+WantedBy=multi-user.target
