@@ -14,7 +14,8 @@ const platform = Layer.mergeAll(NodeServices.layer, Digest.layerWebCrypto)
  */
 const untilOutcome = <E, R>(edit: Effect.Effect<void, E, R>, outcomes: Queue.Queue<ReloadOutcome>) =>
   edit.pipe(
-    Effect.andThen(Effect.timeoutOption(Queue.take(outcomes), '100 millis')),
+    // A save can fire the watcher twice; the second pass sees the same content and reports Unchanged. Skip those.
+    Effect.andThen(Effect.timeoutOption(Effect.repeat(Queue.take(outcomes), { until: outcome => outcome._tag !== 'Unchanged' }), '100 millis')),
     Effect.flatMap(outcome => (Option.isSome(outcome) ? Effect.succeed(outcome.value) : Effect.fail('no outcome yet' as const))),
     Effect.retry({ times: 20 }),
   )
