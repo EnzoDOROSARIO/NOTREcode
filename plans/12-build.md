@@ -4,26 +4,26 @@ Goal (user, 2026-11-24): validate every PoC, fix what is left, combine them so t
 
 ## Resume here
 
-Phase 1 in progress. Read the progress table, then the phase section. Each step lands as its own jj revision with tests; `pnpm run check` must stay green and fast (`test:unit` < 3 s, whole suite < 10 s).
+Phase 2 in progress (phase 1 done). Read the progress table, then the phase section. Each step lands as its own jj revision with tests; `pnpm run check` must stay green and fast (`test:unit` < 3 s, whole suite < 10 s).
 
 ## Progress
 
 | Phase | Step | Status | Revision |
 |---|---|---|---|
 | 0 | All PoCs green, open issues listed | done | — |
-| 1 | `packages/transport`: shared WS/HTTP server + typed client, exposure allowlist, subscriptions with snapshot/delta and resume tokens | todo | |
-| 1 | `packages/plugin-host`: hot plugins, version history, probation, revert (from poc/hmr) | todo | |
-| 1 | `plugins/storage-sqlite`: SqlClient layers for Node, Bun and Durable Objects; migrations per plugin | todo | |
-| 1 | `plugins/threads`: threads + messages operations, live subscriptions, provenance, participants | todo | |
-| 1 | `plugins/runs`: durable run journal, XState run machine, pins, approvals, cancel (from poc/durability) | todo | |
-| 1 | `plugins/observability`: tracing, usage attribution (from poc/observability) | todo | |
-| 1 | `packages/runtime`: entry point, profiles (local, server, worker), config, secrets references, platform layers | todo | |
-| 2 | `plugins/models`: effect/ai providers (Anthropic, OpenAI, OpenAI-compatible for DeepSeek), accounts, fallback chains, a scripted provider for tests | todo | |
-| 2 | `plugins/tools-core`: bash, read, write, edit/apply-patch, grep, glob, all as operations with approval guards | todo | |
-| 2 | `plugins/agent-loop`: native turn loop on `agent.run`, streaming, steering, queue, interruption, context compaction | todo | |
+| 1 | `packages/transport`: shared WS/HTTP server + typed client, exposure allowlist, subscriptions with snapshot/delta and resume tokens | done | |
+| 1 | `packages/plugin-host`: hot plugins, version history, probation, revert (from poc/hmr) | done | |
+| 1 | `plugins/storage-sqlite`: SqlClient layers for Node, Bun and Durable Objects; migrations per plugin | done | |
+| 1 | `plugins/threads`: threads + messages operations, live subscriptions, provenance, participants | done | |
+| 1 | `plugins/runs`: durable run journal, XState run machine, pins, approvals, cancel (from poc/durability) | done | |
+| 1 | `plugins/observability`: tracing, usage attribution (from poc/observability) | done | |
+| 1 | `packages/runtime`: entry point, profiles (local, server, worker), config, secrets references, platform layers | done | |
+| 2 | `plugins/models`: effect/ai providers (Anthropic, OpenAI, OpenAI-compatible for DeepSeek), accounts, fallback chains, a scripted provider for tests | done | |
+| 2 | `plugins/tools-core`: bash, read, write, edit/apply-patch, grep, glob, all as operations with approval guards | done | |
+| 2 | `plugins/agent-loop`: native turn loop on `agent.run`, streaming, steering, queue, interruption, context compaction | in progress | |
 | 2 | `plugins/workspace-jj`: per-thread JJ workspaces, integration, snapshots | todo | |
-| 2 | `plugins/instructions`: AGENTS.md/CLAUDE.md discovery (`instructions.resolve`) | todo | |
-| 2 | `plugins/memory`: OptMem port | todo | |
+| 2 | `plugins/instructions`: AGENTS.md/CLAUDE.md discovery (`instructions.resolve`) | done | |
+| 2 | `plugins/memory`: OptMem port | in progress | |
 | 2 | `plugins/agent-runtimes`: Claude Code and Codex behind `agent.run` | todo | |
 | 2 | `apps/cli`: `mao` CLI (threads, run, ops, plugins, worker join), bundled + bun binary | todo | |
 | 2 | `apps/web`: Foldkit UI plugin (threads, chat, run control, plugin history) over the transport | todo | |
