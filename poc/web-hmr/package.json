@@ -12,17 +12,15 @@
   },
   "dependencies": {
     "@effect/platform-browser": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
     "effect": "catalog:",
-    "foldkit": "catalog:",
-    "ws": "catalog:",
-    "@effect/platform-node": "catalog:"
+    "foldkit": "catalog:"
   },
   "devDependencies": {
     "@foldkit/devtools": "catalog:",
     "@foldkit/vite-plugin": "catalog:",
     "@playwright/test": "catalog:",
-    "@types/ws": "catalog:",
     "vite": "catalog:"
   }
 }

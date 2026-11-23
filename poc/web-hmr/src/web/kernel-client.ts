@@ -1,6 +1,7 @@
 import type { OperationDef, StreamKind, UnaryKind } from '@maocode/kernel'
-import { Cause, Context, Effect, Layer, Queue, Schema, Stream, SubscriptionRef } from 'effect'
-import { decodeServerFrame, encodeFrame, type ServerFrame } from '../protocol.ts'
+import { Cause, Context, Deferred, Effect, Layer, Queue, Schema, Stream, SubscriptionRef } from 'effect'
+import { Socket } from 'effect/socket'
+import { type ClientFrame, decodeServerFrame, encodeFrame, type ServerFrame } from '../protocol.ts'
 
 export class KernelRequestFailed extends Schema.TaggedError<KernelRequestFailed>()('KernelRequestFailed', {
   operation: Schema.String,
@@ -22,39 +23,34 @@ interface KernelClientShape {
 
 export class KernelClient extends Context.Service<KernelClient, KernelClientShape>()('web-hmr/KernelClient') {}
 
-const openSocket = (url: string) =>
-  Effect.acquireRelease(
-    Effect.callback<WebSocket, KernelRequestFailed>(resume => {
-      const socket = new WebSocket(url)
-      socket.addEventListener('open', () => resume(Effect.succeed(socket)), { once: true })
-      socket.addEventListener(
-        'error',
-        () =>
-          resume(
-            Effect.fail(
-              new KernelRequestFailed({
-                operation: 'connect',
-                tag: 'ConnectFailed',
-                message: `start the dev server (pnpm run dev) and reload; ${url} refused the connection`,
-              }),
-            ),
-          ),
-        { once: true },
-      )
-    }),
-    socket => Effect.sync(() => socket.close()),
-  )
-
-/** One WebSocket per page, multiplexing every kernel request by id. Provided to the Foldkit runtime as a resource. */
+/**
+ * One WebSocket per page, multiplexing every kernel request by id. Provided to the Foldkit runtime as a resource;
+ * the entry provides the `Socket.WebSocketConstructor` (the browser's).
+ */
 export const kernelClientLayer = (url: string) =>
   Layer.effect(
     KernelClient,
     Effect.gen(function* () {
-      const socket = yield* openSocket(url)
+      const socket = yield* Socket.makeWebSocket(url)
+      // Acquiring the reader opens the connection, so a dev server that is not running fails the layer.
+      const pull = yield* Socket.readerString(socket).pipe(
+        Effect.mapError(
+          () =>
+            new KernelRequestFailed({
+              operation: 'connect',
+              tag: 'ConnectFailed',
+              message: `start the dev server (pnpm run dev) and reload; ${url} refused the connection`,
+            }),
+        ),
+      )
+      const writer = yield* socket.writer
       const connection = yield* SubscriptionRef.make<Connection>({ connectionId: '', generation: 0 })
       const pending = new Map<string, (frame: RequestFrame) => void>()
       let nextId = 0
-      const send = (frame: Parameters<typeof encodeFrame>[0]) => socket.send(encodeFrame(frame))
+      const send = (frame: ClientFrame) =>
+        writer
+          .write(encodeFrame(frame))
+          .pipe(Effect.mapError(error => new KernelRequestFailed({ operation: 'send', tag: 'Disconnected', message: `${error.message}; reload the page` })))
 
       const route = (frame: ServerFrame) => {
         switch (frame._tag) {
@@ -66,14 +62,22 @@ export const kernelClientLayer = (url: string) =>
             return Effect.sync(() => pending.get(frame.id)?.(frame))
         }
       }
-      socket.addEventListener('message', event => {
-        Effect.runFork(
-          decodeServerFrame(event.data).pipe(
-            Effect.flatMap(route),
-            Effect.catch(error => Effect.logWarning('dropped an undecodable kernel frame', error.message)),
+      yield* pull.pipe(
+        Effect.flatMap(frames =>
+          Effect.forEach(
+            frames,
+            raw =>
+              decodeServerFrame(raw).pipe(
+                Effect.flatMap(route),
+                Effect.catch(error => Effect.logWarning('dropped an undecodable kernel frame', error.message)),
+              ),
+            { discard: true },
           ),
-        )
-      })
+        ),
+        Effect.forever,
+        Effect.catch(error => Effect.logWarning('kernel connection closed; reload the page to reconnect', error.message)),
+        Effect.forkScoped,
+      )
 
       const failure = (operation: string, frame: RequestFrame) =>
         new KernelRequestFailed({
@@ -86,12 +90,12 @@ export const kernelClientLayer = (url: string) =>
         Effect.gen(function* () {
           const encoded = yield* Schema.encodeUnknownEffect(operation.input)(input)
           const id = `r${++nextId}`
-          const frame = yield* Effect.callback<RequestFrame>(resume => {
-            pending.set(id, reply => resume(Effect.succeed(reply)))
-            send({ _tag: 'Invoke', id, operation: operation.id, input: encoded })
-            return Effect.sync(() => pending.delete(id))
-          })
-          pending.delete(id)
+          const reply = yield* Deferred.make<RequestFrame>()
+          pending.set(id, frame => Deferred.doneUnsafe(reply, Effect.succeed(frame)))
+          const frame = yield* send({ _tag: 'Invoke', id, operation: operation.id, input: encoded }).pipe(
+            Effect.andThen(Deferred.await(reply)),
+            Effect.ensuring(Effect.sync(() => pending.delete(id))),
+          )
           if (frame._tag !== 'Result') return yield* failure(operation.id, frame)
           return yield* Schema.decodeUnknownEffect(operation.output)(frame.output)
         }).pipe(
@@ -108,19 +112,19 @@ export const kernelClientLayer = (url: string) =>
             )
             const id = `s${++nextId}`
             yield* Effect.acquireRelease(
-              Effect.sync(() => {
+              Effect.sync(() =>
                 pending.set(id, frame => {
                   if (frame._tag === 'Element') return Queue.offerUnsafe(queue, frame.output)
                   if (frame._tag === 'Complete') return Queue.endUnsafe(queue)
                   Queue.failCauseUnsafe(queue, Cause.fail(failure(operation.id, frame)))
-                })
-                send({ _tag: 'Subscribe', id, operation: operation.id, input: encoded })
-              }),
-              () =>
-                Effect.sync(() => {
-                  pending.delete(id)
-                  if (socket.readyState === WebSocket.OPEN) send({ _tag: 'Unsubscribe', id })
                 }),
+              ).pipe(Effect.andThen(send({ _tag: 'Subscribe', id, operation: operation.id, input: encoded }))),
+              () =>
+                Effect.sync(() => pending.delete(id)).pipe(
+                  Effect.andThen(send({ _tag: 'Unsubscribe', id })),
+                  // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a closed socket has no subscription left to cancel
+                  Effect.catchTag('KernelRequestFailed', () => Effect.void),
+                ),
             )
           }),
         ).pipe(

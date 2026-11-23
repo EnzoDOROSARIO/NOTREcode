@@ -1,3 +1,4 @@
+import { NodeRuntime, NodeWS } from '@effect/platform-node'
 import { Console, Effect } from 'effect'
 import { measureFanOut } from './src/fan-out.ts'
 
@@ -13,4 +14,4 @@ const program = Effect.gen(function* () {
   }
 })
 
-Effect.runPromise(Effect.scoped(program))
+program.pipe(Effect.scoped, Effect.provide(NodeWS.layerWebSocketConstructor), NodeRuntime.runMain)

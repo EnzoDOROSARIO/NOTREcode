@@ -1,7 +1,7 @@
 import type { OperationDef, StreamKind, UnaryKind } from '@maocode/kernel'
-import { Cause, Deferred, Effect, Queue, Schema, type Scope, Stream } from 'effect'
-import { WebSocket } from 'ws'
-import { decodeServerFrame, encodeFrame, type FailureInfo, type ServerFrame } from './protocol.ts'
+import { Cause, Deferred, Effect, Predicate, Queue, Schema, type Scope, Stream } from 'effect'
+import { Socket } from 'effect/socket'
+import { type ClientFrame, decodeServerFrame, encodeFrame, type FailureInfo, type ServerFrame } from './protocol.ts'
 
 export class RemoteFailure extends Schema.TaggedError<RemoteFailure>()('RemoteFailure', { tag: Schema.String, detail: Schema.String }) {}
 
@@ -16,11 +16,17 @@ export interface Client {
 
 const remote = (error: FailureInfo) => new RemoteFailure({ tag: error.tag, detail: error.message })
 
+// The `ws` constructor reports a refused handshake as "Unexpected server response: <status>"; the WebSocket API exposes no status.
+const openFailure = (error: Socket.SocketError) =>
+  error.reason._tag === 'SocketOpenError' && /\b401\b/.test(String(Predicate.hasProperty(error.reason.cause, 'message') ? error.reason.cause.message : ''))
+    ? new RemoteFailure({ tag: 'Unauthorized', detail: 'handshake refused with HTTP 401' })
+    : new RemoteFailure({ tag: 'ConnectFailed', detail: error.message })
+
 /** A participant's connection to an installation. Closing the scope disconnects. */
 export const connect = Effect.fn('client connect')(function* (options: {
   readonly url: string
   readonly token: string
-}): Effect.fn.Return<Client, RemoteFailure, Scope.Scope> {
+}): Effect.fn.Return<Client, RemoteFailure, Scope.Scope | Socket.WebSocketConstructor> {
   const pending = new Map<string, Deferred.Deferred<unknown, RemoteFailure>>()
   const streams = new Map<string, Queue.Queue<unknown, RemoteFailure | Cause.Done>>()
   let nextId = 0
@@ -51,28 +57,21 @@ export const connect = Effect.fn('client connect')(function* (options: {
     }
   }
 
-  const socket = yield* Effect.acquireRelease(
-    Effect.callback<WebSocket, RemoteFailure>(resume => {
-      const ws = new WebSocket(options.url, { headers: { authorization: `Bearer ${options.token}` } })
-      ws.on('message', data => {
-        const exit = Effect.runSyncExit(decodeServerFrame(data.toString()))
-        if (exit._tag === 'Success') route(exit.value)
-      })
-      ws.on('close', () => {
-        for (const queue of streams.values()) Queue.endUnsafe(queue)
-      })
-      ws.once('open', () => resume(Effect.succeed(ws)))
-      ws.once('unexpected-response', (_request, response) =>
-        resume(Effect.fail(new RemoteFailure({ tag: 'Unauthorized', detail: `handshake refused with HTTP ${response.statusCode}` }))),
-      )
-      ws.once('error', error => resume(Effect.fail(new RemoteFailure({ tag: 'ConnectFailed', detail: error.message }))))
-    }),
-    ws =>
-      Effect.callback<void>(resume => {
-        if (ws.readyState === WebSocket.CLOSED) return resume(Effect.void)
-        ws.once('close', () => resume(Effect.void))
-        ws.close()
-      }),
+  const socket = yield* Socket.makeWebSocket(options.url, { headers: { authorization: `Bearer ${options.token}` } })
+  // Acquiring the reader opens the connection, so a refused handshake fails `connect` itself.
+  const pull = yield* Socket.readerString(socket).pipe(Effect.mapError(openFailure))
+  const writer = yield* socket.writer
+  const send = (frame: ClientFrame) =>
+    writer.write(encodeFrame(frame)).pipe(Effect.mapError(error => new RemoteFailure({ tag: 'Disconnected', detail: error.message })))
+  yield* pull.pipe(
+    Effect.flatMap(frames =>
+      Effect.forEach(frames, raw => decodeServerFrame(raw).pipe(Effect.match({ onSuccess: route, onFailure: () => undefined })), { discard: true }),
+    ),
+    Effect.forever,
+    Effect.ensuring(Effect.sync(() => streams.forEach(queue => Queue.endUnsafe(queue)))),
+    // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- the socket closing ends the read loop; open streams were ended above
+    Effect.catchTag('SocketError', () => Effect.void),
+    Effect.forkScoped,
   )
 
   const invoke: Client['invoke'] = (operation, input, invokeOptions) =>
@@ -81,15 +80,13 @@ export const connect = Effect.fn('client connect')(function* (options: {
       const deferred = Deferred.makeUnsafe<unknown, RemoteFailure>()
       pending.set(id, deferred)
       const encoded = yield* Schema.encodeUnknownEffect(operation.input)(input)
-      socket.send(
-        encodeFrame({
-          _tag: 'Invoke',
-          id,
-          operation: operation.id,
-          input: encoded,
-          ...(invokeOptions?.correlationId ? { correlationId: invokeOptions.correlationId } : {}),
-        }),
-      )
+      yield* send({
+        _tag: 'Invoke',
+        id,
+        operation: operation.id,
+        input: encoded,
+        ...(invokeOptions?.correlationId ? { correlationId: invokeOptions.correlationId } : {}),
+      })
       const output = yield* Deferred.await(deferred).pipe(Effect.ensuring(Effect.sync(() => pending.delete(id))))
       return yield* Schema.decodeUnknownEffect(operation.output)(output)
     }).pipe(Effect.mapError(error => (error instanceof RemoteFailure ? error : new RemoteFailure({ tag: 'SchemaError', detail: error.message }))))
@@ -99,14 +96,15 @@ export const connect = Effect.fn('client connect')(function* (options: {
       Effect.gen(function* () {
         const id = `s${++nextId}`
         const queue = yield* Effect.acquireRelease(Queue.unbounded<unknown, RemoteFailure | Cause.Done>(), () =>
-          Effect.sync(() => {
-            streams.delete(id)
-            if (socket.readyState === WebSocket.OPEN) socket.send(encodeFrame({ _tag: 'Unsubscribe', id }))
-          }),
+          Effect.sync(() => streams.delete(id)).pipe(
+            Effect.andThen(send({ _tag: 'Unsubscribe', id })),
+            // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a closed socket has no subscription left to cancel
+            Effect.catchTag('RemoteFailure', () => Effect.void),
+          ),
         )
         streams.set(id, queue)
         const encoded = yield* Schema.encodeUnknownEffect(operation.input)(input)
-        socket.send(encodeFrame({ _tag: 'Subscribe', id, operation: operation.id, input: encoded }))
+        yield* send({ _tag: 'Subscribe', id, operation: operation.id, input: encoded })
         const decodeOutput = Schema.decodeUnknownEffect(operation.output)
         return Stream.fromQueue(queue).pipe(Stream.mapEffect(output => decodeOutput(output)))
       }),

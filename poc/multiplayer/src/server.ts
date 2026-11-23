@@ -1,5 +1,6 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import type { AddressInfo } from 'node:net'
+// oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.make takes the node:http server factory; no factory-free variant exists in @effect/platform-node 4.1.5
+import { createServer } from 'node:http'
+import { NodeHttpServer } from '@effect/platform-node'
 import {
   type AnyOperation,
   CurrentInvocation,
@@ -11,8 +12,9 @@ import {
   type StreamKind,
   type UnaryKind,
 } from '@maocode/kernel'
-import { Cause, Effect, FiberMap, FiberSet, Predicate, Queue, Schema, type Scope, Stream } from 'effect'
-import { WebSocket, WebSocketServer } from 'ws'
+import { Cause, Effect, FiberMap, Predicate, Schema, type Scope, Stream } from 'effect'
+import { HttpServer, type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { Socket } from 'effect/socket'
 import type { PresenceActor } from './presence.ts'
 import { type ClientFrame, decodeClientFrame, encodeFrame, type ServerFrame } from './protocol.ts'
 
@@ -85,28 +87,29 @@ const makeDispatcher = (kernel: KernelShape) => {
 
 type Dispatcher = ReturnType<typeof makeDispatcher>
 
-const send = (socket: WebSocket, frame: ServerFrame) =>
-  Effect.sync(() => {
-    if (socket.readyState === WebSocket.OPEN) socket.send(encodeFrame(frame))
-  })
+const isSocketClosed = (error: Socket.SocketError) => error.reason._tag === 'SocketCloseError'
 
 const serveConnection = (options: {
-  readonly socket: WebSocket
-  readonly inbox: Queue.Queue<string, Cause.Done>
+  readonly socket: Socket.Socket
   readonly participant: Participant
   readonly connectionId: string
   readonly dispatcher: Dispatcher
   readonly presence: PresenceActor
 }) =>
   Effect.gen(function* () {
-    const { socket, participant, dispatcher } = options
+    const { participant, dispatcher } = options
+    const pull = yield* Socket.readerString(options.socket)
+    const writer = yield* options.socket.writer
+    // A frame for a peer that already left has nowhere to go; the closed socket ends this connection right after.
+    const send = (frame: ServerFrame) =>
+      writer.write(encodeFrame(frame)).pipe(Effect.catchTag('SocketError', error => Effect.logDebug('frame dropped on a closed connection', error.reason._tag)))
     yield* Effect.acquireRelease(
       Effect.sync(() =>
         options.presence.send({ type: 'connected', connectionId: options.connectionId, participant: { id: participant.id, kind: participant.kind } }),
       ),
       () => Effect.sync(() => options.presence.send({ type: 'disconnected', connectionId: options.connectionId })),
     )
-    // Closing the socket ends the inbox, which closes this scope and interrupts every open request and subscription.
+    // Closing the socket ends the read loop, which closes this scope and interrupts every open request and subscription.
     const running = yield* FiberMap.make<string>()
     const request = (frame: Extract<ClientFrame, { readonly operation: string }>): Request => ({
       operation: frame.operation,
@@ -123,8 +126,8 @@ const serveConnection = (options: {
             frame.id,
             dispatcher.invoke(participant, request(frame)).pipe(
               Effect.matchEffect({
-                onSuccess: output => send(socket, { _tag: 'Result', id: frame.id, output }),
-                onFailure: error => send(socket, { _tag: 'Failure', id: frame.id, error: { tag: error.tag, message: error.detail } }),
+                onSuccess: output => send({ _tag: 'Result', id: frame.id, output }),
+                onFailure: error => send({ _tag: 'Failure', id: frame.id, error: { tag: error.tag, message: error.detail } }),
               }),
             ),
           )
@@ -133,63 +136,49 @@ const serveConnection = (options: {
             running,
             frame.id,
             dispatcher.stream(participant, request(frame)).pipe(
-              Stream.runForEach(output => send(socket, { _tag: 'Element', id: frame.id, output })),
+              Stream.runForEach(output => send({ _tag: 'Element', id: frame.id, output })),
               Effect.matchEffect({
-                onSuccess: () => send(socket, { _tag: 'Complete', id: frame.id }),
-                onFailure: error => send(socket, { _tag: 'Failure', id: frame.id, error: { tag: error.tag, message: error.detail } }),
+                onSuccess: () => send({ _tag: 'Complete', id: frame.id }),
+                onFailure: error => send({ _tag: 'Failure', id: frame.id, error: { tag: error.tag, message: error.detail } }),
               }),
             ),
           )
       }
     }
-    yield* Stream.fromQueue(options.inbox).pipe(
-      Stream.runForEach(raw =>
-        decodeClientFrame(raw).pipe(
-          Effect.matchEffect({
-            onSuccess: handle,
-            onFailure: error => send(socket, { _tag: 'Failure', id: 'protocol', error: { tag: 'InvalidFrame', message: error.message } }),
-          }),
-        ),
-      ),
+    const receive = (raw: string) =>
+      decodeClientFrame(raw).pipe(
+        Effect.matchEffect({
+          onSuccess: handle,
+          onFailure: error => send({ _tag: 'Failure', id: 'protocol', error: { tag: 'InvalidFrame', message: error.message } }),
+        }),
+      )
+    yield* pull.pipe(
+      Effect.flatMap(frames => Effect.forEach(frames, receive, { discard: true })),
+      Effect.forever,
+      // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a closed socket is how a connection ends normally
+      Effect.catchIf(isSocketClosed, () => Effect.void),
     )
   }).pipe(Effect.scoped, Effect.withSpan('connection serve', { attributes: { participant: options.participant.id, connection: options.connectionId } }))
 
 const bearer = (header: string | undefined): string | undefined => (header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : undefined)
 
-const readBody = (request: IncomingMessage) =>
-  Effect.callback<string>(resume => {
-    const chunks: Array<Buffer> = []
-    request.on('data', (chunk: Buffer) => chunks.push(chunk))
-    request.on('end', () => resume(Effect.succeed(Buffer.concat(chunks).toString('utf8'))))
-  })
-
-const respond = (response: ServerResponse, status: number, body: unknown) =>
-  Effect.sync(() => {
-    response.writeHead(status, { 'content-type': 'application/json' })
-    response.end(JSON.stringify(body))
-  })
+const respond = (status: number, body: unknown) => HttpServerResponse.jsonUnsafe(body, { status })
 
 const RequestBody = Schema.fromJsonString(Schema.Unknown)
 
 /** Webhooks and other HTTP-only participants call unary operations with `POST /invoke/<operation id>`. */
-const serveHttp = (options: {
-  readonly request: IncomingMessage
-  readonly response: ServerResponse
-  readonly participant: Participant
-  readonly dispatcher: Dispatcher
-}) =>
+const serveHttp = (options: { readonly request: HttpServerRequest.HttpServerRequest; readonly participant: Participant; readonly dispatcher: Dispatcher }) =>
   Effect.gen(function* () {
-    const { request, response } = options
-    const operation = request.method === 'POST' && request.url?.startsWith('/invoke/') ? request.url.slice('/invoke/'.length) : undefined
-    if (!operation) return yield* respond(response, 404, { tag: 'NotFound', message: 'POST /invoke/<operation id> with a JSON body' })
-    const header = request.headers['x-correlation-id']
-    const correlationId = typeof header === 'string' ? header : `http:${crypto.randomUUID()}`
-    const input = yield* Effect.flatMap(readBody(request), Schema.decodeUnknownEffect(RequestBody)).pipe(Effect.mapError(toFailure))
+    const { request } = options
+    const operation = request.method === 'POST' && request.url.startsWith('/invoke/') ? request.url.slice('/invoke/'.length) : undefined
+    if (!operation) return respond(404, { tag: 'NotFound', message: 'POST /invoke/<operation id> with a JSON body' })
+    const correlationId = request.headers['x-correlation-id'] ?? `http:${crypto.randomUUID()}`
+    const input = yield* Effect.flatMap(request.text, Schema.decodeUnknownEffect(RequestBody)).pipe(Effect.mapError(toFailure))
     const output = yield* options.dispatcher.invoke(options.participant, { operation, input, correlationId })
-    yield* respond(response, 200, output)
+    return respond(200, output)
   }).pipe(
-    Effect.catchTag('RequestFailed', failure => respond(options.response, 400, { tag: failure.tag, message: failure.detail })),
-    Effect.catchCause(cause => respond(options.response, 500, { tag: 'InternalError', message: Cause.pretty(cause) })),
+    Effect.catchTag('RequestFailed', failure => Effect.succeed(respond(400, { tag: failure.tag, message: failure.detail }))),
+    Effect.catchCause(cause => Effect.succeed(respond(500, { tag: 'InternalError', message: Cause.pretty(cause) }))),
     Effect.withSpan('http invoke', { attributes: { participant: options.participant.id } }),
   )
 
@@ -206,55 +195,28 @@ export interface RunningServer {
 }
 
 /** One installation server: kernel operations over WebSocket (all kinds) and HTTP (unary kinds). */
-export const serve = Effect.fn('installation serve')(function* (options: ServerOptions): Effect.fn.Return<RunningServer, never, Kernel | Scope.Scope> {
+export const serve = Effect.fn('installation serve')(function* (
+  options: ServerOptions,
+): Effect.fn.Return<RunningServer, HttpServerError.ServeError, Kernel | Scope.Scope> {
   const dispatcher = makeDispatcher(yield* Kernel)
-  const runFork = yield* FiberSet.makeRuntime<never>()
-  const authenticate = (header: string | undefined) => {
-    const token = bearer(header)
-    return token === undefined ? undefined : options.participants.get(token)
-  }
   let nextConnection = 0
 
-  const http = createServer((request, response) => {
-    const participant = authenticate(request.headers.authorization)
-    if (!participant) {
-      response
-        .writeHead(401, { 'content-type': 'application/json' })
-        .end(JSON.stringify({ tag: 'Unauthorized', message: 'send Authorization: Bearer <token>' }))
-      return
-    }
-    runFork(serveHttp({ request, response, participant, dispatcher }))
-  })
-  const sockets = new WebSocketServer({ noServer: true })
-  http.on('upgrade', (request, socket, head) => {
-    const participant = authenticate(request.headers.authorization)
-    if (!participant) {
-      socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n')
-      return
-    }
-    sockets.handleUpgrade(request, socket, head, websocket => {
-      // Listeners attach synchronously so frames sent right after the handshake are never lost.
-      const inbox = Effect.runSync(Queue.unbounded<string, Cause.Done>())
-      websocket.on('message', data => Queue.offerUnsafe(inbox, data.toString()))
-      websocket.on('close', () => Queue.endUnsafe(inbox))
-      runFork(serveConnection({ socket: websocket, inbox, participant, connectionId: `c${++nextConnection}`, dispatcher, presence: options.presence }))
-    })
+  const app = Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    const token = bearer(request.headers.authorization)
+    const participant = token === undefined ? undefined : options.participants.get(token)
+    // Refused before the upgrade, so a WebSocket client sees the 401 on its handshake.
+    if (!participant) return respond(401, { tag: 'Unauthorized', message: 'send Authorization: Bearer <token>' })
+    if (request.headers.upgrade?.toLowerCase() !== 'websocket') return yield* serveHttp({ request, participant, dispatcher })
+    const socket = yield* request.upgrade
+    yield* serveConnection({ socket, participant, connectionId: `c${++nextConnection}`, dispatcher, presence: options.presence })
+    return HttpServerResponse.empty()
   })
 
-  const address = yield* Effect.acquireRelease(
-    Effect.callback<AddressInfo>(resume => {
-      http.listen(options.port ?? 0, '127.0.0.1', () => {
-        const bound = http.address()
-        if (bound !== null && typeof bound === 'object') resume(Effect.succeed(bound))
-      })
-    }),
-    () =>
-      Effect.callback<void>(resume => {
-        for (const client of sockets.clients) client.terminate()
-        sockets.close()
-        http.close(() => resume(Effect.void))
-        http.closeAllConnections()
-      }),
-  )
-  return { url: `http://127.0.0.1:${address.port}`, wsUrl: `ws://127.0.0.1:${address.port}` }
+  // Without client tracking the lazily created WebSocketServer closes at once; with it, its release (registered at the first
+  // upgrade, so it runs before the serve finalizer that closes upgraded sockets) waits for open connections forever.
+  const server = yield* NodeHttpServer.make(createServer, { port: options.port ?? 0, host: '127.0.0.1', websocket: { clientTracking: false } })
+  yield* server.serve(app)
+  const url = HttpServer.formatAddress(server.address)
+  return { url, wsUrl: url.replace(/^http/, 'ws') }
 })

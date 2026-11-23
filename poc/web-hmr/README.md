@@ -6,7 +6,7 @@ Proves the frontend half of the HMR requirement ([poc/hmr](../hmr) proves the se
 
 The [test](test/web-hmr.test.ts) starts the real dev entry ([dev.ts](src/dev.ts), the same process `pnpm run dev` runs), drives it with Playwright Chromium at 390 px, and edits files on disk:
 
-1. **Server plugin edit.** [titles.plugin.ts](plugins/titles.plugin.ts) contributes a `finalize` to `threads.watch` that prefixes titles. Rewriting its prefix (`#` → `[v2]` → `[v3]` → `[v4]`) makes [poc/hmr's loader](../hmr/src/plugin-loader.ts) build a new kernel generation; `threads.watch` (`onGenerationChange: 'restart'`) restarts on it, and the page shows the new titles. Asserted: no page reload (a DOM marker survives), the browser opened **one** kernel WebSocket, the server accepted **one** connection (`GET /stats`), the page reports `connection c1 · generation 5`.
+1. **Server plugin edit.** [titles.plugin.ts](plugins/titles.plugin.ts) contributes a `finalize` to `threads.watch` that prefixes titles. Rewriting its prefix (`#` → `[v2]` → `[v3]` → `[v4]`) makes [poc/hmr's hot plugins](../hmr/src/hot-plugins.ts) (`hot.watch`) build a new kernel generation; `threads.watch` (`onGenerationChange: 'restart'`) restarts on it, and the page shows the new titles. Asserted: no page reload (a DOM marker survives), the browser opened **one** kernel WebSocket, the server accepted **one** connection (`GET /stats`), the page reports `connection c1 · generation N` with N ≥ 5.
 2. **UI edit.** Rewriting the heading in [heading.ts](src/web/heading.ts) three times while the draft input holds unsent text. `@foldkit/vite-plugin` reloads the page and restores the Model: the draft `unsent draft` is still in the input after each edit, and the threads come back from the server.
 3. **Falsified:** with `onGenerationChange: 'keep'` on `threads.watch`, the server-edit step times out (the old subscription keeps the old finalize).
 
@@ -21,7 +21,7 @@ Apple M4, 24 GB, Node 24.11.1, headless Chromium (Playwright 1.65.1). From `writ
 | Server plugin (`*.plugin.ts`) | 65–78        | **66–67 ms**   |
 | UI module (Foldkit view)      | 143–274      | **151–254 ms** |
 
-The server path includes poc/hmr's 30 ms watcher debounce; the reload itself takes ~6 ms. The UI path is a full page reload: Vite module fetch, Foldkit boot, Model restore, new kernel WebSocket and the first `threads.watch` element.
+The server path includes poc/hmr's 30 ms watcher debounce; the reload itself takes ~6 ms. After the move to Effect platform services one run measured server 66–71 ms (median 66 ms) and UI 148–199 ms (median 150 ms): unchanged. The UI path is a full page reload: Vite module fetch, Foldkit boot, Model restore, new kernel WebSocket and the first `threads.watch` element.
 
 ## How it fits together
 
@@ -31,6 +31,16 @@ The server path includes poc/hmr's 30 ms watcher debounce; the reload itself tak
 4. [kernel-client.ts](src/web/kernel-client.ts): a `KernelClient` service (`invoke`, `stream`, typed by `OperationDef`) provided to the Foldkit runtime as `resources`. One socket per page, multiplexed by request id.
 5. [main.ts](src/web/main.ts): the Foldkit program. `threads.watch` is a Foldkit Subscription; **New thread** is a Command that invokes `threads.create`. No business logic in the UI.
 
+## Platform
+
+No `node:*` imports except one: `createServer` from `node:http`, passed to `NodeHttpServer.make` in [kernel-server.ts](src/kernel-server.ts) (no factory-free variant exists in `@effect/platform-node` 4.1.5).
+
+1. Server: `effect/http` on `NodeHttpServer.make`; the kernel socket is `HttpServerRequest.upgrade`, read with `Socket.readerString`. `GET /stats` is an `HttpServerResponse.jsonUnsafe`. `websocket: { clientTracking: false }` avoids a shutdown deadlock in `NodeHttpServer` (see poc/multiplayer's README).
+2. Browser: [kernel-client.ts](src/web/kernel-client.ts) uses `Socket.makeWebSocket`; [entry.ts](src/web/entry.ts) provides `BrowserSocket.layerWebSocketConstructor`.
+3. [dev.ts](src/dev.ts): flags through `effect/cli` (`Command`, `Flag`), paths through `Path`, run with `NodeRuntime.runMain` and `NodeServices.layer` + `Digest.layerWebCrypto` (poc/hmr's history hashes plugin versions). Vite stays a Promise API behind `Effect.acquireRelease`. New flag `--history` (default `.runtime/history`).
+4. Test: `ChildProcess.make` for the dev process (killed when the scope closes), `FileSystem` for the edits, `HttpClient` + `FetchHttpClient.layer` for `/stats`, all from `it.layer(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer))`. Playwright stays a Promise API.
+5. The package no longer depends on `ws` directly.
+
 ## Run
 
 ```sh
@@ -39,7 +49,7 @@ pnpm exec vitest run poc/web-hmr        # the proof
 pnpm --filter @maocode/poc-web-hmr run dev   # by hand: http://127.0.0.1:5173, edit plugins/*.plugin.ts or src/web/*
 ```
 
-The test copies `plugins/titles.plugin.ts` into `.runtime/plugins/` (gitignored) and restores `src/web/heading.ts` when it finishes.
+The test clears `.runtime/` (gitignored), copies `plugins/titles.plugin.ts` into `.runtime/plugins/`, keeps plugin history in `.runtime/history/`, and restores `src/web/heading.ts` when it finishes.
 
 ## What `@foldkit/vite-plugin` preserves, and what it does not
 
@@ -75,4 +85,4 @@ Evaluated from the npm READMEs and [foldkit-plus.pages.dev](https://foldkit-plus
 1. **Restart only what changed.** On reload, restart an `onGenerationChange: 'restart'` stream only when its compiled plan hash differs (`explain.ts` already hashes plans). Cuts the snapshot fan-out of limitation 3.
 2. **Say what changed.** Add the added, removed and changed plugin ids to `GenerationInfo`, so a UI or log can show "titles 1.0.0 reloaded" instead of a bare generation number.
 3. **A transport package.** The dispatcher here and in poc/multiplayer is the same generic bridge; move it and a typed browser `KernelClient` into `packages/` so every UI and peer shares one wire protocol.
-4. **A plugin loader package.** Port `poc/hmr/src/plugin-loader.ts` with per-file reload, and report `Kept` reasons to connected clients (a `Generation` frame with a diagnostic), so a broken server edit is visible in the browser.
+4. **A plugin loader package.** Port `poc/hmr/src/hot-plugins.ts` with per-file reload, and report `Kept` reasons to connected clients (a `Generation` frame with a diagnostic), so a broken server edit is visible in the browser.

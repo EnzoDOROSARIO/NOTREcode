@@ -1,8 +1,10 @@
+// oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.make takes the node:http server factory; no factory-free variant exists in @effect/platform-node 4.1.5
 import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { NodeHttpServer } from '@effect/platform-node'
 import { type AnyOperation, CurrentInvocation, type KernelShape, localParticipant, type OperationDef, type StreamKind, type UnaryKind } from '@maocode/kernel'
-import { Cause, Effect, FiberMap, FiberSet, Predicate, Queue, Ref, Schema, Stream } from 'effect'
-import { WebSocket, WebSocketServer } from 'ws'
+import { Effect, FiberMap, Predicate, Ref, Schema, Stream } from 'effect'
+import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { Socket } from 'effect/socket'
 import { type ClientFrame, decodeClientFrame, encodeFrame, type ServerFrame } from './protocol.ts'
 
 // oxlint-disable-next-line typescript/no-explicit-any -- operations arrive by id over the wire; their Schemas restore the types at the edges
@@ -54,28 +56,27 @@ const makeDispatcher = (kernel: KernelShape) => {
   return { invoke, stream }
 }
 
-const send = (socket: WebSocket, frame: ServerFrame) =>
-  Effect.sync(() => {
-    if (socket.readyState === WebSocket.OPEN) socket.send(encodeFrame(frame))
-  })
-
 const serveConnection = (options: {
-  readonly socket: WebSocket
-  readonly inbox: Queue.Queue<string, Cause.Done>
+  readonly socket: Socket.Socket
   readonly connectionId: string
   readonly kernel: KernelShape
   readonly dispatcher: ReturnType<typeof makeDispatcher>
 }) =>
   Effect.gen(function* () {
-    const { socket, dispatcher } = options
-    yield* send(socket, { _tag: 'Welcome', connectionId: options.connectionId })
+    const { dispatcher } = options
+    const pull = yield* Socket.readerString(options.socket)
+    const writer = yield* options.socket.writer
+    // A frame for a peer that already left has nowhere to go; the closed socket ends this connection right after.
+    const send = (frame: ServerFrame) =>
+      writer.write(encodeFrame(frame)).pipe(Effect.catchTag('SocketError', error => Effect.logDebug('frame dropped on a closed connection', error.reason._tag)))
+    yield* send({ _tag: 'Welcome', connectionId: options.connectionId })
     yield* options.kernel.generations.pipe(
-      Stream.runForEach(info => send(socket, { _tag: 'Generation', id: info.id, plugins: info.plugins.map(plugin => plugin.id) })),
+      Stream.runForEach(info => send({ _tag: 'Generation', id: info.id, plugins: info.plugins.map(plugin => plugin.id) })),
       Effect.forkScoped,
     )
-    // Closing the socket ends the inbox, which closes this scope and interrupts every open request and subscription.
+    // Closing the socket ends the read loop, which closes this scope and interrupts every open request and subscription.
     const running = yield* FiberMap.make<string>()
-    const fail = (id: string) => (error: RequestFailed) => send(socket, { _tag: 'Failure', id, tag: error.tag, message: error.detail })
+    const fail = (id: string) => (error: RequestFailed) => send({ _tag: 'Failure', id, tag: error.tag, message: error.detail })
     const handle = (frame: ClientFrame) => {
       switch (frame._tag) {
         case 'Unsubscribe':
@@ -86,27 +87,33 @@ const serveConnection = (options: {
             frame.id,
             dispatcher
               .invoke(frame)
-              .pipe(Effect.matchEffect({ onSuccess: output => send(socket, { _tag: 'Result', id: frame.id, output }), onFailure: fail(frame.id) })),
+              .pipe(Effect.matchEffect({ onSuccess: output => send({ _tag: 'Result', id: frame.id, output }), onFailure: fail(frame.id) })),
           )
         case 'Subscribe':
           return FiberMap.run(
             running,
             frame.id,
             dispatcher.stream(frame).pipe(
-              Stream.runForEach(output => send(socket, { _tag: 'Element', id: frame.id, output })),
-              Effect.matchEffect({ onSuccess: () => send(socket, { _tag: 'Complete', id: frame.id }), onFailure: fail(frame.id) }),
+              Stream.runForEach(output => send({ _tag: 'Element', id: frame.id, output })),
+              Effect.matchEffect({ onSuccess: () => send({ _tag: 'Complete', id: frame.id }), onFailure: fail(frame.id) }),
             ),
           )
       }
     }
-    yield* Stream.fromQueue(options.inbox).pipe(
-      Stream.runForEach(raw =>
-        decodeClientFrame(raw).pipe(
-          Effect.matchEffect({
-            onSuccess: handle,
-            onFailure: error => send(socket, { _tag: 'Failure', id: 'protocol', tag: 'InvalidFrame', message: error.message }),
-          }),
-        ),
+    const receive = (raw: string) =>
+      decodeClientFrame(raw).pipe(
+        Effect.matchEffect({
+          onSuccess: handle,
+          onFailure: error => send({ _tag: 'Failure', id: 'protocol', tag: 'InvalidFrame', message: error.message }),
+        }),
+      )
+    yield* pull.pipe(
+      Effect.flatMap(frames => Effect.forEach(frames, receive, { discard: true })),
+      Effect.forever,
+      // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a closed socket is how a connection ends normally
+      Effect.catchIf(
+        error => error.reason._tag === 'SocketCloseError',
+        () => Effect.void,
       ),
     )
   }).pipe(
@@ -118,35 +125,21 @@ const serveConnection = (options: {
 /** Kernel operations over WebSocket, plus `GET /stats` (connections accepted; a reconnecting client increments it). Loopback only, no authentication. */
 export const serveKernel = Effect.fn('kernel serve')(function* (options: { readonly kernel: KernelShape; readonly port?: number }) {
   const dispatcher = makeDispatcher(options.kernel)
-  const runFork = yield* FiberSet.makeRuntime<never>()
   const opened = yield* Ref.make(0)
-  const http = createServer((request, response) => {
-    if (request.url !== '/stats') return response.writeHead(426).end('connect with a WebSocket, or GET /stats')
-    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ connectionsOpened: Effect.runSync(Ref.get(opened)) }))
+  const app = Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    if (request.headers.upgrade?.toLowerCase() === 'websocket') {
+      const socket = yield* request.upgrade
+      const connectionId = `c${yield* Ref.updateAndGet(opened, count => count + 1)}`
+      yield* serveConnection({ socket, connectionId, kernel: options.kernel, dispatcher })
+      return HttpServerResponse.empty()
+    }
+    if (request.url !== '/stats') return HttpServerResponse.text('connect with a WebSocket, or GET /stats', { status: 426 })
+    return HttpServerResponse.jsonUnsafe({ connectionsOpened: yield* Ref.get(opened) })
   })
-  const sockets = new WebSocketServer({ server: http })
-  sockets.on('connection', socket => {
-    // Listeners attach synchronously so frames sent right after the handshake are never lost.
-    const inbox = Effect.runSync(Queue.unbounded<string, Cause.Done>())
-    socket.on('message', data => Queue.offerUnsafe(inbox, data.toString()))
-    socket.on('close', () => Queue.endUnsafe(inbox))
-    const connectionId = `c${Effect.runSync(Ref.updateAndGet(opened, count => count + 1))}`
-    runFork(serveConnection({ socket, inbox, connectionId, kernel: options.kernel, dispatcher }))
-  })
-  const address = yield* Effect.acquireRelease(
-    Effect.callback<AddressInfo>(resume => {
-      http.listen(options.port ?? 0, '127.0.0.1', () => {
-        const bound = http.address()
-        if (bound !== null && typeof bound === 'object') resume(Effect.succeed(bound))
-      })
-    }),
-    () =>
-      Effect.callback<void>(resume => {
-        for (const client of sockets.clients) client.terminate()
-        sockets.close()
-        http.close(() => resume(Effect.void))
-        http.closeAllConnections()
-      }),
-  )
-  return { wsUrl: `ws://127.0.0.1:${address.port}` }
+  // Without client tracking the lazily created WebSocketServer closes at once; with it, its release (registered at the first
+  // upgrade, so it runs before the serve finalizer that closes upgraded sockets) waits for open connections forever.
+  const server = yield* NodeHttpServer.make(createServer, { port: options.port ?? 0, host: '127.0.0.1', websocket: { clientTracking: false } })
+  yield* server.serve(app)
+  return { wsUrl: HttpServer.formatAddress(server.address).replace(/^http/, 'ws') }
 })

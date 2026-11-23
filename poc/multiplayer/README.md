@@ -28,20 +28,35 @@ node poc/multiplayer/fan-out-bench.ts 50 500   # subscribers, messages
 
 ## Measured (Apple M4, 24 GB, Node v24.11.1, 2026-11-23)
 
-`pnpm exec vitest run poc/multiplayer` → 4 passed, ~1.3 s wall.
+`pnpm exec vitest run poc/multiplayer` → 4 passed, ~2.2 s wall (including pnpm startup).
 
 Fan-out: one human sends `messages.send` over its socket, one message at a time; latency is from just before the send to the decoded `Delta` on each subscriber's socket. Server and all clients share one Node process and event loop. `agents` subscribers go through the redaction finalizer.
 
-`node poc/multiplayer/fan-out-bench.ts 50 500`, two runs:
+`node poc/multiplayer/fan-out-bench.ts 50 500`, two runs (Effect `HttpServer` + `Socket` transport):
 
-| run | subscribers | agents | samples | p50     | p99      | max      |
-| --- | ----------- | ------ | ------- | ------- | -------- | -------- |
-| 1   | 50          | 0      | 25 000  | 2.87 ms | 9.60 ms  | 69.90 ms |
-| 1   | 50          | 25     | 25 000  | 2.99 ms | 8.60 ms  | 24.25 ms |
-| 2   | 50          | 0      | 25 000  | 2.78 ms | 10.33 ms | 23.92 ms |
-| 2   | 50          | 25     | 25 000  | 1.93 ms | 9.15 ms  | 17.74 ms |
+| run | subscribers | agents | samples | p50     | p99     | max     |
+| --- | ----------- | ------ | ------- | ------- | ------- | ------- |
+| 1   | 50          | 0      | 25 000  | 2.63 ms | 4.65 ms | 5.76 ms |
+| 1   | 50          | 25     | 25 000  | 2.62 ms | 4.49 ms | 5.57 ms |
+| 2   | 50          | 0      | 25 000  | 2.54 ms | 4.43 ms | 4.95 ms |
+| 2   | 50          | 25     | 25 000  | 2.40 ms | 4.30 ms | 6.03 ms |
 
-The vitest variant (100 messages, 50 subscribers, 25 agents) printed p50 = 2.96 ms, p99 = 6.12 ms. The redaction finalizer has no measurable cost at this size. The p50 is mostly one event-loop round of 50 `ws.send` + 50 frame decodes, all in one process; a separate client process would lower it.
+The earlier hand-written `ws` + `node:http` transport measured p50 1.93–2.99 ms, p99 8.60–10.33 ms, max 17.74–69.90 ms on the same machine: p50 is unchanged, the tail is about half. The Effect socket coalesces frames that arrive in the same tick into one pull, which likely explains the tighter tail (not isolated).
+
+The vitest variant (100 messages, 50 subscribers, 25 agents) printed p50 = 2.07 ms, p99 = 4.79 ms. The redaction finalizer has no measurable cost at this size. The p50 is mostly one event-loop round of 50 socket writes + 50 frame decodes, all in one process; a separate client process would lower it.
+
+## Platform
+
+No `node:*` imports except one: `createServer` from `node:http`, passed to `NodeHttpServer.make` in [server.ts](src/server.ts) (no factory-free variant exists in `@effect/platform-node` 4.1.5).
+
+1. Server: `effect/http` (`HttpServerRequest`, `HttpServerResponse`, `HttpServer.formatAddress`) on `NodeHttpServer.make`; WebSockets through `HttpServerRequest.upgrade`, read with `Socket.readerString`, written with `socket.writer`.
+2. Client: `Socket.makeWebSocket` with `authorization` handshake headers. It needs a `Socket.WebSocketConstructor`; tests (`it.layer`) and the bench provide `NodeWS.layerWebSocketConstructor` (the `ws`-backed constructor, which sends headers and reports the refused handshake's status).
+3. The package no longer depends on `ws` directly.
+
+Gaps found:
+
+1. `NodeHttpServer` creates its `WebSocketServer` lazily at the first upgrade and registers its release then, so on shutdown that release runs before the serve finalizer that closes upgraded sockets. With `ws`'s default client tracking, `wss.close` waits for those sockets and the scope never closes. The server passes `websocket: { clientTracking: false }`; without it every test hangs at teardown while a client is still connected.
+2. A refused handshake surfaces as `SocketOpenError` with no status code. The client maps it to `Unauthorized` by matching `401` in the `ws` error message ("Unexpected server response: 401"). A browser `WebSocket` exposes nothing, so a browser client could not tell a refused token from a network failure.
 
 ## DX notes
 
@@ -57,7 +72,7 @@ The vitest variant (100 messages, 50 subscribers, 25 agents) printed p50 = 2.96 
 1. Thread log is in memory; "the run continues" means across client disconnects, not process restarts (durability is poc/durability's job).
 2. Tokens are a static map; no key-based identity, no UCAN, no per-thread authorization (any participant can read/post any thread).
 3. One installation; no federation, no authority handoff.
-4. No backpressure: the per-thread PubSub is unbounded and slow sockets buffer in `ws`.
+4. No backpressure: the per-thread PubSub is unbounded and slow sockets buffer in the server's WebSocket.
 5. No multicast: each subscriber runs its own plan (needed anyway when plans differ per participant, as with redaction).
 6. `onGenerationChange: 'restart'` resubscribes with the original `after`, so a reload re-sends a snapshot; clients must dedupe by `seq`. Not exercised here.
 7. Correlation ids are client-provided when present; nothing stops a client from reusing another's.
