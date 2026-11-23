@@ -1,0 +1,63 @@
+# Federation and multiplayer
+
+## Requirements
+
+1. **No centralized logical authority as a long-term default** (`MUST`, T:2473). No mandatory global server, identity authority, database, coordinator or cluster.
+2. **Share individual agents, threads and workers across independent installations** (`MUST`, T:2477: "definitely yes, that's also part of the multiplayer story").
+3. **Multiplayer from day 1**: multiple people on one or several threads/projects (`MUST`, T:1113).
+4. **Players are humans or agents** (`MUST`, T:2920): agents from other threads, API webhooks, MCP events, external bots (OpenClaw, Grok bot, OpenAI Dots …).
+5. An installation works alone and connects to peers later.
+6. Offline collaborative merging is `DEFERRED` (T:2052); do not make it impossible with unnecessary identity coupling.
+
+## Direction (`DECIDED` 2026-11-23, assistant proposal T:2485 ratified)
+
+**Federated, P2P-capable, resource-scoped authority.** Each installation hosts resources, shares selected ones, replicates selected data and uses other installations' compute. Authority is scoped per resource (thread, workspace, owner), not per network. Peers connect directly or through optional relays.
+
+Borrowed ideas (the user asked "mirror atproto? torrents? iroh?"):
+
+| Source | Borrow | Avoid |
+|---|---|---|
+| ATProto | portable identity separate from hosting; signed repos | `did:plc` as a hard dependency (it relies on a centrally operated directory); public-by-default data model |
+| Iroh | QUIC peer connectivity, NAT traversal, relays, blobs, gossip | assuming it runs in browsers or Cloudflare Workers (no UDP there) |
+| BitTorrent | content addressing, swarms, seeders/leechers for artifacts, resources and tasks | copying its protocol |
+| Git/JJ | history, content-addressed snapshots | — |
+| Matrix | federated rooms as a reference | room-wide state resolution for everything |
+
+## Identity and addressing (`OPEN`, recommendation below)
+
+1. Identity, hosting, discovery, authorization, replication and execution placement are separate concerns.
+2. Stable resource identity never depends on the current host address.
+3. Recommendation: self-certifying identities (`did:key`-style key pairs) for participants and installations; resource ids derived from the owner key plus a unique id; content hashes for immutable artifacts and plugin versions. The DID method is pluggable; `did:web` and `did:plc` are optional resolvers.
+4. Key rotation and recovery must work without a central directory (`OPEN`).
+
+## Participants (`MUST`)
+
+Humans, local agents, remote agents, bots, services, external assistants, webhooks, MCP callers, automations and workers are participants. Every operation call carries the participant, delegation chain and correlation id, so provenance follows delegated actions across installations. Sharing a resource never implicitly shares credentials or unrelated resources.
+
+## Consistency per resource (`PREFERRED`)
+
+| Resource | Model |
+|---|---|
+| Thread event log, runs, approvals, billing | single authoritative writer per resource, ordered sequence, fencing tokens |
+| Drafts, collaborative editors, whiteboards | CRDT (e.g. Yjs) |
+| Artifacts, snapshots, plugin versions | immutable, content-addressed |
+| Workspaces | one writer (lease); JJ coordinator for integration |
+| Configuration and compositions | versioned documents with an owner |
+
+Runs continue when every browser disconnects. No universal CRDT, no global consensus, no distributed shared memory. Authority transfer (moving a thread from laptop to VPS) is an explicit handoff with fencing (`OPEN` protocol).
+
+## Transport (`CANDIDATE`)
+
+Pluggable transports: in-process, IPC, Iroh (native peers), HTTPS/WebSocket and WebTransport (browsers, serverless), optional overlays (Tailscale, Headscale, NetBird, Nebula — the user named Tailscale, T:2916). A VPN solves connectivity, not authorization. Discovery: invitations and links first; DHT/gossip (Pkarr) optional.
+
+## Authorization (`CANDIDATE`, depth deferred with security)
+
+UCAN-style delegated capabilities (e.g. "this agent may spend ≤ €2 on this workspace"). Caveats: revocation needs an online revocation check per issuer, and capabilities say nothing about sandboxing. See [08-security.md](<08-security.md>).
+
+## Privacy when sharing (`OPEN`)
+
+A shared thread carries tool outputs, file contents and possibly secrets in its transcript. Needs a redaction policy before sharing, and honesty that revocation cannot erase data a peer already copied.
+
+## Effect Cluster
+
+Optional intra-installation coordination plugin, **not** the federation protocol (T:2735–2767).

@@ -1,0 +1,78 @@
+# Kernel and plugins
+
+## Everything is a plugin (`MUST`, T:2044)
+
+Every application capability is a replaceable plugin: agent loop, sessions, memory, multiplayer, durability, storage, VCS isolation, scheduling, remote execution, networking, security policy, model providers, automations, CLI, TUI, web frontend (T:2046: durability, multiplayer, VCS isolation, the Foldkit frontend "and even maybe the CLI"). First-party plugins use the same public API as third-party ones. Plugins contribute operation contracts, contributions (see [01-operations.md](<01-operations.md>)), triggers, conditions, policies, UI and integrations.
+
+Plugin-level rules (assistant proposal T:2136, `PREFERRED`):
+
+1. A feature introduces no mandatory infrastructure merely by being installed.
+2. Losing an optional plugin degrades gracefully; unrelated features keep working.
+3. Plugins depend on contracts, never on another plugin's internals.
+4. A plugin lockfile reproduces an exact composition on another machine.
+
+Lesson from dshfiles: 28 plugins vendor native source to change behavior (`fork-policy.json`). Seams must be fine enough that forking is never the extension mechanism.
+
+## Minimal kernel
+
+Test (T:2132): remove every application plugin and what remains is a generic composition runtime that does not know what an agent is.
+
+Kernel candidates (`OPEN`, to be justified by the architecture agent):
+
+1. Contract registry (operation definitions, Schema-typed, versioned).
+2. Plugin graph: dependency resolution, scopes, lifecycle, generations.
+3. Operation resolution and invocation (plan compiler, explain).
+4. Scope chain and participant context carried on every call.
+5. Bootstrap loader for the first plugins.
+
+Everything else — discovery, further loaders, config formats, HMR strategies, storage — is a plugin where bootstrap allows. The bootstrap loader itself cannot be replaced at runtime; say so rather than pretend.
+
+Cordis ideas worth keeping (T:1215–1240): plugin fibers/effect scopes, reactive service injection, isolation namespaces. Known Cordis gaps to fix: no ordering beyond `prepend`, untyped dispatch, teardown-before-replace reload (see [sources/research-hook-composition.md](<sources/research-hook-composition.md>)). Mapping of Cordis concepts to Effect: T:645–667.
+
+## Plugin execution modes (`PREFERRED`)
+
+One contract, several placements (T:785–792): `inline` (same fiber), `worker` (thread), `process`, `wasm`, `remote`. A plugin manifest declares runtime, reload strategy, durability needs, resources, placement and requested capabilities (sketch T:796–819, T:1244–1273). No mandatory process or container per plugin (T:1968).
+
+## Dynamic lifecycle and generation HMR (`MUST`)
+
+Atomic, generation-based reload (T:829–869), make-before-break:
+
+1. Detect change.
+2. Build generation N+1 in a fresh scope.
+3. Validate: dependency resolution, operation resolution errors, conformance smoke checks.
+4. Atomically swap.
+5. Drain N: in-flight unary calls finish on their captured plan; subscriptions `keep` or `restart`; durable runs keep their pinned plan, guards re-evaluated live.
+6. Dispose N. If N+1 fails, N stays live.
+
+A plugin whose setup fails is excluded with a diagnostic; the rest of the generation commits. Ordering is declarative, so reloading one plugin never re-runs or reorders others (unlike opencode's prefix teardown).
+
+Local plugin HMR target: < 500 ms ([03-harness.md](<03-harness.md#performance-budgets>)).
+
+## Languages
+
+| Path | Status | Notes |
+|---|---|---|
+| Effect-native TypeScript | `DECIDED` | Expose Effect directly — "that will force everyone to use and make better software" (T:2479). Pin Effect 4.x (installed reference: 4.1.0). |
+| Promise API | `OPEN` | Fallback only, "IF we make it (keep in mind)". |
+| WASM | `PREFERRED` (T:2054 "could be nice") | Evaluate the Component Model/WIT and Extism before inventing an ABI. WASM does not automatically mean "any language works": each needs a toolchain to the ABI. |
+| Lua | `PREFERRED` | Lightweight scripts and hooks; interpreter and sandbox `OPEN`. |
+| Language-neutral remote | `MUST` | Contracts are Effect Schema, so they serialize to any process, machine or language. |
+| Go / Rust | `PREFERRED` constraint | Only for measured bottlenecks (Rust via napi, optional Go worker daemon). Runtime: Node first, Bun benchmarked. |
+| Gleam / BEAM | `REJECTED` as primary | Borrow supervision/actor concepts; TS+Effect wins on DSH reuse, JS ecosystem, Cloudflare and Foldkit. |
+
+## Compatibility (`DECIDED`)
+
+1. Best-effort DSH/Cordis compatibility, conformance tests, and a migration skill for what does not work directly (T:2056). Ours need not be 100 % equivalent (T:1111).
+2. Mechanism `CANDIDATE`: an adapter that embeds real Cordis where needed. Frontend: React compatibility islands for existing DSH UI plugins (T:254–262).
+3. Other ecosystems `CANDIDATE`: opencode plugins, MCP, ACP.
+4. Never compromise the kernel to imitate every legacy semantic.
+
+## Frontend
+
+1. Foldkit (`DECIDED`; the user introduced it and states it is joining Effect, T:2060). The frontend is a plugin.
+2. DSH frontend reuse (`PREFERRED`, T:943–999): selectively vendor with pinned upstream commit, provenance, patch series and a sync command; keep framework runtime singletons (Cordis, React for islands) as dependencies to preserve runtime identity. Per-package table T:210–224.
+3. Desktop: PWA first, optional system WebView, no Electron (`PREFERRED`).
+
+## Code organization (`OPEN`)
+
+Left to the implementation agent after the audit (T:2475). Group by plugin/capability, colocate contracts, implementation and tests. No `interfaces/` silo (the user objected to that folder in the assistant's proposed tree, T:2220–2268). DDD/hexagonal only where a boundary justifies it.
