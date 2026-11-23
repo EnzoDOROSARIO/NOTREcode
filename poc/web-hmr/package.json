@@ -1,0 +1,27 @@
+{
+  "name": "@maocode/poc-web-hmr",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/contracts.ts"
+  },
+  "scripts": {
+    "dev": "node src/dev.ts"
+  },
+  "dependencies": {
+    "@effect/platform-browser": "catalog:",
+    "@maocode/kernel": "workspace:*",
+    "effect": "catalog:",
+    "foldkit": "catalog:",
+    "ws": "catalog:"
+  },
+  "devDependencies": {
+    "@foldkit/devtools": "catalog:",
+    "@foldkit/vite-plugin": "catalog:",
+    "@playwright/test": "catalog:",
+    "@types/ws": "catalog:",
+    "vite": "catalog:"
+  }
+}
