@@ -24,8 +24,8 @@ const shared = {
 export default defineConfig({
   test: {
     projects: [
-      { test: { ...shared, name: 'unit', include: ['packages/*/test/**/*.test.ts', 'poc/*/test/**/*.test.ts'], exclude: system } },
-      { test: { ...shared, name: 'system', include: system } },
+      { test: { ...shared, name: 'unit', include: ['packages/*/test/**/*.test.ts', 'plugins/*/test/**/*.test.ts', 'apps/*/test/**/*.test.ts', 'poc/*/test/**/*.test.ts'], exclude: [...system, '**/*.system.test.ts'] } },
+      { test: { ...shared, name: 'system', include: [...system, 'packages/*/test/**/*.system.test.ts', 'plugins/*/test/**/*.system.test.ts', 'apps/*/test/**/*.system.test.ts'] } },
     ],
   },
 })

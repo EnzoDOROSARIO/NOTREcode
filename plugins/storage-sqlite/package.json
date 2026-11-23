@@ -1,0 +1,18 @@
+{
+  "name": "@maocode/storage-sqlite",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@maocode/kernel": "workspace:*",
+    "effect": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
+    "@effect/sql-sqlite-bun": "catalog:",
+    "@effect/sql-sqlite-do": "catalog:",
+    "@effect/platform-node": "catalog:"
+  }
+}

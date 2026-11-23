@@ -1,0 +1,17 @@
+{
+  "name": "@maocode/runs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@maocode/kernel": "workspace:*",
+    "effect": "catalog:",
+    "@maocode/storage-sqlite": "workspace:*",
+    "xstate": "catalog:",
+    "@effect/platform-node": "catalog:"
+  }
+}
