@@ -8,29 +8,29 @@ Phase 2 in progress (phase 1 done). Read the progress table, then the phase sect
 
 ## Progress
 
-| Phase | Step | Status | Revision |
-|---|---|---|---|
-| 0 | All PoCs green, open issues listed | done | — |
-| 1 | `packages/transport`: shared WS/HTTP server + typed client, exposure allowlist, subscriptions with snapshot/delta and resume tokens | done | |
-| 1 | `packages/plugin-host`: hot plugins, version history, probation, revert (from poc/hmr) | done | |
-| 1 | `plugins/storage-sqlite`: SqlClient layers for Node, Bun and Durable Objects; migrations per plugin | done | |
-| 1 | `plugins/threads`: threads + messages operations, live subscriptions, provenance, participants | done | |
-| 1 | `plugins/runs`: durable run journal, XState run machine, pins, approvals, cancel (from poc/durability) | done | |
-| 1 | `plugins/observability`: tracing, usage attribution (from poc/observability) | done | |
-| 1 | `packages/runtime`: entry point, profiles (local, server, worker), config, secrets references, platform layers | done | |
-| 2 | `plugins/models`: effect/ai providers (Anthropic, OpenAI, OpenAI-compatible for DeepSeek), accounts, fallback chains, a scripted provider for tests | done | |
-| 2 | `plugins/tools-core`: bash, read, write, edit/apply-patch, grep, glob, all as operations with approval guards | done | |
-| 2 | `plugins/agent-loop`: native turn loop on `agent.run`, streaming, steering, queue, interruption, context compaction | done | |
-| 2 | `plugins/workspace-jj`: per-thread JJ workspaces, integration, snapshots | done | |
-| 2 | `plugins/instructions`: AGENTS.md/CLAUDE.md discovery (`instructions.resolve`) | done | |
-| 2 | `plugins/memory`: OptMem port | done | |
-| 2 | `plugins/agent-runtimes`: Claude Code and Codex behind `agent.run` | done | |
-| 2 | `apps/cli`: `mao` CLI (threads, run, ops, plugins, worker join), bundled + bun binary | in progress | |
-| 2 | `apps/web`: Foldkit UI plugin (threads, chat, run control, plugin history) over the transport | in progress | |
-| 3 | `plugins/federation`: identities, capabilities, remote resources (from poc/federation) | in progress | |
-| 3 | `plugins/fleet`: workers, placement planner, snapshot sync, `tests.run` (from poc/distributed) | in progress | |
-| 3 | `deploy/`: Alchemy stacks for Cloudflare and VPS (from poc/deploy-cloudflare) | in progress | |
-| 4 | Milestone acceptance 1–11 demonstrated end to end; docs; PoCs retired into packages | todo | |
+| Phase | Step                                                                                                                                                | Status      | Revision |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------- |
+| 0     | All PoCs green, open issues listed                                                                                                                  | done        | —        |
+| 1     | `packages/transport`: shared WS/HTTP server + typed client, exposure allowlist, subscriptions with snapshot/delta and resume tokens                 | done        |          |
+| 1     | `packages/plugin-host`: hot plugins, version history, probation, revert (from poc/hmr)                                                              | done        |          |
+| 1     | `plugins/storage-sqlite`: SqlClient layers for Node, Bun and Durable Objects; migrations per plugin                                                 | done        |          |
+| 1     | `plugins/threads`: threads + messages operations, live subscriptions, provenance, participants                                                      | done        |          |
+| 1     | `plugins/runs`: durable run journal, XState run machine, pins, approvals, cancel (from poc/durability)                                              | done        |          |
+| 1     | `plugins/observability`: tracing, usage attribution (from poc/observability)                                                                        | done        |          |
+| 1     | `packages/runtime`: entry point, profiles (local, server, worker), config, secrets references, platform layers                                      | done        |          |
+| 2     | `plugins/models`: effect/ai providers (Anthropic, OpenAI, OpenAI-compatible for DeepSeek), accounts, fallback chains, a scripted provider for tests | done        |          |
+| 2     | `plugins/tools-core`: bash, read, write, edit/apply-patch, grep, glob, all as operations with approval guards                                       | done        |          |
+| 2     | `plugins/agent-loop`: native turn loop on `agent.run`, streaming, steering, queue, interruption, context compaction                                 | done        |          |
+| 2     | `plugins/workspace-jj`: per-thread JJ workspaces, integration, snapshots                                                                            | done        |          |
+| 2     | `plugins/instructions`: AGENTS.md/CLAUDE.md discovery (`instructions.resolve`)                                                                      | done        |          |
+| 2     | `plugins/memory`: OptMem port                                                                                                                       | done        |          |
+| 2     | `plugins/agent-runtimes`: Claude Code and Codex behind `agent.run`                                                                                  | done        |          |
+| 2     | `apps/cli`: `mao` CLI (threads, run, ops, plugins, worker join), bundled + bun binary                                                               | in progress |          |
+| 2     | `apps/web`: Foldkit UI plugin (threads, chat, run control, plugin history) over the transport                                                       | in progress |          |
+| 3     | `plugins/federation`: identities, capabilities, remote resources (from poc/federation)                                                              | in progress |          |
+| 3     | `plugins/fleet`: workers, placement planner, snapshot sync, `tests.run` (from poc/distributed)                                                      | in progress |          |
+| 3     | `deploy/`: Alchemy stacks for Cloudflare and VPS (from poc/deploy-cloudflare)                                                                       | in progress |          |
+| 4     | Milestone acceptance 1–11 demonstrated end to end; docs; PoCs retired into packages                                                                 | todo        |          |
 
 ## Rules for this build
 

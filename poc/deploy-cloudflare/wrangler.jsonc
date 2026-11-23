@@ -1,9 +1,0 @@
-// Local workerd run of the rolldown bundle (`node src/build-worker.ts` first). Deploys go through alchemy.run.ts, not this file.
-{
-  "name": "maocode-threads",
-  "main": "dist/worker.js",
-  "compatibility_date": "2026-11-01",
-  "no_bundle": true,
-  "durable_objects": { "bindings": [{ "name": "THREADS", "class_name": "ThreadsObject" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ThreadsObject"] }],
-}
