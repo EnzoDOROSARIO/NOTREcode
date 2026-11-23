@@ -1,0 +1,59 @@
+import { Context, Effect, Layer } from 'effect'
+import type { UsageEntry, UsageGroup, UsageQuery, UsageReport, UsageStoreError } from './contracts.ts'
+
+export interface UsageStoreShape {
+  readonly append: (entry: UsageEntry) => Effect.Effect<void, UsageStoreError>
+  readonly report: (query: UsageQuery) => Effect.Effect<UsageReport, UsageStoreError>
+}
+
+/** Where usage entries live. Swap the layer (memory, SQL, a remote meter) without touching the operations. */
+export class UsageStore extends Context.Service<UsageStore, UsageStoreShape>()('maocode/observability/UsageStore') {}
+
+const matches = (entry: UsageEntry, query: UsageQuery) =>
+  (query.from === undefined || entry.at >= query.from) &&
+  (query.to === undefined || entry.at < query.to) &&
+  (query.participant === undefined || entry.participant === query.participant) &&
+  (query.thread === undefined || entry.thread === query.thread) &&
+  (query.model === undefined || entry.model === query.model)
+
+const keyOf = (entry: UsageEntry, groupBy: UsageQuery['groupBy']): string | null => {
+  if (groupBy === 'participant') return entry.participant
+  if (groupBy === 'model') return entry.model
+  return entry.thread ?? null
+}
+
+/** Same order as SQLite's `ORDER BY` on a text column: nulls first, then binary comparison. */
+const compareKeys = (left: string | null, right: string | null) => {
+  if (left === right) return 0
+  if (left === null) return -1
+  if (right === null) return 1
+  return left < right ? -1 : 1
+}
+
+const aggregate = (entries: Iterable<UsageEntry>, query: UsageQuery): UsageReport => {
+  const groups = new Map<string | null, UsageGroup>()
+  for (const entry of entries) {
+    if (!matches(entry, query)) continue
+    const key = keyOf(entry, query.groupBy)
+    const group = groups.get(key) ?? { key, calls: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, costMicros: 0, estimatedCalls: 0 }
+    groups.set(key, {
+      key,
+      calls: group.calls + 1,
+      inputTokens: group.inputTokens + entry.inputTokens,
+      outputTokens: group.outputTokens + entry.outputTokens,
+      cachedTokens: group.cachedTokens + entry.cachedTokens,
+      costMicros: group.costMicros + entry.costMicros,
+      estimatedCalls: group.estimatedCalls + (entry.measured ? 0 : 1),
+    })
+  }
+  return { groups: [...groups.values()].toSorted((left, right) => compareKeys(left.key, right.key)) }
+}
+
+/** Process-local store: totals vanish on restart. Fine for tests and single-session use. */
+export const memoryUsageStore: Layer.Layer<UsageStore> = Layer.sync(UsageStore, () => {
+  const entries: Array<UsageEntry> = []
+  return {
+    append: entry => Effect.sync(() => void entries.push(entry)),
+    report: query => Effect.sync(() => aggregate(entries, query)),
+  }
+})

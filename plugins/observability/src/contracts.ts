@@ -1,0 +1,114 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+export const UsageRecordInput = Schema.Struct({
+  provider: Schema.String,
+  model: Schema.String,
+  /** Defaults to the calling participant. */
+  participant: Schema.optionalKey(Schema.String),
+  /** Defaults to the caller's thread scope, when it has one. */
+  thread: Schema.optionalKey(Schema.String),
+  inputTokens: Count,
+  outputTokens: Count,
+  cachedTokens: Count,
+  costMicros: Count,
+  /** False when tokens or cost were estimated instead of reported by the provider. */
+  measured: Schema.Boolean,
+})
+export type UsageRecordInput = typeof UsageRecordInput.Type
+
+export const UsageEntry = Schema.Struct({
+  provider: Schema.String,
+  model: Schema.String,
+  participant: Schema.String,
+  thread: Schema.optionalKey(Schema.String),
+  inputTokens: Count,
+  outputTokens: Count,
+  cachedTokens: Count,
+  costMicros: Count,
+  measured: Schema.Boolean,
+  /** Epoch milliseconds, from the Effect `Clock`. */
+  at: Count,
+})
+export type UsageEntry = typeof UsageEntry.Type
+
+export const UsageGroupBy = Schema.Literals(['participant', 'thread', 'model'])
+export type UsageGroupBy = typeof UsageGroupBy.Type
+
+export const UsageQuery = Schema.Struct({
+  groupBy: UsageGroupBy,
+  /** Inclusive lower bound, epoch milliseconds. */
+  from: Schema.optionalKey(Count),
+  /** Exclusive upper bound, epoch milliseconds. */
+  to: Schema.optionalKey(Count),
+  participant: Schema.optionalKey(Schema.String),
+  thread: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String),
+})
+export type UsageQuery = typeof UsageQuery.Type
+
+export const UsageGroup = Schema.Struct({
+  /** The participant, thread or model; `null` groups entries recorded without a thread. */
+  key: Schema.NullOr(Schema.String),
+  calls: Count,
+  inputTokens: Count,
+  outputTokens: Count,
+  cachedTokens: Count,
+  costMicros: Count,
+  /** Calls whose numbers were estimated; their share of the totals is approximate. */
+  estimatedCalls: Count,
+})
+export type UsageGroup = typeof UsageGroup.Type
+
+export const UsageReport = Schema.Struct({ groups: Schema.Array(UsageGroup) })
+export type UsageReport = typeof UsageReport.Type
+
+export class UsageStoreError extends Schema.TaggedError<UsageStoreError>()('UsageStoreError', {
+  reason: Schema.String,
+}) {}
+
+export const usageRecord = defineOperation({
+  id: 'usage.record',
+  kind: 'mutation',
+  description: 'Record the tokens and cost one model call consumed. Runs when a model call finished, or when the user asked to record usage.',
+  input: UsageRecordInput,
+  output: UsageEntry,
+  error: UsageStoreError,
+})
+
+export const usageReport = defineOperation({
+  id: 'usage.report',
+  kind: 'query',
+  description: 'Tokens and cost consumed, grouped by participant, thread or model, over an optional time range.',
+  input: UsageQuery,
+  output: UsageReport,
+  error: UsageStoreError,
+})
+
+const VerdictSchema = Schema.Union([
+  Schema.TaggedStruct('Allow', {}),
+  Schema.TaggedStruct('Defer', {}),
+  Schema.TaggedStruct('Ask', { reason: Schema.String }),
+  Schema.TaggedStruct('Deny', { reason: Schema.String }),
+])
+
+export const DecisionEntry = Schema.Struct({
+  /** Monotonic within one ring; tells whether entries were dropped between two reads. */
+  sequence: Count,
+  at: Count,
+  operationId: Schema.String,
+  contribution: Schema.String,
+  verdict: VerdictSchema,
+  correlationId: Schema.String,
+})
+export type DecisionEntry = typeof DecisionEntry.Type
+
+export const decisionsRecent = defineOperation({
+  id: 'decisions.recent',
+  kind: 'query',
+  description: 'The most recent guard verdicts (deny, ask, defer), newest last, with the contribution that gave them.',
+  input: Schema.Struct({ limit: Schema.optionalKey(Count) }),
+  output: Schema.Struct({ entries: Schema.Array(DecisionEntry) }),
+})
