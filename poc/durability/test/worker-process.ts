@@ -1,5 +1,6 @@
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Path, type PlatformError, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
+import type { WorkerMessage } from '../src/worker-events.ts'
 
 const workerPath = (relative: string) =>
   Effect.gen(function* () {
@@ -9,14 +10,19 @@ const workerPath = (relative: string) =>
 export const journalWorker = workerPath('../src/run-worker.ts')
 export const workflowWorker = workerPath('../src/workflow-spike/workflow-worker.ts')
 
-const WorkerEvent = Schema.StructWithRest(Schema.Struct({ type: Schema.String }), [Schema.Record(Schema.String, Schema.Unknown)])
+const WorkerEvent = Schema.StructWithRest(Schema.Struct({ id: Schema.String, type: Schema.String }), [Schema.Record(Schema.String, Schema.Unknown)])
 export type WorkerEvent = typeof WorkerEvent.Type
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(WorkerEvent))
 
+/** One command for the worker's stdin; `stopAt` is the event after which this command needs nothing more. */
+export interface WorkerCommand {
+  readonly command: { readonly id: string } & WorkerMessage
+  readonly stopAt: (event: WorkerEvent) => boolean
+}
+
 export interface WorkerRun {
-  readonly events: ReadonlyArray<WorkerEvent>
+  readonly eventsOf: (id: string) => ReadonlyArray<WorkerEvent>
   readonly signal: ChildProcess.Signal | null
-  readonly code: number | null
 }
 
 /** `ChildProcessHandle.exitCode` reports a signal death as a `PlatformError` whose cause names the signal. */
@@ -26,17 +32,21 @@ const signalOf = (cause: unknown): ChildProcess.Signal | null => {
 }
 
 /**
- * Runs the worker in a fresh Node process. With `killOn`, sends SIGKILL as soon as a matching event is
- * printed: no finalizers, no flush, the same as a crash.
+ * Runs every command concurrently in one fresh Node process and sends SIGKILL as soon as each command
+ * printed its `stopAt` event: no finalizers, no flush, the same as a crash.
  */
-export const runWorker = (args: ReadonlyArray<string>, killOn?: (event: WorkerEvent) => boolean, worker = journalWorker) =>
+export const crashWorker = (options: {
+  readonly worker: Effect.Effect<string, PlatformError.BadArgument, Path.Path>
+  readonly commands: ReadonlyArray<WorkerCommand>
+}) =>
   Effect.gen(function* () {
-    const command = ChildProcess.make(process.execPath, ['--disable-warning=ExperimentalWarning', yield* worker, ...args], {
-      stdin: 'ignore',
+    const lines = options.commands.map(entry => `${JSON.stringify(entry.command)}\n`)
+    const handle = yield* ChildProcess.make(process.execPath, ['--disable-warning=ExperimentalWarning', yield* options.worker], {
+      stdin: { stream: Stream.encodeText(Stream.fromIterable(lines)) },
       stderr: 'inherit',
     })
-    const handle = yield* command
     const events: Array<WorkerEvent> = []
+    const pending = new Set(options.commands.map(entry => entry.command.id))
     yield* handle.stdout.pipe(
       Stream.decodeText,
       Stream.splitLines,
@@ -44,13 +54,18 @@ export const runWorker = (args: ReadonlyArray<string>, killOn?: (event: WorkerEv
       Stream.runForEach(event =>
         Effect.gen(function* () {
           events.push(event)
-          if (killOn?.(event)) yield* handle.kill({ killSignal: 'SIGKILL' })
+          const stopped = options.commands.some(entry => entry.command.id === event.id && entry.stopAt(event)) && pending.delete(event.id)
+          if (stopped && pending.size === 0) yield* handle.kill({ killSignal: 'SIGKILL' })
         }),
       ),
     )
     const exit = yield* Effect.result(handle.exitCode)
-    return exit._tag === 'Success' ? { events, signal: null, code: exit.success } : { events, signal: signalOf(exit.failure.cause), code: null }
-  }).pipe(Effect.scoped, Effect.withSpan('worker run', { attributes: { args: args.length } }))
+    const run: WorkerRun = {
+      eventsOf: id => events.filter(event => event.id === id),
+      signal: exit._tag === 'Success' ? null : signalOf(exit.failure.cause),
+    }
+    return run
+  }).pipe(Effect.scoped, Effect.withSpan('worker run', { attributes: { commands: options.commands.length } }))
 
 export const scratchDir = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

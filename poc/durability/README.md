@@ -4,28 +4,32 @@ Proves **P04 (durable, correct execution)** from [plans/05-execution-durability.
 
 ## What it proves
 
-| Scenario                                                                    | Test                                                      | Result                                                                                                                         |
-| --------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `kill -9` after side effect A committed, before B; restart in a new process | `durability.test.ts` › kill -9 after side effect A…       | A runs once, B runs, run `completed`                                                                                           |
-| `kill -9` after the side effect, **before** its journal commit              | › kill -9 between a side effect and its journal commit…   | A re-executes, sees its idempotency key in the file, `reconciled`; no duplicate line                                           |
-| Approval wait survives restart; signal delivered by another process         | › an approval wait survives restart…                      | `waitingApproval` persisted; early resume does nothing; duplicate signal id deduped; resume completes                          |
-| Plan pinning across restart                                                 | › a run pinned to plugin versions refuses…                | resume with `agent-basics@2.0.0` fails with `PlanDrift` listing missing/added steps; `acceptDrift: true` re-pins and completes |
-| Cancellation                                                                | › cancellation takes effect at the next activity boundary | `cancelled`, no side effect, resume stays `cancelled`                                                                          |
-| Rejected approval                                                           | › a rejected approval fails the run…                      | `failed` with the reason, tool never runs                                                                                      |
-| Fencing                                                                     | › a superseded driver cannot commit                       | stale claim epoch → `StaleEpoch`                                                                                               |
-| Plan identity                                                               | `plan identity` › …                                       | see [Plan identity](#plan-identity)                                                                                            |
-| Spike: same scenarios on `effect/workflow` + sqlite                         | `workflow-spike.test.ts` (4 tests)                        | crash-skip, crash-between-commit duplicates, cross-process approval, durable interrupt all pass                                |
+| Scenario                                                                      | Test                                                      | Result                                                                                                                         |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `kill -9` after side effect A committed, before B; restart in another process | `durability.test.ts` › kill -9 after side effect A…       | A runs once, B runs, run `completed`                                                                                           |
+| `kill -9` after the side effect, **before** its journal commit                | › kill -9 between a side effect and its journal commit…   | A re-executes, sees its idempotency key in the file, `reconciled`; no duplicate line                                           |
+| Approval wait survives restart; signal delivered by another process           | › an approval wait survives restart…                      | `waitingApproval` persisted; early resume does nothing; duplicate signal id deduped; resume completes                          |
+| Plan pinning across restart                                                   | › a run pinned to plugin versions refuses…                | resume with `agent-basics@2.0.0` fails with `PlanDrift` listing missing/added steps; `acceptDrift: true` re-pins and completes |
+| Cancellation                                                                  | › cancellation takes effect at the next activity boundary | `cancelled`, no side effect, resume stays `cancelled`                                                                          |
+| Rejected approval                                                             | › a rejected approval fails the run…                      | `failed` with the reason, tool never runs                                                                                      |
+| Fencing                                                                       | › a superseded driver cannot commit                       | stale claim epoch → `StaleEpoch`                                                                                               |
+| Plan identity                                                                 | `plan identity` › …                                       | see [Plan identity](#plan-identity)                                                                                            |
+| Spike: same scenarios on `effect/workflow` + sqlite                           | `workflow-spike.test.ts` (4 tests)                        | crash-skip, crash-between-commit duplicates, cross-process approval, durable interrupt all pass                                |
 
 ## How to run
 
 ```sh
 pnpm exec vitest run poc/durability                              # 12 tests, both backends
 node --disable-warning=ExperimentalWarning poc/durability/bench.ts   # numbers below
-# by hand:
-node poc/durability/src/run-worker.ts --db /tmp/j.sqlite --command start --run-id r1 --prompt "build, deploy" --file /tmp/out.txt
-node poc/durability/src/run-worker.ts --db /tmp/j.sqlite --command signal --run-id r1 --signal-kind approve
-node poc/durability/src/run-worker.ts --db /tmp/j.sqlite --command resume --run-id r1
+# by hand: one JSON command per stdin line, run concurrently; events come back tagged with the command id
+echo '{"id":"1","db":"/tmp/j.sqlite","command":"start","runId":"r1","prompt":"build, deploy","file":"/tmp/out.txt"}' | node poc/durability/src/run-worker.ts
+echo '{"id":"2","db":"/tmp/j.sqlite","command":"signal","runId":"r1","signalKind":"approve"}' | node poc/durability/src/run-worker.ts
+echo '{"id":"3","db":"/tmp/j.sqlite","command":"resume","runId":"r1"}' | node poc/durability/src/run-worker.ts
 ```
+
+### Test layout
+
+Each test file boots **one** real child process (`crashWorker` in [`test/worker-process.ts`](test/worker-process.ts)), shared through an `@effect/vitest` `layer`. It sends every cross-process scenario to the worker's stdin at once (crash before B, crash after A's side effect, park on approval), each on its own journal file, and SIGKILLs the process once every scenario reached its crash point. Each test then recovers its journal in the test process with a fresh kernel (or workflow engine) and a fresh sqlite connection: the process that wrote the journal and the one that resumes it are different OS processes, and the writer died without finalizers. Scenarios that do not need a second process (plan drift, cancellation, rejection, fencing, durable interrupt) run in-process. No test sleeps: cancellation holds the plan model call on a `Deferred` gate, and the workflow worker reports a parked run when `DurableDeferred.await` suspends instead of timing out `execute`.
 
 ## Design
 
@@ -46,7 +50,7 @@ runs.start / runs.resume / runs.signal      (operations, impl by plugin `durable
 2. [`journal.ts`](src/journal.ts): three tables, WAL, on the `SqlClient` in context. Every write is **fenced** on the claim epoch (`UPDATE … WHERE epoch = ? RETURNING` / `INSERT … SELECT … WHERE epoch = ? RETURNING`; no returned row → `StaleEpoch`), so a driver superseded by a newer resume cannot commit.
 3. [`durable-runs.ts`](src/durable-runs.ts): the driver. Activities are keyed `model:plan`, `tool:<step>`, `model:summary`, `approval:<tool>`; the tool receives `idempotencyKey = <runId>/<key>`.
 4. [`agent-plugins.ts`](src/agent-plugins.ts): stubbed `models.invoke` and a real `tools.execute` (append a line to a file, prefixed with its idempotency key, so a re-execution reconciles instead of duplicating), plus an `admit` guard that returns `Ask` for `deploy` without an approver. `ApprovalRequired` from the kernel is what parks the run: the approval policy is an ordinary plugin guard, not run-engine logic.
-5. [`run-worker.ts`](src/run-worker.ts): one process = one kernel. The test-only `crash-points` plugin is an `around` contribution in band `outermost` that blocks before/after a given tool call so the test can SIGKILL at an exact point.
+5. [`run-worker.ts`](src/run-worker.ts): one kernel per command, commands read as JSON lines from stdin ([`worker-events.ts`](src/worker-events.ts)). The test-only [`crash-points`](src/crash-points.ts) plugin is an `around` contribution in band `outermost` that reports each tool call and blocks before/after a given one so the test can SIGKILL at an exact point; the in-process restarts reuse it to record tool calls.
 
 ## Measured (Apple M4, Node 24.11.1, `bench.ts`)
 
@@ -63,6 +67,8 @@ runs.start / runs.resume / runs.signal      (operations, impl by plugin `durable
 | `effect/workflow` (ClusterWorkflowEngine + SingleRunner + sqlite), same | 241 ms boot, **≈0.69 ms per activity** | 655 / 542 ms boot, ≈1.75 / 2.43 ms per activity |
 | full suite `vitest run poc/durability`                                  | 12 tests, ≈12 s                        | 12 tests, ≈21 s                                 |
 
+After the test speed pass (one child per test file, in-process restarts, no 3 s suspend timeout), same machine at load average ≈16: `vitest run poc/durability` reports Duration ≈0.95 s, 12 tests. `bench.ts` at load ≈15.5, workers on subpath imports without `effect/cli`: custom journal 224 ms boot, ≈0.45 ms per activity; `effect/workflow` 281 ms boot, ≈1.33 ms per activity (a bare `node -e 0` takes ≈0.3 s at that load).
+
 The in-process journal rows are single-threaded and less load-sensitive: `SqlClient` adds ≈8–12 µs per statement over raw `DatabaseSync` (statement compile, semaphore, span). Process boot and per-activity process numbers need a re-run on an idle machine before drawing conclusions; the `effect/cli` + platform imports plausibly add part of the boot cost.
 
 Durability costs ~50 µs per activity on the journal, against model calls in the hundreds of milliseconds: negligible at run/turn/activity granularity, and confirms the plan's default of not persisting every operation call (a plain invoke is ~80× cheaper).
@@ -78,7 +84,7 @@ Prototype ([`plan-identity.ts`](src/plan-identity.ts)): a manifest of `op|phase|
 
 ## Spike: `effect/workflow` as the backend
 
-[`workflow-spike/`](src/workflow-spike/) runs the same scenario with `Workflow`, `Activity`, `DurableDeferred` on `ClusterWorkflowEngine.layer` + `SingleRunner.layer({ runnerStorage: 'memory' })` + `SqliteClient.layer` from `@effect/sql-sqlite-node`. `WorkflowEngine.layerMemory` is in-memory only and cannot survive a restart; the sqlite route needs the cluster engine.
+[`workflow-spike/agent-run.ts`](src/workflow-spike/agent-run.ts) runs the same scenario with `Workflow`, `Activity`, `DurableDeferred` on `ClusterWorkflowEngine.layer` + `SingleRunner.layer({ runnerStorage: 'memory' })` + `SqliteClient.layer` from `@effect/sql-sqlite-node`. `WorkflowEngine.layerMemory` is in-memory only and cannot survive a restart; the sqlite route needs the cluster engine.
 
 Fit (all verified by `workflow-spike.test.ts`):
 
@@ -100,16 +106,16 @@ Gaps:
 
 ## Platform
 
-No `node:*` imports outside `bench.ts` (exempt). Library code takes Effect services from context; the entry points (`run-worker.ts`, `workflow-worker.ts`) provide `NodeServices.layer` + `NodeCrypto.layerDigest` once and run through `NodeRuntime.runMain`; tests provide the same layers per test.
+No `node:*` imports outside `bench.ts` (exempt). Library code takes Effect services from context; the entry points (`run-worker.ts`, `workflow-worker.ts`) import the platform-node subpaths they need, provide `NodeServices.layer` + `NodeCrypto.layerDigest` once and run through `NodeRuntime.runMain`; tests provide the same layers per test.
 
-| Need                     | Effect service                                                                  | Where                                    |
-| ------------------------ | ------------------------------------------------------------------------------- | ---------------------------------------- |
-| Journal / workflow store | `SqlClient` (`effect/sql`) via `SqliteClient.layer` (`@effect/sql-sqlite-node`) | `journal.ts`, `workflow-worker.ts`       |
-| Plan identity sha256     | `Digest` (`effect/crypto`)                                                      | `plan-identity.ts`                       |
-| Tool file append         | `FileSystem`                                                                    | `agent-plugins.ts`, `workflow-worker.ts` |
-| Worker flags             | `Command` / `Flag` (`effect/cli`) on `Stdio`                                    | both workers                             |
-| Spawn + `kill -9`        | `ChildProcess` (`effect/process`), `handle.kill({ killSignal: 'SIGKILL' })`     | `test/worker-process.ts`                 |
-| Temp dirs, paths         | `FileSystem.makeTempDirectoryScoped`, `Path`                                    | tests                                    |
+| Need                     | Effect service                                                                  | Where                              |
+| ------------------------ | ------------------------------------------------------------------------------- | ---------------------------------- |
+| Journal / workflow store | `SqlClient` (`effect/sql`) via `SqliteClient.layer` (`@effect/sql-sqlite-node`) | `journal.ts`, `agent-run.ts`       |
+| Plan identity sha256     | `Digest` (`effect/crypto`)                                                      | `plan-identity.ts`                 |
+| Tool file append         | `FileSystem`                                                                    | `agent-plugins.ts`, `agent-run.ts` |
+| Worker commands          | JSON lines on `Stdio.stdin`, decoded with Effect Schema                         | `worker-events.ts`, both workers   |
+| Spawn + `kill -9`        | `ChildProcess` (`effect/process`), `handle.kill({ killSignal: 'SIGKILL' })`     | `test/worker-process.ts`           |
+| Temp dirs, paths         | `FileSystem.makeTempDirectoryScoped`, `Path`                                    | tests                              |
 
 Plugin factories that need a service (`agentPlugin`, `durableRunsPlugin`) are Effects that capture it, because a plugin `setup` may only require `Scope`. The journal path moved from `durableRunsPlugin({ journal: { path } })` to the `SqliteClient.layer({ filename })` the entry point provides.
 
@@ -117,6 +123,7 @@ Effect platform gaps found:
 
 1. `ChildProcessHandle.exitCode` fails with a `PlatformError` on a signal death; the signal name only lives in the cause message (`Process interrupted due to receipt of signal: 'SIGKILL'`). `test/worker-process.ts` parses it.
 2. `NodeRuntime.runMain` does not exit on success, and the cluster runner leaves timers, so `workflow-worker.ts` exits from a custom `teardown`.
+3. `Workflow.execute` waits past `Suspended` replies, so a caller cannot await "parked". [`agent-run.ts`](src/workflow-spike/agent-run.ts) completes a `Deferred` from `onInterrupt` around `DurableDeferred.await` when `WorkflowInstance.suspended` is set, then waits for `poll` to report the stored `Suspended` reply.
 
 ## DX notes
 

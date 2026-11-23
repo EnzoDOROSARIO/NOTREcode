@@ -1,5 +1,5 @@
 import { contribute, definePlugin, Verdict } from '@maocode/kernel'
-import { Duration, Effect, FileSystem } from 'effect'
+import { Effect, FileSystem } from 'effect'
 import { modelsInvoke, toolsExecute } from './operations.ts'
 
 /** Each line carries its idempotency key, so a re-executed append can see that it already happened. */
@@ -13,7 +13,7 @@ const appendOnce = (fs: FileSystem.FileSystem) => (input: typeof toolsExecute.in
   }).pipe(Effect.orDie)
 
 /** Appends through the `FileSystem` in context, provided by the entry point. */
-export const agentPlugin = (options: { readonly version?: string; readonly modelLatency?: Duration.Input } = {}) =>
+export const agentPlugin = (options: { readonly version?: string } = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     return definePlugin({
@@ -25,7 +25,7 @@ export const agentPlugin = (options: { readonly version?: string; readonly model
           name: 'stub-model',
           strength: 'default',
           run: input =>
-            Effect.as(Effect.sleep(options.modelLatency ?? Duration.zero), {
+            Effect.succeed({
               text: input.phase === 'plan' ? `plan for ${input.prompt}` : `done: ${input.prompt}`,
               steps:
                 input.phase === 'plan'

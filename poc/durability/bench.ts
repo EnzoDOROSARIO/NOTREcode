@@ -12,6 +12,7 @@ import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/
 import { Effect, Layer, Option, Schema } from 'effect'
 import { type JournalOptions, openJournal } from './src/journal.ts'
 import { RunLifecycle } from './src/run-machine.ts'
+import type { WorkerMessage } from './src/worker-events.ts'
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'maocode-durability-bench-'))
 
@@ -89,13 +90,17 @@ const inProcess = Effect.gen(function* () {
 
 await Effect.runPromise(inProcess)
 
-const processMillis = (worker: string, args: ReadonlyArray<string>) => {
+/** Workers read one JSON command per stdin line and exit once every command settled. */
+const processMillis = (worker: string, command: WorkerMessage) => {
   const start = process.hrtime.bigint()
-  execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', worker, ...args], { stdio: 'ignore' })
+  execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', worker], {
+    input: `${JSON.stringify({ id: 'bench', ...command })}\n`,
+    stdio: ['pipe', 'ignore', 'ignore'],
+  })
   return Number(process.hrtime.bigint() - start) / 1e6
 }
 
-const steps = (count: number) => Array.from({ length: count }, (_, index) => `s${index}`).join(',')
+const steps = (count: number) => Array.from({ length: count }, (_, index) => `s${index}`)
 const perActivity = (label: string, run: (count: number) => number) => {
   const small = Math.min(run(1), run(1), run(1))
   const large = Math.min(run(201), run(201), run(201))
@@ -106,25 +111,18 @@ const perActivity = (label: string, run: (count: number) => number) => {
 
 perActivity('custom journal (runs.start, end to end)', count => {
   const dir = scratch()
-  return processMillis(join(import.meta.dirname, 'src/run-worker.ts'), [
-    '--db',
-    join(dir, 'j.sqlite'),
-    '--command',
-    'start',
-    '--prompt',
-    steps(count),
-    '--file',
-    join(dir, 'out.txt'),
-  ])
+  return processMillis(join(import.meta.dirname, 'src/run-worker.ts'), {
+    db: join(dir, 'j.sqlite'),
+    command: 'start',
+    prompt: steps(count).join(','),
+    file: join(dir, 'out.txt'),
+  })
 })
 perActivity('effect/workflow ClusterWorkflowEngine + SingleRunner + sqlite', count => {
   const dir = scratch()
-  return processMillis(join(import.meta.dirname, 'src/workflow-spike/workflow-worker.ts'), [
-    '--db',
-    join(dir, 'w.sqlite'),
-    '--steps',
-    steps(count),
-    '--file',
-    join(dir, 'out.txt'),
-  ])
+  return processMillis(join(import.meta.dirname, 'src/workflow-spike/workflow-worker.ts'), {
+    db: join(dir, 'w.sqlite'),
+    steps: steps(count),
+    file: join(dir, 'out.txt'),
+  })
 })
