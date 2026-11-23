@@ -1,6 +1,6 @@
 import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { Effect, Schema, Scope } from 'effect'
-import type { DatabaseSync } from 'node:sqlite'
+import { Context, Effect, Layer, Schema, Scope } from 'effect'
+import { SqlClient, type SqlError } from 'effect/sql'
 
 export const Thread = Schema.Struct({ id: Schema.String, title: Schema.String, createdAt: Schema.Number })
 export type Thread = typeof Thread.Type
@@ -36,49 +36,47 @@ const storeError = (databasePath: string) => (cause: unknown) =>
     hint: 'check that MAO_HOME points to a writable directory, or delete the database file to start fresh',
   })
 
-const openDatabase = (databasePath: string) =>
-  Effect.acquireRelease(
-    // Imported lazily so commands that never touch threads (e.g. `mao ops`) do not pay for SQLite.
-    Effect.tryPromise({
-      try: async () => {
-        const sqlite = await import('node:sqlite')
-        const database = new sqlite.DatabaseSync(databasePath)
-        database.exec('CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, createdAt INTEGER NOT NULL)')
-        return database
-      },
-      catch: storeError(databasePath),
-    }),
-    database => Effect.sync(() => database.close()),
-  )
+/** The runtime's SQLite driver, chosen by the entry point (`@effect/sql-sqlite-node` on Node, `@effect/sql-sqlite-bun` on bun). */
+export type SqliteLayer = (filename: string) => Layer.Layer<SqlClient.SqlClient, SqlError.SqlError>
 
-/** Core threads plugin: node:sqlite storage opened on first use, closed with the plugin's generation. */
-export const makeThreadsPlugin = (options: { readonly databasePath: string }) =>
+const openDatabase = (options: { readonly databasePath: string; readonly sqlite: SqliteLayer }) =>
+  Effect.gen(function* () {
+    const context = yield* Layer.build(options.sqlite(options.databasePath))
+    const sql = Context.get(context, SqlClient.SqlClient)
+    yield* sql`CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, createdAt INTEGER NOT NULL)`
+    return sql
+  }).pipe(Effect.mapError(storeError(options.databasePath)))
+
+/** Core threads plugin: SQLite storage (`effect/sql`) opened on first use, closed with the plugin's generation. */
+export const makeThreadsPlugin = (options: { readonly databasePath: string; readonly sqlite: SqliteLayer }) =>
   definePlugin({
     id: 'core-threads',
     version: '0.0.0',
     operations: [threadsList, threadsCreate],
     setup: Effect.gen(function* () {
       const pluginScope = yield* Effect.scope
-      const database = yield* Effect.cached(Scope.provide(openDatabase(options.databasePath), pluginScope))
-      const query = <A>(run: (database: DatabaseSync) => A) =>
-        Effect.flatMap(database, opened => Effect.try({ try: () => run(opened), catch: storeError(options.databasePath) }))
+      const database = yield* Effect.cached(Scope.provide(openDatabase(options), pluginScope))
+      const failed = storeError(options.databasePath)
+      const query = <A, E>(run: (sql: SqlClient.SqlClient) => Effect.Effect<A, E>) => Effect.flatMap(database, sql => Effect.mapError(run(sql), failed))
       return [
         contribute(threadsList).impl({
           name: 'sqlite',
           strength: 'default',
           run: input =>
-            query(opened => opened.prepare('SELECT id, title, createdAt FROM threads ORDER BY createdAt DESC, id DESC LIMIT ?').all(input.limit ?? -1)).pipe(
-              Effect.flatMap(rows => Effect.mapError(Schema.decodeUnknownEffect(ThreadRows)(rows), storeError(options.databasePath))),
+            query(sql =>
+              Effect.flatMap(
+                sql`SELECT id, title, createdAt FROM threads ORDER BY createdAt DESC, id DESC LIMIT ${input.limit ?? -1}`,
+                Schema.decodeUnknownEffect(ThreadRows),
+              ),
             ),
         }),
         contribute(threadsCreate).impl({
           name: 'sqlite',
           strength: 'default',
           run: input =>
-            query(opened => {
+            query(sql => {
               const thread: Thread = { id: crypto.randomUUID(), title: input.title, createdAt: Date.now() }
-              opened.prepare('INSERT INTO threads (id, title, createdAt) VALUES (?, ?, ?)').run(thread.id, thread.title, thread.createdAt)
-              return thread
+              return Effect.as(sql`INSERT INTO threads (id, title, createdAt) VALUES (${thread.id}, ${thread.title}, ${thread.createdAt})`, thread)
             }),
         }),
       ]

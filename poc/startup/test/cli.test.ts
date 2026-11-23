@@ -1,39 +1,52 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, makeKernel } from '@maocode/kernel'
-import { Effect } from 'effect'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { Effect, FileSystem, Path, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { runCommand, UsageError } from '../src/commands.ts'
+import { nodeSqlite } from '../src/sqlite-node.ts'
 import { makeThreadsPlugin } from '../src/threads-plugin.ts'
 
-const cliEntry = join(import.meta.dirname, '../src/cli.ts')
-const freshHome = () => mkdtempSync(join(tmpdir(), 'mao-test-'))
+const freshHome = FileSystem.FileSystem.use(fs => fs.makeTempDirectoryScoped({ prefix: 'mao-test-' }))
 
 const runIn = (home: string) => (args: ReadonlyArray<string>) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeThreadsPlugin({ databasePath: join(home, 'threads.db') })])
+      const path = yield* Path.Path
+      const kernel = yield* makeKernel([makeThreadsPlugin({ databasePath: path.join(home, 'threads.db'), sqlite: nodeSqlite })])
       return yield* Effect.provideService(runCommand(args), Kernel, kernel)
     }),
   )
 
+const runNode = Effect.fn('node run')(function* (options: { readonly args: ReadonlyArray<string>; readonly home: string }) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const child = yield* spawner.spawn(ChildProcess.make('node', [...options.args], { env: { MAO_HOME: options.home }, extendEnv: true }))
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
+        { concurrency: 'unbounded' },
+      )
+      return { stdout, stderr, exitCode }
+    }),
+  )
+})
+
 describe('mao CLI', () => {
   it.live('`ops` lists the operations registered by plugins', () =>
     Effect.gen(function* () {
-      const lines = yield* runIn(freshHome())(['ops'])
+      const lines = yield* runIn(yield* freshHome)(['ops'])
       assert.deepStrictEqual(
         lines.map(line => line.split('\t')[0]),
         ['threads.list', 'threads.create'],
       )
-    }),
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it.live('`op run` decodes input with the operation schema and persists across kernels', () =>
     Effect.gen(function* () {
-      const run = runIn(freshHome())
+      const run = runIn(yield* freshHome)
       const [created] = yield* run(['op', 'run', 'threads.create', '{"title":"first"}'])
       assert.include(created, '"title":"first"')
       const listed = yield* run(['threads', 'list'])
@@ -41,38 +54,40 @@ describe('mao CLI', () => {
       assert.isTrue(listed[0]?.endsWith('\tfirst'))
       const limited = yield* run(['op', 'run', 'threads.list', '{"limit":0}'])
       assert.deepStrictEqual(limited, ['[]'])
-    }),
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it.live('invalid input and unknown operations fail with a recovery hint', () =>
     Effect.gen(function* () {
-      const run = runIn(freshHome())
+      const run = runIn(yield* freshHome)
       const invalid = yield* Effect.flip(run(['op', 'run', 'threads.create', '{"title":3}']))
       assert.instanceOf(invalid, UsageError)
       assert.include(invalid.message, 'Expected string')
       const unknown = yield* Effect.flip(run(['op', 'run', 'threads.delete']))
       assert.instanceOf(unknown, UsageError)
       assert.include(unknown.hint, 'mao ops')
-    }),
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it.live('the minified rolldown bundle behaves like the sources', () =>
     Effect.gen(function* () {
-      const out = join(freshHome(), 'mao.mjs')
+      const path = yield* Path.Path
+      const cliEntry = path.join(import.meta.dirname, '../src/cli.ts')
+      const out = path.join(yield* freshHome, 'mao.mjs')
       yield* Effect.promise(() =>
         build({ input: cliEntry, platform: 'node', logLevel: 'silent', output: { file: out, format: 'esm', minify: true, codeSplitting: false } }),
       )
-      const home = freshHome()
-      const env = { ...process.env, MAO_HOME: home }
-      execFileSync('node', [out, 'op', 'run', 'threads.create', '{"title":"bundled"}'], { env })
-      const fromSources = execFileSync('node', [cliEntry, 'threads', 'list'], { env, encoding: 'utf8' })
-      const fromBundle = execFileSync('node', [out, 'threads', 'list'], { env, encoding: 'utf8' })
-      assert.strictEqual(fromBundle, fromSources)
-      assert.include(fromBundle, 'bundled')
-      const failed = spawnSync('node', [out, 'nope'], { env, encoding: 'utf8' })
-      assert.strictEqual(failed.status, 1)
+      const home = yield* freshHome
+      const created = yield* runNode({ args: [out, 'op', 'run', 'threads.create', '{"title":"bundled"}'], home })
+      assert.strictEqual(created.exitCode, 0, created.stderr)
+      const fromSources = yield* runNode({ args: [cliEntry, 'threads', 'list'], home })
+      const fromBundle = yield* runNode({ args: [out, 'threads', 'list'], home })
+      assert.strictEqual(fromBundle.stdout, fromSources.stdout)
+      assert.include(fromBundle.stdout, 'bundled')
+      const failed = yield* runNode({ args: [out, 'nope'], home })
+      assert.strictEqual(failed.exitCode, 1)
       assert.include(failed.stderr, 'hint: usage')
       assert.notInclude(failed.stderr, 'ExperimentalWarning')
-    }),
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

@@ -37,7 +37,7 @@ const variants: ReadonlyArray<Variant> = [
   { name: 'node src/cli.ts + NODE_COMPILE_CACHE', command: 'node src/cli.ts', env: { NODE_COMPILE_CACHE: tsCompileCache }, compileCache: tsCompileCache },
   { name: 'node dist/mao.mjs (rolldown, minified)', command: 'node {artifact}', artifact: 'dist/mao.mjs' },
   { name: 'node dist/mao-cached.mjs (bundle + enableCompileCache)', command: 'node dist/mao-cached.mjs', compileCache: bundleCompileCache },
-  { name: 'bun dist/mao.mjs (bun runtime)', command: 'bun {artifact}', artifact: 'dist/mao.mjs' },
+  { name: 'bun dist/mao-bun.mjs (bun runtime)', command: 'bun {artifact}', artifact: 'dist/mao-bun.mjs' },
   { name: 'bun build --compile', command: '{artifact}', artifact: 'dist/mao-bun' },
   { name: 'bun build --compile --bytecode', command: '{artifact}', artifact: 'dist/mao-bun-bytecode' },
 ]
