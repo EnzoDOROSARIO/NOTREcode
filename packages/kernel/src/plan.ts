@@ -5,7 +5,8 @@ import { ApprovalRequired, InvalidInput, OperationDenied, ResolutionError } from
 import { DecisionLog, hashString, type PlanExplanation, type PlanStep } from './explain.ts'
 import { authorityRank, CurrentInvocation, type Invocation } from './invocation.ts'
 import type { Kernel } from './kernel-service.ts'
-import { type AnyOperation, isStreaming, type Kind } from './operation.ts'
+import type { AnyOperation, Kind } from './operation.ts'
+import { isStreamingOperation } from './operation-kind.ts'
 
 // oxlint-disable-next-line typescript/no-explicit-any -- the registry stores contributions of every operation type
 type AnySpec = ContributionSpec<any, any, any, Kind>
@@ -288,7 +289,7 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
           (current, item) => item.spec.map(current, input),
         )
 
-  if (isStreaming(operation.kind)) {
+  if (isStreamingOperation(operation)) {
     const run: Run = input =>
       Stream.unwrap(
         Effect.map(prepare(input), prepared => {

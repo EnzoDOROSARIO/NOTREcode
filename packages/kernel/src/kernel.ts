@@ -6,7 +6,8 @@ import { authorityRank, CurrentInvocation, type Invocation } from './invocation.
 import { type GenerationInfo, Kernel, type KernelShape, type PinRef } from './kernel-service.ts'
 import { CurrentPin } from './pin.ts'
 import { hashString } from './explain.ts'
-import { type AnyOperation, isStreamingOperation, isUnaryOperation, type OperationDef, type StreamKind, type UnaryKind } from './operation.ts'
+import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
+import { isStreamingOperation, isUnaryOperation } from './operation-kind.ts'
 import { type CompiledPlan, compilePlan, orderContributions, type Registered } from './plan.ts'
 import type { Plugin } from './plugin.ts'
 

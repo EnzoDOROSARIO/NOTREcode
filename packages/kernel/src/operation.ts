@@ -25,11 +25,3 @@ export const defineOperation = <I, O, E = never, K extends Kind = Kind>(def: Ope
 
 /** What an implementation, decorator or caller produces: an Effect for unary kinds, a Stream for streaming kinds. */
 export type RunOf<K extends Kind, O, E, R> = K extends UnaryKind ? Effect.Effect<O, E, R> : Stream.Stream<O, E, R>
-
-export const isStreaming = (kind: Kind): kind is StreamKind => kind === 'stream' || kind === 'subscription'
-
-// oxlint-disable-next-line typescript/no-explicit-any -- narrows the erased registry type for transports
-export const isUnaryOperation = (operation: AnyOperation): operation is OperationDef<any, any, any, UnaryKind> => !isStreaming(operation.kind)
-
-// oxlint-disable-next-line typescript/no-explicit-any -- narrows the erased registry type for transports
-export const isStreamingOperation = (operation: AnyOperation): operation is OperationDef<any, any, any, StreamKind> => isStreaming(operation.kind)
