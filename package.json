@@ -10,7 +10,9 @@
     "lint": "oxlint",
     "fmt": "oxfmt packages poc tooling plans README.md --config .oxfmtrc.json",
     "fmt:check": "oxfmt --check packages poc tooling plans README.md --config .oxfmtrc.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:system": "vitest run --project system"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
