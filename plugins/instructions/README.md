@@ -1,0 +1,68 @@
+# @maocode/instructions
+
+Instruction-file discovery (plan 11, G1): which `AGENTS.md`, `CLAUDE.md` and rule files apply to work in a directory and to the files touched so far, in a fixed order, with the reason each one loaded. There was no PoC; the design ports opencode's `instruction-discovery` / `config/plugin/instruction.ts` walk and Claude Code's memory rules (imports, path-scoped rules), against maocode contracts.
+
+## Provides
+
+1. Operations (contracts in `@maocode/instructions/contracts`, re-exported from `.`):
+   1. `instructions.resolve` (query): `{ cwd, paths?, workspaceRoot? }` → `{ workspaceRoot, documents }`. Each document is `{ path, scope: global | project | directory, content, reason, hash, applyTo?, matched? }`.
+   2. `instructions.list` (query): same input → `{ workspaceRoot, entries, diagnostics }`. Every file considered, without content, with status `Loaded`, `NotApplicable` (an `applyTo` rule nothing matched) or `Skipped { problem, recovery }`, plus frontmatter, hash, size and `fromCache`.
+   3. Error `InstructionsError { message, recovery }` for a relative or missing `cwd`, or a `cwd` outside `workspaceRoot`.
+2. Plugin: `instructionsPlugin(options?)`, implementing both operations. Its setup needs `FileSystem` and `Path` (provide `NodeServices.layer` at the entry point).
+3. Helper: `describeReason(document)`, one line saying why a document loaded, for `explain`-style views.
+
+## Usage
+
+```ts
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { makeKernel } from '@maocode/kernel'
+import { describeReason, instructionsPlugin, instructionsResolve } from '@maocode/instructions'
+import { Effect } from 'effect'
+
+const program = Effect.gen(function* () {
+  const kernel = yield* makeKernel([instructionsPlugin({ globalRoots: ['~/.config/maocode', '~/.dsh'] })])
+  const resolved = yield* kernel.invoke(instructionsResolve, { cwd: '/repo/packages/web', paths: ['src/api/users.ts'] })
+  for (const document of resolved.documents) console.log(document.path, '—', describeReason(document))
+}).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+```
+
+## Options (all optional)
+
+| Option             | Default                                         | Meaning                                                                                    |
+| ------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `globalRoots`      | `['~/.config/maocode']`                         | Directories searched for `fileNames` before the project; `~/` expands to `home`.           |
+| `fileNames`        | `['AGENTS.md', 'CLAUDE.md', 'CLAUDE.local.md']` | Checked in each directory, in this order.                                                  |
+| `ruleDirectories`  | `['.claude/rules']`                             | Relative to each project directory; every `.md` inside (recursively) is a rule.            |
+| `workspaceMarkers` | `['.jj', '.git']`                               | The nearest ancestor of `cwd` holding one is the workspace root; none found means `cwd`.   |
+| `maxImportDepth`   | `4`                                             | Import hops below a discovered document (Claude Code's limit).                             |
+| `externalImports`  | `'deny'`                                        | Whether project/directory documents may import outside the workspace and the global roots. |
+| `maxBytes`         | 1 MiB                                           | Larger files are skipped with a recovery hint.                                             |
+| `cacheCapacity`    | `512`                                           | Parsed files kept (least recently used evicted).                                           |
+| `racyWindowMillis` | `2000`                                          | See caching below.                                                                         |
+| `home`             | `HOME` from the Effect `Config`                 | Expands `~/`.                                                                              |
+
+## Design decisions
+
+1. **Order is outermost first, deterministic.** Global roots in configured order; then the workspace root down to `cwd` (`project`); then directories between the workspace root and each touched path that are not on that chain (`directory`), sorted by depth, then path. Within a directory: `fileNames` order, then rules sorted by path. Imports follow their importer depth-first. Later documents are more specific, as in Claude Code.
+2. **One document per real path.** A `CLAUDE.md` symlinked to `AGENTS.md`, a file imported twice, or a global root inside the workspace loads once, at its first position.
+3. **Imports are separate documents**, not inlined, so each keeps its own `path` and `reason` (`Imported { by, depth }`) and an `explain` view can show the chain. The `@path` text stays in the importer's content. Parsing follows Claude Code: relative to the importing file, `~/` allowed, `\ ` escapes a space, code spans and fenced blocks are literal; an `@` must start a word, so `user@host` is not an import; trailing sentence punctuation is dropped. Cycles are cut (reported in `list` diagnostics); missing imports are `Skipped` with a fix.
+4. **External imports are denied by default** for project and directory documents (a cloned repo cannot pull in `~/.ssh/...`); global documents are the user's own and may import anything. Claude Code asks once per project; maocode has no approval flow here yet, so it is an option.
+5. **`applyTo` filtering.** Frontmatter `applyTo` (Copilot/DSH; string, comma list or YAML list) and `paths` (Claude Code) merge. Patterns are gitignore-style globs relative to the directory owning the file (the directory holding `.claude/rules` for a rule, the workspace root for a global file). A rule loads when a touched path matches; `alwaysApply: true`, an empty filter, or a match-all pattern (`**`, `**/*`) loads it regardless. A header that does not decode is ignored and the body loads unfiltered, with a diagnostic. Frontmatter is stripped from `content`.
+6. **Caching by mtime and size, with the "racy git" rule.** Each call stats every candidate (so edits, deletions and new files show up on the next call without a watcher), and reuses the parsed file only if mtime and size are unchanged and the file was already `racyWindowMillis` old when it was read. An edit in the same mtime tick as the read therefore cannot hide behind an unchanged timestamp. The cache lives in the plugin's generation, so a hot reload starts from fresh parses. `hash` is a fast non-cryptographic content hash for callers' change detection.
+7. **Failures never fail the whole resolve.** An unreadable, oversized or missing-import file becomes a `Skipped` entry with a recovery path; only bad input fails.
+8. **No glob or YAML dependency.** A ~100-line glob compiler (`**`, `*`, `?`, `{a,b}`, `[…]`) and a YAML subset (scalars, inline and block lists) cover instruction frontmatter.
+
+## Tests
+
+`test/discovery.test.ts` (real temp directory trees, through the kernel): nesting order and scopes, workspace detection, symlink dedupe, input errors, imports with cycles, code spans and missing files, depth limit, external-import policy, `applyTo` filtering and `list` statuses, cache hit, edit invalidation, the racy same-size edit, and file creation/deletion. `test/parsing.test.ts`: glob anchoring, import extraction, frontmatter decoding.
+
+## Open
+
+1. Rule directories in global roots (`~/.claude/rules`) are not scanned; only `fileNames` there.
+2. Block-level HTML comments are not stripped (Claude Code strips them).
+3. No `claude-md-or-agents-md` exclusivity setting: every configured file name loads.
+4. No push notifications on change: callers re-run `resolve` per turn (cheap with the cache). A `subscription` operation fed by a file watcher fits once the harness has a watcher service.
+5. External imports have no interactive approval; it is a static option until the security plan's project-trust floor (G9) lands.
+6. Per-file size truncation for on-demand files (Claude Code's 40k-char cut) is not implemented; oversized files are skipped whole.
+7. Remote (URL) instructions from config, as opencode supports, are not implemented.
+8. Six oxlint warnings remain (`no-conditional-empty-object-spread` for optional schema keys, `no-known-value-widening` in the YAML subset); no errors.
