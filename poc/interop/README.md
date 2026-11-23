@@ -13,6 +13,8 @@ Plugin set: `notes` (TS, owns 4 contracts: `text.slugify` query, `notes.create` 
 
 ## Tests (`test/`, all drive real Python 3.13 subprocesses)
 
+Each Python spawn costs ~0.5 s wall on this macOS machine (process exec, not interpreter work: `python3 -c pass` takes 0.53 s real, 0.03 s CPU), so the tests share and parallelize processes: the three stateless stdio tests share one plugin process, `manifest.test.ts` validates every sample in one Python run, the HTTP client starts alongside the plugin and reads the server URL from stdin, and files run their tests concurrently. In-flight calls are held with explicit signals (`await slow` / `release` in [text_plugin.py](src/python/text_plugin.py)), not sleeps.
+
 | File                                              | Proves                                                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [manifest.test.ts](test/manifest.test.ts)         | checked-in manifest matches generation; fingerprint changes iff the wire contract changes; **3 validators agree** on valid/invalid samples: Effect decoder, Python validator, and an Effect Schema rebuilt from the manifest (`SchemaRepresentation.fromJsonSchemaDocument`); `$defs` + `pattern`                                                  |
@@ -24,7 +26,7 @@ Plugin set: `notes` (TS, owns 4 contracts: `text.slugify` query, `notes.create` 
 ```sh
 pnpm exec vitest run poc/interop          # 13 tests
 node poc/interop/src/write-manifest.ts    # regenerate contracts.manifest.json
-node poc/interop/bench.ts 5000            # stdio vs native overhead
+node poc/interop/bench.ts 5000 200        # stdio vs native overhead; gateway end to end over 200 calls
 ```
 
 ## Measured (Apple M4, Node v24.11.1, Python 3.13.5)
@@ -42,7 +44,7 @@ node poc/interop/bench.ts 5000            # stdio vs native overhead
 
 End to end Python client → HTTP → kernel → Python stdio plugin → back (fresh TCP connection per call via `urllib`, both-side schema validation): **692 / 772 / 998 µs/call** over 200 calls (three vitest runs, other test files running in parallel).
 
-After the migration (`effect/process` host), on a machine at load average 15–19, five interleaved runs of the old and new host (`node bench.ts 2000`, old sources restored from the parent revision): sequential stdio overhead median **167 µs old vs 325 µs new** (both ranges 62–313 and 141–471 µs: dominated by load), concurrency-16 median **55 µs old vs 56 µs new**, reload **90 vs 92 ms**. The sequential path may have gained per-call cost from the `Queue` → stdin stream and `Stream.splitLines`, but the noise is larger than the difference; rerun on an idle machine before concluding. End to end through the gateway: 685 µs/call over 200 calls (one vitest run).
+After the migration (`effect/process` host), on a machine at load average 15–19, five interleaved runs of the old and new host (`node bench.ts 2000`, old sources restored from the parent revision): sequential stdio overhead median **167 µs old vs 325 µs new** (both ranges 62–313 and 141–471 µs: dominated by load), concurrency-16 median **55 µs old vs 56 µs new**, reload **90 vs 92 ms**. The sequential path may have gained per-call cost from the `Queue` → stdin stream and `Stream.splitLines`, but the noise is larger than the difference; rerun on an idle machine before concluding. End to end through the gateway: 685 µs/call over 200 calls (one vitest run). The tests no longer measure latency; `node bench.ts 500 200` at load average ~16 gave 434 µs/call end to end, 75 µs sequential stdio overhead, 57 ms reload.
 
 Read: a stdio contribution costs ~50–80 µs per call (two JSON encodes, pipe round trip, Python thread hand-off, two Schema codec passes) vs ~2 µs native, i.e. ~30–40×. Fine for hooks, tools and policies around model/tool calls (ms–s), wrong for hot inner loops. Reload is dominated by Python interpreter start (~60 ms), well under the 500 ms HMR budget.
 

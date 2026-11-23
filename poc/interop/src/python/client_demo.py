@@ -34,4 +34,6 @@ def main(base_url, calls):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 100)
+    # "-" reads the base URL from stdin, so the interpreter can start before the server is listening.
+    base_url = sys.stdin.readline().strip() if sys.argv[1] == "-" else sys.argv[1]
+    main(base_url, int(sys.argv[2]) if len(sys.argv) > 2 else 100)

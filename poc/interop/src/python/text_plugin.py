@@ -1,7 +1,7 @@
 """A maocode plugin written in Python: replaces `text.slugify` and finalizes `notes.create`."""
 
 import re
-import time
+import threading
 import unicodedata
 
 from maocode_stdio import OperationError, Plugin
@@ -11,12 +11,24 @@ SUFFIX = ""
 
 plugin = Plugin("py-text", "1.0.0")
 
+# Tests hold a "slow" call in flight with explicit signals instead of sleeps: "await slow" returns once a slow call is
+# running, "release" lets it finish.
+slow_started = threading.Event()
+slow_released = threading.Event()
+
 
 @plugin.impl("text.slugify", name="slugify")
 def slugify(input, _invocation):
     text = input["text"]
+    if text == "await slow":
+        slow_started.wait(10)
+        return {"slug": "await-slow"}
+    if text == "release":
+        slow_released.set()
+        return {"slug": "release"}
     if "slow" in text:
-        time.sleep(1.0)
+        slow_started.set()
+        slow_released.wait(10)
     if "bad output" in text:
         return {"slug": "Not A Slug"}
     ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
