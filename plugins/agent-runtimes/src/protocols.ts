@@ -1,0 +1,276 @@
+import { Option, Schema } from 'effect'
+import { claudeCodeProtocolId, codexProtocolId, type ExternalProtocolId, type ExternalEvent, type ExternalProtocol } from './contracts.ts'
+
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+
+/** One stdout line as JSON, or None for blank output, a warning printed to stdout, or a cut line. */
+const jsonOf = (line: string): Option.Option<unknown> => {
+  const trimmed = line.trim()
+  if (trimmed === '') return Option.none()
+  return decodeJson(trimmed)
+}
+
+const claudeTextBlock = Schema.Struct({ type: Schema.Literal('text'), text: Schema.String })
+const claudeThinkingBlock = Schema.Struct({ type: Schema.Literal('thinking'), thinking: Schema.String })
+const claudeToolUseBlock = Schema.Struct({ type: Schema.Literal('tool_use'), id: Schema.String, name: Schema.String, input: Schema.Json })
+const claudeToolResultBlock = Schema.Struct({
+  type: Schema.Literal('tool_result'),
+  tool_use_id: Schema.String,
+  content: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(Schema.Json)])),
+  is_error: Schema.optionalKey(Schema.Boolean),
+})
+const ClaudeBlock = Schema.Union([claudeTextBlock, claudeThinkingBlock, claudeToolUseBlock, claudeToolResultBlock])
+
+const ClaudeLine = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal('system'),
+    subtype: Schema.String,
+    session_id: Schema.String,
+    model: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({
+    type: Schema.Literal('assistant'),
+    session_id: Schema.String,
+    message: Schema.Struct({ content: Schema.Array(ClaudeBlock) }),
+  }),
+  Schema.Struct({
+    type: Schema.Literal('user'),
+    session_id: Schema.String,
+    message: Schema.Struct({ content: Schema.Union([Schema.String, Schema.Array(ClaudeBlock)]) }),
+  }),
+  Schema.Struct({
+    type: Schema.Literal('result'),
+    subtype: Schema.String,
+    is_error: Schema.Boolean,
+    result: Schema.optionalKey(Schema.String),
+    session_id: Schema.String,
+    total_cost_usd: Schema.optionalKey(Schema.Number),
+    usage: Schema.optionalKey(
+      Schema.Struct({
+        input_tokens: Schema.Number,
+        output_tokens: Schema.Number,
+        cache_read_input_tokens: Schema.optionalKey(Schema.Number),
+        cache_creation_input_tokens: Schema.optionalKey(Schema.Number),
+      }),
+    ),
+  }),
+])
+const decodeClaudeLine = Schema.decodeUnknownOption(ClaudeLine)
+
+const short = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit)}…` : text)
+
+const claudeToolOutput = (content: string | ReadonlyArray<Schema.Json> | undefined): Schema.Json => {
+  if (content === undefined) return null
+  if (typeof content === 'string') return { text: content }
+  return { content: [...content] }
+}
+
+const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> => {
+  const parsed = jsonOf(line)
+  if (Option.isNone(parsed)) return Option.none()
+  const decoded = decodeClaudeLine(parsed.value)
+  if (Option.isNone(decoded)) return Option.none()
+  const value = decoded.value
+  if (value.type === 'system') {
+    const events: Array<ExternalEvent> = [{ _tag: 'Session', sessionId: value.session_id }]
+    if (value.model !== undefined) events.push({ _tag: 'Model', model: value.model })
+    return Option.some(events)
+  }
+  if (value.type === 'assistant') {
+    const events: Array<ExternalEvent> = []
+    for (const block of value.message.content) {
+      if (block.type === 'text') events.push({ _tag: 'Text', text: block.text })
+      if (block.type === 'thinking') events.push({ _tag: 'Reasoning', text: block.thinking })
+      if (block.type === 'tool_use') events.push({ _tag: 'ToolCall', callId: block.id, tool: block.name, input: block.input })
+    }
+    return Option.some(events)
+  }
+  if (value.type === 'user') {
+    if (typeof value.message.content === 'string') return Option.some([])
+    const events: Array<ExternalEvent> = []
+    for (const block of value.message.content)
+      if (block.type === 'tool_result')
+        events.push({
+          _tag: 'ToolResult',
+          callId: block.tool_use_id,
+          output: claudeToolOutput(block.content),
+          isError: block.is_error ?? false,
+        })
+    return Option.some(events)
+  }
+  // `result`: `is_error` carries the CLI's own failure text. The result text itself duplicates the assistant messages,
+  // which are already in the thread, so it is not posted again.
+  const events: Array<ExternalEvent> = []
+  if (value.usage !== undefined) {
+    const cost = value.total_cost_usd ?? 0
+    events.push({
+      _tag: 'Usage',
+      provider: claudeCodeProtocolId,
+      model: null,
+      inputTokens: Math.trunc(value.usage.input_tokens),
+      outputTokens: Math.trunc(value.usage.output_tokens),
+      cachedTokens: Math.trunc(value.usage.cache_read_input_tokens ?? 0),
+      costMicros: Number.isFinite(cost) ? Math.max(0, Math.round(cost * 1_000_000)) : 0,
+    })
+  }
+  if (value.is_error) events.push({ _tag: 'Failure', message: short(value.result ?? 'the Claude Code result reported an error', 2_000) })
+  return Option.some(events)
+}
+
+const codexUsage = Schema.Struct({
+  input_tokens: Schema.Number,
+  cached_input_tokens: Schema.optionalKey(Schema.Number),
+  output_tokens: Schema.Number,
+  reasoning_output_tokens: Schema.optionalKey(Schema.Number),
+})
+
+const codexItem = Schema.Union([
+  Schema.Struct({ id: Schema.String, type: Schema.Literal('agent_message'), text: Schema.String }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal('reasoning'), text: Schema.String }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal('command_execution'),
+    command: Schema.String,
+    aggregated_output: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    exit_code: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+    status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal('file_change'),
+    changes: Schema.Json,
+    status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal('mcp_tool_call'),
+    server: Schema.String,
+    tool: Schema.String,
+    arguments: Schema.optionalKey(Schema.Json),
+    result: Schema.optionalKey(Schema.Json),
+    error: Schema.optionalKey(Schema.Json),
+    status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal('web_search'),
+    query: Schema.optionalKey(Schema.String),
+  }),
+])
+
+const CodexLine = Schema.Union([
+  Schema.Struct({ type: Schema.Literal('thread.started'), thread_id: Schema.String }),
+  Schema.Struct({ type: Schema.Literal('turn.completed'), usage: codexUsage }),
+  Schema.Struct({ type: Schema.Literal('turn.failed'), error: Schema.Struct({ message: Schema.String }) }),
+  Schema.Struct({ type: Schema.Literal('error'), message: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal('item.completed'),
+    item: codexItem,
+  }),
+])
+const decodeCodexLine = Schema.decodeUnknownOption(CodexLine)
+
+const codexEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> => {
+  const parsed = jsonOf(line)
+  if (Option.isNone(parsed)) return Option.none()
+  const decoded = decodeCodexLine(parsed.value)
+  if (Option.isNone(decoded)) return Option.none()
+  const value = decoded.value
+  if (value.type === 'thread.started') return Option.some([{ _tag: 'Session', sessionId: value.thread_id }])
+  if (value.type === 'turn.failed') return Option.some([{ _tag: 'Failure', message: short(value.error.message, 2_000) }])
+  if (value.type === 'error') return Option.some([{ _tag: 'Failure', message: short(value.message, 2_000) }])
+  if (value.type === 'turn.completed')
+    return Option.some([
+      {
+        _tag: 'Usage',
+        provider: codexProtocolId,
+        model: null,
+        inputTokens: Math.trunc(value.usage.input_tokens),
+        outputTokens: Math.trunc(value.usage.output_tokens),
+        cachedTokens: Math.trunc(value.usage.cached_input_tokens ?? 0),
+        costMicros: 0,
+      },
+    ])
+  // Only completed items become messages: started/updated would duplicate the call and the result.
+  const item = value.item
+  if (item.type === 'agent_message') return Option.some([{ _tag: 'Text', text: item.text }])
+  if (item.type === 'reasoning') return Option.some([{ _tag: 'Reasoning', text: item.text }])
+  if (item.type === 'command_execution')
+    return Option.some([
+      { _tag: 'ToolCall', callId: item.id, tool: 'shell', input: { command: item.command } },
+      {
+        _tag: 'ToolResult',
+        callId: item.id,
+        output: {
+          output: item.aggregated_output ?? null,
+          exitCode: item.exit_code ?? null,
+          status: item.status ?? null,
+        },
+        isError: item.exit_code !== undefined && item.exit_code !== null && item.exit_code !== 0,
+      },
+    ])
+  if (item.type === 'file_change')
+    return Option.some([
+      { _tag: 'ToolCall', callId: item.id, tool: 'file_change', input: { changes: item.changes } },
+      { _tag: 'ToolResult', callId: item.id, output: { status: item.status ?? null }, isError: item.status === 'failed' },
+    ])
+  if (item.type === 'mcp_tool_call')
+    return Option.some([
+      {
+        _tag: 'ToolCall',
+        callId: item.id,
+        tool: `${item.server}/${item.tool}`,
+        input: item.arguments ?? null,
+      },
+      {
+        _tag: 'ToolResult',
+        callId: item.id,
+        output: { result: item.result ?? null, error: item.error ?? null, status: item.status ?? null },
+        isError: item.error !== undefined || item.status === 'failed',
+      },
+    ])
+  if (item.type === 'web_search') return Option.some([{ _tag: 'ToolCall', callId: item.id, tool: 'web_search', input: { query: item.query ?? null } }])
+  return Option.some([])
+}
+
+const claudeArgs = (input: { readonly prompt: string; readonly sessionId: string | null }) => [
+  '-p',
+  '--output-format',
+  'stream-json',
+  '--input-format',
+  'stream-json',
+  '--verbose',
+  ...(input.sessionId === null ? [] : ['--resume', input.sessionId]),
+]
+
+const claudeStdin = (prompt: string) => `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: prompt }] } })}\n`
+
+/** `claude -p --output-format stream-json --input-format stream-json --verbose [--resume <session>]`, prompt on stdin. */
+export const claudeCodeProtocol: ExternalProtocol = {
+  id: claudeCodeProtocolId,
+  defaultModel: 'claude-code',
+  args: claudeArgs,
+  stdin: claudeStdin,
+  parseLine: claudeEvents,
+}
+
+const codexArgs = (input: { readonly prompt: string; readonly sessionId: string | null }) => [
+  'exec',
+  '--json',
+  '--skip-git-repo-check',
+  '--sandbox',
+  'workspace-write',
+  ...(input.sessionId === null ? [] : ['resume', input.sessionId]),
+  input.prompt,
+]
+
+/** `codex exec --json --skip-git-repo-check --sandbox workspace-write [resume <session>] <prompt>`, no stdin. */
+export const codexProtocol: ExternalProtocol = {
+  id: codexProtocolId,
+  defaultModel: 'codex',
+  args: codexArgs,
+  stdin: () => null,
+  parseLine: codexEvents,
+}
+
+export const protocolOf = (id: ExternalProtocolId): ExternalProtocol => (id === claudeCodeProtocolId ? claudeCodeProtocol : codexProtocol)

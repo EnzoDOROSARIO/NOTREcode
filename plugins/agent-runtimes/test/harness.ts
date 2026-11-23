@@ -1,0 +1,84 @@
+import { NodeServices } from '@effect/platform-node'
+import { agentLoopPlugin } from '@maocode/agent-loop'
+import { contribute, definePlugin, type Kernel, type Plugin } from '@maocode/kernel'
+import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
+import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { claudeCodeRuntime, codexRuntime } from '../src/index.ts'
+
+const NoConfig = Schema.Struct({})
+
+/** Provides a plugin's spawner from the test entry point, as the real CLI does at boot. */
+const withSpawner = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plugin<never> =>
+  definePlugin({
+    id: plugin.id,
+    version: plugin.version,
+    operations: plugin.operations ?? [],
+    setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
+  })
+
+const fixtureWorkspace = (root: string) =>
+  definePlugin({
+    id: 'fixture-workspace',
+    version: '1.0.0',
+    operations: [workspaceRoot],
+    setup: Effect.succeed([contribute(workspaceRoot).impl({ name: 'fixture-root', strength: 'default', run: () => Effect.succeed({ root }) })]),
+  })
+
+const agentLoop = builtin({
+  id: 'agent-loop',
+  description: 'Native agent loop operations; no model is called in these tests.',
+  enabledByDefault: true,
+  config: NoConfig,
+  plugins: () => [agentLoopPlugin()],
+})
+
+/** A fresh installation home and workspace directory. */
+export const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-agent-runtimes-' })
+  const home = path.join(root, 'home')
+  const workspace = path.join(root, 'workspace')
+  yield* fs.makeDirectory(workspace, { recursive: true })
+  return {
+    home,
+    workspace,
+    fakeCli: yield* path.fromFileUrl(new URL('./fixtures/fake-cli.mjs', import.meta.url)),
+  }
+})
+
+export type RuntimeMode = 'claude' | 'claude-fresh' | 'codex' | 'both' | 'hang'
+
+export interface SessionOptions {
+  readonly home: string
+  readonly workspace: string
+  readonly fakeCli: string
+  readonly mode: RuntimeMode
+}
+
+/**
+ * One process lifetime on `home`: the local runtime profile with the built-ins, the native agent-loop operations (for
+ * `agents.list`/`agent.interrupt`), a workspace root and the external runtimes pointed at the fake CLI.
+ */
+export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel | Runtime | NodeServices.NodeServices>) => {
+  const fake = (extra: ReadonlyArray<string>) => ({
+    binary: process.execPath,
+    args: [options.fakeCli, ...extra],
+  })
+  const runtimes: Array<Plugin<RuntimeServices>> = []
+  if (options.mode === 'claude' || options.mode === 'claude-fresh' || options.mode === 'both' || options.mode === 'hang') {
+    const base = fake(options.mode === 'hang' ? ['--fake-hang'] : [])
+    const claudeOptions = options.mode === 'claude-fresh' ? { ...base, resume: false } : base
+    runtimes.push(withSpawner(claudeCodeRuntime(claudeOptions), NodeServices.layer))
+  }
+  if (options.mode === 'codex' || options.mode === 'both') runtimes.push(withSpawner(codexRuntime(fake(['--fake-codex'])), NodeServices.layer))
+  const runtime = local({
+    project: null,
+    pluginLoad: 'off',
+    builtins: [...builtinPlugins, agentLoop],
+    plugins: [fixtureWorkspace(options.workspace), ...runtimes],
+  })
+  const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home } })))
+  return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
+}

@@ -1,0 +1,143 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Option, Schema } from 'effect'
+import { claudeCodeProtocol, codexProtocol } from '../src/index.ts'
+
+const eventsOf = (protocol: typeof claudeCodeProtocol, line: typeof Schema.Json.Type) => {
+  const parsed = protocol.parseLine(JSON.stringify(line))
+  assert.isTrue(Option.isSome(parsed), `expected ${JSON.stringify(line)} to be recognized`)
+  return Option.isSome(parsed) ? parsed.value : []
+}
+
+describe('claude code stream-json', () => {
+  it('decodes the init session and model', () => {
+    const events = eventsOf(claudeCodeProtocol, { type: 'system', subtype: 'init', session_id: 's1', model: 'claude-sonnet-4-5' })
+    assert.deepStrictEqual(events, [
+      { _tag: 'Session', sessionId: 's1' },
+      { _tag: 'Model', model: 'claude-sonnet-4-5' },
+    ])
+  })
+
+  it('turns an assistant message into text, reasoning and tool calls', () => {
+    const events = eventsOf(claudeCodeProtocol, {
+      type: 'assistant',
+      session_id: 's1',
+      message: {
+        content: [
+          { type: 'thinking', thinking: 'considering' },
+          { type: 'text', text: 'reading' },
+          { type: 'tool_use', id: 't1', name: 'Read', input: { path: 'a.ts' } },
+        ],
+      },
+    })
+    assert.deepStrictEqual(events, [
+      { _tag: 'Reasoning', text: 'considering' },
+      { _tag: 'Text', text: 'reading' },
+      { _tag: 'ToolCall', callId: 't1', tool: 'Read', input: { path: 'a.ts' } },
+    ])
+  })
+
+  it('turns a user tool_result into a ToolResult and keeps the error flag', () => {
+    const events = eventsOf(claudeCodeProtocol, {
+      type: 'user',
+      session_id: 's1',
+      message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'boom', is_error: true }] },
+    })
+    assert.deepStrictEqual(events, [{ _tag: 'ToolResult', callId: 't1', output: { text: 'boom' }, isError: true }])
+  })
+
+  it('reports the result usage and cost, and the result text is not posted twice', () => {
+    const events = eventsOf(claudeCodeProtocol, {
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: 'answer',
+      session_id: 's1',
+      total_cost_usd: 0.012,
+      usage: { input_tokens: 120, cache_read_input_tokens: 20, output_tokens: 30 },
+    })
+    assert.deepStrictEqual(events, [
+      { _tag: 'Usage', provider: 'claude-code', model: null, inputTokens: 120, outputTokens: 30, cachedTokens: 20, costMicros: 12_000 },
+    ])
+  })
+
+  it('does not fail the turn on an API retry system message', () => {
+    const events = eventsOf(claudeCodeProtocol, { type: 'system', subtype: 'api_retry', session_id: 's1', attempt: 1 })
+    assert.deepStrictEqual(events, [{ _tag: 'Session', sessionId: 's1' }])
+  })
+
+  it('turns an error result into a Failure', () => {
+    const events = eventsOf(claudeCodeProtocol, { type: 'result', subtype: 'error_during_execution', is_error: true, result: 'no auth', session_id: 's1' })
+    assert.deepStrictEqual(events, [{ _tag: 'Failure', message: 'no auth' }])
+  })
+
+  it('ignores lines that are not JSON or not an event this protocol knows', () => {
+    assert.isTrue(Option.isNone(claudeCodeProtocol.parseLine('Warning: something')))
+    assert.isTrue(Option.isNone(claudeCodeProtocol.parseLine('{"type":"stream_event","event":{}}')))
+    assert.isTrue(Option.isNone(claudeCodeProtocol.parseLine('')))
+  })
+})
+
+describe('codex exec --json', () => {
+  it('reads the thread id from thread.started', () => {
+    assert.deepStrictEqual(eventsOf(codexProtocol, { type: 'thread.started', thread_id: 'thr-1' }), [{ _tag: 'Session', sessionId: 'thr-1' }])
+  })
+
+  it('turns a completed command into a tool call and its result', () => {
+    const events = eventsOf(codexProtocol, {
+      type: 'item.completed',
+      item: { id: 'item-1', type: 'command_execution', command: 'ls', aggregated_output: 'a.ts', exit_code: 0, status: 'completed' },
+    })
+    assert.deepStrictEqual(events, [
+      { _tag: 'ToolCall', callId: 'item-1', tool: 'shell', input: { command: 'ls' } },
+      { _tag: 'ToolResult', callId: 'item-1', output: { output: 'a.ts', exitCode: 0, status: 'completed' }, isError: false },
+    ])
+  })
+
+  it('keeps a failed command as an error result', () => {
+    const events = eventsOf(codexProtocol, {
+      type: 'item.completed',
+      item: { id: 'item-1', type: 'command_execution', command: 'false', exit_code: 1, status: 'failed' },
+    })
+    assert.deepInclude(events[1] ?? {}, { _tag: 'ToolResult', isError: true })
+  })
+
+  it('does not post agent messages from item.started twice', () => {
+    assert.isTrue(Option.isNone(codexProtocol.parseLine(JSON.stringify({ type: 'item.started', item: { id: 'x', type: 'agent_message', text: 'partial' } }))))
+  })
+
+  it('reports usage and failures', () => {
+    assert.deepStrictEqual(eventsOf(codexProtocol, { type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 10, output_tokens: 25 } }), [
+      { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 100, outputTokens: 25, cachedTokens: 10, costMicros: 0 },
+    ])
+    assert.deepStrictEqual(eventsOf(codexProtocol, { type: 'turn.failed', error: { message: 'quota' } }), [{ _tag: 'Failure', message: 'quota' }])
+  })
+
+  it('recommends its protocol arguments', () => {
+    assert.deepStrictEqual(codexProtocol.args({ prompt: 'hi', sessionId: null }), [
+      'exec',
+      '--json',
+      '--skip-git-repo-check',
+      '--sandbox',
+      'workspace-write',
+      'hi',
+    ])
+    assert.deepStrictEqual(codexProtocol.args({ prompt: 'hi', sessionId: 'thr-1' }).slice(-3), ['resume', 'thr-1', 'hi'])
+    assert.isNull(codexProtocol.stdin('hi'))
+  })
+})
+
+describe('claude code arguments', () => {
+  it('uses stream-json on both sides and resumes when given a session', () => {
+    assert.deepStrictEqual(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null }), [
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--input-format',
+      'stream-json',
+      '--verbose',
+    ])
+    assert.deepStrictEqual(claudeCodeProtocol.args({ prompt: 'hi', sessionId: 's1' }).slice(-2), ['--resume', 's1'])
+    assert.include(claudeCodeProtocol.stdin('hi') ?? '', '"type":"user"')
+    assert.include(claudeCodeProtocol.stdin('hi') ?? '', '"text":"hi"')
+  })
+})

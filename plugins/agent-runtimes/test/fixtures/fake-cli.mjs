@@ -1,0 +1,83 @@
+// A stand-in for `claude -p` / `codex exec --json`: it prints recorded event lines so the adapter, its parsing,
+// message posting, usage and resume path are tested without the real CLIs (they spend the user's subscription).
+// Mode comes from argv (`--fake-codex`, `--fake-hang`); the protocol's own flags are still passed through.
+const argv = process.argv.slice(2)
+const mode = argv.includes('--fake-codex') ? 'codex' : argv.includes('--fake-hang') ? 'hang' : 'claude'
+const flag = name => {
+  const index = argv.indexOf(name)
+  return index >= 0 ? argv[index + 1] : null
+}
+const write = line => process.stdout.write(`${JSON.stringify(line)}\n`)
+
+const claude = prompt => {
+  const session = flag('--resume') ?? 'sess-1'
+  write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+  write({
+    type: 'assistant',
+    session_id: session,
+    message: {
+      content: [
+        { type: 'text', text: `prompt:${prompt} resume:${flag('--resume') ?? 'none'} cwd:${process.cwd()}` },
+        { type: 'tool_use', id: 'toolu-1', name: 'Read', input: { path: 'README.md' } },
+      ],
+    },
+  })
+  write({
+    type: 'user',
+    session_id: session,
+    message: { content: [{ type: 'tool_result', tool_use_id: 'toolu-1', content: 'file body', is_error: false }] },
+  })
+  write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: 'done' }] } })
+  write({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: 'done',
+    session_id: session,
+    total_cost_usd: 0.012,
+    usage: { input_tokens: 120, cache_read_input_tokens: 20, output_tokens: 30 },
+  })
+}
+
+const codex = () => {
+  const resumed = flag('resume') ?? 'thr-1'
+  const prompt = argv.at(-1)
+  write({ type: 'thread.started', thread_id: resumed })
+  write({ type: 'turn.started' })
+  write({ type: 'item.started', item: { id: 'item-1', type: 'command_execution', command: 'ls', status: 'in_progress' } })
+  write({
+    type: 'item.completed',
+    item: { id: 'item-1', type: 'command_execution', command: 'ls', aggregated_output: 'README.md', exit_code: 0, status: 'completed' },
+  })
+  write({ type: 'item.completed', item: { id: 'item-2', type: 'agent_message', text: `prompt:${prompt} resume:${flag('resume') ?? 'none'}` } })
+  write({ type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 10, output_tokens: 25, reasoning_output_tokens: 5 } })
+}
+
+if (mode === 'codex') {
+  codex()
+  process.exit(0)
+}
+
+if (mode === 'hang') {
+  write({ type: 'system', subtype: 'init', session_id: 'sess-hang', model: 'claude-sonnet-4-5' })
+  write({ type: 'assistant', session_id: 'sess-hang', message: { content: [{ type: 'text', text: 'working' }] } })
+  // Keep running until the adapter kills the process group.
+  setInterval(() => {}, 1_000)
+} else {
+  let input = ''
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', chunk => {
+    input += chunk
+  })
+  process.stdin.on('end', () => {
+    const prompt = input
+      .split('\n')
+      .filter(line => line.trim() !== '')
+      .map(line => JSON.parse(line))
+      .flatMap(line => (Array.isArray(line.message?.content) ? line.message.content : []))
+      .filter(block => block.type === 'text')
+      .map(block => block.text)
+      .join('\n')
+    claude(prompt)
+  })
+}

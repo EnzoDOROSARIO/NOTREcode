@@ -1,0 +1,77 @@
+import { Kernel } from '@maocode/kernel'
+import { type Message, messagesList } from '@maocode/threads/contracts'
+import { Effect, Schema } from 'effect'
+import { sessionMarkerKind } from './contracts.ts'
+
+const Page = 500
+const participantIdOf = (agent: string) => `agent:${agent}`
+
+const SessionData = Schema.Struct({ agent: Schema.String, sessionId: Schema.String })
+const decodeSession = Schema.decodeUnknownOption(SessionData)
+
+const promptLine = (message: Message) =>
+  message.parts.flatMap(part => {
+    if (part._tag !== 'Text') return []
+    if (message.author.kind === 'agent') return [`[${message.author.id}] ${part.text}`]
+    return [part.text]
+  })
+
+/**
+ * The thread as the external runtime reads it: the CLI's own session marker, the seq its last turn answered, the
+ * pending prompt and the highest seq this turn may read. Separated from the run body so both the start path (which
+ * decides whether there is anything to run) and the journaled body apply the same rules.
+ */
+export class ExternalThreadHistory {
+  static readonly messages = (threadId: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const all: Array<Message> = []
+      let cursor: number | undefined
+      while (true) {
+        const page = yield* kernel.invoke(messagesList, cursor === undefined ? { thread: threadId, limit: Page } : { thread: threadId, limit: Page, cursor })
+        all.push(...page.messages)
+        if (page.next === null) return all
+        cursor = page.next
+      }
+    })
+
+  /** Highest seq the agent itself wrote: everything after it is input this turn has not answered. */
+  static readonly lastOwnSeq = (messages: ReadonlyArray<Message>, agent: string): number =>
+    messages.reduce(
+      (highest, message) => (message.author.kind === 'agent' && message.author.id === participantIdOf(agent) ? Math.max(highest, message.seq) : highest),
+      0,
+    )
+
+  /** The CLI session id stored by an earlier turn of the same agent, or null. */
+  static readonly session = (messages: ReadonlyArray<Message>, agent: string): string | null => {
+    for (let index = messages.length - 1; index >= 0; index--) {
+      const message = messages[index]
+      if (message === undefined || message.author.kind !== 'agent' || message.author.id !== participantIdOf(agent)) continue
+      for (const part of message.parts) {
+        if (part._tag !== 'Extension' || part.kind !== sessionMarkerKind) continue
+        const decoded = decodeSession(part.data)
+        if (decoded._tag === 'Some' && decoded.value.agent === agent) return decoded.value.sessionId
+      }
+    }
+    return null
+  }
+
+  /** Highest seq of pending text, or null when nothing waits. */
+  static readonly pendingThrough = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly agent: string }): number | null => {
+    let highest: number | null = null
+    for (const message of messages) {
+      if (message.seq <= input.after || message.author.id === participantIdOf(input.agent) || promptLine(message).length === 0) continue
+      highest = highest === null ? message.seq : Math.max(highest, message.seq)
+    }
+    return highest
+  }
+
+  /** The user input this turn sends: messages after `after` and up to `through`, never the agent's own writing. */
+  static readonly prompt = (input: { readonly threadId: string; readonly after: number; readonly through: number; readonly agent: string }) =>
+    Effect.map(ExternalThreadHistory.messages(input.threadId), messages =>
+      messages
+        .filter(message => message.seq > input.after && message.seq <= input.through && message.author.id !== participantIdOf(input.agent))
+        .flatMap(promptLine)
+        .join('\n\n'),
+    )
+}

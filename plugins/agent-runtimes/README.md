@@ -1,0 +1,161 @@
+# @maocode/agent-runtimes
+
+Drive an external agent CLI as a maocode runtime: the same thread, the same isolated workspace, the same durable run
+and the same interrupt. Claude Code and OpenAI Codex are built in; the spawn/parse core is generic over a CLI protocol
+([plans/09-decisions.md](../../plans/09-decisions.md) "Agent runtimes", [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G15).
+
+The native `agent-run` loop is one implementation of `agent.run`. This plugin adds more implementations without forking
+it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are separate `impl` contributions at
+`strength: 'normal'` over the native `'default'` one.
+
+## What it provides
+
+| Export (`@maocode/agent-runtimes`)                                                                                                              | What                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `claudeCodeRuntime(options?)`                                                                                                                   | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.             |
+| `codexRuntime(options?)`                                                                                                                        | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.        |
+| `externalAgentPlugin(definition)`                                                                                                               | The generic runtime: any id, one of the two protocols, its own binary and extra args.                                                    |
+| `ExternalRuntimeOptions`, `ExternalAgentDefinition`, `ExternalProtocol`                                                                         | Config schemas/types: `binary`, `args`, `model` usage label, `resume` (default true).                                                    |
+| `claudeCodeProtocol`, `codexProtocol`, `protocolOf(id)`, `ExternalEvent`, `ExternalProcessResult`                                               | The CLI protocols and normalized event types; useful for tests and for another adapter without spawning.                                 |
+| `externalTurnKind`, `claudeCodeAgentId`, `codexAgentId`, `sessionMarkerKind`, `ExternalAgentFailure`, `ExternalTurnInput`, `ExternalTurnOutput` | Constants and schemas: the durable run kind (`agent.external`), agent ids, the thread marker kind, the run failure and its input/output. |
+
+### Operations it defines or extends
+
+| Operation         | Phase      | What                                                                                                                               |
+| ----------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `agent.run`       | `impl`     | Matched on the runtime's agent id, strength `normal`. Starts (or joins) one `agent.external` run on the thread's pending messages. |
+| `runs.body`       | `impl`     | The `agent.external` run body: one journaled process activity, then a cancellation boundary.                                       |
+| `runs.kinds`      | `finalize` | Registers `agent.external`.                                                                                                        |
+| `agents.list`     | `finalize` | Adds the external agent (empty tool list: the CLI runs its own tools).                                                             |
+| `agents.get`      | `around`   | Serves the external agent; delegates other ids to the native loop.                                                                 |
+| `agent.interrupt` | `around`   | For an `agent.external` run: kills the CLI's process group, then `runs.cancel`. Other run kinds fall through to the native impl.   |
+| `usage.record`    | call       | Each usage line the CLI reports is recorded as the external agent, in the thread, `measured: true`.                                |
+
+## Use
+
+```ts
+import { NodeServices } from '@effect/platform-node'
+import { agentLoopPlugin } from '@maocode/agent-loop'
+import { builtin, builtinPlugins, local } from '@maocode/runtime'
+import { claudeCodeRuntime, codexRuntime } from '@maocode/agent-runtimes'
+import { Layer, Schema } from 'effect'
+
+const runtime = local({
+  builtins: [
+    ...builtinPlugins,
+    builtin({ id: 'agent-loop', description: 'Native loop', enabledByDefault: true, config: Schema.Struct({}), plugins: () => [agentLoopPlugin()] }),
+    // A workspace plugin or tools-core must contribute `workspace.root`; the CLI runs there.
+  ],
+  plugins: [claudeCodeRuntime(), codexRuntime({ binary: '/opt/homebrew/bin/codex', args: ['-c', 'model="gpt-5"'] })],
+}).pipe(Layer.provide(NodeServices.layer))
+```
+
+Then call the normal contract, with `agent: 'claude-code'` or `agent: 'codex'`:
+
+```ts
+const { runId } = yield * kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
+kernel.stream(runsWatch, { runId }) // follow the durable run
+kernel.invoke(agentInterrupt, { runId }) // kills the CLI process group, run ends cancelled
+```
+
+Options (all optional): `binary` (default `claude`/`codex` on PATH), `args` (extra args before the protocol's own),
+`model` (usage label when the CLI reports none, shown by `agents.list`), `resume` (default true; false always starts a new
+CLI session).
+
+## How one turn works
+
+1. `agent.run` resolves the agent's id, joins an active `agent.external` run for that agent and thread, or claims one
+   under a per-thread lock. It refuses when no non-agent message waits (`NothingToRun`).
+2. The claimed run's input is the thread id, the agent, the calling participant, `after` (highest seq the agent itself
+   wrote), `through` (highest pending seq) and the stored CLI session id. No prompt text is journaled; the body re-reads
+   the thread between those seqs.
+3. The body asks `workspace.root` for the directory, spawns the CLI there with `effect/process` `ChildProcess` (detached,
+   so a kill takes the process group), writes the prompt as one `user` stream-json line (Claude) or as an argument
+   (Codex), and closes stdin.
+4. Each stdout line is decoded once with an Effect Schema into normalized events:
+   - assistant text → a `Text` part on a message authored as `agent:<id>`; reasoning → `Extension agent.reasoning`;
+   - tool use → a `ToolCall` part; tool result / command output / file change → a `ToolResult` part. These are
+     informational: **the external CLI executes its own tools**; maocode does not re-run them and does not apply
+     approvals to them.
+   - `session_id` / `thread_id` → `Extension agent.external.session { agent, sessionId }` (written only when it changes),
+     so the next turn can `--resume` / `resume`;
+   - `result.usage` / `turn.completed.usage` (and Claude's `total_cost_usd`) → `usage.record`, attributed to the agent,
+     with `measured: true`. Codex reports no cost, so its micro-dollar cost is 0.
+5. The process activity commits its outcome (exit code, signal, bounded stderr, unhandled-line count). A following
+   `settle` activity is the cancellation boundary: a cancel that arrived while the CLI ran applies here, so the run ends
+   `cancelled` instead of `failed`. A CLI failure (non-zero exit, `is_error`, `turn.failed`, `error`) fails the run with
+   the CLI's own error and a hint to authenticate it or load the runtime with `{ resume: false }`.
+
+The session marker is the only extra thread state: no new storage. A thread moved between processes keeps resuming the
+same CLI session.
+
+## Design decisions
+
+1. **One run kind, one activity.** A CLI turn cannot be resumed mid-process, so journaling each message would not make a
+   crash safe anyway. The process activity is the unit: committed means its messages and usage were posted. A crash
+   between the side effects and the commit can repeat them (runs' at-least-once contract); the next clean turn resumes
+   the CLI session when one was stored.
+2. **`agent.interrupt` is an `around`, not an `impl`.** A second `impl` of `agent.interrupt` would replace the native
+   one for native turns (the operation has no match key). The external runtime only intercepts runs it can see are
+   `agent.external`, kills the child, and then calls `runs.cancel`; everything else falls through.
+3. **Cancel applies at a boundary after the process.** `runs.cancel` alone cannot cut an activity in flight. Interrupt
+   kills the process group first (Effect's spawner is detached by default on non-Windows), then the run observes the
+   cancel at `settle`. Without an interrupt, cancellation lands after the CLI finishes, like a tool call in the native
+   loop.
+4. **Resume state lives in the thread.** A marker message is durable, greppable and survives a different process; a
+   separate session table would need storage and a migration for one string per thread.
+5. **Tools are informational.** Re-running a CLI's tool calls as kernel operations would duplicate side effects and
+   contradict its own permission model. maocode shows calls/results for the transcript and moves on.
+6. **Usage is measured, cost is a caveat.** Claude reports conversation-level `total_cost_usd`; it is recorded as
+   reported. Codex reports tokens only.
+7. **The CLI owns its loop and approvals.** The runtime offers it no maocode tools, no `approvalMode` and a nominal
+   `maxSteps` (the CLI decides when to stop). Its own permission flags are what `args` is for.
+
+## Tests
+
+No test calls the real CLIs (they spend the user's subscription). `test/fixtures/fake-cli.mjs` is a Node script that
+prints recorded Claude Code `stream-json` and Codex `exec --json` lines and echoes the prompt, resume id and cwd; the
+runtimes point `binary` at `process.execPath` with the fixture as the first arg.
+
+`pnpm exec vitest run plugins/agent-runtimes`:
+
+1. `test/protocols.test.ts` (unit): Claude init/assistant/tool-result/result/error lines, Codex thread/command/agent
+   message/usage/failure lines, non-JSON and unknown lines, and the recommended arguments for both protocols.
+2. `test/external.system.test.ts` (system, real processes and SQLite): a Claude turn posts text, tool call and tool
+   result, runs in the thread's workspace root, stores the session and records usage, and a second call with no new
+   message fails `NothingToRun`; a second turn resumes with `--resume` and only the new prompt; `resume: false` starts a
+   fresh session each turn; a Codex turn maps a command to a shell call/result, records usage and resumes its thread;
+   `agent.interrupt` kills the hanging fake CLI and the run reaches `cancelled`.
+
+Opt-in smoke test, never run by vitest:
+
+```sh
+MAOCODE_SMOKE_CLAUDE=1 node plugins/agent-runtimes/smoke.ts
+# optional: MAOCODE_SMOKE_WORKSPACE=/path MAOCODE_CLAUDE_BIN=/path/to/claude
+```
+
+It creates a temporary installation home, posts one prompt, runs `claude-code` with `wait: true` and prints the run
+state and the thread's text.
+
+## Open
+
+1. **Same-process interrupt only.** `agent.interrupt` kills the child only when this process owns it. A run resumed or
+   driven in another process cancels at the activity boundary (after the CLI finishes). A cross-process kill needs the
+   daemon/process-registry from [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G22.
+2. **No `agent.steer` for external runs.** The native `agent.steer` expects an `agent.turn` run and fails. Post a
+   message and call `agent.run`; messages that arrive mid-turn become the next turn's prompt.
+3. **No live `agent.events`.** Deltas are not forwarded; the thread has the committed messages. The CLI's partial output
+   before a crash is lost (streamed stdout lines could be forwarded to a live feed).
+4. **Resume failure is manual.** If the stored CLI session was deleted/expired, the turn fails with the CLI's stderr;
+   there is no automatic fresh-session retry (which could duplicate work). Reload the runtime with `{ resume: false }`.
+5. **Crash window.** A crash after posting messages/usage and before the activity commit repeats them on retry.
+6. **No images, attachments or structured output.** Only `Text` parts become the prompt; attachments are ignored.
+7. **Codex defaults.** `codex exec --skip-git-repo-check --sandbox workspace-write`, resuming with `exec resume`; a
+   different sandbox/trust profile is passed through `args`. Project trust is whatever `codex` has on this machine.
+8. **Claude permissions.** No `--allowedTools` or `--permission-mode` is added; under a non-interactive run, calls that
+   need approval are denied by Claude Code. Pass those flags through `args` (for example
+   `args: ['--permission-mode', 'acceptEdits']`).
+9. **One CLI process per turn.** No streaming input for follow-ups inside a running turn, no parallel external turns on
+   the same thread, and the per-thread lock is process-local.
+10. **Cost precision.** Claude's cost is the conversation total the CLI reports (not just this turn) and Codex's is 0;
+    a CLI that reports no usage produces no `usage.record` and no estimate.
