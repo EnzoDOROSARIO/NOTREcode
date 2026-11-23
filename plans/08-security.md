@@ -12,7 +12,8 @@ These cost almost nothing now and are expensive to retrofit:
 2. The `admit` phase exists in every plan, so guards can be added later without new seams.
 3. Secrets are referenced by name; credentials never appear in transcripts, configuration or shared resources by default.
 4. **Project trust** (G9): a repository's config, hooks and plugins load only after the user trusts the directory. maocode loads project plugins by design, so this is cheap now and expensive later.
-5. Configuring operations is itself an operation (`operations.configure`), so who may change compositions can be restricted later.
+5. **Transports expose an explicit set of operations.** `invokeEncoded` can reach every registered operation, so a transport facing peers or the network names which operations it serves (the federation PoC found `hosting.export` reachable by a peer before this check).
+6. Configuring operations is itself an operation (`operations.configure`), so who may change compositions can be restricted later.
 
 ## Later
 

@@ -16,15 +16,19 @@ One PoC per major `MUST`. None import `node:*`: platform access goes through Eff
 | [deploy-cloudflare](deploy-cloudflare) | P10 portability, Alchemy                                 | The same kernel and plugin run in workerd on DO SQLite and on Node with node:sqlite. Alchemy stacks typecheck but have not been deployed                                                                                 |
 | [observability](observability)         | P12 explain                                              | Spans record participant, scope, fallback reason and cost; budget refusals are recorded. Tracing costs nothing when its plugin is absent                                                                                 |
 
-## Kernel changes the PoCs ask for
+## Kernel changes the PoCs asked for
 
-Ordered by how many PoCs hit them:
+Adopted in `packages/kernel` (2026-11-23) and used by the PoCs:
 
-1. **Encoded boundary call** (startup, interop, multiplayer, federation): `invokeEncoded(id, json)` looks the operation up by id, decodes with its Schema, calls `invoke` or `stream` depending on the kind, and encodes the result. It should come with exported unary/stream kind guards and one Schema for the kernel error union that can cross the wire.
-2. **Content-addressed plan identity** (durability, deploy-cloudflare): a `behaviorHash` built from plugin versions, with guards excluded, instead of generation numbers. Pinning a plan that no longer exists fails with `PlanDrift` instead of silently falling back to the current one. The pin is passed down to nested calls through a `CurrentPin` reference, and pin storage is pluggable.
-3. **`Plugin.setup` may require services** (deploy-cloudflare, federation): storage drivers and the plugin's own installation handle would then be provided as Layers instead of closures or `Deferred` workarounds.
-4. **Subscriptions get first-class snapshot/delta schemas and resume tokens** (multiplayer). Shared feeds are keyed by plan hash, so a participant-matched redaction cannot leak to callers who should not see it.
-5. **Background-work reference** (deploy-cloudflare): `observe` runs through `forkDetach` by default and through `ctx.waitUntil` on Workers.
-6. **Peer provenance on `Invocation`** (federation): a typed slot saying the call came from a peer installation.
-7. **Plugin `setup` may require services** (every migrated PoC): without it, plugins became Effects that capture platform services at construction.
-8. **Smaller fixes**: `const I` input inference (federation), `version` on `OperationDef` (interop), importing Effect from subpaths in source runs (startup), `explain` taking an input or match key (durability).
+1. **Encoded boundary**: `invokeEncoded` / `streamEncoded` look operations up by id and decode/encode with each schema's JSON codec; errors use one `WireError` union. `kernel.operation(id)`, `isUnaryOperation` / `isStreamingOperation`. Transports in interop, startup, multiplayer, web-hmr, federation and deploy-cloudflare dispatch through it.
+2. **Content-addressed pins**: `kernel.pin` returns `{ identity, plugins }`, which is stable across processes; a missing behavior fails with `PlanDrift` instead of silently running the current generation; nested calls inherit the pin through `CurrentPin`. Durability stores it per run. Loaders that reload changed code must change `Plugin.version` (the hmr loader appends a content hash).
+3. **Plugin services**: `setup` may require services, provided once at the entry point for every generation.
+4. **Smaller**: `NoInfer` inputs, `OperationDef.version`, `explain(op, invocation, input)`, `GenerationInfo.identity` and `changes`.
+
+Still open:
+
+1. Subscriptions with first-class snapshot/delta schemas and resume tokens; shared feeds keyed by plan hash (multiplayer).
+2. A background-work reference for `observe` (`ctx.waitUntil` on Workers) (deploy-cloudflare).
+3. Peer provenance on `Invocation` (federation).
+4. A shared transport package (dispatcher + typed browser client), now duplicated between multiplayer and web-hmr.
+5. Restart subscriptions only when their plan hash changed (web-hmr).
