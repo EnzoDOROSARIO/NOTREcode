@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -1,33 +1,9 @@
 import { Effect, Layer } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
+import { type Migration, migrate } from '@maocode/storage-sqlite'
 import { UsageGroup, UsageQuery, UsageStoreError } from './contracts.ts'
 import { UsageStore } from './usage-store.ts'
-
-interface Migration {
-  readonly id: string
-  readonly run: Effect.Effect<void, SqlError, SqlClient.SqlClient>
-}
-
-/**
- * Local stand-in for the storage plugin's `migrate`: same `_migrations (plugin, id)` ledger, so switching to the
- * shared helper later keeps already-applied migrations applied.
- */
-const migrate = (plugin: string, migrations: ReadonlyArray<Migration>) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    yield* sql.withTransaction(
-      Effect.gen(function* () {
-        yield* sql`CREATE TABLE IF NOT EXISTS _migrations (plugin TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (plugin, id))`
-        for (const migration of migrations) {
-          const applied = yield* sql`SELECT id FROM _migrations WHERE plugin = ${plugin} AND id = ${migration.id}`
-          if (applied.length > 0) continue
-          yield* migration.run
-          yield* sql`INSERT INTO _migrations (plugin, id) VALUES (${plugin}, ${migration.id})`
-        }
-      }),
-    )
-  })
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -62,7 +38,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
   UsageStore,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    yield* migrate('observability', migrations)
+    yield* migrate({ plugin: 'observability', migrations })
     const findGroups = SqlSchema.findAll({
       Request: UsageQuery,
       Result: UsageGroup,

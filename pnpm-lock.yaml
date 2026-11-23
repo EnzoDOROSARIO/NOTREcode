@@ -192,6 +192,15 @@ catalogs:
     '@cloudflare/workers-types':
       specifier: 5.20261123.1
       version: 5.20261123.1
+    '@effect/ai-anthropic':
+      specifier: 4.1.5
+      version: 4.1.5
+    '@effect/ai-openai':
+      specifier: 4.1.5
+      version: 4.1.5
+    '@effect/ai-openai-compat':
+      specifier: 4.1.5
+      version: 4.1.5
     '@effect/platform-browser':
       specifier: 4.1.5
       version: 4.1.5
@@ -327,6 +336,36 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
 
+  packages/runtime:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../../plugins/observability
+      '@maocode/plugin-host':
+        specifier: workspace:*
+        version: link:../plugin-host
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../../plugins/runs
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../plugins/storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../plugins/threads
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../transport
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
   packages/transport:
     dependencies:
       '@effect/platform-node':
@@ -339,11 +378,50 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
 
+  plugins/instructions:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/models:
+    dependencies:
+      '@effect/ai-anthropic':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
+      '@effect/ai-openai':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
+      '@effect/ai-openai-compat':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../observability
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
   plugins/observability:
     dependencies:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -411,6 +489,18 @@ importers:
       xstate:
         specifier: 'catalog:'
         version: 6.0.0-beta.5
+
+  plugins/tools-core:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   poc/deploy-cloudflare:
     dependencies:
@@ -864,6 +954,21 @@ packages:
     resolution: {integrity: sha512-MqJlG+CVCgkIX7iPDo8hb4YlcEELYTlJFLg2Whp8TjBPieViNiiRAJR/5TtDApa38dzrTsMc69ul965Myagrdg==}
     peerDependencies:
       effect: ^4.1.2
+
+  '@effect/ai-anthropic@4.1.5':
+    resolution: {integrity: sha512-rLqL6hm/8J/CXJDNYhbF9g+isyZjiRNtiekL7iUxwflaEGLclXTP31/RxQwEzb6ihGeMMYmJz3yt6+besNaUzg==}
+    peerDependencies:
+      effect: ^4.1.5
+
+  '@effect/ai-openai-compat@4.1.5':
+    resolution: {integrity: sha512-FxPZzJTF5e6OxozN7s2BLrUJVpp8hZFmPEjtxV9W/VNMkcqC+9ortfZlAU8PLeuaPQwC1+tAN0fH5eB8kl1oZw==}
+    peerDependencies:
+      effect: ^4.1.5
+
+  '@effect/ai-openai@4.1.5':
+    resolution: {integrity: sha512-JucWxv+12K5cV71oMaU0XT97HJLQC4xSbZwT1BEWsT6AX6y2t9jL3LuzNUhczffypifs4RUUtpx9sIzjiAhYbw==}
+    peerDependencies:
+      effect: ^4.1.5
 
   '@effect/platform-browser@4.1.5':
     resolution: {integrity: sha512-48wRnowGMrUtcF8A0xlqPh6HY/01NTYoA9HNwqGRLNGUXbQHbN97zhr6+qvsxJ4seHipjLXazegSwMkUHarPdQ==}
@@ -3139,6 +3244,18 @@ snapshots:
     dependencies:
       '@distilled.cloud/aws4signer': 1.0.0-rc.20(effect@4.1.5)
       '@distilled.cloud/core': 1.0.0-rc.20(effect@4.1.5)
+      effect: 4.1.5
+
+  '@effect/ai-anthropic@4.1.5(effect@4.1.5)':
+    dependencies:
+      effect: 4.1.5
+
+  '@effect/ai-openai-compat@4.1.5(effect@4.1.5)':
+    dependencies:
+      effect: 4.1.5
+
+  '@effect/ai-openai@4.1.5(effect@4.1.5)':
+    dependencies:
       effect: 4.1.5
 
   '@effect/platform-browser@4.1.5(effect@4.1.5)':
