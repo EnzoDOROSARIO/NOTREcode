@@ -1,0 +1,101 @@
+import { contribute, contributeEach, CurrentInvocation, definePlugin, type Invocation, type ParticipantKind, Verdict } from '@maocode/kernel'
+import { Effect } from 'effect'
+import {
+  type ApprovalMode,
+  ApprovalModeChangeDenied,
+  approvalOperations,
+  approvalsGetMode,
+  approvalsSetMode,
+  fileMutations,
+  shellMutations,
+} from './contracts.ts'
+
+export interface ApprovalsOptions {
+  /** Mode where neither the thread nor its project sets one. Defaults to `ask`. */
+  readonly defaultMode?: ApprovalMode
+  /** Configured modes per project and thread id; approvals.setMode overrides them at runtime. */
+  readonly projects?: Readonly<Record<string, ApprovalMode>>
+  readonly threads?: Readonly<Record<string, ApprovalMode>>
+  /** Participant kinds never asked: a human calling a tool directly is the approver. Defaults to `['human']`. */
+  readonly exempt?: ReadonlyArray<ParticipantKind>
+  /** Operation ids `auto-edit` lets run. Defaults to the tools-core file mutations; add other plugins' edit tools here. */
+  readonly edits?: ReadonlyArray<string>
+  /** Operation ids only `full-auto` lets run. Defaults to shell.run and shell.kill. */
+  readonly commands?: ReadonlyArray<string>
+}
+
+const advice = 'Approve this call, or ask the user to change the approval mode with approvals.setMode.'
+
+/**
+ * The default approval policy: an admit guard on every workspace-changing tool, resolving the mode from the calling
+ * thread, then its project, then the default. `ask` asks for every change, `auto-edit` lets file edits run and asks
+ * for commands, `full-auto` asks for nothing.
+ */
+export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
+  definePlugin({
+    id: 'approvals',
+    version: '1.0.0',
+    operations: approvalOperations,
+    setup: Effect.sync(() => {
+      const modes = {
+        thread: new Map<string, ApprovalMode>(Object.entries(options.threads ?? {})),
+        project: new Map<string, ApprovalMode>(Object.entries(options.projects ?? {})),
+      }
+      const exempt = new Set<ParticipantKind>(options.exempt ?? ['human'])
+      const edits = new Set(options.edits ?? fileMutations.map(operation => operation.id))
+      const commands = new Set(options.commands ?? shellMutations.map(operation => operation.id))
+
+      const modeOf = (scope: { readonly project?: string | undefined; readonly thread?: string | undefined }) => {
+        const thread = scope.thread === undefined ? undefined : modes.thread.get(scope.thread)
+        if (thread !== undefined) return { mode: thread, source: 'thread' } as const
+        const project = scope.project === undefined ? undefined : modes.project.get(scope.project)
+        if (project !== undefined) return { mode: project, source: 'project' } as const
+        return { mode: options.defaultMode ?? 'ask', source: 'default' } as const
+      }
+
+      const verdictFor = (operationId: string, invocation: Invocation): Verdict => {
+        if (exempt.has(invocation.participant.kind)) return Verdict.allow
+        const mode = modeOf(invocation.scope).mode
+        if (mode === 'full-auto') return Verdict.allow
+        if (mode === 'auto-edit' && edits.has(operationId)) return Verdict.allow
+        return Verdict.ask(`${operationId} changes the workspace and the approval mode is ${mode}. ${advice}`)
+      }
+
+      const guard = contributeEach({
+        select: operation => edits.has(operation.id) || commands.has(operation.id),
+        build: operation => ({
+          phase: 'admit',
+          name: `mode:${operation.id}`,
+          guard: () => Effect.map(Effect.service(CurrentInvocation), invocation => verdictFor(operation.id, invocation)),
+        }),
+      })
+
+      const getMode = contribute(approvalsGetMode).impl({
+        name: 'get-mode',
+        strength: 'default',
+        run: input =>
+          Effect.map(Effect.service(CurrentInvocation), invocation =>
+            modeOf(input.project === undefined && input.thread === undefined ? invocation.scope : input),
+          ),
+      })
+
+      const setMode = contribute(approvalsSetMode).impl({
+        name: 'set-mode',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const invocation = yield* Effect.service(CurrentInvocation)
+            if (invocation.participant.kind !== 'human')
+              return yield* new ApprovalModeChangeDenied({
+                participant: invocation.participant.id,
+                hint: 'Only a person can change approval modes. Ask the user to run approvals.setMode themselves.',
+              })
+            if (input.mode === null) modes[input.level].delete(input.id)
+            else modes[input.level].set(input.id, input.mode)
+            return { level: input.level, id: input.id, mode: input.mode }
+          }),
+      })
+
+      return [guard, getMode, setMode]
+    }),
+  })

@@ -1,0 +1,312 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+const mutates = 'Mutates the workspace: runs only when the user asked for this change.'
+
+const RelativePath = Schema.String.annotate({ description: 'Path relative to the workspace root (an absolute path inside the root is accepted).' })
+const LineNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+export class PathOutsideWorkspace extends Schema.TaggedError<PathOutsideWorkspace>()('PathOutsideWorkspace', {
+  path: Schema.String,
+  root: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class FileNotFound extends Schema.TaggedError<FileNotFound>()('FileNotFound', {
+  path: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class NotAFile extends Schema.TaggedError<NotAFile>()('NotAFile', {
+  path: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class BinaryFile extends Schema.TaggedError<BinaryFile>()('BinaryFile', {
+  path: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class FileTooLarge extends Schema.TaggedError<FileTooLarge>()('FileTooLarge', {
+  path: Schema.String,
+  bytes: Count,
+  limit: Count,
+  hint: Schema.String,
+}) {}
+
+/** The file exists but this thread never read it, or it changed since: a blind overwrite would lose someone's work. */
+export class FileNotRead extends Schema.TaggedError<FileNotRead>()('FileNotRead', {
+  path: Schema.String,
+  reason: Schema.Literals(['never-read', 'changed-since-read']),
+  hint: Schema.String,
+}) {}
+
+export class FileExists extends Schema.TaggedError<FileExists>()('FileExists', {
+  path: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const AnchorCandidate = Schema.Struct({ line: LineNumber, text: Schema.String })
+export type AnchorCandidate = typeof AnchorCandidate.Type
+
+export class EditFailed extends Schema.TaggedError<EditFailed>()('EditFailed', {
+  path: Schema.String,
+  /** Zero-based index of the failing edit. */
+  edit: Count,
+  kind: Schema.Literals(['empty-old', 'missing', 'ambiguous']),
+  /** Lines where an ambiguous anchor matched. */
+  lines: Schema.Array(LineNumber),
+  /** Real text near the anchor, so one retry can copy it instead of guessing. */
+  candidates: Schema.Array(AnchorCandidate),
+  hint: Schema.String,
+}) {}
+
+export class PatchFailed extends Schema.TaggedError<PatchFailed>()('PatchFailed', {
+  path: Schema.NullOr(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class InvalidPattern extends Schema.TaggedError<InvalidPattern>()('InvalidPattern', {
+  pattern: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class FsFailure extends Schema.TaggedError<FsFailure>()('FsFailure', {
+  path: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class ShellFailure extends Schema.TaggedError<ShellFailure>()('ShellFailure', {
+  command: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class JobNotFound extends Schema.TaggedError<JobNotFound>()('JobNotFound', {
+  jobId: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const ReadError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, BinaryFile, FileTooLarge, FsFailure])
+const WriteError = Schema.Union([PathOutsideWorkspace, NotAFile, FileNotRead, FsFailure])
+const EditError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, BinaryFile, FileTooLarge, FileNotRead, EditFailed, FsFailure])
+const PatchError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, FileTooLarge, FileExists, PatchFailed, FsFailure])
+const GlobError = Schema.Union([PathOutsideWorkspace, FileNotFound, FsFailure])
+const GrepError = Schema.Union([PathOutsideWorkspace, FileNotFound, InvalidPattern, FsFailure])
+const ShellError = Schema.Union([PathOutsideWorkspace, ShellFailure, FsFailure])
+const JobError = Schema.Union([JobNotFound])
+
+export const workspaceRoot = defineOperation({
+  id: 'workspace.root',
+  kind: 'query',
+  description:
+    'The workspace root of the calling thread. Every file and shell tool resolves paths against it and refuses paths outside it. A workspace plugin (per-thread JJ workspaces) replaces the default.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ root: Schema.String }),
+})
+
+export const fsRead = defineOperation({
+  id: 'fs.read',
+  kind: 'query',
+  description:
+    'Reads a text file as numbered lines (`N: text`). `offset` is the 1-based first line (negative counts from the end, -50 = last 50 lines), `limit` the line count. Long lines and large windows are shortened, and the output says how to read the rest. Refuses binary files. Reading records a receipt that fs.write and fs.edit require.',
+  input: Schema.Struct({
+    path: RelativePath,
+    offset: Schema.optionalKey(Schema.Int),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  }),
+  output: Schema.Struct({
+    path: Schema.String,
+    content: Schema.String,
+    startLine: Count,
+    endLine: Count,
+    totalLines: Count,
+    /** What was left out and how to read it; null when the whole requested window is shown. */
+    note: Schema.NullOr(Schema.String),
+  }),
+  error: ReadError,
+})
+
+export const fsWrite = defineOperation({
+  id: 'fs.write',
+  kind: 'mutation',
+  description: `Creates or replaces a whole file, creating parent directories. Replacing an existing file requires reading it first with fs.read in this thread. ${mutates}`,
+  input: Schema.Struct({ path: RelativePath, content: Schema.String }),
+  output: Schema.Struct({ path: Schema.String, bytes: Count, created: Schema.Boolean }),
+  error: WriteError,
+})
+
+export const Edit = Schema.Struct({
+  old: Schema.String,
+  new: Schema.String,
+  replaceAll: Schema.optionalKey(Schema.Boolean),
+})
+export type Edit = typeof Edit.Type
+
+export const fsEdit = defineOperation({
+  id: 'fs.edit',
+  kind: 'mutation',
+  description: `Replaces literal text in a file read earlier in this thread. Edits apply in order and the file is written once. Each \`old\` must match exactly once unless \`replaceAll\` is true; when no exact match exists, whitespace runs are widened so a reindented or rewrapped block still matches. A missing or ambiguous anchor writes nothing and names candidate lines. ${mutates}`,
+  input: Schema.Struct({ path: RelativePath, edits: Schema.Array(Edit).check(Schema.isMinLength(1)) }),
+  output: Schema.Struct({
+    path: Schema.String,
+    /** Replacements that matched literally. */
+    exact: Count,
+    /** Replacements that matched only after whitespace widening: worth a diff look. */
+    fuzzy: Count,
+  }),
+  error: EditError,
+})
+
+export const PatchChange = Schema.Struct({
+  path: Schema.String,
+  action: Schema.Literals(['add', 'update', 'delete']),
+  movedTo: Schema.NullOr(Schema.String),
+})
+export type PatchChange = typeof PatchChange.Type
+
+export const fsApplyPatch = defineOperation({
+  id: 'fs.applyPatch',
+  kind: 'mutation',
+  description: `Applies a patch in the Codex apply_patch format: \`*** Begin Patch\`, then \`*** Add File: <path>\` (lines prefixed with +), \`*** Delete File: <path>\` or \`*** Update File: <path>\` (optional \`*** Move to: <path>\`, then hunks starting with \`@@\` holding context lines prefixed with a space, removals with -, additions with +), then \`*** End Patch\`. The whole patch is checked before anything is written. Deleting a file requires \`allowDelete: true\`. ${mutates}`,
+  input: Schema.Struct({
+    patch: Schema.String,
+    allowDelete: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Required to apply `*** Delete File` hunks; never assumed.' }),
+  }),
+  output: Schema.Struct({ changes: Schema.Array(PatchChange) }),
+  error: PatchError,
+})
+
+export const fsGlob = defineOperation({
+  id: 'fs.glob',
+  kind: 'query',
+  description:
+    "Lists files whose workspace-relative path matches a glob (`**/*.ts`, `src/*.{ts,tsx}`); a pattern without `/` matches the file name at any depth. Skips .gitignore'd files and VCS directories. Sorted by path.",
+  input: Schema.Struct({
+    pattern: Schema.String,
+    path: Schema.optionalKey(RelativePath.annotate({ description: 'Directory to search; defaults to the workspace root.' })),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  }),
+  output: Schema.Struct({ paths: Schema.Array(Schema.String), total: Count, truncated: Schema.Boolean }),
+  error: GlobError,
+})
+
+export const GrepMatch = Schema.Struct({ path: Schema.String, line: LineNumber, text: Schema.String })
+
+export const fsGrep = defineOperation({
+  id: 'fs.grep',
+  kind: 'query',
+  description:
+    "Searches file contents with a JavaScript regular expression, line by line. `include` is one glob filter (`*.ts`, `src/**/*.tsx`). Skips .gitignore'd, binary and very large files. Matches are grouped by path in path order.",
+  input: Schema.Struct({
+    pattern: Schema.String,
+    path: Schema.optionalKey(RelativePath.annotate({ description: 'Directory or file to search; defaults to the workspace root.' })),
+    include: Schema.optionalKey(Schema.String),
+    ignoreCase: Schema.optionalKey(Schema.Boolean),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  }),
+  output: Schema.Struct({ matches: Schema.Array(GrepMatch), total: Count, truncated: Schema.Boolean }),
+  error: GrepError,
+})
+
+export const shellStatuses = ['running', 'exited', 'timedOut', 'killed'] as const
+
+export const ShellOutput = Schema.Struct({
+  status: Schema.Literals(shellStatuses),
+  /** Null while running, after a timeout or a kill. */
+  exitCode: Schema.NullOr(Schema.Int),
+  stdout: Schema.String,
+  stderr: Schema.String,
+  /** Bytes dropped from the start of each stream: the tail is kept because errors and summaries come last. */
+  stdoutDropped: Count,
+  stderrDropped: Count,
+})
+export type ShellOutput = typeof ShellOutput.Type
+
+export const ShellJob = Schema.Struct({ jobId: Schema.String, command: Schema.String, ...ShellOutput.fields })
+export type ShellJob = typeof ShellJob.Type
+
+export const ShellRunResult = Schema.Union([Schema.TaggedStruct('Completed', ShellOutput.fields), Schema.TaggedStruct('Started', { jobId: Schema.String })])
+export type ShellRunResult = typeof ShellRunResult.Type
+
+export const shellRun = defineOperation({
+  id: 'shell.run',
+  kind: 'mutation',
+  description: `Runs a shell command in the workspace (\`cwd\` relative to the root) with an environment stripped of secrets. Returns the exit code and the tail of stdout and stderr. A command past \`timeoutMs\` is killed. With \`background: true\` it returns a job id at once: read it with shell.output, stop it with shell.kill. ${mutates}`,
+  input: Schema.Struct({
+    command: Schema.String,
+    cwd: Schema.optionalKey(RelativePath),
+    timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+    background: Schema.optionalKey(Schema.Boolean),
+  }),
+  output: ShellRunResult,
+  error: ShellError,
+})
+
+export const shellOutput = defineOperation({
+  id: 'shell.output',
+  kind: 'query',
+  description:
+    'Reads a background job started by shell.run: status, exit code and the tail of its output so far. `wait: true` blocks until the job ends or `timeoutMs` passes.',
+  input: Schema.Struct({
+    jobId: Schema.String,
+    wait: Schema.optionalKey(Schema.Boolean),
+    timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  }),
+  output: ShellJob,
+  error: JobError,
+})
+
+export const shellKill = defineOperation({
+  id: 'shell.kill',
+  kind: 'mutation',
+  description: `Stops a background job and its process group, then returns its final output. Stopping an ended job returns it unchanged. ${mutates}`,
+  input: Schema.Struct({ jobId: Schema.String }),
+  output: ShellJob,
+  error: JobError,
+})
+
+export const approvalModes = ['ask', 'auto-edit', 'full-auto'] as const
+export const ApprovalMode = Schema.Literals(approvalModes)
+export type ApprovalMode = typeof ApprovalMode.Type
+
+const ModeScope = Schema.Struct({
+  project: Schema.optionalKey(Schema.String),
+  thread: Schema.optionalKey(Schema.String),
+})
+
+export const approvalsGetMode = defineOperation({
+  id: 'approvals.getMode',
+  kind: 'query',
+  description:
+    'The approval mode for tools: `ask` (every change asks), `auto-edit` (file changes run, shell asks), `full-auto` (nothing asks). A thread setting wins over a project setting, which wins over the default. Without input it resolves the calling scope.',
+  input: ModeScope,
+  output: Schema.Struct({ mode: ApprovalMode, source: Schema.Literals(['thread', 'project', 'default']) }),
+})
+
+export class ApprovalModeChangeDenied extends Schema.TaggedError<ApprovalModeChangeDenied>()('ApprovalModeChangeDenied', {
+  participant: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const approvalsSetMode = defineOperation({
+  id: 'approvals.setMode',
+  kind: 'mutation',
+  description:
+    'Sets or clears (`mode: null`) the approval mode of a thread or project. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the user asked.',
+  input: Schema.Struct({ level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ApprovalMode) }),
+  output: Schema.Struct({ level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ApprovalMode) }),
+  error: ApprovalModeChangeDenied,
+})
+
+/** File tools that change the workspace: `auto-edit` lets them run. */
+export const fileMutations = [fsWrite, fsEdit, fsApplyPatch] as const
+/** Tools that run arbitrary commands: only `full-auto` lets them run unasked. */
+export const shellMutations = [shellRun, shellKill] as const
+
+export const toolOperations = [workspaceRoot, fsRead, fsWrite, fsEdit, fsApplyPatch, fsGlob, fsGrep, shellRun, shellOutput, shellKill] as const
+export const approvalOperations = [approvalsGetMode, approvalsSetMode] as const

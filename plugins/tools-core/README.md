@@ -1,0 +1,102 @@
+# @maocode/tools-core
+
+File and shell tools as kernel operations, plus the default approval policy. Agents see these operations as tools
+(the agent loop turns operation contracts into model tools); the CLI, the web UI and peers call the same operations.
+
+## Operations (`@maocode/tools-core/contracts`)
+
+| Operation           | Kind     | What it does                                                                                                                                                                                                                                                                    |
+| ------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace.root`    | query    | The calling thread's workspace root. Default: the installation's `Workspace` service; a workspace plugin (per-thread JJ workspaces) replaces it with a normal-strength `impl`.                                                                                                  |
+| `fs.read`           | query    | Numbered lines (`N: text`); `offset` (1-based, negative = from the end) and `limit`; shortens long lines, caps the window by bytes and says how to continue; refuses binary, directories and files over 10 MiB. Records a read receipt for the thread.                          |
+| `fs.write`          | mutation | Creates or replaces a file, creating parents. Replacing needs a receipt that is still current.                                                                                                                                                                                  |
+| `fs.edit`           | mutation | Ordered literal `{ old, new, replaceAll? }` edits, one write. Unique match or `replaceAll`; without an exact match, whitespace runs are widened (reindented/rewrapped blocks). A missing or ambiguous anchor writes nothing and names candidate lines. Needs a current receipt. |
+| `fs.applyPatch`     | mutation | Codex `apply_patch` format: add, update (`@@` context, ` `/`-`/`+` lines, `*** End of File`), move, delete. The whole patch is checked before the first write. Deletes need `allowDelete: true`.                                                                                |
+| `fs.glob`           | query    | Root-relative glob (`**/*.ts`; no `/` = file name at any depth), .gitignore-aware, sorted, capped.                                                                                                                                                                              |
+| `fs.grep`           | query    | JavaScript regex per line, one `include` glob, `ignoreCase`; skips ignored, binary and >1 MiB files.                                                                                                                                                                            |
+| `shell.run`         | mutation | Shell command with `cwd` inside the root, secret-free environment, timeout (default 2 min, max 10 min) that kills the process group, tail-kept output (30 kB per stream, dropped bytes counted). `background: true` returns a job id once the process runs.                     |
+| `shell.output`      | query    | A background job's status (`running`/`exited`/`timedOut`/`killed`), exit code and output tail; `wait: true` waits for its end.                                                                                                                                                  |
+| `shell.kill`        | mutation | Stops a background job and its process group; returns the final output.                                                                                                                                                                                                         |
+| `approvals.getMode` | query    | Effective mode for a thread/project (or the calling scope) and where it came from.                                                                                                                                                                                              |
+| `approvals.setMode` | mutation | Sets or clears a thread/project mode. Humans only.                                                                                                                                                                                                                              |
+
+Every error is a `Schema.TaggedError` with a `hint` that says what to do next (`PathOutsideWorkspace`, `FileNotFound`,
+`NotAFile`, `BinaryFile`, `FileTooLarge`, `FileNotRead`, `FileExists`, `EditFailed` with `lines`/`candidates`,
+`PatchFailed`, `InvalidPattern`, `FsFailure`, `ShellFailure`, `JobNotFound`, `ApprovalModeChangeDenied`).
+
+## Plugins, services, layers (`@maocode/tools-core`)
+
+- `toolsCorePlugin(options?)`: the tools. Setup needs `FileSystem`, `Path`, `ChildProcessSpawner` (all in
+  `NodeServices.layer`), `Workspace` and `ShellJobs`. Options: `limits` (partial `ToolLimits`, see `defaultLimits`),
+  `shell.environment` (base environment; defaults to the host's), `shell.shell` (`true` = `/bin/sh`, or a shell path).
+- `approvalsPlugin(options?)`: admit guards on the mutating tools. Options: `defaultMode` (`ask`), `projects` / `threads`
+  (configured modes), `exempt` participant kinds (`['human']`), `edits` / `commands` (operation ids each mode covers;
+  add other plugins' tools here).
+- `Workspace` service, `Workspace.layer(root)`: the installation's default root.
+- `ShellJobs` service, `ShellJobs.layer`: the background job table and the scope jobs run in.
+
+```ts
+import { NodeServices } from '@effect/platform-node'
+import { makeKernel, withInvocation } from '@maocode/kernel'
+import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { fsRead, shellRun } from '@maocode/tools-core/contracts'
+import { Effect, Layer } from 'effect'
+
+const program = Effect.gen(function* () {
+  const kernel = yield* makeKernel([toolsCorePlugin(), approvalsPlugin({ projects: { web: 'auto-edit' } })])
+  const file = yield* kernel.invoke(fsRead, { path: 'README.md', limit: 20 })
+  // An agent in project "web" may edit files, but this asks: ApprovalRequired.
+  yield* kernel.invoke(shellRun, { command: 'pnpm test' }).pipe(withInvocation(agentInvocation))
+})
+
+program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Workspace.layer(process.cwd()), ShellJobs.layer)))
+```
+
+## Design decisions
+
+1. **Adopt Effect, port the hard parts.** Paths, files, globbing and processes are Effect platform services
+   (`FileSystem`, `Path`, `Glob`, `effect/process`); no `node:*` import. The edit engine is ported from dshfiles
+   `apply-patch` (exact, then whitespace-widened anchors; candidate lines on failure; CRLF kept). The patch format is
+   reimplemented from Codex `apply_patch` (`seek` tries exact, then trailing-whitespace-, then whitespace-insensitive
+   context), with one deliberate difference: context lines keep the file's own text, so tolerated whitespace drift is
+   never written back.
+2. **The workspace root is an operation.** Tools call `workspace.root` through the kernel instead of reading a service,
+   so a JJ workspace plugin gives each thread its own root by contributing one `impl`, without touching this package.
+   Paths are refused when they leave the root lexically (`..`, foreign absolute paths) or through a symbolic link,
+   including a dangling one (checked on the nearest existing ancestor's real path).
+3. **Read receipts per thread.** `fs.read` records the file's mtime and size for the calling thread (or participant
+   outside a thread). `fs.write` / `fs.edit` on an existing file need a receipt that still matches, else `FileNotRead`
+   (`never-read` / `changed-since-read`). Writes refresh the receipt. `fs.applyPatch` needs none: its context lines
+   prove what it changes.
+4. **Shell output keeps the tail** (errors and summaries come last) and counts dropped bytes. The environment drops
+   names that look like credentials (`TOKEN`, `SECRET`, `PASSW`, `API_KEY`, `AUTH`, `SESSION`, …) except
+   `SSH_AUTH_SOCK`. A timeout or kill closes the process scope, which signals the whole process group and waits.
+5. **Background jobs outlive reloads.** The job table and its scope come from `ShellJobs.layer` at the entry point, not
+   from plugin setup, so a hot reload of tools-core keeps running jobs; the runtime scope kills what remains at exit.
+6. **Approval is a separate, replaceable plugin.** One `contributeEach` admit guard per covered operation; the mode
+   resolves thread → project → default per call from `CurrentInvocation`. Humans are exempt by default (they are the
+   approver); only a human may change a mode, so an agent cannot grant itself `full-auto`.
+
+## Tests
+
+- `test/fs.test.ts`, `test/apply-patch.test.ts`, `test/approvals.test.ts`: in-process against a real temporary
+  directory (`NodeServices.layer`): read windows and limits, binary/directory/missing refusals, path escapes (`..`,
+  absolute, symlink, dangling symlink), receipts across threads, edit uniqueness and recovery hints, whitespace-tolerant
+  edits, gitignore (nested, negation), grep include/case, patch add/update/move/delete, atomicity, syntax errors, approval
+  modes and mode changes.
+- `test/shell.system.test.ts`: real shells: exit code and streams, cwd, secret stripping, tail truncation, timeout
+  killing a grandchild, background output and kill, spawn failure.
+
+## Open
+
+1. Receipts and runtime approval-mode changes live in plugin setup: a reload of the plugin forgets them (safe: a
+   re-read, and a fall back to configured modes). Persisting modes belongs to a storage-backed contribution.
+2. `.gitignore` support is the common subset (no `**` edge cases beyond `Glob`, no `.git/info/exclude`, no global
+   excludes); `node_modules`, `.git`, `.jj`, `.hg`, `.svn` are always skipped.
+3. `fs.glob` sorts by path, not by modification time.
+4. `shell.output` returns the whole kept tail each time, not output since the last read; any thread can read or kill
+   any job id. Job records are never evicted.
+5. The host environment is read once from `globalThis.process.env` (Effect has no service that lists variables); on a
+   runtime without it the shell gets an empty environment unless `shell.environment` is passed.
+6. `fs.read` reads the whole file to window it (bounded by the 10 MiB limit); streaming windows are not implemented.
+7. Approval asks surface as the kernel's `ApprovalRequired`; resuming after a human approves is the runs plugin's job.

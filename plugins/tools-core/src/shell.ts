@@ -1,0 +1,240 @@
+import { contribute } from '@maocode/kernel'
+import { Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, type Scope, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { JobNotFound, type ShellJob, shellKill, shellOutput, shellRun, type shellStatuses, ShellFailure } from './contracts.ts'
+import type { ToolLimits } from './limits.ts'
+import type { Resolver } from './workspace.ts'
+
+type ShellStatus = (typeof shellStatuses)[number]
+
+/** Keeps the last `limit` bytes of a stream: errors and summaries come last. */
+const makeTail = (limit: number) => {
+  const chunks: Array<Uint8Array> = []
+  let kept = 0
+  let dropped = 0
+  return {
+    push: (chunk: Uint8Array) => {
+      chunks.push(chunk)
+      kept += chunk.length
+      while (chunks.length > 1 && kept - (chunks[0]?.length ?? 0) >= limit) {
+        const first = chunks.shift()
+        kept -= first?.length ?? 0
+        dropped += first?.length ?? 0
+      }
+    },
+    snapshot: () => {
+      const all = new Uint8Array(kept)
+      let offset = 0
+      for (const chunk of chunks) {
+        all.set(chunk, offset)
+        offset += chunk.length
+      }
+      const excess = Math.max(0, kept - limit)
+      const text = new TextDecoder().decode(all.subarray(excess))
+      // A cut can split a multi-byte character; drop its undecodable remainder rather than show a replacement glyph.
+      return { text: excess > 0 ? text.replace(/^\uFFFD+/u, '') : text, dropped: dropped + excess }
+    },
+  }
+}
+
+type Tail = ReturnType<typeof makeTail>
+
+interface Job {
+  readonly id: string
+  readonly command: string
+  readonly stdout: Tail
+  readonly stderr: Tail
+  status: ShellStatus
+  exitCode: number | null
+  readonly done: Deferred.Deferred<void>
+  fiber: Fiber.Fiber<void> | undefined
+}
+
+/**
+ * Background jobs and the scope they run in. Provided once at the entry point, so a job outlives plugin reloads; the
+ * scope closes with the runtime and kills whatever still runs.
+ */
+export class ShellJobs extends Context.Service<ShellJobs, { readonly scope: Scope.Scope; readonly jobs: Map<string, Job>; readonly nextId: () => string }>()(
+  'maocode/tools-core/ShellJobs',
+) {
+  static readonly layer: Layer.Layer<ShellJobs> = Layer.effect(
+    ShellJobs,
+    Effect.gen(function* () {
+      let counter = 0
+      return { scope: yield* Effect.scope, jobs: new Map<string, Job>(), nextId: () => `job-${++counter}` }
+    }),
+  )
+}
+
+/** Names that usually hold credentials. The shell gets everything else, so tools behave as in the user's terminal. */
+const secretName = /SECRET|TOKEN|PASSW|PASSPHRASE|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIAL|AUTH|COOKIE|SESSION|DSN/iu
+/** Matches the pattern but carries a socket path, not a secret: version control over SSH needs it. */
+const keptNames = new Set(['SSH_AUTH_SOCK'])
+
+const withoutSecrets = (environment: Readonly<Record<string, string | undefined>>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(environment).flatMap(([name, value]) => (value === undefined || (secretName.test(name) && !keptNames.has(name)) ? [] : [[name, value]])),
+  )
+
+/** The host environment, read in this one adapter: Effect has no service that lists variables. */
+const hostEnvironment = (): Readonly<Record<string, string | undefined>> => globalThis.process?.env ?? {}
+
+interface Outcome {
+  readonly status: ShellStatus
+  readonly exitCode: number | null
+}
+
+export interface ShellOptions {
+  /** Base environment before secrets are removed. */
+  readonly environment: Readonly<Record<string, string | undefined>>
+  /** `true` runs `/bin/sh -c`; a path names another POSIX shell. */
+  readonly shell: boolean | string
+}
+
+export const shellContributions = (options: { readonly resolve: Resolver; readonly limits: ToolLimits; readonly shell: Partial<ShellOptions> | undefined }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const registry = yield* ShellJobs
+    const { resolve, limits } = options
+    const env = withoutSecrets(options.shell?.environment ?? hostEnvironment())
+    const shell = options.shell?.shell ?? true
+
+    const run = (params: {
+      readonly command: string
+      readonly cwd: string
+      readonly stdout: Tail
+      readonly stderr: Tail
+      readonly timeoutMs: number | undefined
+      readonly spawned?: Deferred.Deferred<void>
+    }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const handle = yield* spawner.spawn(
+            ChildProcess.make(params.command, { cwd: params.cwd, env, extendEnv: false, shell, stdin: 'ignore', forceKillAfter: '1 second' }),
+          )
+          if (params.spawned !== undefined) yield* Deferred.succeed(params.spawned, undefined)
+          const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, tail: Tail) =>
+            Stream.runForEach(stream, chunk => Effect.sync(() => tail.push(chunk)))
+          const finished = Effect.all([handle.exitCode, drain(handle.stdout, params.stdout), drain(handle.stderr, params.stderr)], {
+            concurrency: 'unbounded',
+          }).pipe(Effect.map(([exitCode]): Outcome => ({ status: 'exited', exitCode: Number(exitCode) })))
+          if (params.timeoutMs === undefined) return yield* finished
+          // On timeout the scope closes, which kills the process group and waits for it.
+          return Option.getOrElse(yield* Effect.timeoutOption(finished, Duration.millis(params.timeoutMs)), (): Outcome => ({
+            status: 'timedOut',
+            exitCode: null,
+          }))
+        }),
+      ).pipe(
+        Effect.mapError(
+          error =>
+            new ShellFailure({
+              command: params.command,
+              message: error.message,
+              hint: 'The command could not start or its output could not be read. Check that `cwd` exists and the program is installed.',
+            }),
+        ),
+        Effect.withSpan('shell run'),
+      )
+
+    const output = (tails: { readonly stdout: Tail; readonly stderr: Tail }) => {
+      const stdout = tails.stdout.snapshot()
+      const stderr = tails.stderr.snapshot()
+      return { stdout: stdout.text, stderr: stderr.text, stdoutDropped: stdout.dropped, stderrDropped: stderr.dropped }
+    }
+
+    const snapshot = (job: Job): ShellJob => ({ jobId: job.id, command: job.command, status: job.status, exitCode: job.exitCode, ...output(job) })
+
+    const timeoutOf = (requested: number | undefined, fallback: number | undefined) => {
+      const timeout = requested ?? fallback
+      return timeout === undefined ? undefined : Math.min(timeout, limits.shellMaxTimeoutMs)
+    }
+
+    const runShell = contribute(shellRun).impl({
+      name: 'run',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const cwd = (yield* resolve(input.cwd ?? '.')).absolute
+          const tails = { stdout: makeTail(limits.shellOutputBytes), stderr: makeTail(limits.shellOutputBytes) }
+          if (input.background !== true) {
+            const outcome = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, limits.shellTimeoutMs) })
+            return { _tag: 'Completed', ...outcome, ...output(tails) } as const
+          }
+          const job: Job = {
+            id: registry.nextId(),
+            command: input.command,
+            ...tails,
+            status: 'running',
+            exitCode: null,
+            done: yield* Deferred.make<void>(),
+            fiber: undefined,
+          }
+          const spawned = yield* Deferred.make<void>()
+          let failure: ShellFailure | undefined
+          job.fiber = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, undefined), spawned }).pipe(
+            Effect.matchEffect({
+              onSuccess: outcome =>
+                Effect.sync(() => {
+                  job.status = outcome.status
+                  job.exitCode = outcome.exitCode
+                }),
+              onFailure: error =>
+                Effect.sync(() => {
+                  failure = error
+                  job.status = 'exited'
+                  job.stderr.push(new TextEncoder().encode(`\n${error.message}\n`))
+                }),
+            }),
+            Effect.onInterrupt(() =>
+              Effect.sync(() => {
+                job.status = 'killed'
+              }),
+            ),
+            Effect.ensuring(Deferred.succeed(job.done, undefined)),
+            Effect.forkIn(registry.scope),
+          )
+          // Returns once the process runs, so a job id always names a live or finished process and a spawn failure reaches the caller.
+          yield* Effect.raceFirst(Deferred.await(spawned), Deferred.await(job.done))
+          if (failure !== undefined && !(yield* Deferred.isDone(spawned))) return yield* failure
+          registry.jobs.set(job.id, job)
+          return { _tag: 'Started', jobId: job.id } as const
+        }),
+    })
+
+    const findJob = (jobId: string) =>
+      Effect.suspend(() => {
+        const job = registry.jobs.get(jobId)
+        return job === undefined
+          ? Effect.fail(new JobNotFound({ jobId, hint: 'No such background job in this installation: start one with shell.run and background: true.' }))
+          : Effect.succeed(job)
+      })
+
+    const readOutput = contribute(shellOutput).impl({
+      name: 'output',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const job = yield* findJob(input.jobId)
+          if (input.wait === true)
+            yield* Effect.timeoutOption(Deferred.await(job.done), Duration.millis(timeoutOf(input.timeoutMs, limits.shellTimeoutMs) ?? 0))
+          return snapshot(job)
+        }),
+    })
+
+    const kill = contribute(shellKill).impl({
+      name: 'kill',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const job = yield* findJob(input.jobId)
+          if (job.fiber !== undefined) yield* Fiber.interrupt(job.fiber)
+          // A fiber interrupted before its first step runs no handlers: settle the job here too.
+          if (job.status === 'running') job.status = 'killed'
+          yield* Deferred.succeed(job.done, undefined)
+          return snapshot(job)
+        }),
+    })
+
+    return [runShell, readOutput, kill]
+  })

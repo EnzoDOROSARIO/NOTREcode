@@ -1,0 +1,173 @@
+import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@maocode/kernel'
+import { Effect } from 'effect'
+import { fsEdit, fsGlob, fsGrep, fsRead, fsWrite } from '../src/contracts.ts'
+import { agentIn, workspace } from './harness.ts'
+
+const threadA = agentIn('thread-a')
+const threadB = agentIn('thread-b')
+
+describe('fs.read', () => {
+  it.live('numbers lines, windows with offset and limit, reads from the end and says how to continue', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ files: { 'src/a.ts': 'one\ntwo\nthree\nfour\n' } })
+      const all = yield* kernel.invoke(fsRead, { path: 'src/a.ts' })
+      assert.strictEqual(all.content, '1: one\n2: two\n3: three\n4: four')
+      assert.deepInclude(all, { totalLines: 4, startLine: 1, endLine: 4, note: null })
+      const window = yield* kernel.invoke(fsRead, { path: 'src/a.ts', offset: 2, limit: 2 })
+      assert.strictEqual(window.content, '2: two\n3: three')
+      assert.include(window.note ?? '', 'continue with offset 4')
+      assert.strictEqual((yield* kernel.invoke(fsRead, { path: 'src/a.ts', offset: -2 })).content, '3: three\n4: four')
+      assert.include((yield* kernel.invoke(fsRead, { path: 'src/a.ts', offset: 9 })).note ?? '', 'the file has 4 lines')
+    }),
+  )
+
+  it.live('shortens long lines and caps the window by bytes', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({
+        tools: { limits: { lineChars: 5, readBytes: 20 } },
+        files: { 'long.txt': `${'x'.repeat(12)}\nshort\nmore\nlines\n` },
+      })
+      const read = yield* kernel.invoke(fsRead, { path: 'long.txt' })
+      assert.strictEqual(read.content.split('\n')[0], '1: xxxxx… (7 more characters)')
+      assert.isBelow(read.endLine, 4)
+      assert.include(read.note ?? '', 'shortened')
+    }),
+  )
+
+  it.live('refuses binary files, directories and missing files with a recovery hint', () =>
+    Effect.gen(function* () {
+      const { kernel, fs, path, root } = yield* workspace({ files: { 'dir/x.txt': 'x' } })
+      yield* fs.writeFile(path.join(root, 'blob.bin'), new Uint8Array([1, 0, 2]))
+      const binary = yield* Effect.flip(kernel.invoke(fsRead, { path: 'blob.bin' }))
+      assert.strictEqual(binary._tag, 'BinaryFile')
+      const directory = yield* Effect.flip(kernel.invoke(fsRead, { path: 'dir' }))
+      assert.isTrue(directory._tag === 'NotAFile' && directory.hint.includes('fs.glob'))
+      const missing = yield* Effect.flip(kernel.invoke(fsRead, { path: 'dir/y.txt' }))
+      assert.isTrue(missing._tag === 'FileNotFound' && missing.hint.includes('fs.glob'))
+    }),
+  )
+
+  it.live('refuses paths outside the workspace: parent traversal, foreign absolute paths and symbolic links', () =>
+    Effect.gen(function* () {
+      const { kernel, fs, path, root } = yield* workspace({ files: { 'inside.txt': 'ok' } })
+      const outside = yield* fs.makeTempDirectoryScoped({ prefix: 'tools-core-outside-' })
+      yield* fs.writeFileString(path.join(outside, 'secret.txt'), 'secret')
+      yield* fs.symlink(outside, path.join(root, 'escape'))
+      yield* fs.symlink(path.join(outside, 'missing.txt'), path.join(root, 'dangling.txt'))
+      for (const target of ['../secret.txt', path.join(outside, 'secret.txt'), 'escape/secret.txt']) {
+        const error = yield* Effect.flip(kernel.invoke(fsRead, { path: target }))
+        assert.isTrue(error._tag === 'PathOutsideWorkspace' && error.hint.includes('inside'), target)
+      }
+      const write = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'dangling.txt', content: 'x' }))
+      assert.strictEqual(write._tag, 'PathOutsideWorkspace')
+      assert.isFalse(yield* fs.exists(path.join(outside, 'missing.txt')))
+      assert.strictEqual((yield* kernel.invoke(fsRead, { path: path.join(root, 'inside.txt') })).content, '1: ok')
+    }),
+  )
+})
+
+describe('fs.write and fs.edit', () => {
+  it.live('a new file needs no read; overwriting needs a read in this thread, and a fresh one after a change', () =>
+    Effect.gen(function* () {
+      const { kernel, fs, path, root } = yield* workspace()
+      const created = yield* kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'v1\n' }).pipe(withInvocation(threadA))
+      assert.deepStrictEqual(created, { path: 'nested/new.txt', bytes: 3, created: true })
+      // The writer saw what it wrote, so it may overwrite at once.
+      yield* kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'v2\n' }).pipe(withInvocation(threadA))
+      const blind = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'b\n' }).pipe(withInvocation(threadB)))
+      assert.isTrue(blind._tag === 'FileNotRead' && blind.reason === 'never-read' && blind.hint.includes('fs.read'))
+      yield* kernel.invoke(fsRead, { path: 'nested/new.txt' }).pipe(withInvocation(threadB))
+      yield* fs.writeFileString(path.join(root, 'nested/new.txt'), 'changed by someone else, longer\n')
+      const stale = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'b\n' }).pipe(withInvocation(threadB)))
+      assert.isTrue(stale._tag === 'FileNotRead' && stale.reason === 'changed-since-read')
+      yield* kernel.invoke(fsRead, { path: 'nested/new.txt' }).pipe(withInvocation(threadB))
+      assert.isFalse((yield* kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'b\n' }).pipe(withInvocation(threadB))).created)
+    }),
+  )
+
+  it.live('edits apply in order and write once; a missing or ambiguous anchor writes nothing and names candidate lines', () =>
+    Effect.gen(function* () {
+      const { kernel, fs, path, root } = yield* workspace({ files: { 'app.ts': 'const a = 1\nconst b = 1\nexport const total = a + b\n' } })
+      const edit = (edits: ReadonlyArray<{ readonly old: string; readonly new: string; readonly replaceAll?: boolean }>) =>
+        kernel.invoke(fsEdit, { path: 'app.ts', edits }).pipe(withInvocation(threadA))
+      assert.strictEqual((yield* Effect.flip(edit([{ old: 'const a', new: 'let a' }])))._tag, 'FileNotRead')
+      yield* kernel.invoke(fsRead, { path: 'app.ts' }).pipe(withInvocation(threadA))
+
+      const ambiguous = yield* Effect.flip(edit([{ old: '= 1', new: '= 2' }]))
+      assert.isTrue(ambiguous._tag === 'EditFailed' && ambiguous.kind === 'ambiguous')
+      if (ambiguous._tag !== 'EditFailed') return
+      assert.deepStrictEqual(ambiguous.lines, [1, 2])
+      assert.include(ambiguous.hint, 'replaceAll')
+
+      const missing = yield* Effect.flip(
+        edit([
+          { old: 'const a = 1', new: 'const a = 3' },
+          { old: 'export const sum', new: 'x' },
+        ]),
+      )
+      assert.isTrue(missing._tag === 'EditFailed' && missing.kind === 'missing' && missing.edit === 1)
+      if (missing._tag !== 'EditFailed') return
+      assert.deepStrictEqual(missing.candidates[0], { line: 3, text: 'export const total = a + b' })
+      assert.strictEqual(yield* fs.readFileString(path.join(root, 'app.ts')), 'const a = 1\nconst b = 1\nexport const total = a + b\n', 'nothing written')
+
+      const done = yield* edit([
+        { old: '= 1', new: '= 2', replaceAll: true },
+        { old: 'export   const total =\n a + b', new: 'export const total = a * b' },
+      ])
+      assert.deepStrictEqual(done, { path: 'app.ts', exact: 2, fuzzy: 1 })
+      assert.strictEqual(yield* fs.readFileString(path.join(root, 'app.ts')), 'const a = 2\nconst b = 2\nexport const total = a * b\n')
+    }),
+  )
+
+  it.live('fs.edit on a missing file points at fs.write', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace()
+      const error = yield* Effect.flip(kernel.invoke(fsEdit, { path: 'nope.ts', edits: [{ old: 'a', new: 'b' }] }))
+      assert.isTrue(error._tag === 'FileNotFound' && error.hint.includes('fs.write'))
+    }),
+  )
+})
+
+describe('fs.glob and fs.grep', () => {
+  const files = {
+    '.gitignore': 'dist/\n*.log\n!keep.log\n',
+    'src/index.ts': 'export const answer = 42\n',
+    'src/util.ts': 'export const helper = () => answer\n',
+    'src/deep/inner.tsx': 'const Answer = 1\n',
+    'src/deep/.gitignore': 'generated.ts\n',
+    'src/deep/generated.ts': 'answer\n',
+    'dist/index.js': 'answer\n',
+    'debug.log': 'answer\n',
+    'keep.log': 'answer\n',
+    'node_modules/pkg/index.js': 'answer\n',
+  }
+
+  it.live('glob matches relative paths, skips gitignored files (nested rules and negation included) and caps results', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ files })
+      assert.deepStrictEqual((yield* kernel.invoke(fsGlob, { pattern: '**/*.ts' })).paths, ['src/index.ts', 'src/util.ts'])
+      assert.deepStrictEqual((yield* kernel.invoke(fsGlob, { pattern: '*.log' })).paths, ['keep.log'])
+      assert.deepStrictEqual((yield* kernel.invoke(fsGlob, { pattern: '*.tsx', path: 'src/deep' })).paths, ['src/deep/inner.tsx'])
+      assert.deepStrictEqual((yield* kernel.invoke(fsGlob, { pattern: '*', path: 'src/deep' })).paths, ['src/deep/.gitignore', 'src/deep/inner.tsx'])
+      assert.deepStrictEqual(yield* kernel.invoke(fsGlob, { pattern: 'src/*', limit: 1 }), { paths: ['src/index.ts'], total: 2, truncated: true })
+    }),
+  )
+
+  it.live('grep searches non-ignored text files with a regex, an include filter and case folding', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ files })
+      const plain = yield* kernel.invoke(fsGrep, { pattern: 'answer' })
+      assert.deepStrictEqual(
+        plain.matches.map(match => `${match.path}:${match.line}`),
+        ['keep.log:1', 'src/index.ts:1', 'src/util.ts:1'],
+      )
+      const folded = yield* kernel.invoke(fsGrep, { pattern: '^const \\w+', include: '*.tsx', ignoreCase: true })
+      assert.deepStrictEqual(folded.matches, [{ path: 'src/deep/inner.tsx', line: 1, text: 'const Answer = 1' }])
+      assert.deepStrictEqual((yield* kernel.invoke(fsGrep, { pattern: 'answer', path: 'src', limit: 1 })).total, 2)
+      assert.strictEqual((yield* kernel.invoke(fsGrep, { pattern: 'answer', path: 'src/util.ts' })).matches.length, 1)
+      const invalid = yield* Effect.flip(kernel.invoke(fsGrep, { pattern: '(' }))
+      assert.isTrue(invalid._tag === 'InvalidPattern' && invalid.hint.includes('escape'))
+    }),
+  )
+})

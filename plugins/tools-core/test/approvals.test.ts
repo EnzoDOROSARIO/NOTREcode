@@ -1,0 +1,60 @@
+import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@maocode/kernel'
+import { Effect } from 'effect'
+import { approvalsGetMode, approvalsSetMode, fsRead, fsWrite, shellKill } from '../src/contracts.ts'
+import { agentIn, alice, workspace } from './harness.ts'
+
+describe('approvals', () => {
+  it.live('ask: every workspace change by an agent asks; reads never ask; a human caller is the approver', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ approvals: {}, files: { 'a.txt': 'a\n' } })
+      const agent = agentIn('t1')
+      const asked = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'b.txt', content: 'b' }).pipe(withInvocation(agent)))
+      assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes('approvals.setMode'))
+      assert.strictEqual((yield* kernel.invoke(fsRead, { path: 'a.txt' }).pipe(withInvocation(agent))).content, '1: a')
+      assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'b.txt', content: 'b' }).pipe(withInvocation(alice))).created)
+    }),
+  )
+
+  it.live('auto-edit lets file changes run and asks for commands; full-auto asks for nothing; the thread wins over the project', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ approvals: { projects: { web: 'auto-edit' }, threads: { yolo: 'full-auto' } } })
+      const editor = agentIn('t1', 'web')
+      assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'c.txt', content: 'c' }).pipe(withInvocation(editor))).created)
+      // shell.kill shares the command policy; asking happens before the job lookup.
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(shellKill, { jobId: 'job-x' }).pipe(withInvocation(editor))))._tag, 'ApprovalRequired')
+      const yolo = agentIn('yolo', 'web')
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(shellKill, { jobId: 'job-x' }).pipe(withInvocation(yolo))))._tag, 'JobNotFound')
+      assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, {}).pipe(withInvocation(yolo)), { mode: 'full-auto', source: 'thread' })
+      assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, { project: 'web' }), { mode: 'auto-edit', source: 'project' })
+      assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, { project: 'other' }), { mode: 'ask', source: 'default' })
+    }),
+  )
+
+  it.live('only a human changes a mode, so an agent cannot widen its own permissions; clearing falls back', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ approvals: { projects: { web: 'auto-edit' } } })
+      const agent = agentIn('t1', 'web')
+      const denied = yield* Effect.flip(kernel.invoke(approvalsSetMode, { level: 'thread', id: 't1', mode: 'full-auto' }).pipe(withInvocation(agent)))
+      assert.isTrue(denied._tag === 'ApprovalModeChangeDenied' && denied.hint.includes('user'))
+      yield* kernel.invoke(approvalsSetMode, { level: 'thread', id: 't1', mode: 'ask' }).pipe(withInvocation(alice))
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(fsWrite, { path: 'd.txt', content: 'd' }).pipe(withInvocation(agent))))._tag, 'ApprovalRequired')
+      yield* kernel.invoke(approvalsSetMode, { level: 'thread', id: 't1', mode: null }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, {}).pipe(withInvocation(agent)), { mode: 'auto-edit', source: 'project' })
+      assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'd.txt', content: 'd' }).pipe(withInvocation(agent))).created)
+    }),
+  )
+
+  it.live('every mutating tool says in its description that it runs only when the user asked', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ approvals: {} })
+      const operations = yield* kernel.operations
+      const mutations = operations.filter(operation => operation.kind === 'mutation')
+      assert.includeMembers(
+        mutations.map(operation => operation.id),
+        ['fs.write', 'fs.edit', 'fs.applyPatch', 'shell.run', 'shell.kill', 'approvals.setMode'],
+      )
+      for (const operation of mutations) assert.include(operation.description ?? '', 'only when the user asked', operation.id)
+    }),
+  )
+})
