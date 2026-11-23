@@ -1,0 +1,33 @@
+{
+  "name": "@maocode/cli",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "bin": {
+    "mao": "./src/main.ts"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/cli.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/sql-sqlite-bun": "catalog:",
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/instructions": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/memory": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/observability": "workspace:*",
+    "@maocode/plugin-host": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
+    "@maocode/transport": "workspace:*",
+    "@maocode/workspace-jj": "workspace:*",
+    "effect": "catalog:",
+    "rolldown": "catalog:"
+  }
+}
