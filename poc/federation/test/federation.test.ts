@@ -50,7 +50,7 @@ const messageRowsIn = (filename: string) =>
 
 const allOperations = ['messages.send', 'messages.list', 'messages.watch'] as const
 
-describe('federation: independent installations share one thread', () => {
+describe.concurrent('federation: independent installations share one thread', () => {
   it.live("B's participant posts to A's thread; both see it; A is the only writer; databases are never merged", () =>
     Effect.scoped(
       Effect.gen(function* () {

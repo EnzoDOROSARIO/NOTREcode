@@ -1,4 +1,5 @@
-import { NodeCrypto, NodeServices } from '@effect/platform-node'
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Layer } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { KeyIdentities } from './identity.ts'

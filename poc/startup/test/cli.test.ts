@@ -33,7 +33,7 @@ const runNode = Effect.fn('node run')(function* (options: { readonly args: Reado
   )
 })
 
-describe('mao CLI', () => {
+describe.concurrent('mao CLI', () => {
   it.live('`ops` lists the operations registered by plugins', () =>
     Effect.gen(function* () {
       const lines = yield* runIn(yield* freshHome)(['ops'])
@@ -72,22 +72,30 @@ describe('mao CLI', () => {
   it.live('the minified rolldown bundle behaves like the sources', () =>
     Effect.gen(function* () {
       const path = yield* Path.Path
-      const cliEntry = path.join(import.meta.dirname, '../src/cli.ts')
       const out = path.join(yield* freshHome, 'mao.mjs')
       yield* Effect.promise(() =>
-        build({ input: cliEntry, platform: 'node', logLevel: 'silent', output: { file: out, format: 'esm', minify: true, codeSplitting: false } }),
+        build({
+          input: path.join(import.meta.dirname, '../src/cli.ts'),
+          platform: 'node',
+          logLevel: 'silent',
+          output: { file: out, format: 'esm', minify: true, codeSplitting: false },
+        }),
       )
       const home = yield* freshHome
-      const created = yield* runNode({ args: [out, 'op', 'run', 'threads.create', '{"title":"bundled"}'], home })
+      // Independent spawns run together; the sources side runs in-process, since only the bundle needs its own process.
+      const [created, failed] = yield* Effect.all(
+        [runNode({ args: [out, 'op', 'run', 'threads.create', '{"title":"bundled"}'], home }), runNode({ args: [out, 'nope'], home: yield* freshHome })],
+        { concurrency: 'unbounded' },
+      )
       assert.strictEqual(created.exitCode, 0, created.stderr)
-      const fromSources = yield* runNode({ args: [cliEntry, 'threads', 'list'], home })
-      const fromBundle = yield* runNode({ args: [out, 'threads', 'list'], home })
-      assert.strictEqual(fromBundle.stdout, fromSources.stdout)
-      assert.include(fromBundle.stdout, 'bundled')
-      const failed = yield* runNode({ args: [out, 'nope'], home })
       assert.strictEqual(failed.exitCode, 1)
       assert.include(failed.stderr, 'hint: usage')
       assert.notInclude(failed.stderr, 'ExperimentalWarning')
+      const [fromBundle, fromSources] = yield* Effect.all([runNode({ args: [out, 'threads', 'list'], home }), runIn(home)(['threads', 'list'])], {
+        concurrency: 'unbounded',
+      })
+      assert.strictEqual(fromBundle.stdout, `${fromSources.join('\n')}\n`)
+      assert.include(fromBundle.stdout, 'bundled')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

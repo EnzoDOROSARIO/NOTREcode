@@ -1,4 +1,4 @@
-import { NodeRuntime } from '@effect/platform-node'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import { Effect, Schema, Stdio, Stream } from 'effect'
 import { capabilitiesGrant, federatedOperations, Invitation, threadsCreate } from './contracts.ts'
 import { startInstallation } from './installation.ts'
