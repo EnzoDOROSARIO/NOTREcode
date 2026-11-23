@@ -26,7 +26,7 @@ The same application model has to work at both ends:
 4. Per-resource authority with self-certifying identities instead of a central server.
 5. Foldkit for the web UI; the best parts of [dshfiles](https://github.com/astahmer/dshfiles) are reused; best-effort DSH compatibility plus a migration skill.
 
-Details, statuses and open questions live in [plans/](<plans/README.md>). Proofs of concept live in [poc/](<poc/README.md>).
+Details, statuses and open questions live in [plans/](plans/README.md). Proofs of concept live in [poc/](poc/README.md).
 
 ## Toolchain
 
@@ -34,4 +34,4 @@ pnpm 12, Node 24, TypeScript 7, Effect 4, oxlint + oxfmt, tsrs for type checking
 
 ## License
 
-[MIT](<LICENSE>)
+[MIT](LICENSE)

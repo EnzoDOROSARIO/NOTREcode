@@ -1,0 +1,30 @@
+export {
+  bands,
+  contribute,
+  strengths,
+  Verdict,
+  type Band,
+  type Contribution,
+  type Match,
+  type ObserveEvent,
+  type Phase,
+  type Strength,
+} from './contribution.ts'
+export { ApprovalRequired, GenerationRejected, InvalidInput, OperationDenied, ResolutionError, type InvokeError } from './errors.ts'
+export { DecisionLog, type Decision, type PlanExplanation, type PlanStep } from './explain.ts'
+export {
+  CurrentInvocation,
+  localParticipant,
+  scopeLevels,
+  withInvocation,
+  type Invocation,
+  type Participant,
+  type ParticipantKind,
+  type ScopeChain,
+  type ScopeLevel,
+  type ScopeRef,
+} from './invocation.ts'
+export { layer, makeKernel } from './kernel.ts'
+export { invoke, Kernel, type GenerationInfo, type InvokeOptions, type KernelShape, type Pin } from './kernel-service.ts'
+export { defineOperation, type AnyOperation, type Kind, type OperationDef, type RunOf, type StreamKind, type UnaryKind } from './operation.ts'
+export { definePlugin, type Plugin } from './plugin.ts'

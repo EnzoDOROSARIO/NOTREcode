@@ -15,13 +15,13 @@
 
 Borrowed ideas (the user asked "mirror atproto? torrents? iroh?"):
 
-| Source | Borrow | Avoid |
-|---|---|---|
-| ATProto | portable identity separate from hosting; signed repos | `did:plc` as a hard dependency (it relies on a centrally operated directory); public-by-default data model |
-| Iroh | QUIC peer connectivity, NAT traversal, relays, blobs, gossip | assuming it runs in browsers or Cloudflare Workers (no UDP there) |
-| BitTorrent | content addressing, swarms, seeders/leechers for artifacts, resources and tasks | copying its protocol |
-| Git/JJ | history, content-addressed snapshots | — |
-| Matrix | federated rooms as a reference | room-wide state resolution for everything |
+| Source     | Borrow                                                                          | Avoid                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| ATProto    | portable identity separate from hosting; signed repos                           | `did:plc` as a hard dependency (it relies on a centrally operated directory); public-by-default data model |
+| Iroh       | QUIC peer connectivity, NAT traversal, relays, blobs, gossip                    | assuming it runs in browsers or Cloudflare Workers (no UDP there)                                          |
+| BitTorrent | content addressing, swarms, seeders/leechers for artifacts, resources and tasks | copying its protocol                                                                                       |
+| Git/JJ     | history, content-addressed snapshots                                            | —                                                                                                          |
+| Matrix     | federated rooms as a reference                                                  | room-wide state resolution for everything                                                                  |
 
 ## Identity and addressing (`OPEN`, recommendation below)
 
@@ -36,13 +36,13 @@ Humans, local agents, remote agents, bots, services, external assistants, webhoo
 
 ## Consistency per resource (`PREFERRED`)
 
-| Resource | Model |
-|---|---|
+| Resource                                   | Model                                                                      |
+| ------------------------------------------ | -------------------------------------------------------------------------- |
 | Thread event log, runs, approvals, billing | single authoritative writer per resource, ordered sequence, fencing tokens |
-| Drafts, collaborative editors, whiteboards | CRDT (e.g. Yjs) |
-| Artifacts, snapshots, plugin versions | immutable, content-addressed |
-| Workspaces | one writer (lease); JJ coordinator for integration |
-| Configuration and compositions | versioned documents with an owner |
+| Drafts, collaborative editors, whiteboards | CRDT (e.g. Yjs)                                                            |
+| Artifacts, snapshots, plugin versions      | immutable, content-addressed                                               |
+| Workspaces                                 | one writer (lease); JJ coordinator for integration                         |
+| Configuration and compositions             | versioned documents with an owner                                          |
 
 Runs continue when every browser disconnects. No universal CRDT, no global consensus, no distributed shared memory. Authority transfer (moving a thread from laptop to VPS) is an explicit handoff with fencing (`OPEN` protocol).
 
@@ -52,7 +52,7 @@ Pluggable transports: in-process, IPC, Iroh (native peers), HTTPS/WebSocket and 
 
 ## Authorization (`CANDIDATE`, depth deferred with security)
 
-UCAN-style delegated capabilities (e.g. "this agent may spend ≤ €2 on this workspace"). Caveats: revocation needs an online revocation check per issuer, and capabilities say nothing about sandboxing. See [08-security.md](<08-security.md>).
+UCAN-style delegated capabilities (e.g. "this agent may spend ≤ €2 on this workspace"). Caveats: revocation needs an online revocation check per issuer, and capabilities say nothing about sandboxing. See [08-security.md](08-security.md).
 
 ## Privacy when sharing (`OPEN`)
 

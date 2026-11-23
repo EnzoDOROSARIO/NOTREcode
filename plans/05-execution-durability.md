@@ -12,7 +12,7 @@ What durability means (T:881–889):
 
 Defaults (`PREFERRED`): durable checkpoints at run/turn/activity boundaries, not persistence of every operation call (T:1932). A local query is never a durable workflow just because workflows exist. Durability backends are plugins: a local SQLite/file journal, Effect Workflow, Cloudflare Durable Objects, or others. Effect Workflow and Cluster live in `effect/unstable/*` in Effect 4, so expect API churn and treat them as `CANDIDATE`. Temporal, Restate and DBOS are references for semantics.
 
-Durable runs pin their resolved operation plan; guards are re-evaluated against the current generation ([01-operations.md](<01-operations.md#hot-reload-and-pinning>)).
+Durable runs pin their resolved operation plan; guards are re-evaluated against the current generation ([01-operations.md](01-operations.md#hot-reload-and-pinning)).
 
 ## Workflows and automations (`MUST`, first-class, T:2922)
 
@@ -45,7 +45,7 @@ Scope note: this makes the harness an embedded alternative to n8n or GitHub Acti
 
 ## Open questions
 
-1. Storage capabilities durability needs: append, CAS, transactions, leases, blobs, indexes. See [07-deployment-storage.md](<07-deployment-storage.md>).
+1. Storage capabilities durability needs: append, CAS, transactions, leases, blobs, indexes. See [07-deployment-storage.md](07-deployment-storage.md).
 2. How a planner estimates cost and latency before choosing remote execution.
 3. How to validate results from remote or untrusted workers.
 4. Version-aware recovery when a run's pinned plan references a plugin that was removed.

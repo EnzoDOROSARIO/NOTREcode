@@ -1,0 +1,317 @@
+import { Cause, Effect, Option, Schema, Stream } from 'effect'
+import { erase } from './erase.ts'
+import { type Band, bands, type ContributionSpec, type ObserveEvent, strengths, type Verdict } from './contribution.ts'
+import { ApprovalRequired, InvalidInput, OperationDenied, ResolutionError } from './errors.ts'
+import { DecisionLog, hashString, type PlanExplanation, type PlanStep } from './explain.ts'
+import { authorityRank, CurrentInvocation, type Invocation } from './invocation.ts'
+import type { Kernel } from './kernel-service.ts'
+import { type AnyOperation, isStreaming, type Kind } from './operation.ts'
+
+// oxlint-disable-next-line typescript/no-explicit-any -- the registry stores contributions of every operation type
+type AnySpec = ContributionSpec<any, any, any, Kind>
+type SpecOf<P extends AnySpec['phase']> = Extract<AnySpec, { readonly phase: P }>
+
+export interface Registered<S extends AnySpec = AnySpec> {
+  readonly id: string
+  readonly pluginId: string
+  readonly spec: S
+}
+
+/** One compiled pipeline. `run` returns an Effect for unary operations and a Stream for streaming ones. */
+export interface CompiledPlan {
+  readonly run: (input: unknown) => unknown
+  readonly explanation: PlanExplanation
+}
+
+const scopeLabel = (spec: AnySpec): string => (spec.scope ? `${spec.scope.level}:${spec.scope.id}` : 'installation')
+const levelOf = (spec: AnySpec) => spec.scope?.level ?? 'installation'
+
+/** Why a contribution does not apply to this invocation, or undefined when it applies. */
+const skipReason = (spec: AnySpec, invocation: Invocation, key: string | undefined): string | undefined => {
+  if (spec.scope && invocation.scope[spec.scope.level] !== spec.scope.id) return `scope ${scopeLabel(spec)} not in chain`
+  const match = spec.match
+  if (!match) return undefined
+  if (match.keys && (key === undefined || !match.keys.includes(key))) return `match key ${key ?? '(none)'} not in [${match.keys.join(', ')}]`
+  const participant = match.participant
+  if (participant === undefined) return undefined
+  if (typeof participant === 'string') return invocation.participant.kind === participant ? undefined : `participant kind ${invocation.participant.kind}`
+  return invocation.participant.id === participant.id ? undefined : `participant ${invocation.participant.id}`
+}
+
+type Ordered = Registered<SpecOf<'prepare'> | SpecOf<'around'> | SpecOf<'finalize'>>
+
+const bandIndex = (spec: Ordered['spec']): number => bands.indexOf(spec.band ?? 'default')
+
+const compareTie = (left: Ordered, right: Ordered): number =>
+  bandIndex(left.spec) - bandIndex(right.spec) || authorityRank(levelOf(left.spec)) - authorityRank(levelOf(right.spec)) || left.id.localeCompare(right.id)
+
+/**
+ * Deterministic order: bands first, then before/after constraints (Kahn), then authority and id as tie-breaks.
+ * Load order never matters. Constraints naming contributions outside this plan are ignored here; `validate`
+ * reports ids unknown to the whole generation.
+ */
+export const orderContributions = (
+  operationId: string,
+  items: ReadonlyArray<Ordered>,
+): { readonly ordered: ReadonlyArray<Ordered>; readonly placedBy: Map<string, Array<string>> } | ResolutionError => {
+  const byId = new Map(items.map(item => [item.id, item]))
+  const successors = new Map<string, Set<string>>(items.map(item => [item.id, new Set()]))
+  const indegree = new Map<string, number>(items.map(item => [item.id, 0]))
+  const placedBy = new Map<string, Array<string>>(items.map(item => [item.id, [`band:${item.spec.band ?? 'default'}`]]))
+  const addEdge = (from: string, to: string, label: { readonly on: string; readonly text: string }): ResolutionError | undefined => {
+    const source = byId.get(from)
+    const target = byId.get(to)
+    if (!source || !target) return undefined
+    if (bandIndex(source.spec) > bandIndex(target.spec)) {
+      return new ResolutionError({
+        operationId,
+        kind: 'Cycle',
+        involved: [from, to],
+        message: `${from} must run before ${to}, but its band is inside ${to}'s band`,
+      })
+    }
+    placedBy.get(label.on)?.push(label.text)
+    const next = successors.get(from)
+    if (next && !next.has(to)) {
+      next.add(to)
+      indegree.set(to, (indegree.get(to) ?? 0) + 1)
+    }
+    return undefined
+  }
+  for (const item of items) {
+    for (const target of item.spec.before ?? []) {
+      const error = addEdge(item.id, target, { on: item.id, text: `before:${target}` })
+      if (error) return error
+    }
+    for (const target of item.spec.after ?? []) {
+      const error = addEdge(target, item.id, { on: item.id, text: `after:${target}` })
+      if (error) return error
+    }
+  }
+  const ready = items.filter(item => indegree.get(item.id) === 0)
+  const ordered: Array<Ordered> = []
+  while (ready.length > 0) {
+    ready.sort(compareTie)
+    const head = ready.shift()
+    if (!head) break
+    ordered.push(head)
+    for (const next of successors.get(head.id) ?? []) {
+      const remaining = (indegree.get(next) ?? 0) - 1
+      indegree.set(next, remaining)
+      const nextItem = byId.get(next)
+      if (remaining === 0 && nextItem) ready.push(nextItem)
+    }
+  }
+  if (ordered.length < items.length) {
+    const stuck = items.filter(item => !ordered.includes(item)).map(item => item.id)
+    return new ResolutionError({ operationId, kind: 'Cycle', involved: stuck, message: `ordering constraints form a cycle among ${stuck.join(', ')}` })
+  }
+  for (const item of ordered) placedBy.get(item.id)?.push('tie:authority,id')
+  return { ordered, placedBy }
+}
+
+type Impl = Registered<SpecOf<'impl'>>
+
+const strengthRank = (impl: Impl): number => strengths.indexOf(impl.spec.strength ?? 'normal')
+const specificityRank = (impl: Impl): number => authorityRank(levelOf(impl.spec))
+
+interface ImplSelection {
+  readonly winner: Impl
+  readonly previous: Option.Option<ImplSelection>
+  readonly shadowed: ReadonlyArray<{ readonly contribution: string; readonly lostBecause: string }>
+}
+
+/** Strength, then specificity, then explicit `overrides` edges. A remaining tie is an error, never last-wins. */
+const selectImpl = (operationId: string, candidates: ReadonlyArray<Impl>): ImplSelection | ResolutionError => {
+  if (candidates.length === 0)
+    return new ResolutionError({ operationId, kind: 'MissingImpl', involved: [], message: `no implementation of ${operationId} applies` })
+  const overridden = new Set(candidates.flatMap(candidate => candidate.spec.overrides ?? []))
+  const live = candidates.filter(candidate => !overridden.has(candidate.id))
+  const pool = live.length > 0 ? live : candidates
+  const bestStrength = Math.max(...pool.map(strengthRank))
+  const strongest = pool.filter(candidate => strengthRank(candidate) === bestStrength)
+  const bestSpecificity = Math.max(...strongest.map(specificityRank))
+  const top = strongest.filter(candidate => specificityRank(candidate) === bestSpecificity)
+  if (top.length > 1) {
+    const involved = top.map(candidate => candidate.id).sort()
+    return new ResolutionError({
+      operationId,
+      kind: 'ImplConflict',
+      involved,
+      message: `${involved.join(' and ')} both replace ${operationId} with strength ${strengths[bestStrength]} at the same scope; add \`overrides\` or change a scope`,
+    })
+  }
+  const [winner] = top
+  if (!winner) return new ResolutionError({ operationId, kind: 'MissingImpl', involved: [], message: `no implementation of ${operationId} applies` })
+  const rest = candidates.filter(candidate => candidate !== winner)
+  const previous = rest.length > 0 ? selectImpl(operationId, rest) : undefined
+  const lostBecause = (candidate: Impl): string => {
+    if (overridden.has(candidate.id) && winner.spec.overrides?.includes(candidate.id)) return `overridden by ${winner.id}`
+    if (strengthRank(candidate) < bestStrength) return `strength ${strengths[strengthRank(candidate)]} < ${strengths[bestStrength]}`
+    if (specificityRank(candidate) < bestSpecificity) return `scope ${levelOf(candidate.spec)} less specific than ${levelOf(winner.spec)}`
+    return `overridden by ${candidates.find(other => other.spec.overrides?.includes(candidate.id))?.id ?? winner.id}`
+  }
+  return {
+    winner,
+    previous: previous === undefined || previous instanceof ResolutionError ? Option.none() : Option.some(previous),
+    shadowed: rest.map(candidate => ({ contribution: candidate.id, lostBecause: lostBecause(candidate) })),
+  }
+}
+
+const verdictRank: Record<Verdict['_tag'], number> = { Allow: 0, Defer: 1, Ask: 2, Deny: 3 }
+
+// oxlint-disable-next-line typescript/no-explicit-any -- plans are type-erased; see erase.ts
+type Run = (input: any) => Effect.Effect<unknown, unknown, Kernel> | Stream.Stream<unknown, unknown, Kernel>
+
+const implRun = (selection: ImplSelection): Run => {
+  const previous = Option.map(selection.previous, implRun)
+  return input => selection.winner.spec.run(input, previous)
+}
+
+export interface PlanInput {
+  readonly operation: AnyOperation
+  readonly generation: number
+  readonly contributions: ReadonlyArray<Registered>
+  /** Guards come from here when set (durable runs pin behavior but re-check guards against the current generation). */
+  readonly guards?: ReadonlyArray<Registered>
+  readonly invocation: Invocation
+  readonly key: string | undefined
+}
+
+export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => {
+  const { operation, invocation, key } = plan
+  const skipped: Array<{ readonly contribution: string; readonly why: string }> = []
+  const applicable = (items: ReadonlyArray<Registered>) =>
+    items.filter(item => {
+      const why = skipReason(item.spec, invocation, key)
+      if (why) skipped.push({ contribution: item.id, why })
+      return why === undefined
+    })
+  const pick = <P extends AnySpec['phase']>(items: ReadonlyArray<Registered>, phase: P): Array<Registered<SpecOf<P>>> =>
+    items.filter((item): item is Registered<SpecOf<P>> => item.spec.phase === phase)
+
+  const behavior = applicable(plan.contributions.filter(item => plan.guards === undefined || item.spec.phase !== 'admit'))
+  const admits = plan.guards ? pick(applicable(plan.guards), 'admit') : pick(behavior, 'admit')
+  const selection = selectImpl(operation.id, pick(behavior, 'impl'))
+  if (selection instanceof ResolutionError) return selection
+  const prepares = orderContributions(operation.id, pick(behavior, 'prepare'))
+  if (prepares instanceof ResolutionError) return prepares
+  const arounds = orderContributions(operation.id, pick(behavior, 'around'))
+  if (arounds instanceof ResolutionError) return arounds
+  const finalizes = orderContributions(operation.id, pick(behavior, 'finalize'))
+  if (finalizes instanceof ResolutionError) return finalizes
+  const observers = pick(behavior, 'observe')
+
+  const step = (item: Registered, extra: { readonly band?: Band; readonly placedBy: ReadonlyArray<string> }): PlanStep => ({
+    contribution: item.id,
+    plugin: item.pluginId,
+    phase: item.spec.phase,
+    scope: scopeLabel(item.spec),
+    placedBy: extra.placedBy,
+    ...(extra.band ? { band: extra.band } : {}),
+  })
+  const orderedSteps = (result: { readonly ordered: ReadonlyArray<Ordered>; readonly placedBy: Map<string, Array<string>> }) =>
+    result.ordered.map(item => step(item, { band: item.spec.band ?? 'default', placedBy: result.placedBy.get(item.id) ?? [] }))
+  const steps: Array<PlanStep> = [
+    ...admits.map(item => step(item, { placedBy: ['unordered: verdicts combine as Deny > Ask > Defer > Allow'] })),
+    ...orderedSteps(prepares),
+    ...orderedSteps(arounds),
+    step(selection.winner, { placedBy: ['winner'] }),
+    ...orderedSteps(finalizes).reverse(),
+    ...observers.map(item => step(item, { placedBy: ['unordered, off the result path'] })),
+  ]
+  const direct = steps.length === 1
+  const planHash = hashString([plan.generation, operation.id, ...steps.map(entry => entry.contribution)].join('|'))
+  const explanation: PlanExplanation = {
+    operationId: operation.id,
+    generation: plan.generation,
+    planHash,
+    direct,
+    steps,
+    impl: {
+      winner: selection.winner.id,
+      shadowed: selection.shadowed,
+      ...(Option.isSome(selection.previous) ? { previous: selection.previous.value.winner.id } : {}),
+    },
+    skipped,
+  }
+
+  const core = implRun(selection)
+  if (direct) return { run: core, explanation }
+
+  const chain: Run = arounds.ordered.reduceRight<Run>((next, item) => (item.spec.phase === 'around' ? item.spec.wrap(next) : next), core)
+  const finalizers = finalizes.ordered.filter((item): item is Registered<SpecOf<'finalize'>> => item.spec.phase === 'finalize').reverse()
+  const preparers = prepares.ordered.filter((item): item is Registered<SpecOf<'prepare'>> => item.spec.phase === 'prepare')
+  const isInput = Schema.is(operation.input)
+
+  const admit = (input: unknown): Effect.Effect<void, OperationDenied | ApprovalRequired, Kernel> =>
+    admits.length === 0
+      ? Effect.void
+      : Effect.gen(function* () {
+          const verdicts = yield* Effect.forEach(admits, item => Effect.map(item.spec.guard(input), verdict => ({ item, verdict })), {
+            concurrency: admits.length > 1 ? 'unbounded' : 1,
+          })
+          const log = yield* DecisionLog
+          const current = yield* CurrentInvocation
+          let worst: { readonly item: Registered; readonly verdict: Verdict } | undefined
+          for (const entry of verdicts) {
+            if (entry.verdict._tag !== 'Allow')
+              log.record({ operationId: operation.id, contribution: entry.item.id, verdict: entry.verdict, correlationId: current.correlationId })
+            if (!worst || verdictRank[entry.verdict._tag] > verdictRank[worst.verdict._tag]) worst = entry
+          }
+          if (worst?.verdict._tag === 'Deny') return yield* new OperationDenied({ operationId: operation.id, reason: worst.verdict.reason, by: worst.item.id })
+          if (worst?.verdict._tag === 'Ask') return yield* new ApprovalRequired({ operationId: operation.id, reason: worst.verdict.reason, by: worst.item.id })
+        })
+
+  const prepare = (input: unknown) =>
+    Effect.gen(function* () {
+      yield* admit(input)
+      let current = input
+      for (const item of preparers) {
+        current = yield* item.spec.map(current)
+        if (!isInput(current))
+          return yield* new InvalidInput({ operationId: operation.id, by: item.id, message: 'prepare produced input that does not match the operation schema' })
+      }
+      if (current !== input) yield* admit(current)
+      return current
+    })
+
+  const notify = (event: ObserveEvent<unknown, unknown, unknown>) =>
+    observers.length === 0 ? Effect.void : Effect.forkDetach(Effect.forEach(observers, item => item.spec.tap(event), { discard: true }))
+
+  const finalizeOutput = (output: unknown, input: unknown) =>
+    finalizers.length === 0
+      ? Effect.succeed(output)
+      : Effect.reduce(
+          finalizers,
+          () => output,
+          (current, item) => item.spec.map(current, input),
+        )
+
+  if (isStreaming(operation.kind)) {
+    const run: Run = input =>
+      Stream.unwrap(
+        Effect.map(prepare(input), prepared => {
+          const base: Stream.Stream<unknown, unknown, Kernel> = erase(chain(prepared))
+          return base.pipe(
+            Stream.mapEffect(output => finalizeOutput(output, prepared)),
+            Stream.tap(output => notify({ _tag: 'Element', input: prepared, output })),
+          )
+        }),
+      )
+    return { run, explanation }
+  }
+
+  const run: Run = input =>
+    Effect.gen(function* () {
+      const prepared = yield* prepare(input)
+      yield* notify({ _tag: 'Started', input: prepared })
+      const effect: Effect.Effect<unknown, unknown, Kernel> = erase(chain(prepared))
+      const output = yield* Effect.flatMap(effect, result => finalizeOutput(result, prepared)).pipe(
+        Effect.onError(cause => notify({ _tag: 'Failed', input: prepared, error: Cause.squash(cause) })),
+      )
+      yield* notify({ _tag: 'Succeeded', input: prepared, output })
+      return output
+    })
+  return { run, explanation }
+}

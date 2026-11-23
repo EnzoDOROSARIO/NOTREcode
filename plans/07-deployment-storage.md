@@ -2,7 +2,7 @@
 
 ## Local first (`MUST`)
 
-One-command start, very quick boot, zero external services (T:1681: "think pi / pi-durable"). The local CLI never requires Alchemy, a cluster, Postgres, Redis, a VPN or a running web server. Budgets: [03-harness.md](<03-harness.md#performance-budgets>).
+One-command start, very quick boot, zero external services (T:1681: "think pi / pi-durable"). The local CLI never requires Alchemy, a cluster, Postgres, Redis, a VPN or a running web server. Budgets: [03-harness.md](03-harness.md#performance-budgets).
 
 ## Alchemy (`DECIDED`, T:2048 "we will use alchemy")
 
@@ -16,11 +16,11 @@ Alchemy provisions infrastructure. It does not define runtime semantics: storage
 
 ## Profiles (`PREFERRED`)
 
-| Profile | Storage | Durability | Execution | Notes |
-|---|---|---|---|---|
-| Minimal local | files / embedded SQLite | local journal | local processes | default |
-| VPS / AWS | SQLite or Postgres | local journal or Effect Workflow | local + workers | optional Effect Cluster inside the installation |
-| Cloudflare | Durable Object storage, R2 | Durable Objects | **external workers** for OS processes | Workers cannot spawn arbitrary processes or open UDP |
+| Profile       | Storage                    | Durability                       | Execution                             | Notes                                                |
+| ------------- | -------------------------- | -------------------------------- | ------------------------------------- | ---------------------------------------------------- |
+| Minimal local | files / embedded SQLite    | local journal                    | local processes                       | default                                              |
+| VPS / AWS     | SQLite or Postgres         | local journal or Effect Workflow | local + workers                       | optional Effect Cluster inside the installation      |
+| Cloudflare    | Durable Object storage, R2 | Durable Objects                  | **external workers** for OS processes | Workers cannot spawn arbitrary processes or open UDP |
 
 The same contracts run in every profile; capabilities differ and are advertised honestly.
 

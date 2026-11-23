@@ -2,7 +2,7 @@
 
 ## Everything is a plugin (`MUST`, T:2044)
 
-Every application capability is a replaceable plugin: agent loop, sessions, memory, multiplayer, durability, storage, VCS isolation, scheduling, remote execution, networking, security policy, model providers, automations, CLI, TUI, web frontend (T:2046: durability, multiplayer, VCS isolation, the Foldkit frontend "and even maybe the CLI"). First-party plugins use the same public API as third-party ones. Plugins contribute operation contracts, contributions (see [01-operations.md](<01-operations.md>)), triggers, conditions, policies, UI and integrations.
+Every application capability is a replaceable plugin: agent loop, sessions, memory, multiplayer, durability, storage, VCS isolation, scheduling, remote execution, networking, security policy, model providers, automations, CLI, TUI, web frontend (T:2046: durability, multiplayer, VCS isolation, the Foldkit frontend "and even maybe the CLI"). First-party plugins use the same public API as third-party ones. Plugins contribute operation contracts, contributions (see [01-operations.md](01-operations.md)), triggers, conditions, policies, UI and integrations.
 
 Plugin-level rules (assistant proposal T:2136, `PREFERRED`):
 
@@ -27,7 +27,7 @@ Kernel candidates (`OPEN`, to be justified by the architecture agent):
 
 Everything else — discovery, further loaders, config formats, HMR strategies, storage — is a plugin where bootstrap allows. The bootstrap loader itself cannot be replaced at runtime; say so rather than pretend.
 
-Cordis ideas worth keeping (T:1215–1240): plugin fibers/effect scopes, reactive service injection, isolation namespaces. Known Cordis gaps to fix: no ordering beyond `prepend`, untyped dispatch, teardown-before-replace reload (see [sources/research-hook-composition.md](<sources/research-hook-composition.md>)). Mapping of Cordis concepts to Effect: T:645–667.
+Cordis ideas worth keeping (T:1215–1240): plugin fibers/effect scopes, reactive service injection, isolation namespaces. Known Cordis gaps to fix: no ordering beyond `prepend`, untyped dispatch, teardown-before-replace reload (see [sources/research-hook-composition.md](sources/research-hook-composition.md)). Mapping of Cordis concepts to Effect: T:645–667.
 
 ## Plugin execution modes (`PREFERRED`)
 
@@ -46,19 +46,19 @@ Atomic, generation-based reload (T:829–869), make-before-break:
 
 A plugin whose setup fails is excluded with a diagnostic; the rest of the generation commits. Ordering is declarative, so reloading one plugin never re-runs or reorders others (unlike opencode's prefix teardown).
 
-Local plugin HMR target: < 500 ms ([03-harness.md](<03-harness.md#performance-budgets>)).
+Local plugin HMR target: < 500 ms ([03-harness.md](03-harness.md#performance-budgets)).
 
 ## Languages
 
-| Path | Status | Notes |
-|---|---|---|
-| Effect-native TypeScript | `DECIDED` | Expose Effect directly — "that will force everyone to use and make better software" (T:2479). Pin Effect 4.x (installed reference: 4.1.0). |
-| Promise API | `OPEN` | Fallback only, "IF we make it (keep in mind)". |
-| WASM | `PREFERRED` (T:2054 "could be nice") | Evaluate the Component Model/WIT and Extism before inventing an ABI. WASM does not automatically mean "any language works": each needs a toolchain to the ABI. |
-| Lua | `PREFERRED` | Lightweight scripts and hooks; interpreter and sandbox `OPEN`. |
-| Language-neutral remote | `MUST` | Contracts are Effect Schema, so they serialize to any process, machine or language. |
-| Go / Rust | `PREFERRED` constraint | Only for measured bottlenecks (Rust via napi, optional Go worker daemon). Runtime: Node first, Bun benchmarked. |
-| Gleam / BEAM | `REJECTED` as primary | Borrow supervision/actor concepts; TS+Effect wins on DSH reuse, JS ecosystem, Cloudflare and Foldkit. |
+| Path                     | Status                               | Notes                                                                                                                                                          |
+| ------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Effect-native TypeScript | `DECIDED`                            | Expose Effect directly — "that will force everyone to use and make better software" (T:2479). Pin Effect 4.x (installed reference: 4.1.0).                     |
+| Promise API              | `OPEN`                               | Fallback only, "IF we make it (keep in mind)".                                                                                                                 |
+| WASM                     | `PREFERRED` (T:2054 "could be nice") | Evaluate the Component Model/WIT and Extism before inventing an ABI. WASM does not automatically mean "any language works": each needs a toolchain to the ABI. |
+| Lua                      | `PREFERRED`                          | Lightweight scripts and hooks; interpreter and sandbox `OPEN`.                                                                                                 |
+| Language-neutral remote  | `MUST`                               | Contracts are Effect Schema, so they serialize to any process, machine or language.                                                                            |
+| Go / Rust                | `PREFERRED` constraint               | Only for measured bottlenecks (Rust via napi, optional Go worker daemon). Runtime: Node first, Bun benchmarked.                                                |
+| Gleam / BEAM             | `REJECTED` as primary                | Borrow supervision/actor concepts; TS+Effect wins on DSH reuse, JS ecosystem, Cloudflare and Foldkit.                                                          |
 
 ## Compatibility (`DECIDED`)
 

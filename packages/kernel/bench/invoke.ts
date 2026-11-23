@@ -1,0 +1,50 @@
+import { Effect } from 'effect'
+import { contribute, definePlugin, makeKernel, Verdict, withInvocation } from '../src/index.ts'
+import { coreThreads, threadsList } from '../test/fixtures.ts'
+
+const iterations = Number(process.argv[2] ?? 200_000)
+const input = { project: 'p1' }
+const threads = [{ id: 't1', title: 'a', project: 'p1' }]
+const direct = (_: typeof input) => Effect.sync(() => threads)
+
+const decorated = definePlugin({
+  id: 'decorated',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(threadsList).admit({ name: 'guard', guard: () => Effect.succeed(Verdict.allow) }),
+    contribute(threadsList).around({ name: 'around', wrap: next => i => next(i) }),
+    contribute(threadsList).finalize({ name: 'finalize', map: out => Effect.succeed(out) }),
+  ]),
+})
+const scoped = definePlugin({
+  id: 'scoped',
+  version: '1.0.0',
+  setup: Effect.succeed([contribute(threadsList).impl({ name: 'project', scope: { level: 'project', id: 'p1' }, run: () => Effect.sync(() => threads) })]),
+})
+
+const measure = (label: string, run: Effect.Effect<unknown, unknown>) =>
+  Effect.gen(function* () {
+    for (let index = 0; index < 5_000; index++) yield* run
+    const start = performance.now()
+    for (let index = 0; index < iterations; index++) yield* run
+    const elapsed = performance.now() - start
+    return { label, nsPerCall: Math.round((elapsed * 1e6) / iterations) }
+  })
+
+const program = Effect.gen(function* () {
+  const plain = yield* makeKernel([coreThreads])
+  const withContributions = yield* makeKernel([coreThreads, decorated])
+  const withScope = yield* makeKernel([coreThreads, scoped])
+  const results = [
+    yield* measure('direct Effect call', direct(input)),
+    yield* measure('kernel.invoke, no contributions (direct plan)', plain.invoke(threadsList, input)),
+    yield* measure('kernel.invoke, admit + around + finalize', withContributions.invoke(threadsList, input)),
+    yield* measure(
+      'kernel.invoke, project-scoped impl (keyed plan lookup)',
+      withScope.invoke(threadsList, input).pipe(withInvocation({ participant: { id: 'me', kind: 'human' }, scope: { project: 'p1' }, correlationId: 'c' })),
+    ),
+  ]
+  console.table(results)
+})
+
+await Effect.runPromise(Effect.scoped(program))

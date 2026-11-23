@@ -10,16 +10,16 @@ Not operations: pure helpers with no domain meaning (string formatting, parsing 
 
 ## Vocabulary (`DECIDED` 2026-11-23; naming still revisitable)
 
-| Term | Meaning |
-|---|---|
-| Operation | Named, typed behavior: input, output, error, kind. Pure or effectful, local, remote or composed. |
+| Term         | Meaning                                                                                                          |
+| ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Operation    | Named, typed behavior: input, output, error, kind. Pure or effectful, local, remote or composed.                 |
 | Contribution | A plugin's or user's addition to an operation in one phase (guard, mapper, decorator, implementation, observer). |
-| Plan | The compiled, ordered pipeline of contributions for one operation in one scope. |
-| Workflow | An operation implemented by composing other operations; may be long-running and durable. |
-| Automation | `WHEN` (event/schedule/signal) + optional `IF` + `THEN` operation/workflow. |
-| Run | One invocation: participant, scope, input, plan hash, generation, history, output. |
-| Activity | Independently schedulable/retriable step of a durable run. |
-| Signal | External input into a waiting run. |
+| Plan         | The compiled, ordered pipeline of contributions for one operation in one scope.                                  |
+| Workflow     | An operation implemented by composing other operations; may be long-running and durable.                         |
+| Automation   | `WHEN` (event/schedule/signal) + optional `IF` + `THEN` operation/workflow.                                      |
+| Run          | One invocation: participant, scope, input, plan hash, generation, history, output.                               |
+| Activity     | Independently schedulable/retriable step of a durable run.                                                       |
+| Signal       | External input into a waiting run.                                                                               |
 
 These are semantic concepts, not mandated classes. Reuse Effect primitives where they fit.
 
@@ -27,33 +27,33 @@ Operation, workflow and automation are one model: a workflow is an operation; an
 
 ## Operation kinds (`DECIDED` 2026-11-23)
 
-| Kind | Shape | Example |
-|---|---|---|
-| `query` | request → response, no side effects | `threads.get` |
-| `mutation` | request → response, side effects | `threads.create` |
-| `stream` | request → stream of elements | `models.invoke` token stream |
-| `subscription` | snapshot + deltas, live | `threads.list` in a multiplayer UI |
+| Kind           | Shape                               | Example                            |
+| -------------- | ----------------------------------- | ---------------------------------- |
+| `query`        | request → response, no side effects | `threads.get`                      |
+| `mutation`     | request → response, side effects    | `threads.create`                   |
+| `stream`       | request → stream of elements        | `models.invoke` token stream       |
+| `subscription` | snapshot + deltas, live             | `threads.list` in a multiplayer UI |
 
 Live reads are first-class: a UI list is a subscription, so filtering/enriching a list must decorate both snapshot and deltas consistently. Contracts are defined with Effect Schema so they are serializable across process, machine and language boundaries (WASM, Lua, remote peers).
 
 ## Prior art (research summary)
 
-Full comparison with source paths and URLs: [research-hook-composition.md](<sources/research-hook-composition.md>). Key observations:
+Full comparison with source paths and URLs: [research-hook-composition.md](sources/research-hook-composition.md). Key observations:
 
-| System | Composition | Order | Replace conflict | Main failure |
-|---|---|---|---|---|
-| Cordis / DSH | `emit`/`serial`/`bail`/`waterfall`, services `provide`/`inject` | registration order, `prepend` only | nearest provider / last provision wins | load-order dependence; a waterfall listener skipping `next()` silently vetoes the rest |
-| dshfiles in practice | waterfall "intent" events, slots | load order + ad-hoc `order` fields reinvented 3× | **forking** (28 plugins vendor native source) | missing seams force forks; reload tears down before replacing |
-| opencode v2 | replayable state transforms, mutable hook events | setup order | last mutation wins | reloading plugin *k* re-runs every plugin after *k* |
-| Claude Code / Codex hooks | event → matcher → handlers (shell/HTTP/MCP) | **parallel**, no chaining | decision lattice `deny > defer > ask > allow`; parallel input rewrites unspecified | regex matchers over-match; ignored matchers are silent |
-| pi | notify / mutate / chain / gate / last-override per event | load then registration order | same-name tool silently replaces built-in | mutation leaks between handlers |
-| Effect 4 | `Layer`, `RpcMiddleware`, `ExecutionPlan`, `Graph.topo` | insertion order | right side wins silently | middleware sees a stream as one effect |
-| tapable | sync/async × bail/waterfall/loop | `stage` number + `before` | first bail wins | unknown `before` ignored; stage wars |
-| Nix modules | typed options + merge functions | `mkBefore`/`mkAfter` for lists | named priorities (`mkForce`/`mkDefault`); **unresolved tie = error naming every file** | magic numbers |
-| Kubernetes admission | mutating → schema validation → validating | mutators unspecified; reinvocation | any deny rejects | order-dependent mutators |
-| Fastify | fixed lifecycle phases, encapsulated contexts | registration within phase | duplicate decorator **throws** | accidental encapsulation |
-| Envoy | filter chain, per-frame stream filters | configured list, reverse on response | per-route override | buffering limits |
-| WordPress / Rails / Emacs advice | priority hooks / callbacks / advice combinators | integers / definition order / depth | last wins | priority wars, action at a distance |
+| System                           | Composition                                                     | Order                                            | Replace conflict                                                                       | Main failure                                                                           |
+| -------------------------------- | --------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Cordis / DSH                     | `emit`/`serial`/`bail`/`waterfall`, services `provide`/`inject` | registration order, `prepend` only               | nearest provider / last provision wins                                                 | load-order dependence; a waterfall listener skipping `next()` silently vetoes the rest |
+| dshfiles in practice             | waterfall "intent" events, slots                                | load order + ad-hoc `order` fields reinvented 3× | **forking** (28 plugins vendor native source)                                          | missing seams force forks; reload tears down before replacing                          |
+| opencode v2                      | replayable state transforms, mutable hook events                | setup order                                      | last mutation wins                                                                     | reloading plugin _k_ re-runs every plugin after _k_                                    |
+| Claude Code / Codex hooks        | event → matcher → handlers (shell/HTTP/MCP)                     | **parallel**, no chaining                        | decision lattice `deny > defer > ask > allow`; parallel input rewrites unspecified     | regex matchers over-match; ignored matchers are silent                                 |
+| pi                               | notify / mutate / chain / gate / last-override per event        | load then registration order                     | same-name tool silently replaces built-in                                              | mutation leaks between handlers                                                        |
+| Effect 4                         | `Layer`, `RpcMiddleware`, `ExecutionPlan`, `Graph.topo`         | insertion order                                  | right side wins silently                                                               | middleware sees a stream as one effect                                                 |
+| tapable                          | sync/async × bail/waterfall/loop                                | `stage` number + `before`                        | first bail wins                                                                        | unknown `before` ignored; stage wars                                                   |
+| Nix modules                      | typed options + merge functions                                 | `mkBefore`/`mkAfter` for lists                   | named priorities (`mkForce`/`mkDefault`); **unresolved tie = error naming every file** | magic numbers                                                                          |
+| Kubernetes admission             | mutating → schema validation → validating                       | mutators unspecified; reinvocation               | any deny rejects                                                                       | order-dependent mutators                                                               |
+| Fastify                          | fixed lifecycle phases, encapsulated contexts                   | registration within phase                        | duplicate decorator **throws**                                                         | accidental encapsulation                                                               |
+| Envoy                            | filter chain, per-frame stream filters                          | configured list, reverse on response             | per-route override                                                                     | buffering limits                                                                       |
+| WordPress / Rails / Emacs advice | priority hooks / callbacks / advice combinators                 | integers / definition order / depth              | last wins                                                                              | priority wars, action at a distance                                                    |
 
 Lessons:
 
@@ -74,15 +74,15 @@ Lessons:
 
 Each operation has fixed phases. Each phase has one narrow power.
 
-| # | Phase | Contribution does | Combination | Ordered? |
-|---|---|---|---|---|
-| 1 | `match` | static key (e.g. tool name) + optional predicate | compiled dispatch table | no |
-| 2 | `admit` | returns `Allow` / `Ask` / `Defer` / `Deny` + reason | lattice `Deny > Defer > Ask > Allow`, parallel, fail closed | no |
-| 3 | `prepare` | `Input → Input`, schema-validated | sequential; `admit` re-runs once if input changed | yes |
-| 4 | `around` | `(next) => run`: retry, cache, timeout, rate-limit, branch | onion; explicit `respond` short-circuit | yes |
-| 5 | `impl` | exactly one implementation | replace policy below | n/a |
-| 6 | `finalize` | `Output → Output`, or per-element stream mapper | sequential, reverse of `around` | yes |
-| 7 | `observe` | taps inputs/outputs/errors/elements; cannot change results; isolated failures | unordered, off the hot path | no |
+| #   | Phase      | Contribution does                                                             | Combination                                                 | Ordered? |
+| --- | ---------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------- | -------- |
+| 1   | `match`    | static key (e.g. tool name) + optional predicate                              | compiled dispatch table                                     | no       |
+| 2   | `admit`    | returns `Allow` / `Ask` / `Defer` / `Deny` + reason                           | lattice `Deny > Defer > Ask > Allow`, parallel, fail closed | no       |
+| 3   | `prepare`  | `Input → Input`, schema-validated                                             | sequential; `admit` re-runs once if input changed           | yes      |
+| 4   | `around`   | `(next) => run`: retry, cache, timeout, rate-limit, branch                    | onion; explicit `respond` short-circuit                     | yes      |
+| 5   | `impl`     | exactly one implementation                                                    | replace policy below                                        | n/a      |
+| 6   | `finalize` | `Output → Output`, or per-element stream mapper                               | sequential, reverse of `around`                             | yes      |
+| 7   | `observe`  | taps inputs/outputs/errors/elements; cannot change results; isolated failures | unordered, off the hot path                                 | no       |
 
 `after-commit` effects (notifications, indexing) are `observe` or durable follow-up activities, never part of the transaction that produces the result.
 
@@ -154,10 +154,10 @@ Compositions are data: stored, versioned, diffed and rolled back like code. Form
 ### Contract sketch (shape only)
 
 ```ts
-type Kind = "query" | "mutation" | "stream" | "subscription"
-type Phase = "admit" | "prepare" | "around" | "impl" | "finalize" | "observe"
-type Band = "outermost" | "policy" | "caching" | "resilience" | "default" | "transport" | "innermost"
-type Strength = "default" | "normal" | "force"
+type Kind = 'query' | 'mutation' | 'stream' | 'subscription'
+type Phase = 'admit' | 'prepare' | 'around' | 'impl' | 'finalize' | 'observe'
+type Band = 'outermost' | 'policy' | 'caching' | 'resilience' | 'default' | 'transport' | 'innermost'
+type Strength = 'default' | 'normal' | 'force'
 
 interface OperationDef<I, O, E> {
   readonly id: string // "threads.list"
@@ -166,7 +166,7 @@ interface OperationDef<I, O, E> {
   readonly output: Schema.Codec<O>
   readonly error: Schema.Codec<E>
   readonly matchKey?: (input: I) => string
-  readonly onGenerationChange?: "keep" | "restart"
+  readonly onGenerationChange?: 'keep' | 'restart'
 }
 
 interface ContributionMeta {
@@ -192,7 +192,7 @@ The kernel only knows typed contributions. An `external-hooks` plugin reads Clau
 
 1. The command palette lists callable operations; the CLI exposes them (`<cli> op run threads.create …`); agents discover them through the registry; schema-driven forms are possible.
 2. Composable behaviors replace configuration booleans.
-3. Configuring an operation is itself an operation (`operations.configure`), so agents can propose compositions; activation of agent-authored compositions goes through a review/approval step (see [08-security.md](<08-security.md>)).
+3. Configuring an operation is itself an operation (`operations.configure`), so agents can propose compositions; activation of agent-authored compositions goes through a review/approval step (see [08-security.md](08-security.md)).
 
 ## Examples
 
