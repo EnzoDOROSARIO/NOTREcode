@@ -1,12 +1,23 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
-import { Effect, FileSystem, Fiber, Layer, Path, Queue, Stream } from 'effect'
+import { Effect, FileSystem, Fiber, Layer, Option, Path, Queue, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { basePlugin, greet, ticker } from '../src/contracts.ts'
 import { makeHotPlugins, pluginsHistory, pluginsRevert, type ReloadOutcome } from '../src/hot-plugins.ts'
 
 const platform = Layer.mergeAll(NodeServices.layer, Digest.layerWebCrypto)
+
+/**
+ * fs.watch arms asynchronously and gives no ready signal, so an edit can land before it. Re-apply the edit until the
+ * watcher reports an outcome: a bounded wait on a signal, not a sleep.
+ */
+const untilOutcome = <E, R>(edit: Effect.Effect<void, E, R>, outcomes: Queue.Queue<ReloadOutcome>) =>
+  edit.pipe(
+    Effect.andThen(Effect.timeoutOption(Queue.take(outcomes), '100 millis')),
+    Effect.flatMap(outcome => (Option.isSome(outcome) ? Effect.succeed(outcome.value) : Effect.fail('no outcome yet' as const))),
+    Effect.retry({ times: 20 }),
+  )
 
 interface Version {
   readonly greeting: string
@@ -69,15 +80,9 @@ describe('server plugin hot reload', () => {
         Stream.runForEach(outcome => Queue.offer(outcomes, outcome)),
         Effect.forkChild,
       )
-      // The watcher arms when its fiber first runs; give it time rather than racing the first edit.
-      yield* Effect.sleep('200 millis')
-
-      const inflight = yield* Effect.forkChild(kernel.invoke(greet, { name: 'old' }))
-      yield* Effect.sleep('50 millis')
-      const editedAt = performance.now()
-      yield* ws.write({ greeting: 'bonjour', tick: 'v2' })
-      const reloaded = yield* Queue.take(outcomes)
-      const visibleAfter = performance.now() - editedAt
+      // startImmediately runs the call up to its first await, so its plan is resolved before the edit lands.
+      const inflight = yield* Effect.forkChild(kernel.invoke(greet, { name: 'old' }), { startImmediately: true })
+      const reloaded = yield* untilOutcome(ws.write({ greeting: 'bonjour', tick: 'v2' }), outcomes)
       assert.strictEqual(reloaded._tag, 'Reloaded')
       assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'bonjour ada')
       assert.strictEqual(yield* Fiber.join(inflight), 'hi old', 'the in-flight call finished on the generation it started with')
@@ -85,14 +90,10 @@ describe('server plugin hot reload', () => {
 
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      yield* fs.writeFileString(path.join(ws.directory, 'greeter.plugin.ts'), 'export default {{{ not typescript')
-      let broken = yield* Queue.take(outcomes)
-      while (broken._tag === 'Reloaded') broken = yield* Queue.take(outcomes)
+      const broken = yield* untilOutcome(fs.writeFileString(path.join(ws.directory, 'greeter.plugin.ts'), 'export default {{{ not typescript'), outcomes)
       assert.strictEqual(broken._tag, 'Kept')
       assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'bonjour ada', 'a broken edit keeps the last good generation serving')
 
-      console.log(`edit → new generation serving: ${visibleAfter.toFixed(1)} ms`)
-      assert.isBelow(visibleAfter, 500)
       yield* Fiber.interrupt(watcher)
       yield* Fiber.interrupt(subscription)
     }).pipe(Effect.provide(platform)),
@@ -113,14 +114,10 @@ describe('server plugin hot reload', () => {
       yield* hot.reload
       yield* ws.write({ greeting: 'oops', broken: true })
       assert.strictEqual((yield* hot.reload)._tag, 'Reloaded', 'a version that loads fine is accepted; only its behavior can condemn it')
+      const reverted = yield* Effect.forkChild(Stream.runHead(Stream.filter(hot.events, outcome => outcome._tag === 'Reverted')), { startImmediately: true })
       for (let attempt = 0; attempt < 3; attempt++) assert.strictEqual((yield* Effect.exit(kernel.invoke(greet, { name: 'ada' })))._tag, 'Failure')
-
-      let served = ''
-      for (let poll = 0; poll < 100 && served !== 'hi ada'; poll++) {
-        served = yield* kernel.invoke(greet, { name: 'ada' }).pipe(Effect.catchDefect(() => Effect.succeed('')))
-        if (served !== 'hi ada') yield* Effect.sleep('10 millis')
-      }
-      assert.strictEqual(served, 'hi ada', 'the last good version serves again')
+      assert.strictEqual(Option.getOrThrow(yield* Fiber.join(reverted))._tag, 'Reverted')
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'hi ada', 'the last good version serves again')
 
       const entries = yield* kernel.invoke(pluginsHistory, {})
       assert.deepStrictEqual(

@@ -1,5 +1,20 @@
 import { contribute, contributeEach, defineOperation, definePlugin, type GenerationRejected, type KernelShape, type Plugin } from '@maocode/kernel'
-import { Cause, Duration, Effect, Fiber, FileSystem, Option, Path, type PlatformError, Ref, Schema, Semaphore, Stream } from 'effect'
+import {
+  Cause,
+  type Duration,
+  Effect,
+  Fiber,
+  FileSystem,
+  Option,
+  Path,
+  type PlatformError,
+  PubSub,
+  Ref,
+  Schema,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from 'effect'
 import { HistoryEntry, makePluginHistory, type Snapshot } from './plugin-history.ts'
 
 export class PluginImportFailed extends Schema.TaggedError<PluginImportFailed>()('PluginImportFailed', {
@@ -65,7 +80,9 @@ export const makeHotPlugins = (options: HotPluginsOptions) =>
     /** Modules already imported, by manifest. Node never unloads them, so reverting to one costs no import. */
     const loaded = new Map<string, ReadonlyArray<Plugin>>()
     const active = yield* Ref.make<Option.Option<HistoryEntry>>(Option.none())
-    const defects = yield* Ref.make(0)
+    const defects = yield* SubscriptionRef.make(0)
+    /** Every outcome, including automatic reverts, for UIs and tests to follow. */
+    const outcomes = yield* PubSub.unbounded<ReloadOutcome>()
     const probationFiber = yield* Ref.make<Option.Option<Fiber.Fiber<unknown, unknown>>>(Option.none())
 
     const importSnapshot = (snapshot: Snapshot) =>
@@ -89,7 +106,8 @@ export const makeHotPlugins = (options: HotPluginsOptions) =>
       version: '1.0.0',
       operations: [pluginsHistory, pluginsRevert],
       setup: Effect.succeed([
-        contribute(pluginsHistory).impl({ name: 'disk', run: () => history.read.pipe(Effect.orDie) }),
+        // Read under the lock so a caller never sees a swap whose history entry is not written yet.
+        contribute(pluginsHistory).impl({ name: 'disk', run: () => lock.withPermit(history.read).pipe(Effect.orDie) }),
         contribute(pluginsRevert).impl({
           name: 'disk',
           run: input =>
@@ -111,7 +129,7 @@ export const makeHotPlugins = (options: HotPluginsOptions) =>
             band: 'outermost',
             wrap: next => input => {
               const run = next(input)
-              const count = (cause: Cause.Cause<unknown>) => (Cause.hasDies(cause) ? Ref.update(defects, n => n + 1) : Effect.void)
+              const count = (cause: Cause.Cause<unknown>) => (Cause.hasDies(cause) ? SubscriptionRef.update(defects, n => n + 1) : Effect.void)
               return Effect.isEffect(run) ? Effect.onError(run, count) : Stream.onError(run, count)
             },
           }),
@@ -123,27 +141,31 @@ export const makeHotPlugins = (options: HotPluginsOptions) =>
 
     const startProbation = (entry: HistoryEntry) =>
       Effect.gen(function* () {
-        yield* Ref.set(defects, 0)
+        yield* SubscriptionRef.set(defects, 0)
         const previous = yield* Ref.get(probationFiber)
-        if (Option.isSome(previous)) yield* Fiber.interrupt(previous.value)
+        const self = yield* Effect.fiberId
+        // An automatic revert starts the next probation from inside the previous one; never interrupt yourself.
+        if (Option.isSome(previous) && previous.value.id !== self) yield* Fiber.interrupt(previous.value)
         const probation = options.probation
         if (!probation) return yield* history.mark(entry.id, 'good')
-        const watch = Effect.gen(function* () {
-          const deadline = Date.now() + Duration.toMillis(Duration.fromInputUnsafe(probation.window))
-          while (Date.now() < deadline) {
-            if ((yield* Ref.get(defects)) >= probation.maxDefects) {
-              const fallback = yield* lastGood(entry.id)
-              if (Option.isNone(fallback)) return
-              return yield* revert(fallback.value.id, {
-                restoreFiles: false,
-                reason: `${probation.maxDefects} defects during probation`,
-                revertedEntry: entry.id,
-              })
-            }
-            yield* Effect.sleep('10 millis')
-          }
-          yield* history.mark(entry.id, 'good')
-        })
+        const tooManyDefects = SubscriptionRef.changes(defects).pipe(
+          Stream.filter(count => count >= probation.maxDefects),
+          Stream.runHead,
+        )
+        const watch = Effect.raceFirst(Effect.as(tooManyDefects, true), Effect.as(Effect.sleep(probation.window), false)).pipe(
+          Effect.flatMap(condemned =>
+            condemned
+              ? Effect.flatMap(lastGood(entry.id), fallback =>
+                  Option.isNone(fallback)
+                    ? Effect.void
+                    : Effect.flatMap(
+                        revert(fallback.value.id, { restoreFiles: false, reason: `${probation.maxDefects} defects during probation`, revertedEntry: entry.id }),
+                        outcome => PubSub.publish(outcomes, outcome),
+                      ),
+                )
+              : lock.withPermit(history.mark(entry.id, 'good')),
+          ),
+        )
         yield* Ref.set(probationFiber, Option.some(yield* Effect.forkDetach(Effect.ignore(watch))))
       })
 
@@ -232,11 +254,11 @@ export const makeHotPlugins = (options: HotPluginsOptions) =>
     const watch = fs.watch(options.directory).pipe(
       Stream.filter(event => isPluginFile(path.basename(event.path))),
       Stream.debounce('30 millis'),
-      Stream.mapEffect(() => reload),
+      Stream.mapEffect(() => Effect.tap(reload, outcome => PubSub.publish(outcomes, outcome))),
       Stream.orDie,
     )
 
-    return { reload, revert, watch, history: history.read, defects: Ref.get(defects) }
+    return { reload, revert, watch, history: lock.withPermit(history.read), defects: SubscriptionRef.get(defects), events: Stream.fromPubSub(outcomes) }
   })
 
 export type HotPlugins = Effect.Success<ReturnType<typeof makeHotPlugins>>
