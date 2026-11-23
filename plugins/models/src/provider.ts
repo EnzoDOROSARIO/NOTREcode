@@ -1,0 +1,279 @@
+import { contribute, definePlugin } from '@maocode/kernel'
+import { Effect, Option, type Redacted, Schema, Stream } from 'effect'
+import { type AiError, LanguageModel, type Prompt, type Response, Tool, type Toolkit } from 'effect/ai'
+import { type Account, currentSettings } from './config.ts'
+import {
+  type FinishReason,
+  type ModelMessage,
+  ModelError,
+  modelNameOf,
+  type ModelPart,
+  type ModelRequest,
+  modelsInvoke,
+  modelsList,
+  type Price,
+  type TokenUsage,
+  type ToolSpec,
+} from './contracts.ts'
+import { fromAiError } from './errors.ts'
+import { Secrets } from './secrets.ts'
+
+export interface CatalogEntry {
+  /** The provider's own model name, without the provider prefix. */
+  readonly name: string
+  /** Default price; `models.prices` in the settings overrides it. */
+  readonly price?: Price | undefined
+}
+
+/** What a provider gets to build the language model for one call. */
+export interface ProviderCall {
+  /** The provider's own model name (`claude-opus-4`), not the prefixed id. */
+  readonly model: string
+  readonly request: ModelRequest
+  readonly account: Account | undefined
+  readonly apiKey: Redacted.Redacted<string> | undefined
+}
+
+export interface ProviderSpec<R> {
+  /** The model id prefix this provider serves, also its `matchKey`. */
+  readonly id: string
+  readonly version: string
+  readonly catalog: ReadonlyArray<CatalogEntry>
+  /** False for providers that need no credentials (scripted, local servers). */
+  readonly needsAccount: boolean
+  readonly languageModel: (call: ProviderCall) => Effect.Effect<LanguageModel.LanguageModel, never, R>
+}
+
+const toPrompt = (system: string | undefined, messages: ReadonlyArray<ModelMessage>): Array<Prompt.MessageEncoded> => {
+  const converted = messages.map((message): Prompt.MessageEncoded => {
+    switch (message.role) {
+      case 'user':
+        return { role: 'user', content: [{ type: 'text', text: message.content }] }
+      case 'assistant':
+        return {
+          role: 'assistant',
+          content: message.content.map(part => {
+            switch (part._tag) {
+              case 'Text':
+                return { type: 'text', text: part.text }
+              case 'Reasoning':
+                return { type: 'reasoning', text: part.text }
+              case 'ToolCall':
+                return { type: 'tool-call', id: part.id, name: part.name, params: part.params, providerExecuted: false }
+            }
+          }),
+        }
+      case 'tool':
+        return {
+          role: 'tool',
+          content: message.content.map(part => ({ type: 'tool-result', id: part.id, name: part.name, result: part.result, isFailure: part.isError })),
+        }
+    }
+  })
+  return system === undefined ? converted : [{ role: 'system', content: system }, ...converted]
+}
+
+/** Tool calls are returned to the caller (the agent loop runs them as operations), never executed here. */
+const jsonTool = (spec: ToolSpec) => Tool.dynamic(spec.name, { description: spec.description, parameters: spec.parameters })
+type JsonTool = ReturnType<typeof jsonTool>
+
+const toToolkit = (request: ModelRequest): Toolkit.WithHandler<Record<string, JsonTool>> | undefined => {
+  const specs = request.tools ?? []
+  if (specs.length === 0) return undefined
+  const tools: Record<string, JsonTool> = {}
+  for (const spec of specs) tools[spec.name] = jsonTool(spec)
+  return { tools, handle: name => Effect.die(`tool ${String(name)} is resolved by the caller, not by models.invoke`) }
+}
+
+const finishReason = (reason: Response.FinishReason): FinishReason => {
+  switch (reason) {
+    case 'stop':
+    case 'length':
+    case 'tool-calls':
+    case 'content-filter':
+    case 'error':
+      return reason
+    default:
+      return 'other'
+  }
+}
+
+/** Rough token estimate (4 characters per token) for providers that report no usage; marked `measured: false`. */
+const estimateTokens = (characters: number) => Math.ceil(characters / 4)
+
+const promptCharacters = (request: ModelRequest) =>
+  (request.system?.length ?? 0) + request.messages.reduce((total, message) => total + JSON.stringify(message.content).length, 0)
+
+interface Counted {
+  readonly usage: TokenUsage
+  readonly measured: boolean
+}
+
+const usageOf = (usage: Response.Usage, estimate: { readonly input: number; readonly output: number }): Counted => {
+  const input = usage.inputTokens
+  const output = usage.outputTokens
+  const measured = input.total !== undefined || output.total !== undefined
+  const cachedTokens = input.cacheRead ?? 0
+  const inputTokens = input.total ?? (input.uncached === undefined ? undefined : input.uncached + cachedTokens + (input.cacheWrite ?? 0))
+  return {
+    measured,
+    usage: {
+      inputTokens: inputTokens ?? estimate.input,
+      cachedTokens,
+      outputTokens: output.total ?? estimate.output,
+      reasoningTokens: output.reasoning ?? 0,
+    },
+  }
+}
+
+const costMicros = (usage: TokenUsage, price: Price | undefined): number => {
+  if (price === undefined) return 0
+  const uncached = Math.max(0, usage.inputTokens - usage.cachedTokens)
+  const cachedPrice = price.cachedInputPerMillion ?? price.inputPerMillion
+  return Math.round((uncached * price.inputPerMillion + usage.cachedTokens * cachedPrice + usage.outputTokens * price.outputPerMillion) / 1_000_000)
+}
+
+const decodeJson = Schema.decodeUnknownEffect(Schema.Json)
+
+/** Prices are published in dollars per million tokens; usage counts micro-dollars. */
+export const dollarsPerMillion = (input: number, output: number, cachedInput: number): Price => ({
+  inputPerMillion: Math.round(input * 1_000_000),
+  outputPerMillion: Math.round(output * 1_000_000),
+  cachedInputPerMillion: Math.round(cachedInput * 1_000_000),
+})
+
+/**
+ * A provider is a plugin contributing the `models.invoke` impl for its prefix (`match.keys`) and its catalog to
+ * `models.list`. It only builds an Effect AI `LanguageModel`; prompt conversion, tool specs, part mapping, error
+ * classification, cost and the `model call` span are shared here.
+ */
+export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
+  definePlugin({
+    id: `models-${spec.id}`,
+    version: spec.version,
+    setup: Effect.gen(function* () {
+      const settings = yield* currentSettings
+      const secrets = yield* Effect.serviceOption(Secrets)
+      const services = yield* Effect.context<R>()
+      const prices = new Map<string, Price>(spec.catalog.flatMap(entry => (entry.price ? [[`${spec.id}/${entry.name}`, entry.price] as const] : [])))
+      const priceOf = (model: string) => settings.prices?.[model] ?? prices.get(model)
+      const account = settings.accounts?.find(candidate => candidate.provider === spec.id)
+      const spanAttributes = (request: ModelRequest) => {
+        const attributes = { 'model.id': request.model, 'model.provider': spec.id }
+        return account ? { ...attributes, 'model.account': account.id } : attributes
+      }
+
+      const resolveKey = (target: { readonly model: string }) =>
+        Effect.gen(function* () {
+          if (!account) {
+            if (!spec.needsAccount) return undefined
+            return yield* new ModelError({
+              model: target.model,
+              provider: spec.id,
+              reason: 'missing-account',
+              message: `no ${spec.id} account is configured; add { id, provider: '${spec.id}', apiKey: 'secret:${spec.id.toUpperCase()}_API_KEY' } to models.accounts`,
+            })
+          }
+          if (Option.isNone(secrets))
+            return yield* new ModelError({
+              model: target.model,
+              provider: spec.id,
+              reason: 'missing-account',
+              message: `account ${account.id} needs a Secrets service; provide envSecrets (or another Secrets layer) at the entry point`,
+            })
+          return yield* secrets.value
+            .resolve(account.apiKey)
+            .pipe(
+              Effect.mapError(
+                missing =>
+                  new ModelError({ model: target.model, provider: spec.id, reason: 'missing-account', message: `account ${account.id}: ${missing.message}` }),
+              ),
+            )
+        })
+
+      const call = (request: ModelRequest): Stream.Stream<ModelPart, ModelError> =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const apiKey = yield* resolveKey(request)
+            const where = { model: request.model, provider: spec.id }
+            const target = { ...where, secrets: apiKey ? [apiKey] : [] }
+            const model = yield* spec.languageModel({ model: modelNameOf(request.model), request, account, apiKey }).pipe(Effect.provideContext(services))
+            const estimate = { input: estimateTokens(promptCharacters(request)), outputCharacters: 0 }
+            const toolkit = toToolkit(request)
+            const prompt = toPrompt(request.system, request.messages)
+            const parts = toolkit
+              ? model.streamText({ prompt, toolkit, disableToolCallResolution: true })
+              : model.streamText({ prompt, disableToolCallResolution: true })
+
+            const convert = (part: Response.StreamPart<Record<string, JsonTool>, 'encoded'>): Effect.Effect<ReadonlyArray<ModelPart>, ModelError> => {
+              switch (part.type) {
+                case 'text-delta':
+                  estimate.outputCharacters += part.delta.length
+                  return Effect.succeed([{ _tag: 'TextDelta', delta: part.delta }])
+                case 'reasoning-delta':
+                  estimate.outputCharacters += part.delta.length
+                  return Effect.succeed([{ _tag: 'ReasoningDelta', delta: part.delta }])
+                case 'tool-call':
+                  if (part.providerExecuted) return Effect.succeed([])
+                  return decodeJson(part.params).pipe(
+                    Effect.map((params): ReadonlyArray<ModelPart> => [{ _tag: 'ToolCall', id: part.id, name: part.name, params }]),
+                    Effect.mapError(
+                      () =>
+                        new ModelError({
+                          ...where,
+                          reason: 'invalid-output',
+                          message: `${request.model} sent tool ${part.name} arguments that are not JSON; retry the turn`,
+                        }),
+                    ),
+                  )
+                case 'finish': {
+                  const counted = usageOf(part.usage, { input: estimate.input, output: estimateTokens(estimate.outputCharacters) })
+                  const finish: ModelPart = {
+                    _tag: 'Finish',
+                    reason: finishReason(part.reason),
+                    model: request.model,
+                    provider: spec.id,
+                    account: account?.id ?? null,
+                    usage: counted.usage,
+                    costMicros: costMicros(counted.usage, priceOf(request.model)),
+                    measured: counted.measured,
+                  }
+                  return Effect.as(
+                    Effect.annotateCurrentSpan({
+                      'usage.input_tokens': counted.usage.inputTokens,
+                      'usage.output_tokens': counted.usage.outputTokens,
+                      'usage.cost_micros': finish.costMicros,
+                      'finish.reason': finish.reason,
+                    }),
+                    [finish],
+                  )
+                }
+                case 'error':
+                  return Effect.fail(new ModelError({ ...where, reason: 'unknown', message: `${spec.id} reported an error mid-stream; retry the turn` }))
+                default:
+                  return Effect.succeed([])
+              }
+            }
+
+            return parts.pipe(
+              Stream.mapError((error: AiError.AiError) => fromAiError(error, target)),
+              Stream.mapEffect(convert),
+              Stream.flattenIterable,
+            )
+          }),
+        ).pipe(Stream.withSpan('model call', { attributes: spanAttributes(request) }))
+
+      const listed = spec.catalog.map(entry => {
+        const id = `${spec.id}/${entry.name}`
+        return { id, provider: spec.id, available: !spec.needsAccount || account !== undefined, price: priceOf(id) ?? null }
+      })
+
+      return [
+        contribute(modelsInvoke).impl({ name: 'call', match: { keys: [spec.id] }, run: request => call(request) }),
+        contribute(modelsList).finalize({
+          name: 'catalog',
+          map: (models, input) => Effect.succeed(input.provider === undefined || input.provider === spec.id ? [...models, ...listed] : models),
+        }),
+      ]
+    }),
+  })

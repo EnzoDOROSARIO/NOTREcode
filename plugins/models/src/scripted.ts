@@ -1,0 +1,129 @@
+import { Effect, Schema, Stream } from 'effect'
+import { AiError, LanguageModel, type Response } from 'effect/ai'
+import type { ModelRequest, Price } from './contracts.ts'
+import { defineProvider } from './provider.ts'
+
+export const ScriptedFailure = Schema.Literals(['rate-limited', 'overloaded', 'server', 'auth', 'invalid-request'])
+export type ScriptedFailure = typeof ScriptedFailure.Type
+
+/** One scripted model response. Text and reasoning stream as the given deltas, in this order: reasoning, text, tool calls. */
+export interface ScriptedTurn {
+  readonly reasoning?: ReadonlyArray<string>
+  readonly text?: ReadonlyArray<string>
+  readonly toolCalls?: ReadonlyArray<{ readonly id?: string; readonly name: string; readonly params: Schema.Json }>
+  /** Reported usage. Omitted means the provider reports none and the numbers are estimates (`measured: false`). */
+  readonly usage?: { readonly inputTokens: number; readonly outputTokens: number; readonly cachedTokens?: number; readonly reasoningTokens?: number }
+  /** Fail the call with this provider error instead of answering. */
+  readonly fail?: ScriptedFailure
+  /** Fail after streaming the parts above, to exercise partial streams. */
+  readonly failAfterParts?: ScriptedFailure
+}
+
+/** A turn, or a function of the request for scripts that answer what they were asked (an agent loop's tool results). */
+export type ScriptedStep = ScriptedTurn | ((request: ModelRequest) => ScriptedTurn)
+
+export interface ScriptedOptions {
+  /** Provider prefix; models are `<provider>/<name>`. Defaults to `scripted`. */
+  readonly provider?: string
+  /** Model names to list. Any name under the prefix is served. Defaults to `['default']`. */
+  readonly models?: ReadonlyArray<string>
+  readonly price?: Price
+  readonly turns: ReadonlyArray<ScriptedStep>
+}
+
+const reasonFor = (failure: ScriptedFailure): AiError.AiErrorReason => {
+  switch (failure) {
+    case 'rate-limited':
+      return new AiError.RateLimitError({})
+    case 'overloaded':
+      return new AiError.InternalProviderError({ description: 'Overloaded', http: { response: { status: 529, headers: {} } } })
+    case 'server':
+      return new AiError.InternalProviderError({ description: 'Internal server error', http: { response: { status: 500, headers: {} } } })
+    case 'auth':
+      return new AiError.AuthenticationError({ kind: 'InvalidKey' })
+    case 'invalid-request':
+      return new AiError.InvalidRequestError({ description: 'scripted invalid request' })
+  }
+}
+
+const providerError = (failure: ScriptedFailure) => AiError.make({ module: 'ScriptedModels', method: 'streamText', reason: reasonFor(failure) })
+
+const partsOf = (turn: ScriptedTurn, index: number): Array<Response.StreamPartEncoded> => {
+  const parts: Array<Response.StreamPartEncoded> = []
+  if (turn.reasoning && turn.reasoning.length > 0) {
+    parts.push({ type: 'reasoning-start', id: `r${index}` })
+    for (const delta of turn.reasoning) parts.push({ type: 'reasoning-delta', id: `r${index}`, delta })
+    parts.push({ type: 'reasoning-end', id: `r${index}` })
+  }
+  if (turn.text && turn.text.length > 0) {
+    parts.push({ type: 'text-start', id: `t${index}` })
+    for (const delta of turn.text) parts.push({ type: 'text-delta', id: `t${index}`, delta })
+    parts.push({ type: 'text-end', id: `t${index}` })
+  }
+  for (const [position, call] of (turn.toolCalls ?? []).entries())
+    parts.push({ type: 'tool-call', id: call.id ?? `call-${index}-${position}`, name: call.name, params: call.params, providerExecuted: false })
+  return parts
+}
+
+const finishOf = (turn: ScriptedTurn): Response.StreamPartEncoded => ({
+  type: 'finish',
+  reason: (turn.toolCalls?.length ?? 0) > 0 ? 'tool-calls' : 'stop',
+  usage: turn.usage
+    ? {
+        inputTokens: { total: turn.usage.inputTokens, cacheRead: turn.usage.cachedTokens ?? 0 },
+        outputTokens: { total: turn.usage.outputTokens, reasoning: turn.usage.reasoningTokens ?? 0 },
+      }
+    : { inputTokens: {}, outputTokens: {} },
+})
+
+/**
+ * A deterministic provider: each call replays the next turn, through the same Effect AI `LanguageModel` path real
+ * providers use (encoded stream parts, decoding against the request's tools, usage, error classification). Used by
+ * tests and by agent-loop tests; turns are shared by every model under the prefix, in call order.
+ */
+export const scriptedModels = (options: ScriptedOptions) => {
+  const provider = options.provider ?? 'scripted'
+  let next = 0
+  const take = (request: ModelRequest) =>
+    Effect.sync(() => {
+      const index = next++
+      const step = options.turns[index]
+      if (step === undefined) return { index, turn: undefined }
+      return { index, turn: typeof step === 'function' ? step(request) : step }
+    })
+
+  return defineProvider({
+    id: provider,
+    version: '1.0.0',
+    needsAccount: false,
+    catalog: (options.models ?? ['default']).map(name => ({ name, price: options.price })),
+    languageModel: call =>
+      LanguageModel.make({
+        generateText: () =>
+          Effect.fail(
+            AiError.make({
+              module: 'ScriptedModels',
+              method: 'generateText',
+              reason: new AiError.InvalidUserInputError({ description: 'models.invoke streams; generateText is not scripted' }),
+            }),
+          ),
+        streamText: () =>
+          Stream.unwrap(
+            Effect.map(take(call.request), ({ index, turn }) => {
+              if (turn === undefined)
+                return Stream.fail(
+                  AiError.make({
+                    module: 'ScriptedModels',
+                    method: 'streamText',
+                    reason: new AiError.InvalidUserInputError({ description: `script exhausted after ${index} turns; add a turn for this call` }),
+                  }),
+                )
+              if (turn.fail) return Stream.fail(providerError(turn.fail))
+              const parts = Stream.fromIterable(partsOf(turn, index))
+              if (turn.failAfterParts) return Stream.concat(parts, Stream.fail(providerError(turn.failAfterParts)))
+              return Stream.concat(parts, Stream.make(finishOf(turn)))
+            }),
+          ),
+      }),
+  })
+}

@@ -1,0 +1,282 @@
+import { assert, describe, it } from '@effect/vitest'
+import { usageReport } from '@maocode/observability'
+import { Effect, Stream, Tracer } from 'effect'
+import type { ModelsSettings } from '../src/config.ts'
+import { modelsInvoke, modelsList } from '../src/contracts.ts'
+import { scriptedModels } from '../src/scripted.ts'
+import { anthropicProvider } from '../src/anthropic.ts'
+import { deepseekProvider } from '../src/deepseek.ts'
+import { ask, collect, modelsKernel, recordingTracer, textOf } from './harness.ts'
+
+const price = { inputPerMillion: 3_000_000, outputPerMillion: 15_000_000, cachedInputPerMillion: 300_000 }
+
+describe('models.invoke over the scripted provider', () => {
+  it.effect('streams reasoning and text deltas, then a Finish with usage and cost', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([
+        scriptedModels({
+          price,
+          turns: [
+            { reasoning: ['think', 'ing'], text: ['Hel', 'lo'], usage: { inputTokens: 1_000, cachedTokens: 200, outputTokens: 100, reasoningTokens: 20 } },
+          ],
+        }),
+      ])
+      const parts = yield* collect(kernel, ask('scripted/default', 'hi'))
+      assert.deepStrictEqual(
+        parts.map(part => part._tag),
+        ['ReasoningDelta', 'ReasoningDelta', 'TextDelta', 'TextDelta', 'Finish'],
+      )
+      assert.strictEqual(textOf(parts), 'Hello')
+      const finish = parts.at(-1)
+      assert(finish?._tag === 'Finish')
+      assert.deepStrictEqual(finish.usage, { inputTokens: 1_000, cachedTokens: 200, outputTokens: 100, reasoningTokens: 20 })
+      // 800 uncached × $3 + 200 cached × $0.30 + 100 out × $15, per million tokens, in micro-dollars
+      assert.strictEqual(finish.costMicros, 2_400 + 60 + 1_500)
+      assert.isTrue(finish.measured)
+      assert.strictEqual(finish.reason, 'stop')
+      assert.strictEqual(finish.model, 'scripted/default')
+    }),
+  )
+
+  it.effect('returns tool calls as parts with JSON params instead of running them', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([
+        scriptedModels({ turns: [{ text: ['Reading.'], toolCalls: [{ id: 'c1', name: 'read', params: { path: 'README.md' } }] }] }),
+      ])
+      const parts = yield* collect(kernel, {
+        ...ask('scripted/default', 'open the readme'),
+        tools: [{ name: 'read', description: 'Read a file', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } }],
+      })
+      const call = parts.find(part => part._tag === 'ToolCall')
+      assert.deepStrictEqual(call, { _tag: 'ToolCall', id: 'c1', name: 'read', params: { path: 'README.md' } })
+      const finish = parts.at(-1)
+      assert(finish?._tag === 'Finish')
+      assert.strictEqual(finish.reason, 'tool-calls')
+    }),
+  )
+
+  it.effect('a call to a tool the request did not offer fails with invalid-output', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([scriptedModels({ turns: [{ toolCalls: [{ name: 'rm', params: {} }] }] })])
+      const error = yield* Effect.flip(collect(kernel, { ...ask('scripted/default', 'x'), tools: [{ name: 'read', parameters: { type: 'object' } }] }))
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.reason, 'invalid-output')
+    }),
+  )
+
+  it.effect('a turn can answer what it was asked: tool results reach the next call', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([
+        scriptedModels({
+          turns: [
+            { toolCalls: [{ id: 'c1', name: 'read', params: { path: 'a.txt' } }] },
+            request => {
+              const last = request.messages.at(-1)
+              const result = last?.role === 'tool' ? last.content[0]?.result : undefined
+              return { text: [`file says ${String(result)}`] }
+            },
+          ],
+        }),
+      ])
+      const tools = [{ name: 'read', parameters: { type: 'object' } }]
+      const first = yield* collect(kernel, { ...ask('scripted/default', 'read a.txt'), tools })
+      const call = first.find(part => part._tag === 'ToolCall')
+      assert(call?._tag === 'ToolCall')
+      const second = yield* collect(kernel, {
+        model: 'scripted/default',
+        tools,
+        messages: [
+          { role: 'user', content: 'read a.txt' },
+          { role: 'assistant', content: [{ _tag: 'ToolCall', id: call.id, name: call.name, params: call.params }] },
+          { role: 'tool', content: [{ _tag: 'ToolResult', id: call.id, name: call.name, result: 'hello', isError: false }] },
+        ],
+      })
+      assert.strictEqual(textOf(second), 'file says hello')
+    }),
+  )
+
+  it.effect('the encoded transport path decodes the request and encodes parts', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([scriptedModels({ turns: [{ text: ['ok'] }] })])
+      const encoded = yield* Stream.runCollect(kernel.streamEncoded('models.invoke', ask('scripted/default', 'hi')))
+      assert.deepStrictEqual(Array.from(encoded)[0], { _tag: 'TextDelta', delta: 'ok' })
+      const rejected = yield* Effect.flip(Stream.runCollect(kernel.streamEncoded('models.invoke', { model: 'no-provider-prefix', messages: [] })))
+      assert.strictEqual(rejected._tag, 'InvalidInput')
+    }),
+  )
+})
+
+describe('usage', () => {
+  it.effect('records each call through usage.record with measured tokens and cost', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([scriptedModels({ price, turns: [{ text: ['a'], usage: { inputTokens: 1_000_000, outputTokens: 10_000 } }] })])
+      yield* collect(kernel, ask('scripted/default', 'hi'))
+      const report = yield* kernel.invoke(usageReport, { groupBy: 'model' })
+      assert.deepStrictEqual(report.groups, [
+        {
+          key: 'scripted/default',
+          calls: 1,
+          inputTokens: 1_000_000,
+          outputTokens: 10_000,
+          cachedTokens: 0,
+          costMicros: 3_000_000 + 150_000,
+          estimatedCalls: 0,
+        },
+      ])
+    }),
+  )
+
+  it.effect('a provider that reports no usage is recorded as estimated', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([scriptedModels({ turns: [{ text: ['12345678'] }] })])
+      const parts = yield* collect(kernel, ask('scripted/default', 'abcd'))
+      const finish = parts.at(-1)
+      assert(finish?._tag === 'Finish')
+      assert.isFalse(finish.measured)
+      assert.strictEqual(finish.usage.outputTokens, 2)
+      const report = yield* kernel.invoke(usageReport, { groupBy: 'model' })
+      assert.strictEqual(report.groups[0]?.estimatedCalls, 1)
+    }),
+  )
+
+  it.effect('configured prices override the provider default', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([scriptedModels({ price, turns: [{ text: ['a'], usage: { inputTokens: 1_000_000, outputTokens: 0 } }] })], {
+        prices: { 'scripted/default': { inputPerMillion: 1_000_000, outputPerMillion: 0 } },
+      })
+      const parts = yield* collect(kernel, ask('scripted/default', 'hi'))
+      const finish = parts.at(-1)
+      assert(finish?._tag === 'Finish')
+      assert.strictEqual(finish.costMicros, 1_000_000)
+    }),
+  )
+})
+
+describe('fallback chains', () => {
+  const chain: ModelsSettings = { fallbacks: [['primary/m', 'backup/m']] }
+
+  it.effect('a retryable failure moves to the next model; the span says from where and why', () =>
+    Effect.gen(function* () {
+      const { spans, tracer } = recordingTracer()
+      const kernel = yield* modelsKernel(
+        [
+          scriptedModels({ provider: 'primary', models: ['m'], turns: [{ fail: 'rate-limited' }] }),
+          scriptedModels({ provider: 'backup', models: ['m'], turns: [{ text: ['from backup'], usage: { inputTokens: 5, outputTokens: 2 } }] }),
+        ],
+        chain,
+      )
+      const parts = yield* collect(kernel, ask('primary/m', 'hi')).pipe(Effect.provideService(Tracer.Tracer, tracer))
+      assert.strictEqual(textOf(parts), 'from backup')
+      const finish = parts.at(-1)
+      assert(finish?._tag === 'Finish')
+      assert.strictEqual(finish.provider, 'backup')
+      assert.strictEqual(finish.model, 'backup/m')
+
+      const span = spans.find(entry => entry.name === 'models fallback')
+      assert.strictEqual(span?.attributes.get('fallback.from'), 'primary/m')
+      assert.strictEqual(span?.attributes.get('fallback.reason'), 'rate-limited')
+      assert.strictEqual(span?.attributes.get('model.provider'), 'backup')
+      assert.deepStrictEqual(
+        spans.filter(entry => entry.name === 'model call').map(entry => entry.attributes.get('model.provider')),
+        ['primary', 'backup'],
+      )
+
+      const report = yield* kernel.invoke(usageReport, { groupBy: 'model' })
+      assert.deepStrictEqual(
+        report.groups.map(group => group.key),
+        ['backup/m'],
+      )
+    }),
+  )
+
+  it.effect('overloaded and 5xx are retryable too', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel(
+        [
+          scriptedModels({ provider: 'primary', models: ['m'], turns: [{ fail: 'overloaded' }] }),
+          scriptedModels({ provider: 'middle', models: ['m'], turns: [{ fail: 'server' }] }),
+          scriptedModels({ provider: 'backup', models: ['m'], turns: [{ text: ['third time'] }] }),
+        ],
+        { fallbacks: [['primary/m', 'middle/m', 'backup/m']] },
+      )
+      assert.strictEqual(textOf(yield* collect(kernel, ask('primary/m', 'hi'))), 'third time')
+    }),
+  )
+
+  it.effect('a non-retryable failure does not fall back', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel(
+        [
+          scriptedModels({ provider: 'primary', models: ['m'], turns: [{ fail: 'auth' }] }),
+          scriptedModels({ provider: 'backup', models: ['m'], turns: [{ text: ['unused'] }] }),
+        ],
+        chain,
+      )
+      const error = yield* Effect.flip(collect(kernel, ask('primary/m', 'hi')))
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.reason, 'auth')
+      assert.strictEqual(error.provider, 'primary')
+    }),
+  )
+
+  it.effect('a stream that already emitted parts fails instead of mixing two answers', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel(
+        [
+          scriptedModels({ provider: 'primary', models: ['m'], turns: [{ text: ['half'], failAfterParts: 'server' }] }),
+          scriptedModels({ provider: 'backup', models: ['m'], turns: [{ text: ['unused'] }] }),
+        ],
+        chain,
+      )
+      const error = yield* Effect.flip(collect(kernel, ask('primary/m', 'hi')))
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.reason, 'server')
+    }),
+  )
+
+  it.effect('the last model failing surfaces its error', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel(
+        [
+          scriptedModels({ provider: 'primary', models: ['m'], turns: [{ fail: 'rate-limited' }] }),
+          scriptedModels({ provider: 'backup', models: ['m'], turns: [{ fail: 'overloaded' }] }),
+        ],
+        chain,
+      )
+      const error = yield* Effect.flip(collect(kernel, ask('primary/m', 'hi')))
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.provider, 'backup')
+      assert.strictEqual(error.reason, 'overloaded')
+    }),
+  )
+
+  it.effect('without a chain the plan compiles straight to the provider (plus metering)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([scriptedModels({ turns: [] })])
+      const plan = yield* kernel.explain(modelsInvoke, undefined, ask('scripted/default', 'x'))
+      assert.deepStrictEqual(
+        plan.steps.map(step => step.contribution),
+        ['models/usage', 'models-scripted/call'],
+      )
+    }),
+  )
+})
+
+describe('models.list', () => {
+  it.effect('lists every provider catalog with availability and price, filterable by provider', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([scriptedModels({ price, models: ['a', 'b'], turns: [] }), anthropicProvider(), deepseekProvider()], {
+        accounts: [{ id: 'work', provider: 'deepseek', apiKey: 'secret:DEEPSEEK_API_KEY' }],
+      })
+      const all = yield* kernel.invoke(modelsList, {})
+      const byId = new Map(all.map(model => [model.id, model]))
+      assert.isTrue(byId.get('scripted/a')?.available)
+      assert.deepStrictEqual(byId.get('scripted/b')?.price, price)
+      assert.isFalse(byId.get('anthropic/claude-sonnet-4-5')?.available)
+      assert.isTrue(byId.get('deepseek/deepseek-chat')?.available)
+      const onlyDeepseek = yield* kernel.invoke(modelsList, { provider: 'deepseek' })
+      assert.isTrue(onlyDeepseek.every(model => model.provider === 'deepseek'))
+      assert.isAbove(onlyDeepseek.length, 0)
+    }),
+  )
+})

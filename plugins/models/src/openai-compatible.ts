@@ -1,0 +1,38 @@
+import { OpenAiClient, OpenAiLanguageModel } from '@effect/ai-openai-compat'
+import { Effect } from 'effect'
+import type { ReasoningEffort } from './contracts.ts'
+import { type CatalogEntry, defineProvider } from './provider.ts'
+
+export interface CompatibleOptions {
+  /** Provider prefix and `matchKey`, e.g. `deepseek`. */
+  readonly id: string
+  /** Used when the account sets no `baseUrl`. */
+  readonly baseUrl: string
+  readonly catalog: ReadonlyArray<CatalogEntry>
+  /** How the server takes a reasoning effort; omitted means it does not (the model decides). */
+  readonly reasoning?: 'reasoning-object' | 'reasoning_effort'
+}
+
+/** Unknown request properties pass through to the chat-completions body. */
+const reasoningConfig = (style: CompatibleOptions['reasoning'], effort: ReasoningEffort | undefined) => {
+  if (effort === undefined || style === undefined) return {}
+  if (style === 'reasoning-object') return { reasoning: { effort } }
+  return { reasoning_effort: effort }
+}
+
+/** Any OpenAI-compatible chat-completions server: DeepSeek, OpenRouter, a local llama.cpp or vLLM. */
+export const openAiCompatibleProvider = (options: CompatibleOptions) =>
+  defineProvider({
+    id: options.id,
+    version: '1.0.0',
+    needsAccount: true,
+    catalog: options.catalog,
+    languageModel: call =>
+      Effect.gen(function* () {
+        const client = yield* OpenAiClient.make({ apiKey: call.apiKey, apiUrl: call.account?.baseUrl ?? options.baseUrl })
+        return yield* OpenAiLanguageModel.make({
+          model: call.model,
+          config: { max_output_tokens: call.request.maxOutputTokens, ...reasoningConfig(options.reasoning, call.request.reasoningEffort) },
+        }).pipe(Effect.provideService(OpenAiClient.OpenAiClient, client))
+      }),
+  })
