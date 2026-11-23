@@ -3,7 +3,7 @@ import type { InvokeError } from './errors.ts'
 import type { ParticipantKind, ScopeRef } from './invocation.ts'
 import type { Kernel } from './kernel-service.ts'
 import { erase } from './erase.ts'
-import type { Kind, OperationDef, RunOf } from './operation.ts'
+import type { AnyOperation, Kind, OperationDef, RunOf } from './operation.ts'
 
 export const bands = ['outermost', 'policy', 'caching', 'resilience', 'default', 'transport', 'innermost'] as const
 export type Band = (typeof bands)[number]
@@ -75,6 +75,17 @@ export interface Contribution {
   // oxlint-disable-next-line typescript/no-explicit-any -- erased at the registry boundary; `contribute` keeps it typed against the operation
   readonly spec: ContributionSpec<any, any, any, Kind>
 }
+
+/**
+ * One contribution applied to every operation `select` accepts, for cross-cutting concerns (tracing, audit,
+ * rate limits). Expanded when a generation is built, so it also covers operations from other plugins.
+ */
+export interface EachContribution {
+  readonly select: (operation: AnyOperation) => boolean
+  readonly build: (operation: AnyOperation) => Contribution['spec']
+}
+
+export const contributeEach = (each: EachContribution): EachContribution => each
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 

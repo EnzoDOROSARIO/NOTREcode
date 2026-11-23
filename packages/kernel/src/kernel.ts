@@ -1,6 +1,6 @@
 import { Effect, Exit, Layer, Scope, Stream, SubscriptionRef } from 'effect'
 import { erase } from './erase.ts'
-import type { Contribution } from './contribution.ts'
+import type { Contribution, EachContribution } from './contribution.ts'
 import { GenerationRejected, type InvokeError, ResolutionError } from './errors.ts'
 import { authorityRank, CurrentInvocation, type Invocation } from './invocation.ts'
 import { type GenerationInfo, Kernel, type KernelShape } from './kernel-service.ts'
@@ -101,6 +101,12 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin>) =>
     const contributions = new Map<string, Array<Registered>>()
     const errors: Array<ResolutionError> = []
     const loaded: Array<{ readonly id: string; readonly version: string }> = []
+    const crossCutting: Array<{ readonly pluginId: string; readonly each: EachContribution }> = []
+    const register = (pluginId: string, operationId: string, spec: Contribution['spec']) => {
+      const list = contributions.get(operationId) ?? []
+      list.push({ id: `${pluginId}/${spec.name}`, pluginId, spec })
+      contributions.set(operationId, list)
+    }
     const setups = yield* Effect.forEach(
       plugins,
       plugin =>
@@ -134,11 +140,15 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin>) =>
         operations.set(operation.id, operation)
       }
       for (const contribution of exit.value) {
-        const registered: Registered = { id: `${plugin.id}/${contribution.spec.name}`, pluginId: plugin.id, spec: contribution.spec }
-        const list = contributions.get(contribution.operationId) ?? []
-        list.push(registered)
-        contributions.set(contribution.operationId, list)
+        if ('select' in contribution) {
+          crossCutting.push({ pluginId: plugin.id, each: contribution })
+          continue
+        }
+        register(plugin.id, contribution.operationId, contribution.spec)
       }
+    }
+    for (const { pluginId, each } of crossCutting) {
+      for (const operation of operations.values()) if (each.select(operation)) register(pluginId, operation.id, each.build(operation))
     }
     errors.push(...validate(operations, contributions))
     for (const operationId of operations.keys()) {

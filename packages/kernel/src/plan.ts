@@ -302,16 +302,23 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
     return { run, explanation }
   }
 
-  const run: Run = input =>
-    Effect.gen(function* () {
-      const prepared = yield* prepare(input)
-      yield* notify({ _tag: 'Started', input: prepared })
-      const effect: Effect.Effect<unknown, unknown, Kernel> = erase(chain(prepared))
-      const output = yield* Effect.flatMap(effect, result => finalizeOutput(result, prepared)).pipe(
-        Effect.onError(cause => notify({ _tag: 'Failed', input: prepared, error: Cause.squash(cause) })),
-      )
-      yield* notify({ _tag: 'Succeeded', input: prepared, output })
-      return output
-    })
+  // Compose only the stages this plan has, once, so a plan pays for the phases it uses and nothing else.
+  const execute = (prepared: unknown): Effect.Effect<unknown, unknown, Kernel> => erase(chain(prepared))
+  const finalized = finalizers.length === 0 ? execute : (prepared: unknown) => Effect.flatMap(execute(prepared), output => finalizeOutput(output, prepared))
+  const observed =
+    observers.length === 0
+      ? finalized
+      : (prepared: unknown) =>
+          notify({ _tag: 'Started', input: prepared }).pipe(
+            Effect.andThen(finalized(prepared)),
+            Effect.tap(output => notify({ _tag: 'Succeeded', input: prepared, output })),
+            Effect.onError(cause => notify({ _tag: 'Failed', input: prepared, error: Cause.squash(cause) })),
+          )
+  const run: Run =
+    admits.length === 0 && preparers.length === 0
+      ? observed
+      : preparers.length === 0
+        ? input => Effect.andThen(admit(input), observed(input))
+        : input => Effect.flatMap(prepare(input), observed)
   return { run, explanation }
 }

@@ -1,10 +1,12 @@
 export {
   bands,
   contribute,
+  contributeEach,
   strengths,
   Verdict,
   type Band,
   type Contribution,
+  type EachContribution,
   type Match,
   type ObserveEvent,
   type Phase,
