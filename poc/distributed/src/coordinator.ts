@@ -244,7 +244,13 @@ export const makeCoordinator = Effect.fn('coordinator start')(function* (options
         return token
       }),
     liveWorkers: Effect.sync((): ReadonlyArray<WorkerInfo> => [...sessions.values()].filter(session => session.status === 'live')),
-    awaitWorkers: (count: number) => Effect.sync(liveCount).pipe(Effect.repeat({ until: live => live >= count, schedule: Schedule.spaced(20) }), Effect.asVoid),
+    awaitWorkers: (count: number) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const joined = yield* PubSub.subscribe(events)
+          while (liveCount() < count) yield* PubSub.take(joined)
+        }),
+      ),
     missingBytes: (workerId: string, snapshot: Snapshot) => {
       const cached = sessions.get(workerId)?.cachedBlobs
       return snapshot.manifest.filter(entry => !cached?.has(entry.hash)).reduce((total, entry) => total + entry.size, 0)

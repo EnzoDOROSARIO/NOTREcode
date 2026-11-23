@@ -72,7 +72,7 @@ type PlatformServices = FileSystem.FileSystem | Path.Path | Digest.Digest | Chil
 /** Reads the platform services from the caller once, so the operations run with whatever layer the entry point provided. */
 export const makeDistributedTestsPlugin = Effect.fn('distributed-tests make')(function* (options: {
   readonly coordinator: Coordinator
-  readonly costModel?: CostModel
+  readonly costModel?: CostModel | undefined
 }) {
   const services = yield* Effect.context<PlatformServices>()
   return definePlugin({
