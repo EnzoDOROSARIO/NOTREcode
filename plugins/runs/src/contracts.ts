@@ -1,0 +1,226 @@
+import { defineOperation, PlanDrift } from '@maocode/kernel'
+import { Schema } from 'effect'
+import { PendingApproval, runMachine, RunState } from './run-machine.ts'
+
+export { PendingApproval, RunState }
+
+export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', { runId: Schema.String, message: Schema.String }) {}
+
+export class UnknownRunKind extends Schema.TaggedError<UnknownRunKind>()('UnknownRunKind', {
+  kind: Schema.String,
+  known: Schema.Array(Schema.String),
+  message: Schema.String,
+}) {}
+
+/** The run is not in a state that accepts the request (retry while running, approve with nothing pending, …). */
+export class RunStateConflict extends Schema.TaggedError<RunStateConflict>()('RunStateConflict', {
+  runId: Schema.String,
+  state: RunState,
+  message: Schema.String,
+}) {}
+
+export class JournalError extends Schema.TaggedError<JournalError>()('JournalError', { operation: Schema.String, message: Schema.String }) {}
+
+/** A driver whose claim was superseded (another process resumed the run) tried to write. Fencing, not a lease. */
+export class StaleEpoch extends Schema.TaggedError<StaleEpoch>()('StaleEpoch', { runId: Schema.String, epoch: Schema.Number, message: Schema.String }) {}
+
+/** A run body failed outside the engine's control flow; the run moves to `failed` with this as its reason. */
+export class RunBodyFailed extends Schema.TaggedError<RunBodyFailed>()('RunBodyFailed', { message: Schema.String }) {}
+
+/** Control flow inside a run body: the run parked (approval wait, pause, cancel) and its state is in the journal. */
+export class RunSuspended extends Schema.TaggedError<RunSuspended>()('RunSuspended', {}) {}
+
+const RunError = Schema.Union([RunNotFound, UnknownRunKind, RunStateConflict, PlanDrift, JournalError, StaleEpoch])
+
+export const RunPin = Schema.Struct({ identity: Schema.String, plugins: Schema.Array(Schema.String) })
+
+export const RunSummary = Schema.Struct({
+  runId: Schema.String,
+  kind: Schema.String,
+  threadId: Schema.NullOr(Schema.String),
+  state: RunState,
+  reason: Schema.NullOr(Schema.String),
+  pendingApproval: Schema.NullOr(PendingApproval),
+  createdAt: Schema.Number,
+  updatedAt: Schema.Number,
+})
+export type RunSummary = typeof RunSummary.Type
+
+export const RunDetail = Schema.Struct({
+  ...RunSummary.fields,
+  input: Schema.Json,
+  output: Schema.NullOr(Schema.Json),
+  pin: RunPin,
+  activities: Schema.Array(Schema.Struct({ name: Schema.String, committedAt: Schema.Number })),
+})
+export type RunDetail = typeof RunDetail.Type
+
+export const RunEventBody = Schema.Union([
+  Schema.TaggedStruct('Lifecycle', { state: RunState, reason: Schema.NullOr(Schema.String), pendingApproval: Schema.NullOr(PendingApproval) }),
+  Schema.TaggedStruct('Activity', {
+    name: Schema.String,
+    idempotencyKey: Schema.String,
+    status: Schema.Literals(['started', 'committed', 'failed']),
+    error: Schema.NullOr(Schema.String),
+  }),
+])
+export type RunEventBody = typeof RunEventBody.Type
+
+export const RunEvent = Schema.Struct({ cursor: Schema.Number, runId: Schema.String, at: Schema.Number, event: RunEventBody })
+export type RunEvent = typeof RunEvent.Type
+
+const Signalled = Schema.Struct({ recorded: Schema.Boolean, run: RunSummary })
+
+const rePin = Schema.optionalKey(Schema.Boolean)
+
+export const runsStart = defineOperation({
+  id: 'runs.start',
+  kind: 'mutation',
+  description:
+    'Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. Runs only when the user asked.',
+  input: Schema.Struct({ kind: Schema.String, input: Schema.Json, threadId: Schema.optionalKey(Schema.String), runId: Schema.optionalKey(Schema.String) }),
+  output: RunSummary,
+  error: RunError,
+})
+
+export const runsResume = defineOperation({
+  id: 'runs.resume',
+  kind: 'mutation',
+  description:
+    'Resumes a run from its journal on the plugins it was pinned to: after a crash or restart, or to continue a paused run. On PlanDrift, reinstall the `removed` plugin versions, or pass `rePin: true` to resume on the current plugins. Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.String, rePin }),
+  output: RunSummary,
+  error: RunError,
+})
+
+export const runsRetry = defineOperation({
+  id: 'runs.retry',
+  kind: 'mutation',
+  description:
+    'Retries a failed run: committed activities are skipped, the failed one runs again, a rejected approval is asked again. `rePin: true` retries on the current plugins. Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.String, rePin }),
+  output: RunSummary,
+  error: RunError,
+})
+
+export const runsPause = defineOperation({
+  id: 'runs.pause',
+  kind: 'mutation',
+  description: 'Pauses a running run at its next activity boundary; runs.resume continues it. Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: Signalled,
+  error: RunError,
+})
+
+export const runsCancel = defineOperation({
+  id: 'runs.cancel',
+  kind: 'mutation',
+  description:
+    'Cancels a run. A parked run is cancelled at once; a running one at its next activity boundary (an in-flight activity finishes first). Idempotent. Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.String, reason: Schema.optionalKey(Schema.String) }),
+  output: Signalled,
+  error: RunError,
+})
+
+const approvalKey = Schema.optionalKey(Schema.String).annotate({ description: 'The pending approval key from runs.get; defaults to the one pending now.' })
+
+export const runsApprove = defineOperation({
+  id: 'runs.approve',
+  kind: 'mutation',
+  description:
+    'Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. The approver is the calling participant. Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.String, approval: approvalKey }),
+  output: Signalled,
+  error: RunError,
+})
+
+export const runsReject = defineOperation({
+  id: 'runs.reject',
+  kind: 'mutation',
+  description: 'Rejects the approval a run waits for; the run fails with the reason and runs.retry asks again. Idempotent. Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.String, approval: approvalKey, reason: Schema.String }),
+  output: Signalled,
+  error: RunError,
+})
+
+export const runsGet = defineOperation({
+  id: 'runs.get',
+  kind: 'query',
+  description: 'One run: lifecycle state, pending approval, input, output, pin and committed activities.',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: RunDetail,
+  error: RunError,
+})
+
+export const runsList = defineOperation({
+  id: 'runs.list',
+  kind: 'query',
+  description: 'Runs, most recently updated first, filtered by state, kind or thread.',
+  input: Schema.Struct({
+    states: Schema.optionalKey(Schema.Array(RunState)),
+    kind: Schema.optionalKey(Schema.String),
+    threadId: Schema.optionalKey(Schema.String),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))),
+  }),
+  output: Schema.Array(RunSummary),
+  error: RunError,
+})
+
+export const runsWatch = defineOperation({
+  id: 'runs.watch',
+  kind: 'subscription',
+  description:
+    'Lifecycle and activity events of one run (or of all runs), oldest first, then live. Pass the last `cursor` you saw as `after` to resume without gaps or repeats.',
+  input: Schema.Struct({ runId: Schema.optionalKey(Schema.String), after: Schema.optionalKey(Schema.Number) }),
+  output: RunEvent,
+  error: RunError,
+})
+
+export const RunKindInfo = Schema.Struct({ kind: Schema.String, description: Schema.String })
+
+export const runsKinds = defineOperation({
+  id: 'runs.kinds',
+  kind: 'query',
+  description: 'The run kinds plugins registered, which runs.start accepts.',
+  input: Schema.Struct({}),
+  output: Schema.Array(RunKindInfo),
+})
+
+export const RecoveryReport = Schema.Struct({
+  resumed: Schema.Array(RunSummary),
+  drifted: Schema.Array(Schema.Struct({ runId: Schema.String, added: Schema.Array(Schema.String), removed: Schema.Array(Schema.String) })),
+  failed: Schema.Array(Schema.Struct({ runId: Schema.String, error: Schema.String })),
+})
+export type RecoveryReport = typeof RecoveryReport.Type
+
+export const runsRecover = defineOperation({
+  id: 'runs.recover',
+  kind: 'mutation',
+  description:
+    'Resumes every run left queued or running by a crash or restart; the runtime calls it at boot. Drifted runs are reported, not re-pinned: resume them with runs.resume. Runs only when the user asked.',
+  input: Schema.Struct({ concurrency: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }))) }),
+  output: RecoveryReport,
+  error: RunError,
+})
+
+/** Internal: drives a claimed run on its pin. Its version names the lifecycle machine, so a machine change is drift too. */
+export const runsDrive = defineOperation({
+  id: 'runs.drive',
+  kind: 'mutation',
+  version: `${runMachine.id}@${runMachine.version ?? 'unversioned'}`,
+  description: 'Internal to the runs plugin: runs.start, runs.resume and runs.retry call it on the run pin. Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.String, epoch: Schema.Number }),
+  output: Schema.Struct({}),
+  error: Schema.Union([RunNotFound, JournalError, StaleEpoch]),
+})
+
+/** Internal registry: each run kind is an `impl` matched on its kind. Contribute with `runKind`, not directly. */
+export const runsBody = defineOperation({
+  id: 'runs.body',
+  kind: 'mutation',
+  description: 'Internal to the runs plugin: the body of one run kind, called by runs.drive inside a run. Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.String, kind: Schema.String, input: Schema.Json }),
+  output: Schema.Json,
+  error: Schema.Union([RunBodyFailed, RunSuspended, JournalError, StaleEpoch]),
+  matchKey: input => input.kind,
+})

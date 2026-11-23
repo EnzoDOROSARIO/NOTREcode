@@ -1,0 +1,293 @@
+import type { PinRef } from '@maocode/kernel'
+import { type Migration, transaction } from '@maocode/storage-sqlite'
+import { Clock, Effect, Option, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { JournalError, RunEventBody, StaleEpoch } from './contracts.ts'
+import { RunState } from './run-machine.ts'
+
+const statements = (...texts: ReadonlyArray<string>): Migration['run'] =>
+  Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.forEach(texts, text => sql.unsafe(text), { discard: true }))
+
+export const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-journal',
+    run: statements(
+      `CREATE TABLE runs (
+        run_id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        thread_id TEXT,
+        input TEXT NOT NULL,
+        snapshot TEXT NOT NULL,
+        state TEXT NOT NULL,
+        pin_identity TEXT NOT NULL,
+        pin_plugins TEXT NOT NULL,
+        epoch INTEGER NOT NULL DEFAULT 0,
+        output TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`,
+      `CREATE INDEX runs_state ON runs (state, updated_at)`,
+      `CREATE INDEX runs_thread ON runs (thread_id, updated_at)`,
+      `CREATE TABLE run_activities (
+        run_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        result TEXT NOT NULL,
+        epoch INTEGER NOT NULL,
+        committed_at INTEGER NOT NULL,
+        PRIMARY KEY (run_id, name)
+      ) WITHOUT ROWID`,
+      `CREATE TABLE run_signals (
+        run_id TEXT NOT NULL,
+        signal_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        received_at INTEGER NOT NULL,
+        consumed_at INTEGER,
+        PRIMARY KEY (run_id, signal_id)
+      ) WITHOUT ROWID`,
+      `CREATE TABLE run_events (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        body TEXT NOT NULL
+      )`,
+      `CREATE INDEX run_events_run ON run_events (run_id, seq)`,
+    ),
+  },
+]
+
+const RunRow = Schema.Struct({
+  run_id: Schema.String,
+  kind: Schema.String,
+  thread_id: Schema.NullOr(Schema.String),
+  input: Schema.fromJsonString(Schema.Json),
+  snapshot: Schema.String,
+  state: RunState,
+  pin_identity: Schema.String,
+  pin_plugins: Schema.fromJsonString(Schema.Array(Schema.String)),
+  epoch: Schema.Number,
+  output: Schema.NullOr(Schema.fromJsonString(Schema.Json)),
+  created_at: Schema.Number,
+  updated_at: Schema.Number,
+})
+export type RunRow = typeof RunRow.Type
+
+const SignalKind = Schema.Literals(['approve', 'reject', 'cancel', 'pause'])
+export type SignalKind = typeof SignalKind.Type
+export const SignalPayload = Schema.Struct({ key: Schema.NullOr(Schema.String), by: Schema.String, reason: Schema.String })
+const SignalRow = Schema.Struct({ signal_id: Schema.String, kind: SignalKind, payload: Schema.fromJsonString(SignalPayload) })
+export type SignalRow = typeof SignalRow.Type
+const EventRow = Schema.Struct({ seq: Schema.Number, run_id: Schema.String, at: Schema.Number, body: Schema.fromJsonString(RunEventBody) })
+export type EventRow = typeof EventRow.Type
+
+const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(RunRow))
+const decodeActivities = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ name: Schema.String, result: Schema.String, committed_at: Schema.Number })))
+const decodeSignals = Schema.decodeUnknownEffect(Schema.Array(SignalRow))
+const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(EventRow))
+const decodeEpoch = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ epoch: Schema.Number })))
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
+const encodeBody = Schema.encodeEffect(Schema.fromJsonString(RunEventBody))
+const encodePayload = Schema.encodeEffect(Schema.fromJsonString(SignalPayload))
+
+export interface NewRun {
+  readonly runId: string
+  readonly kind: string
+  readonly threadId: string | null
+  readonly input: typeof Schema.Json.Type
+  readonly snapshot: string
+  readonly pin: PinRef
+}
+
+export interface Snapshot {
+  readonly runId: string
+  readonly epoch: number
+  readonly snapshot: string
+  readonly event: Extract<RunEventBody, { readonly _tag: 'Lifecycle' }>
+  readonly output?: typeof Schema.Json.Type | undefined
+}
+
+/**
+ * The durable journal on the `SqlClient` in context: runs (lifecycle snapshot, pin, claim epoch), committed activities,
+ * signals and an append-only event log. Every write that belongs to a drive is fenced on the claim epoch
+ * (`… WHERE epoch = ? RETURNING`; no row → `StaleEpoch`), so a driver superseded by a newer claim cannot commit.
+ */
+export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const now = Clock.currentTimeMillis
+
+    const query =
+      (operation: string) =>
+      <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, JournalError, R> =>
+        Effect.mapError(effect, cause => new JournalError({ operation, message: String(cause) }))
+
+    const stale = (runId: string, epoch: number) =>
+      new StaleEpoch({ runId, epoch, message: `run ${runId} was claimed by a newer driver; read it with runs.get and resume it if it is not running` })
+
+    /** A fenced write that returned no row hit a superseded epoch. */
+    const fenced = (runId: string, epoch: number) => (rows: ReadonlyArray<unknown>) => (rows.length === 0 ? Effect.fail(stale(runId, epoch)) : Effect.void)
+
+    const insertEvent = (runId: string, at: number, body: RunEventBody) =>
+      Effect.flatMap(encodeBody(body), text => sql`INSERT INTO run_events (run_id, at, body) VALUES (${runId}, ${at}, ${text})`)
+
+    /** One transaction, then a wake-up for watchers once it is visible. Only a fencing failure keeps its type. */
+    const atomically = <A, E>(operation: string, effect: Effect.Effect<A, E | StaleEpoch>) =>
+      transaction(effect).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(cause => (cause instanceof StaleEpoch ? cause : new JournalError({ operation, message: String(cause) }))),
+        Effect.tap(() => options.onEvent),
+      )
+
+    return {
+      /** False when the run already exists: `runs.start` is idempotent on `runId`. */
+      createRun: (run: NewRun) =>
+        query('createRun')(
+          Effect.gen(function* () {
+            const at = yield* now
+            const input = yield* encodeJson(run.input)
+            const rows =
+              yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at)
+              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at})
+              RETURNING run_id`
+            return rows.length > 0
+          }),
+        ),
+
+      loadRun: (runId: string) =>
+        query('loadRun')(Effect.map(Effect.flatMap(sql`SELECT * FROM runs WHERE run_id = ${runId}`, decodeRuns), rows => Option.fromUndefinedOr(rows[0]))),
+
+      listRuns: (filter: {
+        readonly states?: ReadonlyArray<string> | undefined
+        readonly kind?: string | undefined
+        readonly threadId?: string | undefined
+        readonly limit: number
+      }) =>
+        query('listRuns')(
+          Effect.flatMap(
+            sql`SELECT * FROM runs WHERE ${sql.and([
+              ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
+              ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
+              ...(filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
+            ])} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`,
+            decodeRuns,
+          ),
+        ),
+
+      /** Takes ownership of a run for one drive. Every later drive write is fenced on the returned epoch. */
+      claim: (runId: string) =>
+        query('claim')(
+          Effect.flatMap(now, at => sql`UPDATE runs SET epoch = epoch + 1, updated_at = ${at} WHERE run_id = ${runId} RETURNING epoch`).pipe(
+            Effect.flatMap(decodeEpoch),
+            Effect.map(rows => rows[0].epoch),
+          ),
+        ),
+
+      /** The lifecycle snapshot and its event land together or not at all. */
+      saveSnapshot: (snapshot: Snapshot) =>
+        atomically(
+          'saveSnapshot',
+          Effect.gen(function* () {
+            const at = yield* now
+            const output = snapshot.output === undefined ? null : yield* encodeJson(snapshot.output)
+            const rows = yield* sql`UPDATE runs SET snapshot = ${snapshot.snapshot}, state = ${snapshot.event.state}, updated_at = ${at},
+              output = COALESCE(${output}, output)
+              WHERE run_id = ${snapshot.runId} AND epoch = ${snapshot.epoch} RETURNING run_id`
+            yield* fenced(snapshot.runId, snapshot.epoch)(rows)
+            yield* insertEvent(snapshot.runId, at, snapshot.event)
+          }),
+        ),
+
+      repin: (options: { readonly runId: string; readonly epoch: number; readonly pin: PinRef }) =>
+        query('repin')(
+          Effect.flatMap(
+            now,
+            at => sql`UPDATE runs SET pin_identity = ${options.pin.identity}, pin_plugins = ${JSON.stringify(options.pin.plugins)}, updated_at = ${at}
+              WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING run_id`,
+          ),
+        ).pipe(Effect.flatMap(fenced(options.runId, options.epoch))),
+
+      findActivity: (runId: string, name: string) =>
+        query('findActivity')(
+          Effect.map(
+            Effect.flatMap(sql`SELECT name, result, committed_at FROM run_activities WHERE run_id = ${runId} AND name = ${name}`, decodeActivities),
+            rows => Option.map(Option.fromUndefinedOr(rows[0]), row => row.result),
+          ),
+        ),
+
+      activities: (runId: string) =>
+        query('activities')(
+          Effect.flatMap(sql`SELECT name, result, committed_at FROM run_activities WHERE run_id = ${runId} ORDER BY committed_at, name`, decodeActivities),
+        ),
+
+      /** The result and its `committed` event land together, fenced on the claim epoch. */
+      commitActivity: (options: {
+        readonly runId: string
+        readonly epoch: number
+        readonly name: string
+        readonly idempotencyKey: string
+        readonly result: string
+      }) =>
+        atomically(
+          'commitActivity',
+          Effect.gen(function* () {
+            const at = yield* now
+            const rows = yield* sql`INSERT INTO run_activities (run_id, name, result, epoch, committed_at)
+              SELECT ${options.runId}, ${options.name}, ${options.result}, ${options.epoch}, ${at}
+              WHERE (SELECT epoch FROM runs WHERE run_id = ${options.runId}) = ${options.epoch} RETURNING run_id`
+            yield* fenced(options.runId, options.epoch)(rows)
+            yield* insertEvent(options.runId, at, {
+              _tag: 'Activity',
+              name: options.name,
+              idempotencyKey: options.idempotencyKey,
+              status: 'committed',
+              error: null,
+            })
+          }),
+        ),
+
+      /** Informational events (activity started or failed) are not fenced: they describe what a driver attempted. */
+      appendEvent: (runId: string, body: RunEventBody) =>
+        query('appendEvent')(Effect.flatMap(now, at => insertEvent(runId, at, body))).pipe(Effect.andThen(options.onEvent)),
+
+      events: (filter: { readonly runId?: string | undefined; readonly after: number; readonly limit: number }) =>
+        query('events')(
+          Effect.flatMap(
+            filter.runId === undefined
+              ? sql`SELECT seq, run_id, at, body FROM run_events WHERE seq > ${filter.after} ORDER BY seq LIMIT ${filter.limit}`
+              : sql`SELECT seq, run_id, at, body FROM run_events WHERE run_id = ${filter.runId} AND seq > ${filter.after} ORDER BY seq LIMIT ${filter.limit}`,
+            decodeEvents,
+          ),
+        ),
+
+      /** At-least-once delivery collapses here: a signal id is recorded once. */
+      recordSignal: (options: { readonly runId: string; readonly signalId: string; readonly kind: SignalKind; readonly payload: typeof SignalPayload.Type }) =>
+        query('recordSignal')(
+          Effect.gen(function* () {
+            const at = yield* now
+            const payload = yield* encodePayload(options.payload)
+            const rows = yield* sql`INSERT OR IGNORE INTO run_signals (run_id, signal_id, kind, payload, received_at)
+              VALUES (${options.runId}, ${options.signalId}, ${options.kind}, ${payload}, ${at}) RETURNING signal_id`
+            return rows.length > 0
+          }),
+        ),
+
+      pendingSignals: (runId: string) =>
+        query('pendingSignals')(
+          Effect.flatMap(
+            sql`SELECT signal_id, kind, payload FROM run_signals WHERE run_id = ${runId} AND consumed_at IS NULL ORDER BY received_at, signal_id`,
+            decodeSignals,
+          ),
+        ),
+
+      consumeSignal: (options: { readonly runId: string; readonly epoch: number; readonly signalId: string }) =>
+        query('consumeSignal')(
+          Effect.flatMap(
+            now,
+            at => sql`UPDATE run_signals SET consumed_at = ${at} WHERE run_id = ${options.runId} AND signal_id = ${options.signalId}
+              AND (SELECT epoch FROM runs WHERE run_id = ${options.runId}) = ${options.epoch} RETURNING signal_id`,
+          ),
+        ).pipe(Effect.flatMap(fenced(options.runId, options.epoch))),
+    }
+  })
+
+export type Journal = Effect.Success<ReturnType<typeof makeJournal>>

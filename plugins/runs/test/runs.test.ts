@@ -1,0 +1,344 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { node } from '@maocode/storage-sqlite/node'
+import { Deferred, Effect, Fiber, Ref, Stream } from 'effect'
+import { migrate } from '@maocode/storage-sqlite'
+import { makeJournal, migrations } from '../src/journal.ts'
+import { RunLifecycle } from '../src/run-machine.ts'
+import {
+  recoverRuns,
+  runsApprove,
+  runsCancel,
+  runsGet,
+  runsKinds,
+  runsList,
+  runsPause,
+  runsReject,
+  runsResume,
+  runsRetry,
+  runsStart,
+  runsWatch,
+} from '../src/index.ts'
+import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
+
+const lines = (file: string, ...values: ReadonlyArray<string>) => ({ kind: 'fixture.lines', input: { path: file, lines: values }, runId: 'run-1' })
+
+/** Holds the append of `line` open until released, so a signal lands while that activity is in flight. */
+const gate = (line: string) =>
+  Effect.gen(function* () {
+    const reached = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const plugin = definePlugin({
+      id: 'gate',
+      version: '1.0.0',
+      setup: Effect.succeed([
+        contribute(fixtureAppend).around({
+          name: 'gate',
+          band: 'outermost',
+          wrap: next => input =>
+            input.line === line ? Effect.andThen(Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(release)), next(input)) : next(input),
+        }),
+      ]),
+    })
+    return { plugin, reached: Deferred.await(reached), release: Deferred.succeed(release, undefined) }
+  })
+
+describe.concurrent('durable runs across in-process restarts', () => {
+  it.live('a restart skips committed activities: recovery at boot runs only what was left', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('B')
+      yield* restart({
+        db,
+        plugins: [held.plugin],
+        use: session =>
+          Effect.gen(function* () {
+            const run = yield* Effect.forkChild(session.kernel.invoke(runsStart, lines(file, 'A', 'B')))
+            yield* held.reached
+            assert.deepStrictEqual(session.appended(), ['A:appended'])
+            // The process "dies" here: the kernel scope closes with the run mid-flight and its state left `running`.
+            yield* Fiber.interrupt(run)
+          }),
+      })
+      // Same plugin set as before the crash (the gate included), so the pinned plan identity matches.
+      const idle = yield* gate('none')
+      const recovered = yield* restart({
+        db,
+        plugins: [idle.plugin],
+        use: session =>
+          Effect.gen(function* () {
+            const report = yield* recoverRuns().pipe(Effect.provideService(Kernel, session.kernel))
+            return { report, appended: session.appended() }
+          }),
+      })
+      assert.deepStrictEqual(recovered.appended, ['B:appended'])
+      assert.deepStrictEqual(
+        recovered.report.resumed.map(run => [run.runId, run.state]),
+        [['run-1', 'completed']],
+      )
+      assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('an approval wait survives restart; approving from another kernel resumes the run once', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const parked = yield* restart({ db, use: session => session.kernel.invoke(runsStart, lines(file, 'build', 'deploy')) })
+      assert.deepInclude(parked, { state: 'waitingApproval', pendingApproval: { key: 'approval:1', reason: 'deploy needs a human' } })
+
+      const early = yield* restart({
+        db,
+        use: session => Effect.map(session.kernel.invoke(runsResume, { runId: 'run-1' }), run => ({ run, appended: session.appended() })),
+      })
+      assert.deepStrictEqual([early.run.state, early.appended], ['waitingApproval', []])
+
+      const approved = yield* restart({
+        db,
+        use: session => Effect.map(session.kernel.invoke(runsApprove, { runId: 'run-1' }), result => ({ result, appended: session.appended() })),
+      })
+      assert.isTrue(approved.result.recorded)
+      assert.strictEqual(approved.result.run.state, 'completed')
+      assert.deepStrictEqual(approved.appended, ['deploy:appended'])
+
+      const again = yield* restart({ db, use: session => session.kernel.invoke(runsApprove, { runId: 'run-1', approval: 'approval:1' }) })
+      assert.isFalse(again.recorded)
+      const detail = yield* restart({ db, use: session => session.kernel.invoke(runsGet, { runId: 'run-1' }) })
+      assert.deepStrictEqual(detail.output, { appended: 2 })
+      assert.deepStrictEqual(
+        detail.activities.map(entry => entry.name),
+        ['line:build', 'approval:1', 'line:deploy'],
+      )
+      assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:build\tbuild', 'run-1/line:deploy\tdeploy'])
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a rejected approval fails the run; retry asks again and completes after approval', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            yield* session.kernel.invoke(runsStart, lines(file, 'deploy'))
+            const rejected = yield* session.kernel.invoke(runsReject, { runId: 'run-1', reason: 'not on a friday' })
+            assert.deepInclude(rejected.run, { state: 'failed', reason: 'not on a friday' })
+            const duplicate = yield* session.kernel.invoke(runsReject, { runId: 'run-1', approval: 'approval:1', reason: 'not on a friday' })
+            assert.isFalse(duplicate.recorded)
+            const retried = yield* session.kernel.invoke(runsRetry, { runId: 'run-1' })
+            assert.strictEqual(retried.state, 'waitingApproval')
+            const approved = yield* session.kernel.invoke(runsApprove, { runId: 'run-1' })
+            assert.strictEqual(approved.run.state, 'completed')
+            assert.deepStrictEqual(session.appended(), ['deploy:appended'])
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('cancel takes effect at the next activity boundary; a parked run is cancelled at once', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('A')
+      yield* restart({
+        db,
+        plugins: [held.plugin],
+        use: session =>
+          Effect.gen(function* () {
+            const run = yield* Effect.forkChild(session.kernel.invoke(runsStart, lines(file, 'A', 'B')))
+            yield* held.reached
+            const cancel = yield* session.kernel.invoke(runsCancel, { runId: 'run-1', reason: 'changed my mind' })
+            assert.deepStrictEqual([cancel.recorded, cancel.run.state], [true, 'running'])
+            yield* held.release
+            assert.deepInclude(yield* Fiber.join(run), { state: 'cancelled', reason: 'changed my mind' })
+            assert.deepStrictEqual(session.appended(), ['A:appended'])
+            assert.strictEqual((yield* session.kernel.invoke(runsResume, { runId: 'run-1' })).state, 'cancelled')
+            assert.isFalse((yield* session.kernel.invoke(runsCancel, { runId: 'run-1' })).recorded)
+
+            const parked = yield* session.kernel.invoke(runsStart, { ...lines(file, 'deploy'), runId: 'run-2' })
+            assert.strictEqual(parked.state, 'waitingApproval')
+            const cancelled = yield* session.kernel.invoke(runsCancel, { runId: 'run-2' })
+            assert.strictEqual(cancelled.run.state, 'cancelled')
+          }),
+      })
+      assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA'])
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('pause holds the run at the next activity boundary; resume after a restart continues it', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('A')
+      yield* restart({
+        db,
+        plugins: [held.plugin],
+        use: session =>
+          Effect.gen(function* () {
+            const run = yield* Effect.forkChild(session.kernel.invoke(runsStart, lines(file, 'A', 'B')))
+            yield* held.reached
+            assert.isTrue((yield* session.kernel.invoke(runsPause, { runId: 'run-1' })).recorded)
+            yield* held.release
+            assert.strictEqual((yield* Fiber.join(run)).state, 'paused')
+            assert.deepStrictEqual(session.appended(), ['A:appended'])
+          }),
+      })
+      const idle = yield* gate('none')
+      const report = yield* restart({ db, plugins: [idle.plugin], use: session => recoverRuns().pipe(Effect.provideService(Kernel, session.kernel)) })
+      assert.deepStrictEqual([report.resumed, report.drifted], [[], []], 'recovery leaves a paused run paused')
+      const resumed = yield* restart({
+        db,
+        plugins: [idle.plugin],
+        use: session => Effect.map(session.kernel.invoke(runsResume, { runId: 'run-1' }), run => ({ run, appended: session.appended() })),
+      })
+      assert.deepStrictEqual([resumed.run.state, resumed.appended], ['completed', ['B:appended']])
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a run pinned to plugin versions refuses to resume on others (PlanDrift) until rePin is explicit', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({ db, use: session => session.kernel.invoke(runsStart, lines(file, 'deploy')) })
+
+      const drift = yield* restart({ db, version: '2.0.0', use: session => Effect.flip(session.kernel.invoke(runsResume, { runId: 'run-1' })) })
+      if (drift._tag !== 'PlanDrift') return assert.fail(`expected PlanDrift, got ${drift._tag}`)
+      assert.deepStrictEqual([drift.added, drift.removed], [['fixture-lines@2.0.0'], ['fixture-lines@1.0.0']])
+
+      const approvedOnDrift = yield* restart({ db, version: '2.0.0', use: session => Effect.flip(session.kernel.invoke(runsApprove, { runId: 'run-1' })) })
+      assert.strictEqual(approvedOnDrift._tag, 'PlanDrift', 'the approval is recorded, the drive refuses')
+      assert.deepStrictEqual(yield* fileLines(file), [])
+
+      const repinned = yield* restart({
+        db,
+        version: '2.0.0',
+        use: session =>
+          Effect.gen(function* () {
+            const run = yield* session.kernel.invoke(runsResume, { runId: 'run-1', rePin: true })
+            const detail = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+            return { run, plugins: detail.pin.plugins }
+          }),
+      })
+      assert.strictEqual(repinned.run.state, 'completed')
+      assert.include(repinned.plugins, 'fixture-lines@2.0.0')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a failed activity fails the run; runs.retry re-runs it and skips what was committed', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const failures = yield* Ref.make(1)
+      const flaky = definePlugin({
+        id: 'flaky',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(fixtureAppend).around({
+            name: 'flaky',
+            wrap: next => input =>
+              input.line === 'B'
+                ? Effect.flatMap(
+                    Ref.getAndUpdate(failures, left => Math.max(0, left - 1)),
+                    left => (left > 0 ? Effect.die('disk full') : next(input)),
+                  )
+                : next(input),
+          }),
+        ]),
+      })
+      yield* restart({
+        db,
+        plugins: [flaky],
+        use: session =>
+          Effect.gen(function* () {
+            const failed = yield* session.kernel.invoke(runsStart, lines(file, 'A', 'B'))
+            assert.deepInclude(failed, { state: 'failed', reason: 'defect: disk full' })
+            const retried = yield* session.kernel.invoke(runsRetry, { runId: 'run-1' })
+            assert.strictEqual(retried.state, 'completed')
+            assert.deepStrictEqual(session.appended(), ['A:appended', 'B:appended'])
+            const conflict = yield* Effect.flip(session.kernel.invoke(runsRetry, { runId: 'run-1' }))
+            assert.strictEqual(conflict._tag, 'RunStateConflict')
+          }),
+      })
+      assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])
+    }).pipe(Effect.provide(platform)),
+  )
+})
+
+describe.concurrent('runs operations', () => {
+  it.live('watch replays lifecycle and activity events and resumes after a cursor without gaps or repeats', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            const live = yield* Effect.forkChild(Stream.runCollect(session.kernel.stream(runsWatch, { runId: 'run-1' }).pipe(Stream.take(7))))
+            yield* session.kernel.invoke(runsStart, lines(file, 'A', 'B'))
+            const events = yield* Fiber.join(live)
+            const describe = events.map(entry => (entry.event._tag === 'Lifecycle' ? entry.event.state : `${entry.event.name}:${entry.event.status}`))
+            assert.deepStrictEqual(describe, ['queued', 'running', 'line:A:started', 'line:A:committed', 'line:B:started', 'line:B:committed', 'completed'])
+            const cursor = events[3]?.cursor ?? 0
+            const rest = yield* Stream.runCollect(session.kernel.stream(runsWatch, { runId: 'run-1', after: cursor }).pipe(Stream.take(3)))
+            assert.deepStrictEqual(
+              rest.map(entry => entry.cursor),
+              events.slice(4, 7).map(entry => entry.cursor),
+            )
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('start validates the kind; list and get read the journal; the encoded boundary speaks JSON', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsKinds, {}), [
+              { kind: 'fixture.lines', description: 'Appends lines to a file, one activity per line.' },
+            ])
+            const unknown = yield* Effect.flip(session.kernel.invoke(runsStart, { kind: 'nope', input: null }))
+            assert.deepInclude(unknown, { _tag: 'UnknownRunKind', known: ['fixture.lines'] })
+
+            const invalid = yield* session.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: 1 }, runId: 'bad' })
+            assert.strictEqual(invalid.state, 'failed')
+            assert.match(invalid.reason ?? '', /invalid input for fixture.lines/)
+
+            const encoded = yield* session.kernel.invokeEncoded('runs.start', { ...lines(file, 'A'), threadId: 'thread-1' })
+            assert.deepInclude(encoded, { runId: 'run-1', state: 'completed', threadId: 'thread-1' })
+            const byThread = yield* session.kernel.invoke(runsList, { threadId: 'thread-1' })
+            assert.deepStrictEqual(
+              byThread.map(run => run.runId),
+              ['run-1'],
+            )
+            const failed = yield* session.kernel.invoke(runsList, { states: ['failed'] })
+            assert.deepStrictEqual(
+              failed.map(run => run.runId),
+              ['bad'],
+            )
+            const missing = yield* Effect.flip(session.kernel.invoke(runsGet, { runId: 'missing' }))
+            assert.strictEqual(missing._tag, 'RunNotFound')
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a superseded driver cannot commit: journal writes are fenced on the claim epoch', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      yield* Effect.gen(function* () {
+        yield* migrate({ plugin: 'runs', migrations })
+        const journal = yield* makeJournal({ onEvent: Effect.void })
+        yield* journal.createRun({
+          runId: 'run-1',
+          kind: 'k',
+          threadId: null,
+          input: null,
+          snapshot: RunLifecycle.initial('run-1').persisted,
+          pin: { identity: 'x', plugins: [] },
+        })
+        const stale = yield* journal.claim('run-1')
+        const fresh = yield* journal.claim('run-1')
+        const error = yield* Effect.flip(journal.commitActivity({ runId: 'run-1', epoch: stale, name: 'a', idempotencyKey: 'k', result: '{}' }))
+        assert.strictEqual(error._tag, 'StaleEpoch')
+        yield* journal.commitActivity({ runId: 'run-1', epoch: fresh, name: 'a', idempotencyKey: 'k', result: '{}' })
+      }).pipe(Effect.provide(node({ filename: db })))
+    }).pipe(Effect.provide(platform)),
+  )
+})
