@@ -35,8 +35,26 @@ export class InvalidInput extends Schema.TaggedError<InvalidInput>()('InvalidInp
   message: Schema.String,
 }) {}
 
+/** A pinned run asked for behavior this kernel no longer has. Resuming on other behavior is the caller's choice: re-pin. */
+export class PlanDrift extends Schema.TaggedError<PlanDrift>()('PlanDrift', {
+  expected: Schema.String,
+  actual: Schema.String,
+  added: Schema.Array(Schema.String),
+  removed: Schema.Array(Schema.String),
+}) {}
+
+/** An operation's own typed failure, encoded with its error Schema, as it crosses a process or language boundary. */
+export class OperationFailed extends Schema.TaggedError<OperationFailed>()('OperationFailed', {
+  operationId: Schema.String,
+  error: Schema.Unknown,
+}) {}
+
 export class GenerationRejected extends Schema.TaggedError<GenerationRejected>()('GenerationRejected', {
   errors: Schema.Array(ResolutionError),
 }) {}
 
-export type InvokeError = OperationDenied | ApprovalRequired | ResolutionError | InvalidInput
+export type InvokeError = OperationDenied | ApprovalRequired | ResolutionError | InvalidInput | PlanDrift
+
+/** Every error an encoded call can return. Transports encode and decode it with this one Schema. */
+export const WireError = Schema.Union([OperationDenied, ApprovalRequired, ResolutionError, InvalidInput, PlanDrift, OperationFailed])
+export type WireError = typeof WireError.Type

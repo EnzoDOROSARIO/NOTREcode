@@ -1,16 +1,19 @@
-import { Effect, Exit, Layer, Scope, Stream, SubscriptionRef } from 'effect'
+import { Context, Effect, Exit, Layer, Schema, Scope, Stream, SubscriptionRef } from 'effect'
 import { erase } from './erase.ts'
 import type { Contribution, EachContribution } from './contribution.ts'
-import { GenerationRejected, type InvokeError, ResolutionError } from './errors.ts'
+import { GenerationRejected, InvalidInput, type InvokeError, OperationFailed, PlanDrift, ResolutionError, type WireError } from './errors.ts'
 import { authorityRank, CurrentInvocation, type Invocation } from './invocation.ts'
-import { type GenerationInfo, Kernel, type KernelShape } from './kernel-service.ts'
-import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
+import { type GenerationInfo, Kernel, type KernelShape, type PinRef } from './kernel-service.ts'
+import { CurrentPin } from './pin.ts'
+import { hashString } from './explain.ts'
+import { type AnyOperation, isStreamingOperation, isUnaryOperation, type OperationDef, type StreamKind, type UnaryKind } from './operation.ts'
 import { type CompiledPlan, compilePlan, orderContributions, type Registered } from './plan.ts'
 import type { Plugin } from './plugin.ts'
 
 interface Generation {
   readonly id: number
   readonly info: GenerationInfo
+  readonly pluginKeys: ReadonlyArray<string>
   readonly scopes: ReadonlyArray<Scope.Closeable>
   readonly operations: ReadonlyMap<string, AnyOperation>
   readonly contributions: ReadonlyMap<string, ReadonlyArray<Registered>>
@@ -23,6 +26,12 @@ interface Generation {
 }
 
 const emptyList: ReadonlyArray<Registered> = []
+
+/** 64-bit content address (two FNV-1a passes): stable across processes, enough to tell plugin sets apart. */
+const identityOf = (parts: ReadonlyArray<string>): string => {
+  const text = parts.join('\n')
+  return `${hashString(text)}${hashString(`maocode:${text}`)}`
+}
 
 const isInvariant = (items: ReadonlyArray<Registered>): boolean => items.every(item => item.spec.scope === undefined && item.spec.match === undefined)
 
@@ -93,7 +102,8 @@ const validate = (operations: ReadonlyMap<string, AnyOperation>, contributions: 
   return errors
 }
 
-const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin>) =>
+// oxlint-disable-next-line typescript/no-explicit-any -- services captured at makeKernel; reload's plugins are checked against them at runtime
+const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, services: Context.Context<any>, previous: GenerationInfo | undefined) =>
   Effect.gen(function* () {
     const diagnostics: Array<string> = []
     const scopes: Array<Scope.Closeable> = []
@@ -112,7 +122,7 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin>) =>
       plugin =>
         Effect.gen(function* () {
           const scope = yield* Scope.make()
-          const exit = yield* Effect.exit(Scope.provide(plugin.setup, scope))
+          const exit = yield* Effect.exit(Effect.provideContext(Scope.provide(plugin.setup, scope), services))
           return { plugin, scope, exit }
         }),
       { concurrency: 'unbounded' },
@@ -154,9 +164,24 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin>) =>
     for (const operationId of operations.keys()) {
       if (!(contributions.get(operationId) ?? []).some(item => item.spec.phase === 'impl')) diagnostics.push(`operation ${operationId} has no implementation`)
     }
+    const pluginKeys = loaded.map(plugin => `${plugin.id}@${plugin.version}`).sort()
+    const operationKeys = [...operations.values()].map(operation => `${operation.id}@${operation.version ?? ''}`).sort()
+    const before = new Map((previous?.plugins ?? []).map(plugin => [plugin.id, plugin.version]))
+    const after = new Map(loaded.map(plugin => [plugin.id, plugin.version]))
     const generation: Generation = {
       id,
-      info: { id, plugins: loaded, diagnostics },
+      info: {
+        id,
+        identity: identityOf([...pluginKeys, '|', ...operationKeys]),
+        plugins: loaded,
+        changes: {
+          added: [...after.keys()].filter(key => !before.has(key)).sort(),
+          removed: [...before.keys()].filter(key => !after.has(key)).sort(),
+          changed: [...after].filter(([key, version]) => before.has(key) && before.get(key) !== version).map(([key]) => key).sort(),
+        },
+        diagnostics,
+      },
+      pluginKeys,
       scopes,
       operations,
       contributions,
@@ -176,10 +201,11 @@ const invocationKey = (invocation: Invocation, key: string | undefined): string 
   return `${scope.installation ?? ''}|${scope.org ?? ''}|${scope.user ?? ''}|${scope.project ?? ''}|${scope.thread ?? ''}|${invocation.participant.kind}:${invocation.participant.id}|${key ?? ''}`
 }
 
-export const makeKernel = (plugins: ReadonlyArray<Plugin>): Effect.Effect<KernelShape, GenerationRejected, Scope.Scope> =>
+export const makeKernel = <R = never>(plugins: ReadonlyArray<Plugin<R>>): Effect.Effect<KernelShape, GenerationRejected, Scope.Scope | R> =>
   Effect.gen(function* () {
+    const services = yield* Effect.context<R>()
     let nextId = 1
-    const first = yield* buildGeneration(nextId++, plugins)
+    const first = yield* buildGeneration(nextId++, plugins, services, undefined)
     if (first.errors.length > 0) {
       yield* closeGeneration(first.generation)
       return yield* new GenerationRejected({ errors: first.errors })
@@ -221,7 +247,20 @@ export const makeKernel = (plugins: ReadonlyArray<Plugin>): Effect.Effect<Kernel
         message: `${operation.id} is not registered in this generation`,
       })
 
-    const generationFor = (pin: number | undefined) => (pin === undefined ? current : (retained.get(pin) ?? current))
+    /** The generation serving a pin: the current one if its identity matches, else the newest retained one that does. */
+    const generationFor = (pin: PinRef | undefined): Generation | PlanDrift => {
+      if (pin === undefined || current.info.identity === pin.identity) return current
+      const match = [...retained.values()].findLast(generation => generation.info.identity === pin.identity)
+      if (match) return match
+      const now = new Set(current.pluginKeys)
+      const then = new Set(pin.plugins)
+      return new PlanDrift({
+        expected: pin.identity,
+        actual: current.info.identity,
+        added: current.pluginKeys.filter(key => !then.has(key)),
+        removed: pin.plugins.filter(key => !now.has(key)),
+      })
+    }
 
     const track = (generation: Generation) =>
       Effect.sync(() => {
@@ -233,55 +272,129 @@ export const makeKernel = (plugins: ReadonlyArray<Plugin>): Effect.Effect<Kernel
         return maybeClose(generation)
       })
 
+    const lookup = (operationId: string) =>
+      Effect.suspend(() => {
+        const operation = current.operations.get(operationId)
+        return operation
+          ? Effect.succeed(operation)
+          : Effect.fail(new ResolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is not registered in this generation` }))
+      })
+
+    const decodeInput = (operation: AnyOperation, input: unknown) =>
+      Schema.decodeUnknownEffect(operation.input)(input).pipe(
+        Effect.mapError(error => new InvalidInput({ operationId: operation.id, by: 'boundary', message: error.message })),
+      )
+
+    const encodeOutput = (operation: AnyOperation, output: unknown) =>
+      Schema.encodeUnknownEffect(operation.output)(output).pipe(Effect.orDie)
+
+    const kernelErrorTags = new Set(['OperationDenied', 'ApprovalRequired', 'ResolutionError', 'InvalidInput', 'PlanDrift'])
+    const isKernelError = (error: unknown): error is InvokeError =>
+      typeof error === 'object' && error !== null && '_tag' in error && typeof error._tag === 'string' && kernelErrorTags.has(error._tag)
+
+    /** Kernel errors cross as themselves; an operation's own failure is encoded with its error Schema. */
+    const toWire = (operation: AnyOperation, error: unknown): Effect.Effect<WireError> => {
+      if (isKernelError(error)) return Effect.succeed(error)
+      const schema = operation.error
+      if (!schema) return Effect.succeed(new OperationFailed({ operationId: operation.id, error: String(error) }))
+      return Schema.encodeUnknownEffect(schema)(error).pipe(
+        Effect.map(encoded => new OperationFailed({ operationId: operation.id, error: encoded })),
+        Effect.orDie,
+      )
+    }
+
     const kernel: KernelShape = {
-      invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: { readonly pin?: number }): Effect.Effect<O, E | InvokeError> => {
-        const execute = (generation: Generation, plan: CompiledPlan | ResolutionError): Effect.Effect<O, E | InvokeError> => {
+      invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: { readonly pin?: PinRef }): Effect.Effect<O, E | InvokeError> => {
+        const execute = (generation: Generation, plan: CompiledPlan | ResolutionError, pin: PinRef | undefined): Effect.Effect<O, E | InvokeError> => {
           if (plan instanceof ResolutionError) return Effect.fail(plan)
           const run: Effect.Effect<O, E | InvokeError, Kernel> = erase(plan.run(input))
+          const provided = run.pipe(Effect.provideService(Kernel, kernel))
           return Effect.suspend(() => {
             generation.inflight++
-            return run.pipe(Effect.provideService(Kernel, kernel), Effect.ensuring(untrack(generation)))
+            // A pinned run's nested calls inherit the pin, so a whole durable step stays on one behavior.
+            return (pin === undefined ? provided : Effect.provideService(provided, CurrentPin, pin)).pipe(Effect.ensuring(untrack(generation)))
           })
         }
-        if (options?.pin === undefined) {
-          const plan = current.invariant.get(`${operation.id}##`)
-          if (plan) return execute(current, plan)
-        }
-        return Effect.flatMap(Effect.service(CurrentInvocation), invocation => {
-          const generation = generationFor(options?.pin)
+        // One context read gives both the ambient pin and the caller; this is the per-call cost of the kernel.
+        return Effect.flatMap(Effect.context<never>(), context => {
+          const pin = options?.pin ?? Context.get(context, CurrentPin)
+          if (pin === undefined) {
+            const plan = current.invariant.get(`${operation.id}##`)
+            if (plan) return execute(current, plan, undefined)
+          }
+          const generation = generationFor(pin)
+          if (generation instanceof PlanDrift) return Effect.fail(generation)
           if (!generation.operations.has(operation.id)) return Effect.fail(unknownOperation(operation))
-          return execute(generation, resolve(generation, operation, invocation, input))
+          return execute(generation, resolve(generation, operation, Context.get(context, CurrentInvocation), input), pin)
         })
       },
 
-      stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: I, options?: { readonly pin?: number }) => {
-        const once = (generation: Generation): Stream.Stream<O, E | InvokeError> =>
+      stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: I, options?: { readonly pin?: PinRef }) => {
+        const once = (pin: PinRef | undefined): Stream.Stream<O, E | InvokeError> =>
           Stream.unwrap(
-            Effect.flatMap(Effect.service(CurrentInvocation), invocation => {
+            Effect.flatMap(Effect.service(CurrentInvocation), (invocation): Effect.Effect<Stream.Stream<O, E | InvokeError>, PlanDrift | ResolutionError> => {
+              const generation = generationFor(pin)
+              if (generation instanceof PlanDrift) return Effect.fail(generation)
               if (!generation.operations.has(operation.id)) return Effect.fail(unknownOperation(operation))
               const plan = resolve(generation, operation, invocation, input)
               if (plan instanceof ResolutionError) return Effect.fail(plan)
               const stream: Stream.Stream<O, E | InvokeError, Kernel> = erase(plan.run(input))
-              return Effect.as(track(generation), stream.pipe(Stream.provideService(Kernel, kernel), Stream.ensuring(untrack(generation))))
+              const provided = stream.pipe(Stream.provideService(Kernel, kernel))
+              return Effect.as(
+                track(generation),
+                (pin === undefined ? provided : Stream.provideService(provided, CurrentPin, pin)).pipe(Stream.ensuring(untrack(generation))),
+              )
             }),
           )
-        if (options?.pin !== undefined || operation.onGenerationChange !== 'restart') return once(generationFor(options?.pin))
-        return SubscriptionRef.changes(infoRef).pipe(Stream.switchMap(() => once(current)))
+        return Stream.unwrap(
+          Effect.map(Effect.service(CurrentPin), ambient => {
+            const pin = options?.pin ?? ambient
+            if (pin !== undefined || operation.onGenerationChange !== 'restart') return once(pin)
+            return SubscriptionRef.changes(infoRef).pipe(Stream.switchMap(() => once(undefined)))
+          }),
+        )
       },
 
-      explain: (operation, invocation) =>
+      invokeEncoded: (operationId, input, options) =>
+        Effect.gen(function* () {
+          const operation = yield* lookup(operationId)
+          if (!isUnaryOperation(operation)) {
+            return yield* new ResolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is a ${operation.kind}; use streamEncoded` })
+          }
+          const decoded = yield* decodeInput(operation, input)
+          const output = yield* kernel.invoke(operation, decoded, options).pipe(Effect.catch(error => Effect.flatMap(toWire(operation, error), Effect.fail)))
+          return yield* encodeOutput(operation, output)
+        }),
+
+      streamEncoded: (operationId, input, options) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const operation = yield* lookup(operationId)
+            if (!isStreamingOperation(operation)) {
+              return yield* new ResolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is a ${operation.kind}; use invokeEncoded` })
+            }
+            const decoded = yield* decodeInput(operation, input)
+            return kernel.stream(operation, decoded, options).pipe(
+              Stream.catch(error => Stream.fromEffect(Effect.flatMap(toWire(operation, error), Effect.fail))),
+              Stream.mapEffect(output => encodeOutput(operation, output)),
+            )
+          }),
+        ),
+
+      explain: (operation, invocation, input) =>
         Effect.flatMap(Effect.service(CurrentInvocation), ambient => {
-          const plan = resolve(current, operation, invocation ?? ambient, undefined)
+          const plan = resolve(current, operation, invocation ?? ambient, input)
           return plan instanceof ResolutionError ? Effect.fail(plan) : Effect.succeed(plan.explanation)
         }),
 
       operations: Effect.sync(() => [...current.operations.values()]),
+      operation: operationId => lookup(operationId),
       generation: Effect.sync(() => current.info),
       generations: SubscriptionRef.changes(infoRef),
 
       reload: nextPlugins =>
         Effect.gen(function* () {
-          const built = yield* buildGeneration(nextId++, nextPlugins)
+          const built = yield* buildGeneration(nextId++, nextPlugins, services, current.info)
           if (built.errors.length > 0) {
             yield* closeGeneration(built.generation)
             return yield* new GenerationRejected({ errors: built.errors })
@@ -302,6 +415,8 @@ export const makeKernel = (plugins: ReadonlyArray<Plugin>): Effect.Effect<Kernel
         generation.pins++
         return {
           generation: generation.id,
+          identity: generation.info.identity,
+          plugins: generation.pluginKeys,
           release: Effect.suspend(() => {
             generation.pins--
             return maybeClose(generation)
@@ -312,6 +427,6 @@ export const makeKernel = (plugins: ReadonlyArray<Plugin>): Effect.Effect<Kernel
     return kernel
   })
 
-export const layer = (plugins: ReadonlyArray<Plugin>): Layer.Layer<Kernel, GenerationRejected> => Layer.effect(Kernel, makeKernel(plugins))
+export const layer = <R = never>(plugins: ReadonlyArray<Plugin<R>>): Layer.Layer<Kernel, GenerationRejected, R> => Layer.effect(Kernel, makeKernel(plugins))
 
 export type { Contribution }

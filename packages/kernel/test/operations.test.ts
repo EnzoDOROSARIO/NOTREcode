@@ -319,9 +319,9 @@ describe('generations', () => {
         ]),
       )
       yield* kernel.reload([coreThreads, version('v2'), guard])
-      assert.strictEqual((yield* kernel.invoke(threadsCreate, { title: 'a', project: 'p1' }, { pin: pin.generation })).id, 'v1')
+      assert.strictEqual((yield* kernel.invoke(threadsCreate, { title: 'a', project: 'p1' }, { pin })).id, 'v1')
       assert.strictEqual((yield* kernel.invoke(threadsCreate, { title: 'a', project: 'p1' })).id, 'v2')
-      const denied = yield* Effect.flip(kernel.invoke(threadsCreate, { title: 'secret', project: 'p1' }, { pin: pin.generation }))
+      const denied = yield* Effect.flip(kernel.invoke(threadsCreate, { title: 'secret', project: 'p1' }, { pin }))
       assert.strictEqual(denied._tag, 'OperationDenied')
       yield* pin.release
     }),

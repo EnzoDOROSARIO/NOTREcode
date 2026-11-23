@@ -12,7 +12,8 @@ export {
   type Phase,
   type Strength,
 } from './contribution.ts'
-export { ApprovalRequired, GenerationRejected, InvalidInput, OperationDenied, ResolutionError, type InvokeError } from './errors.ts'
+export { ApprovalRequired, GenerationRejected, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError, WireError, type InvokeError } from './errors.ts'
+export { CurrentPin } from './pin.ts'
 export { DecisionLog, type Decision, type PlanExplanation, type PlanStep } from './explain.ts'
 export {
   CurrentInvocation,
@@ -27,6 +28,6 @@ export {
   type ScopeRef,
 } from './invocation.ts'
 export { layer, makeKernel } from './kernel.ts'
-export { invoke, Kernel, type GenerationInfo, type InvokeOptions, type KernelShape, type Pin } from './kernel-service.ts'
-export { defineOperation, type AnyOperation, type Kind, type OperationDef, type RunOf, type StreamKind, type UnaryKind } from './operation.ts'
+export { invoke, Kernel, type GenerationInfo, type InvokeOptions, type KernelShape, type Pin, type PinRef } from './kernel-service.ts'
+export { defineOperation, isStreamingOperation, isUnaryOperation, type AnyOperation, type Kind, type OperationDef, type RunOf, type StreamKind, type UnaryKind } from './operation.ts'
 export { definePlugin, type Plugin } from './plugin.ts'

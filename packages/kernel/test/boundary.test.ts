@@ -1,0 +1,145 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Context, Effect, Schema, Stream } from 'effect'
+import { contribute, defineOperation, definePlugin, Kernel, makeKernel, Verdict } from '../src/index.ts'
+import { coreThreads, threadsCreate, threadsList } from './fixtures.ts'
+
+class Greeting extends Context.Service<Greeting, { readonly word: string }>()('test/Greeting') {}
+
+class NotFound extends Schema.TaggedError<NotFound>()('NotFound', { id: Schema.String }) {}
+
+const threadsGet = defineOperation({
+  id: 'threads.get',
+  kind: 'query',
+  input: Schema.Struct({ id: Schema.String }),
+  output: Schema.Struct({ id: Schema.String, title: Schema.String }),
+  error: NotFound,
+})
+
+const getPlugin = definePlugin({
+  id: 'get',
+  version: '1.0.0',
+  operations: [threadsGet],
+  setup: Effect.succeed([
+    contribute(threadsGet).impl({
+      name: 'impl',
+      run: input => (input.id === 't1' ? Effect.succeed({ id: 't1', title: 'Fix login' }) : Effect.fail(new NotFound({ id: input.id }))),
+    }),
+    contribute(threadsGet).admit({ name: 'no-secret', guard: input => Effect.succeed(input.id === 'secret' ? Verdict.deny('secret thread') : Verdict.allow) }),
+  ]),
+})
+
+const versioned = (version: string) =>
+  definePlugin({
+    id: 'titles',
+    version,
+    setup: Effect.succeed([contribute(threadsCreate).finalize({ name: 'tag', map: thread => Effect.succeed({ ...thread, title: `${thread.title} (${version})` }) })]),
+  })
+
+describe('plugin services', () => {
+  it.live('a plugin setup can require services; the entry point provides them once for every generation', () =>
+    Effect.gen(function* () {
+      const greeter = definePlugin({
+        id: 'greeter',
+        version: '1.0.0',
+        setup: Effect.gen(function* () {
+          const greeting = yield* Greeting
+          return [contribute(threadsCreate).finalize({ name: 'greet', map: thread => Effect.succeed({ ...thread, title: `${greeting.word} ${thread.title}` }) })]
+        }),
+      })
+      const kernel = yield* makeKernel([coreThreads, greeter]).pipe(Effect.provideService(Greeting, { word: 'hello' }))
+      assert.strictEqual((yield* kernel.invoke(threadsCreate, { title: 'x', project: 'p1' })).title, 'hello x')
+      yield* kernel.reload([coreThreads, greeter])
+      assert.strictEqual((yield* kernel.invoke(threadsCreate, { title: 'y', project: 'p1' })).title, 'hello y', 'the reloaded generation gets the same services')
+    }),
+  )
+
+  it.live('a reloaded plugin needing a service the kernel was not given is excluded with a diagnostic', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([coreThreads])
+      const needy = definePlugin({ id: 'needy', version: '1.0.0', setup: Effect.map(Effect.service(Greeting), () => []) })
+      const info = yield* kernel.reload([coreThreads, needy])
+      assert.deepStrictEqual(
+        info.plugins.map(plugin => plugin.id),
+        ['core-threads'],
+      )
+      assert.match(info.diagnostics[0] ?? '', /needy failed to set up/)
+    }),
+  )
+})
+
+describe('encoded boundary', () => {
+  it.live('invokeEncoded finds by id, decodes input, encodes output, and returns wire errors', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([coreThreads, getPlugin])
+      assert.deepStrictEqual(yield* kernel.invokeEncoded('threads.get', { id: 't1' }), { id: 't1', title: 'Fix login' })
+      const typed = yield* Effect.flip(kernel.invokeEncoded('threads.get', { id: 'nope' }))
+      assert.strictEqual(typed._tag, 'OperationFailed')
+      assert.deepStrictEqual(typed._tag === 'OperationFailed' ? typed.error : undefined, { _tag: 'NotFound', id: 'nope' })
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.get', { id: 42 })))._tag, 'InvalidInput')
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.get', { id: 'secret' })))._tag, 'OperationDenied')
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.nope', {})))._tag, 'ResolutionError')
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.watch', { project: 'p1' })))._tag, 'ResolutionError', 'a subscription is not callable as unary')
+      const watched = yield* Stream.runCollect(Stream.take(kernel.streamEncoded('threads.watch', { project: 'p1' }), 1))
+      assert.lengthOf(Array.from(watched)[0] as ReadonlyArray<unknown>, 2)
+    }),
+  )
+})
+
+describe('plan identity and pins', () => {
+  it.live('the same plugins give the same identity in a fresh kernel; generations report what changed', () =>
+    Effect.gen(function* () {
+      const first = yield* makeKernel([coreThreads, versioned('v1')])
+      const second = yield* makeKernel([versioned('v1'), coreThreads])
+      assert.strictEqual((yield* first.generation).identity, (yield* second.generation).identity)
+      const info = yield* first.reload([coreThreads, versioned('v2'), getPlugin])
+      assert.notStrictEqual(info.identity, (yield* second.generation).identity)
+      assert.deepStrictEqual(info.changes, { added: ['get'], removed: [], changed: ['titles'] })
+    }),
+  )
+
+  it.live('a pin whose behavior is gone fails with PlanDrift instead of silently running current behavior', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([coreThreads, versioned('v1')])
+      const pin = yield* kernel.pin
+      yield* kernel.reload([coreThreads, versioned('v2')])
+      assert.strictEqual((yield* kernel.invoke(threadsCreate, { title: 'a', project: 'p1' }, { pin })).title, 'a (v1)', 'a retained generation serves its pin')
+      yield* pin.release
+      const drift = yield* Effect.flip(kernel.invoke(threadsCreate, { title: 'a', project: 'p1' }, { pin }))
+      assert.strictEqual(drift._tag, 'PlanDrift')
+      assert.deepStrictEqual(drift._tag === 'PlanDrift' ? [drift.added, drift.removed] : [], [['titles@v2'], ['titles@v1']])
+    }),
+  )
+
+  it.live('a stored pin resumes in a new process when the same plugins are loaded', () =>
+    Effect.gen(function* () {
+      const before = yield* makeKernel([coreThreads, versioned('v1')])
+      const { identity, plugins } = yield* before.pin
+      const stored = JSON.parse(JSON.stringify({ identity, plugins }))
+      const restarted = yield* makeKernel([coreThreads, versioned('v1')])
+      assert.strictEqual((yield* restarted.invoke(threadsCreate, { title: 'b', project: 'p1' }, { pin: stored })).title, 'b (v1)')
+    }),
+  )
+
+  it.live('nested calls of a pinned call stay on the pinned behavior', () =>
+    Effect.gen(function* () {
+      const nested = definePlugin({
+        id: 'nested',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(threadsList).impl({
+            name: 'via-create',
+            run: input => Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(threadsCreate, { title: 'n', project: input.project }), thread => [thread])),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([coreThreads, nested, versioned('v1')])
+      const pin = yield* kernel.pin
+      yield* kernel.reload([coreThreads, nested, versioned('v2')])
+      const [pinned] = yield* kernel.invoke(threadsList, { project: 'p1' }, { pin })
+      const [current] = yield* kernel.invoke(threadsList, { project: 'p1' })
+      assert.strictEqual(pinned?.title, 'n (v1)')
+      assert.strictEqual(current?.title, 'n (v2)')
+      yield* pin.release
+    }),
+  )
+})
