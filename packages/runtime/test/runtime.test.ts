@@ -1,0 +1,137 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, definePlugin, Kernel, Verdict } from '@maocode/kernel'
+import { decisionsRecent } from '@maocode/observability'
+import { runsKinds, runsStart } from '@maocode/runs'
+import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref } from 'effect'
+import { local, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
+import { environment, fixtureStep, platform, scratch, shoutPlugin } from './harness.ts'
+
+/** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
+const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
+  options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home })))))
+
+const noHold = { hold: Effect.void, executed: () => Effect.void }
+
+const denyShout = definePlugin({
+  id: 'deny-shout',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(fixtureStep).admit({
+      name: 'no-secrets',
+      guard: input => Effect.succeed(input.text === 'secret' ? Verdict.deny('not allowed') : Verdict.allow),
+    }),
+  ]),
+})
+
+describe('local profile', () => {
+  it.live('boots on a temp home: threads, a registered run kind end to end, and guard refusals in decisions.recent', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'off', plugins: [shoutPlugin(noHold), denyShout] },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const runtime = yield* Runtime
+          const info = yield* kernel.invoke(runtimeInfo, {})
+          assert.deepInclude(info, {
+            profile: 'local',
+            home: dirs.home,
+            project: dirs.project,
+            sqlite: `${dirs.home}/data/maocode.sqlite`,
+            approvals: 'ask',
+            server: null,
+          })
+          assert.deepStrictEqual(info.plugins, { load: 'off', sources: [], builtin: ['threads', 'runs', 'usage', 'decisions'] })
+          assert.isNumber(info.bootMillis)
+
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'boot' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'hello' }] })
+          assert.lengthOf((yield* kernel.invoke(messagesList, { thread: thread.id })).messages, 1)
+
+          assert.include(
+            (yield* kernel.invoke(runsKinds, {})).map(kind => kind.kind),
+            'fixture.shout',
+          )
+          const run = yield* kernel.invoke(runsStart, { kind: 'fixture.shout', input: { words: ['a', 'b'] }, threadId: thread.id })
+          assert.deepInclude(run, { state: 'completed' })
+
+          const denied = yield* Effect.flip(kernel.invoke(fixtureStep, { text: 'secret' }))
+          assert.strictEqual(denied._tag, 'OperationDenied')
+          const decisions = yield* kernel.invoke(decisionsRecent, {})
+          assert.deepStrictEqual(
+            decisions.entries.map(entry => [entry.operationId, entry.contribution]),
+            [['fixture.step', 'deny-shout/no-secrets']],
+            'the root provides the decision ring as the kernel DecisionLog',
+          )
+          assert.deepStrictEqual(yield* runtime.recovery, Option.some({ resumed: [], drifted: [], failed: [] }), 'recovery ran at boot, with nothing to resume')
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a restart on the same home recovers a run the previous process left running, skipping committed activities', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const executed = yield* Ref.make<ReadonlyArray<string>>([])
+      const record = (word: string) => Ref.update(executed, words => [...words, word])
+      const reached = yield* Deferred.make<void>()
+      const crashed = shoutPlugin({ hold: Effect.andThen(Deferred.succeed(reached, undefined), Effect.never), executed: record })
+      yield* session({
+        home: dirs.home,
+        profile: { project: null, pluginLoad: 'off', plugins: [crashed] },
+        use: Effect.gen(function* () {
+          const run = yield* Effect.forkChild(
+            (yield* Kernel).invoke(runsStart, { kind: 'fixture.shout', input: { words: ['a', 'hold', 'c'] }, runId: 'run-1' }),
+          )
+          yield* Deferred.await(reached)
+          // The process "dies" with the run mid-flight: its state stays `running` in the journal.
+          yield* Fiber.interrupt(run)
+        }),
+      })
+      assert.deepStrictEqual(yield* Ref.get(executed), ['a'])
+
+      const report = yield* session({
+        home: dirs.home,
+        profile: { project: null, pluginLoad: 'off', plugins: [shoutPlugin({ hold: Effect.void, executed: record })] },
+        use: Effect.flatMap(Effect.service(Runtime), runtime => runtime.recovery),
+      })
+      assert.deepStrictEqual(
+        Option.map(report, value => value.resumed.map(run => [run.runId, run.state])),
+        Option.some([['run-1', 'completed']]),
+      )
+      assert.deepStrictEqual(yield* Ref.get(executed), ['a', 'hold', 'c'], 'the committed step ran once')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('plugin files in the installation directory load at boot; with pluginLoad off the host is never started', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      // Inside the package, so the plugin file's imports resolve from this package's node_modules.
+      const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+      yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
+      yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
+      yield* fs.writeFileString(
+        path.join(home, 'plugins', 'hello.plugin.ts'),
+        `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+const hello = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })
+export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello], setup: Effect.succeed([contribute(hello).impl({ name: 'hi', run: () => Effect.succeed('hi') })]) })
+`,
+      )
+      const ids = (load: 'once' | 'off') =>
+        session({
+          home,
+          profile: { project: null, pluginLoad: load },
+          use: Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.operations, operations => operations.map(operation => operation.id))),
+        })
+      const loaded = yield* ids('once')
+      assert.includeMembers(loaded, ['hello.say', 'plugins.history', 'plugins.revert'])
+      const off = yield* ids('off')
+      assert.notInclude(off, 'hello.say')
+      assert.notInclude(off, 'plugins.history')
+    }).pipe(Effect.provide(platform)),
+  )
+})

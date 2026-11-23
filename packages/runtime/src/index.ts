@@ -1,0 +1,33 @@
+import { type ProfileOptions, runtimeLayer } from './profiles.ts'
+
+export { builtin, builtinPlugins, type BuiltinPlugin, type RuntimeServices } from './builtins.ts'
+export {
+  ApprovalMode,
+  InstallationConfigFile,
+  InvalidConfig,
+  loadConfig,
+  MaocodeConfig,
+  mergeConfig,
+  ProjectConfigFile,
+  RuntimeConfig,
+  SecretRef,
+  ServerToken,
+} from './config.ts'
+export { Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
+export { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from './secrets.ts'
+export { Runtime, runtimeLayer, type ProfileOptions, type RuntimeShape } from './profiles.ts'
+
+/**
+ * In-process: kernel, SQLite storage, the built-ins, the plugin host on the plugin directories, and boot recovery of
+ * runs. Needs `FileSystem` and `Path` (provide `NodeServices.layer` at the entry point).
+ */
+export const local = (options: ProfileOptions = {}) => runtimeLayer('local', options)
+
+/** `local` plus the transport on `server.host:server.port`, authenticated by `server.tokens`, serving `server.expose`. */
+export const server = (options: ProfileOptions = {}) => runtimeLayer('server', options)
+
+/**
+ * Placeholder for the fleet step: storage and the built-ins without hot plugins, boot recovery or a server. The fleet
+ * plugin will add joining a coordinator, leases and pinned plan sync on top of this layer.
+ */
+export const worker = (options: ProfileOptions = {}) => runtimeLayer('worker', options)

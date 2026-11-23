@@ -1,0 +1,119 @@
+# @maocode/runtime
+
+The composition root every entry point uses (CLI, server, worker, tests): it reads the configuration, resolves secrets, opens SQLite, builds the kernel with the built-in plugins, starts the plugin host and boot recovery, and, for the server profile, binds the transport. Entry points pick a profile layer and provide the platform (`NodeServices.layer`) once.
+
+## Exports
+
+| Export                                                                                                     | What                                                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `local(options?)`, `server(options?)`, `worker(options?)`                                                  | Profile layers. Output: `Kernel`, `Runtime`, `RuntimeConfig`, `Secrets`, `SqlClient`, `UsageStore`, `DecisionRing` and the kernel's `DecisionLog`. Need `FileSystem`, `Path`. |
+| `runtimeLayer(profile, options?)`                                                                          | The same, with the profile as data.                                                                                                                                           |
+| `ProfileOptions`                                                                                           | `project` (default: current directory; `null`: none), `builtins`, `plugins` (extra base plugins), `pluginLoad` override, `sqlite` driver (default Node).                      |
+| `Runtime`                                                                                                  | Service: `profile`, `config`, `info`, `recovery` (waits for the boot `runs.recover`), `server` (`{ url, wsUrl }` in the server profile).                                      |
+| `builtinPlugins`, `builtin(...)`, `BuiltinPlugin`, `RuntimeServices`                                       | The built-in plugin list as data, and the helper to add an entry with its own config Schema.                                                                                  |
+| `MaocodeConfig`, `InstallationConfigFile`, `ProjectConfigFile`, `ApprovalMode`, `SecretRef`, `ServerToken` | Schemas: the effective config and the two files.                                                                                                                              |
+| `loadConfig`, `mergeConfig`, `RuntimeConfig`, `InvalidConfig`                                              | Load + decode both files once; the pure merge; the effective config as a service for plugin setups; the error (with `file` and `hint`).                                       |
+| `Secrets`, `layerEnvSecrets`, `SecretNotFound`, `SecretsShape`                                             | `secret:ALIAS` → `Redacted<string>`. Every plugin uses this service (models, transport tokens, tools).                                                                        |
+| `runtimeInfo`, `RuntimeInfo`, `Profile`                                                                    | The `runtime.info` operation and its output.                                                                                                                                  |
+
+### Operation
+
+`runtime.info` (query, always loaded, exposed by the server): profile, home, project, database file, plugin load mode and sources, enabled built-ins, approval mode, `bootMillis` and the server address. It carries no secret: tokens are references and are not listed.
+
+## Use
+
+```ts
+import { NodeServices } from '@effect/platform-node'
+import { Kernel } from '@maocode/kernel'
+import { local } from '@maocode/runtime'
+import { threadsCreate } from '@maocode/threads/contracts'
+import { Effect, Layer } from 'effect'
+
+const program = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  yield* kernel.invoke(threadsCreate, { title: 'hello' })
+})
+
+// A one-shot CLI command: no plugin host, so @maocode/plugin-host is never imported.
+program.pipe(Effect.provide(local({ pluginLoad: 'off' }).pipe(Layer.provide(NodeServices.layer))), Effect.runPromise)
+```
+
+Run the program inside the layer (`Effect.provide`), not with services copied out of a built context: the kernel reads `DecisionLog` from the calling fiber, so callers must run in the runtime's context.
+
+Adding a built-in (models, tools, agent loop…) is one list entry:
+
+```ts
+const models = builtin({ id: 'models', description: '…', enabledByDefault: true, config: ModelsConfig, plugins: config => [modelsPlugin(config)] })
+local({ builtins: [...builtinPlugins, models] })
+```
+
+## Configuration
+
+Two files, both optional, decoded once at boot with unknown keys rejected:
+
+1. Installation: `<home>/config.json`. The home is `MAOCODE_HOME`, else `$HOME/.maocode`.
+2. Project: `<project>/.maocode/config.json`.
+
+| Key                                                                               | Default                                   | Where                                                                        |
+| --------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------- |
+| `dataDir`                                                                         | `<home>/data`                             | installation only                                                            |
+| `sqlite`                                                                          | `maocode.sqlite` (in `dataDir`)           | installation only                                                            |
+| `plugins.load`: `watch` \| `once` \| `off`                                        | `watch`                                   | both; project wins                                                           |
+| `plugins.directories`                                                             | `[]` (extra, relative to the file's base) | both; concatenated                                                           |
+| `plugins.builtin.<id>.enabled` / `.config`                                        | per entry (below)                         | both; per key, project wins; a `config` is replaced whole, never deep-merged |
+| `plugins.probation`: `{ windowSeconds, maxDefects }` or `null`                    | `{ 120, 3 }`                              | installation only                                                            |
+| `approvals.mode`: `ask` \| `auto-edit` \| `full-auto`                             | `ask`                                     | both; the **stricter** wins                                                  |
+| `server.host`, `server.port`                                                      | `127.0.0.1`, `7340`                       | installation only                                                            |
+| `server.tokens`: `[{ token: "secret:ALIAS", participant: { id, kind }, scope? }]` | `[]`                                      | installation only                                                            |
+| `server.expose`                                                                   | `["@default"]`                            | installation only                                                            |
+| `secrets`: `{ ALIAS: "ENV_VAR" }`                                                 | `{}`                                      | installation only                                                            |
+
+The installation plugin directory `<home>/plugins` is always watched; the project's `.maocode/plugins` is watched when it exists at boot. `@default` in `server.expose` stands for the client operations (`threads.*`, `messages.*`, `presence.get`, the public `runs.*`, `plugins.*`, `usage.report`, `decisions.recent`, `runtime.info`); list more ids next to it.
+
+Built-ins: `threads`, `runs` (`{ pollIntervalMillis? }`), `usage`, `decisions` on; `tracing` and `budgets` (`{ operations, budgets }`) off.
+
+Errors are `InvalidConfig { file, message, hint }`; the message names the key and the hint the fix (move a key to the installation file, fix the JSON, disable a plugin…).
+
+## Design decisions
+
+1. **One composition root, three profiles.** `local`, `server` and `worker` are one `runtimeLayer` with the profile as data. `server` adds the transport after boot; `worker` drops hot plugins and boot recovery (the fleet step will add joining, leases and pinned plan sync on top of it).
+2. **Lifetimes.** SQLite is provided to the kernel **layer** (`Layer.provideMerge`), so one connection lives exactly as long as the runtime, across every generation. The decision ring is provided at the root and merged into the output, so `DecisionLog` is in every caller's context, including the transport's handlers (tested through `decisions.recent`).
+3. **Project files cannot widen trust.** Where data lives, who may connect, what is exposed and where secrets come from are installation settings; a project file setting them is rejected with a hint, not ignored. A project may tighten approvals, never loosen them. Everything else follows "project overrides installation", per key.
+4. **Built-ins are data.** Each entry has an id, a default, a config Schema and a plugin factory; per-plugin config is decoded at boot, and unknown ids fail. Plugin setups may use `RuntimeServices` (SQL, file system, path, usage store, decision ring, secrets, config); a built-in needing another root service adds it there.
+5. **Secrets.** `secret:ALIAS` reads `MAOCODE_SECRET_<ALIAS>` (or the variable `secrets.ALIAS` names) through Effect's `ConfigProvider`, so tests provide their own environment. Values are `Redacted` (they print `<redacted>`), errors name the variable and never a value, and server tokens are resolved once at boot.
+6. **Boot order.** Config → built-ins resolved → SQLite + services → kernel → plugin host first load (watch forked) → `runs.recover` forked → server → `bootMillis` recorded. Recovery waits for the first plugin load so runs pinned on hot plugins resume on the same plan identity.
+7. **Lazy imports.** `@maocode/plugin-host` (with `pluginLoad` not `off`), `@maocode/transport` (server profile) and the Node SQLite driver (unless another `sqlite` driver is given) are dynamic imports; the rest of the package references them with `import type` only.
+8. **Tracing off by default**: one span per call costs about 5× a direct call (observability bench), so it waits for an exporter to need it.
+
+## Measurements
+
+`node packages/runtime/bench/boot.ts 30 <off|once>` (Apple M4, Node 24.11.1, load average ~15 from other agents, so noisy):
+
+| pluginLoad | first boot of the process (wall / reported) | warm boot median / p95 |
+| ---------- | ------------------------------------------- | ---------------------- |
+| `off`      | 33.8 / 29 ms                                | 3.6 / 8.2 ms           |
+| `once`     | 89.0 / 85 ms (imports the plugin host)      | 5.2 / 7.1 ms           |
+
+`import '@maocode/runtime'` took 40–97 ms across the two runs (machine load).
+
+## Tests
+
+`pnpm exec vitest run packages/runtime`:
+
+1. `test/config.test.ts`: merge rules; defaults and home resolution; JSON, shape, unknown-key, literal-token and project-only-key errors with their hints; unknown built-in ids and invalid built-in config at boot.
+2. `test/secrets.test.ts`: convention and mapping, redaction in string/JSON/template, missing-secret error.
+3. `test/runtime.test.ts`: the local profile on a temp home creates a thread, runs a registered run kind to completion, records a guard refusal in `decisions.recent`; a restart on the same home recovers a run left running (committed step not re-run); a plugin file in `<home>/plugins` loads at boot, and `pluginLoad: 'off'` starts no host.
+4. `test/server.system.test.ts` (loopback sockets): WS client with a configured token gets token provenance and `runtime.info`; HTTP without/with a wrong token is 401, an unexposed operation 403; no tokens or an unset secret stops the boot with a hint.
+
+## Open
+
+1. **Static tokens only.** Tokens are compared by map lookup (not constant-time) and resolved once at boot; rotation needs a restart. Sessions, API keys or signed tokens are other `Authenticate` layers.
+2. **Project discovery** uses the given directory (default: current directory); it does not walk up to the repository root. A project plugin directory created after boot is not watched until a restart.
+3. **Worker profile is a placeholder** until the fleet step.
+4. **Only one storage driver per entry**: Bun and Durable Object entries pass `sqlite`; the Durable Object profile also needs a non-file `FileSystem` story for plugin directories.
+5. **`approvals.mode` has no consumer yet**; the tools plugin's approval guards should read it from `RuntimeConfig`.
+6. **Boot recovery failures are logged** (with a hint), not surfaced as a `runtime.info` field.
+
+## Kernel changes wanted (not made)
+
+1. A kernel-level `DecisionLog` sink that plugins or the kernel layer can install, instead of a fiber reference every caller must carry (observability Open 1): today a caller that runs outside the runtime layer's context silently loses guard decisions.

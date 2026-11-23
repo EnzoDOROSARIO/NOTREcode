@@ -1,0 +1,73 @@
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { assert, describe, it } from '@effect/vitest'
+import { threadsCreate } from '@maocode/threads/contracts'
+import { connect } from '@maocode/transport/client'
+import { Effect, Layer, Option } from 'effect'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+import { InvalidConfig, Runtime, runtimeInfo, SecretNotFound, server } from '../src/index.ts'
+import { environment, platform, scratch } from './harness.ts'
+
+const token = 'alice-token-7c1e'
+
+const post = (options: { readonly url: string; readonly operation: string; readonly token?: string }) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const request = HttpClientRequest.post(`${options.url}/invoke/${options.operation}`).pipe(HttpClientRequest.bodyText('{}', 'application/json'))
+    const response = yield* client.execute(
+      options.token === undefined ? request : HttpClientRequest.setHeader(request, 'authorization', `Bearer ${options.token}`),
+    )
+    return response.status
+  }).pipe(Effect.orDie)
+
+const aliceConfig = { server: { port: 0, tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }] } }
+
+describe('server profile over loopback', () => {
+  it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer, platform), { excludeTestServices: true })(it => {
+    it.effect('serves the client operations to a configured token and refuses everything else', () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, aliceConfig)
+        yield* Effect.gen(function* () {
+          const runtime = yield* Runtime
+          const running = Option.getOrThrow(runtime.server)
+          const client = yield* connect(running.wsUrl, { token })
+          assert.deepStrictEqual(client.participant, { id: 'alice', kind: 'human' })
+          const thread = yield* client.invoke(threadsCreate, { title: 'remote' })
+          assert.deepInclude(thread.createdBy, { id: 'alice', kind: 'human' }, 'provenance comes from the token, not the payload')
+          const info = yield* client.invoke(runtimeInfo, {})
+          assert.deepStrictEqual([info.profile, info.server?.url], ['server', running.url])
+
+          assert.strictEqual(yield* post({ url: running.url, operation: 'runtime.info' }), 401, 'no token')
+          assert.strictEqual(yield* post({ url: running.url, operation: 'runtime.info', token: 'guess' }), 401, 'unknown token')
+          assert.strictEqual(yield* post({ url: running.url, operation: 'runs.recover', token }), 403, 'not in the default exposure')
+          assert.strictEqual(yield* post({ url: running.url, operation: 'runtime.info', token }), 200)
+        }).pipe(
+          Effect.provide(
+            server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_ALICE: token }))),
+          ),
+        )
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('refuses to start without tokens, or with a token whose secret is not set', () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const boot = (variables: Record<string, string>) =>
+          Effect.flip(
+            Effect.scoped(
+              Layer.build(server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, ...variables })))),
+            ),
+          )
+
+        const empty = yield* boot({})
+        assert.instanceOf(empty, InvalidConfig)
+        assert.include(empty.message, 'server.tokens is empty')
+
+        yield* dirs.writeJson(dirs.installationFile, aliceConfig)
+        const missing = yield* boot({})
+        assert.instanceOf(missing, SecretNotFound)
+        assert.include(missing.message, 'export MAOCODE_SECRET_ALICE')
+      }).pipe(Effect.scoped),
+    )
+  })
+})

@@ -1,0 +1,125 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, Exit, Layer } from 'effect'
+import { builtinPlugins, InvalidConfig, loadConfig, local, mergeConfig } from '../src/index.ts'
+import { environment, platform, scratch } from './harness.ts'
+
+const join = (...segments: ReadonlyArray<string>) => segments.join('/')
+const resolve = (base: string, target: string) => (target.startsWith('/') ? target : `${base}/${target}`)
+
+const failure = <A, E>(exit: Exit.Exit<A, E>) => {
+  if (Exit.isSuccess(exit)) return assert.fail('expected a failure')
+  const error = exit.cause.reasons.find(reason => reason._tag === 'Fail')
+  return error?._tag === 'Fail' ? error.error : assert.fail(`expected a typed failure, got ${String(exit.cause)}`)
+}
+
+const expectInvalid = (error: unknown) => {
+  assert.instanceOf(error, InvalidConfig)
+  return error
+}
+
+describe('config merge', () => {
+  it('the project overrides normal settings, cannot lower approvals and keeps the default plugin directories', () => {
+    const merged = mergeConfig({
+      home: '/h',
+      project: '/p',
+      join,
+      resolve,
+      installation: {
+        dataDir: 'state',
+        plugins: {
+          load: 'watch',
+          directories: ['/shared/plugins'],
+          builtin: { tracing: { enabled: true }, budgets: { enabled: true, config: { operations: ['a'], budgets: [] } } },
+        },
+        approvals: { mode: 'auto-edit' },
+        server: { port: 9000 },
+      },
+      projectFile: {
+        plugins: {
+          load: 'once',
+          directories: ['tools/plugins'],
+          builtin: { tracing: { enabled: false }, budgets: { config: { operations: ['b'], budgets: [] } } },
+        },
+        approvals: { mode: 'full-auto' },
+      },
+    })
+    assert.strictEqual(merged.plugins.load, 'once')
+    assert.deepStrictEqual(merged.plugins.builtin, {
+      tracing: { enabled: false },
+      budgets: { enabled: true, config: { operations: ['b'], budgets: [] } },
+    })
+    assert.deepStrictEqual(
+      merged.plugins.sources.map(source => source.directory),
+      ['/h/plugins', '/p/.maocode/plugins', '/shared/plugins', '/p/tools/plugins'],
+    )
+    assert.strictEqual(merged.approvals.mode, 'auto-edit', 'a project cannot loosen approvals')
+    assert.strictEqual(
+      mergeConfig({ home: '/h', project: null, join, resolve, installation: { approvals: { mode: 'full-auto' } }, projectFile: { approvals: { mode: 'ask' } } })
+        .approvals.mode,
+      'ask',
+    )
+    assert.deepStrictEqual([merged.dataDir, merged.sqlite, merged.server.port, merged.server.host], ['/h/state', '/h/state/maocode.sqlite', 9000, '127.0.0.1'])
+  })
+
+  it.effect('defaults with no files: home from MAOCODE_HOME, else $HOME/.maocode', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const explicit = yield* loadConfig({ project: dirs.project }).pipe(Effect.provide(environment({ MAOCODE_HOME: dirs.home })))
+      assert.deepInclude(explicit, { home: dirs.home, project: dirs.project, dataDir: `${dirs.home}/data`, sqlite: `${dirs.home}/data/maocode.sqlite` })
+      assert.deepStrictEqual(explicit.server, { host: '127.0.0.1', port: 7340, tokens: [], expose: ['@default'] })
+      assert.deepStrictEqual([explicit.plugins.load, explicit.approvals.mode], ['watch', 'ask'])
+      const fallback = yield* loadConfig({ project: null }).pipe(Effect.provide(environment({ HOME: dirs.project })))
+      assert.strictEqual(fallback.home, `${dirs.project}/.maocode`)
+      const error = expectInvalid(failure(yield* Effect.exit(loadConfig({ project: null }).pipe(Effect.provide(environment({}))))))
+      assert.include(error.message, 'Set MAOCODE_HOME')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('decode errors name the file, the key and how to recover', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const env = environment({ MAOCODE_HOME: dirs.home })
+      const load = Effect.exit(loadConfig({ project: dirs.project }).pipe(Effect.provide(env)))
+
+      yield* dirs.writeText(dirs.installationFile, '{ "server": ')
+      const syntax = expectInvalid(failure(yield* load))
+      assert.deepInclude(syntax, { file: dirs.installationFile, hint: 'Fix the JSON syntax, or move the file away to start from defaults.' })
+
+      yield* dirs.writeJson(dirs.installationFile, { server: { port: 'eighty' }, colour: 'blue' })
+      const shape = expectInvalid(failure(yield* load))
+      assert.include(shape.message, 'port')
+      assert.include(shape.message, 'colour', 'unknown keys are errors, not silently ignored')
+      assert.include(shape.message, 'runtime README lists every setting')
+
+      yield* dirs.writeJson(dirs.installationFile, { server: { tokens: [{ token: 'hunter2', participant: { id: 'me', kind: 'human' } }] } })
+      assert.include(expectInvalid(failure(yield* load)).message, 'secret:CLI_TOKEN', 'a literal token is refused with the reference form to use')
+
+      yield* dirs.writeJson(dirs.installationFile, {})
+      yield* dirs.writeJson(dirs.projectFile, { server: { port: 1 }, secrets: { X: 'Y' } })
+      const misplaced = expectInvalid(failure(yield* load))
+      assert.strictEqual(misplaced.file, dirs.projectFile)
+      assert.include(misplaced.message, 'server, secrets cannot be set by a project')
+      assert.include(misplaced.hint, `Move them to ${dirs.installationFile}`)
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('built-in plugin config is decoded at boot: unknown ids and invalid configs fail before anything opens', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const boot = Effect.exit(
+        Effect.scoped(Layer.build(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home }))))),
+      )
+
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { telemetry: { enabled: true } } } })
+      const unknown = expectInvalid(failure(yield* boot))
+      assert.include(unknown.message, 'unknown plugins: telemetry')
+      assert.include(unknown.hint, builtinPlugins.map(entry => entry.id).join(', '))
+
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { budgets: { enabled: true, config: { budgets: [] } } } } })
+      const invalid = expectInvalid(failure(yield* boot))
+      assert.include(invalid.message, 'plugins.builtin.budgets.config is invalid')
+      assert.include(invalid.message, 'operations')
+      assert.include(invalid.hint, 'plugins.builtin.budgets.enabled to false')
+    }).pipe(Effect.provide(platform)),
+  )
+})

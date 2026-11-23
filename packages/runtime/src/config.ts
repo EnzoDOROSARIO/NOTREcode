@@ -1,0 +1,245 @@
+import type { Participant } from '@maocode/kernel'
+import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
+
+/** Strictest first: a project file may move the mode towards `ask`, never away from it. */
+export const approvalModes = ['ask', 'auto-edit', 'full-auto'] as const
+export const ApprovalMode = Schema.Literals(approvalModes)
+export type ApprovalMode = typeof ApprovalMode.Type
+
+export const PluginLoad = Schema.Literals(['watch', 'once', 'off'])
+export type PluginLoad = typeof PluginLoad.Type
+
+/** `secret:ALIAS`: a reference resolved by `Secrets` on the server side. The value never appears in config. */
+export const SecretRef = Schema.String.check(
+  Schema.isPattern(/^secret:[A-Za-z0-9_]+$/, { message: 'expected a secret reference such as "secret:CLI_TOKEN" (letters, digits, underscores)' }),
+)
+
+const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const
+
+const TokenParticipant: Schema.Codec<Participant> = Schema.Struct({ id: Schema.NonEmptyString, kind: Schema.Literals(participantKinds) })
+
+const ScopeChain = Schema.Struct({
+  installation: Schema.optionalKey(Schema.String),
+  org: Schema.optionalKey(Schema.String),
+  user: Schema.optionalKey(Schema.String),
+  project: Schema.optionalKey(Schema.String),
+  thread: Schema.optionalKey(Schema.String),
+})
+
+export const ServerToken = Schema.Struct({ token: SecretRef, participant: TokenParticipant, scope: Schema.optionalKey(ScopeChain) })
+export type ServerToken = typeof ServerToken.Type
+
+const BuiltinSettings = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), config: Schema.optionalKey(Schema.Json) })
+export type BuiltinSettings = typeof BuiltinSettings.Type
+
+const Probation = Schema.Struct({
+  windowSeconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 86_400 })),
+  maxDefects: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })),
+})
+
+const ProjectPlugins = Schema.Struct({
+  directories: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  load: Schema.optionalKey(PluginLoad),
+  builtin: Schema.optionalKey(Schema.Record(Schema.String, BuiltinSettings)),
+})
+
+/** `.maocode/config.json` in a project: settings a repository may carry. */
+export const ProjectConfigFile = Schema.Struct({
+  plugins: Schema.optionalKey(ProjectPlugins),
+  approvals: Schema.optionalKey(Schema.Struct({ mode: Schema.optionalKey(ApprovalMode) })),
+})
+export type ProjectConfigFile = typeof ProjectConfigFile.Type
+
+/** `<home>/config.json`: everything a project file may set, plus the settings only the installation owner may set. */
+export const InstallationConfigFile = Schema.Struct({
+  ...ProjectConfigFile.fields,
+  plugins: Schema.optionalKey(Schema.Struct({ ...ProjectPlugins.fields, probation: Schema.optionalKey(Schema.NullOr(Probation)) })),
+  dataDir: Schema.optionalKey(Schema.NonEmptyString),
+  sqlite: Schema.optionalKey(Schema.NonEmptyString),
+  server: Schema.optionalKey(
+    Schema.Struct({
+      host: Schema.optionalKey(Schema.NonEmptyString),
+      port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65_535 }))),
+      tokens: Schema.optionalKey(Schema.Array(ServerToken)),
+      expose: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+    }),
+  ),
+  secrets: Schema.optionalKey(Schema.Record(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/)), Schema.NonEmptyString)),
+})
+export type InstallationConfigFile = typeof InstallationConfigFile.Type
+
+/** Keys a project file may not set: they decide where data lives, who may connect, and where credentials come from. */
+const installationOnly = ['dataDir', 'sqlite', 'server', 'secrets'] as const
+
+export const PluginSourceConfig = Schema.Struct({ name: Schema.String, directory: Schema.String })
+
+/** The effective configuration: both files merged, defaults filled, paths absolute. */
+export const MaocodeConfig = Schema.Struct({
+  home: Schema.String,
+  project: Schema.NullOr(Schema.String),
+  dataDir: Schema.String,
+  sqlite: Schema.String,
+  plugins: Schema.Struct({
+    load: PluginLoad,
+    sources: Schema.Array(PluginSourceConfig),
+    historyDirectory: Schema.String,
+    probation: Schema.NullOr(Probation),
+    builtin: Schema.Record(Schema.String, BuiltinSettings),
+  }),
+  server: Schema.Struct({ host: Schema.String, port: Schema.Int, tokens: Schema.Array(ServerToken), expose: Schema.Array(Schema.String) }),
+  approvals: Schema.Struct({ mode: ApprovalMode }),
+  secrets: Schema.Record(Schema.String, Schema.String),
+})
+export type MaocodeConfig = typeof MaocodeConfig.Type
+
+/** The effective configuration, for plugin setups and entry points. */
+export class RuntimeConfig extends Context.Service<RuntimeConfig, MaocodeConfig>()('maocode/runtime/RuntimeConfig') {}
+
+export class InvalidConfig extends Schema.TaggedError<InvalidConfig>()('InvalidConfig', {
+  file: Schema.NullOr(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const invalidConfig = (options: { readonly file: string | null; readonly problem: string; readonly hint: string }) =>
+  new InvalidConfig({ file: options.file, hint: options.hint, message: `${options.file ?? 'configuration'}: ${options.problem}. ${options.hint}` })
+
+/** Stands for the built-in default list in `server.expose`, so a config can add to it without copying it. */
+export const defaultExposure = '@default'
+export const defaultPort = 7340
+
+const defaultProbation = { windowSeconds: 120, maxDefects: 3 }
+
+const strictness = (mode: ApprovalMode) => approvalModes.indexOf(mode)
+
+const sourceName = (directory: string) => `dir-${directory.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
+
+/**
+ * Merges the installation file and the project file. Pure, so the rules are testable on their own:
+ *
+ * 1. Scalars (`plugins.load`): the project wins.
+ * 2. `plugins.builtin`: per plugin; the project's `enabled` wins, and its `config` replaces the installation's whole
+ *    (plugin configs are never deep-merged, so a project cannot half-change one).
+ * 3. `plugins.directories`: installation's, then project's; both default directories are always watched.
+ * 4. `approvals.mode`: the stricter of the two, so a cloned repository cannot lower the owner's approvals.
+ * 5. `dataDir`, `sqlite`, `server`, `secrets`: installation only (a project file setting them is rejected).
+ */
+export const mergeConfig = (options: {
+  readonly home: string
+  readonly project: string | null
+  readonly installation: InstallationConfigFile
+  readonly projectFile: ProjectConfigFile
+  readonly join: (...segments: ReadonlyArray<string>) => string
+  readonly resolve: (base: string, target: string) => string
+}): MaocodeConfig => {
+  const installation = options.installation
+  const project = options.projectFile
+  const dataDir = options.resolve(options.home, installation.dataDir ?? 'data')
+  const root = options.project
+  const extra = (base: string, list: ReadonlyArray<string> | undefined) =>
+    (list ?? []).map(directory => options.resolve(base, directory)).map(directory => ({ name: sourceName(directory), directory }))
+  const directories = [
+    { name: 'installation', directory: options.join(options.home, 'plugins') },
+    ...(root === null ? [] : [{ name: 'project', directory: options.join(root, '.maocode', 'plugins') }]),
+    ...extra(options.home, installation.plugins?.directories),
+    ...(root === null ? [] : extra(root, project.plugins?.directories)),
+  ]
+  const sources = directories.filter((entry, index) => directories.findIndex(other => other.directory === entry.directory) === index)
+  // Keys are optional, never `undefined`: a key the project sets replaces the installation's, an absent one keeps it.
+  const ids = new Set([...Object.keys(installation.plugins?.builtin ?? {}), ...Object.keys(project.plugins?.builtin ?? {})])
+  const builtin = Object.fromEntries([...ids].map(id => [id, { ...installation.plugins?.builtin?.[id], ...project.plugins?.builtin?.[id] }]))
+  const installationMode = installation.approvals?.mode ?? 'ask'
+  const projectMode = project.approvals?.mode ?? installationMode
+  return {
+    home: options.home,
+    project: options.project,
+    dataDir,
+    sqlite: options.resolve(dataDir, installation.sqlite ?? 'maocode.sqlite'),
+    plugins: {
+      load: project.plugins?.load ?? installation.plugins?.load ?? 'watch',
+      sources,
+      historyDirectory: options.join(dataDir, 'plugin-history'),
+      probation: installation.plugins?.probation === undefined ? defaultProbation : installation.plugins.probation,
+      builtin,
+    },
+    server: {
+      host: installation.server?.host ?? '127.0.0.1',
+      port: installation.server?.port ?? defaultPort,
+      tokens: installation.server?.tokens ?? [],
+      expose: installation.server?.expose ?? [defaultExposure],
+    },
+    approvals: { mode: strictness(projectMode) < strictness(installationMode) ? projectMode : installationMode },
+    secrets: { ...installation.secrets },
+  }
+}
+
+const JsonObject = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
+
+const readFile = <S extends Schema.Codec<unknown, unknown>>(options: {
+  readonly file: string
+  readonly schema: S
+  readonly forbidden: ReadonlyArray<string>
+  readonly hint: string
+}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    if (!(yield* fs.exists(options.file))) return Option.none<S['Type']>()
+    const text = yield* fs.readFileString(options.file)
+    const raw = yield* Schema.decodeUnknownEffect(JsonObject)(text).pipe(
+      Effect.mapError(error =>
+        invalidConfig({
+          file: options.file,
+          problem: `not a JSON object (${error.message})`,
+          hint: 'Fix the JSON syntax, or move the file away to start from defaults.',
+        }),
+      ),
+    )
+    const misplaced = options.forbidden.filter(key => key in raw)
+    if (misplaced.length > 0)
+      return yield* invalidConfig({ file: options.file, problem: `${misplaced.join(', ')} cannot be set by a project`, hint: options.hint })
+    const decoded = yield* Schema.decodeUnknownEffect(options.schema)(raw, { onExcessProperty: 'error', errors: 'all' }).pipe(
+      Effect.mapError(error =>
+        invalidConfig({ file: options.file, problem: error.message, hint: 'Fix or remove the reported keys; the runtime README lists every setting.' }),
+      ),
+    )
+    return Option.some(decoded)
+  })
+
+/**
+ * Reads `<home>/config.json` and `<project>/.maocode/config.json`, decodes each once and merges them (`mergeConfig`).
+ * The home is `MAOCODE_HOME`, else `$HOME/.maocode`. A missing file means defaults.
+ */
+export const loadConfig = Effect.fn('runtime config load')(function* (options: { readonly project?: string | null | undefined } = {}) {
+  const path = yield* Path.Path
+  const explicit = yield* Config.option(Config.String('MAOCODE_HOME'))
+  const userHome = yield* Config.option(Config.String('HOME'))
+  const home = Option.isSome(explicit)
+    ? path.resolve(explicit.value)
+    : Option.isSome(userHome)
+      ? path.join(userHome.value, '.maocode')
+      : yield* invalidConfig({
+          file: null,
+          problem: 'neither MAOCODE_HOME nor HOME is set',
+          hint: 'Set MAOCODE_HOME to the directory maocode should keep its data in.',
+        })
+  const project = options.project === null ? null : path.resolve(options.project ?? '.')
+  const installationFile = path.join(home, 'config.json')
+  const installation = yield* readFile({ file: installationFile, schema: InstallationConfigFile, forbidden: [], hint: '' })
+  const projectFile =
+    project === null
+      ? Option.none<ProjectConfigFile>()
+      : yield* readFile({
+          file: path.join(project, '.maocode', 'config.json'),
+          schema: ProjectConfigFile,
+          forbidden: installationOnly,
+          hint: `Move them to ${installationFile}: where data lives, who may connect and where secrets come from belong to the installation owner.`,
+        })
+  return mergeConfig({
+    home,
+    project,
+    installation: Option.getOrElse(installation, () => ({})),
+    projectFile: Option.getOrElse(projectFile, () => ({})),
+    join: (...segments) => path.join(...segments),
+    resolve: (base, target) => path.resolve(base, target),
+  })
+})
