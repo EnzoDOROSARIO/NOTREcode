@@ -1,0 +1,109 @@
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel, withInvocation } from '@maocode/kernel'
+import { Effect } from 'effect'
+import { messagesList, threadsArchive, threadsGet, threadsList, threadsRename, threadsUnarchive } from '../src/contracts.ts'
+import { threadsPlugin } from '../src/index.ts'
+import { alice, createThread, database, send, watchThreads } from './harness.ts'
+
+describe('threads', () => {
+  it.live('create, get, list and rename; the creator is the calling participant', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([threadsPlugin])
+      const login = yield* createThread(kernel, { title: 'Fix login', project: 'web' })
+      yield* createThread(kernel, { title: 'Write docs', project: 'docs' })
+      assert.deepStrictEqual(login.createdBy, { id: 'alice', kind: 'human', installation: null })
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: login.id })).title, 'Fix login')
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsList, { project: 'web' })).map(thread => thread.title),
+        ['Fix login'],
+      )
+      const renamed = yield* kernel.invoke(threadsRename, { thread: login.id, title: 'Fix OAuth login' })
+      assert.strictEqual(renamed.title, 'Fix OAuth login')
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: login.id })).title, 'Fix OAuth login')
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsList, {})).map(thread => thread.title),
+        ['Fix OAuth login', 'Write docs'],
+        'most recently updated first',
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('invalid titles and unknown threads fail with typed errors that say how to recover', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([threadsPlugin])
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.create', { title: '' })))._tag, 'InvalidInput')
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('threads.create', { title: ' padded ' })))._tag, 'InvalidInput')
+      const missing = yield* Effect.flip(kernel.invoke(threadsGet, { thread: 'nope' }))
+      assert.isTrue(missing._tag === 'ThreadNotFound' && missing.hint.includes('threads.list'))
+      const encoded = yield* Effect.flip(kernel.invokeEncoded('messages.send', { thread: 'nope', parts: [{ _tag: 'Text', text: 'hi' }] }))
+      assert.deepInclude(encoded, { _tag: 'OperationFailed', operationId: 'messages.send' })
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('archive is reversible: hidden and read-only while archived, nothing lost after unarchive', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      yield* send(kernel, thread.id, 'before')
+      const archived = yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(withInvocation(alice))
+      assert.isNotNull(archived.archivedAt)
+      const again = yield* kernel.invoke(threadsArchive, { thread: thread.id })
+      assert.strictEqual(again.archivedAt, archived.archivedAt, 'archiving twice keeps the first timestamp')
+      assert.deepStrictEqual(yield* kernel.invoke(threadsList, {}), [])
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsList, { includeArchived: true })).map(listed => listed.id),
+        [thread.id],
+      )
+      assert.strictEqual((yield* Effect.flip(send(kernel, thread.id, 'while archived')))._tag, 'ThreadArchived')
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsRename, { thread: thread.id, title: 'x' })))._tag, 'ThreadArchived')
+
+      const restored = yield* kernel.invoke(threadsUnarchive, { thread: thread.id })
+      assert.isNull(restored.archivedAt)
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsList, {})).map(listed => listed.id),
+        [thread.id],
+      )
+      yield* send(kernel, thread.id, 'after')
+      const page = yield* kernel.invoke(messagesList, { thread: thread.id })
+      assert.deepStrictEqual(
+        page.messages.map(message => message.seq),
+        [1, 2],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('threads.watch: a snapshot, then upserts and removals in order', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([threadsPlugin])
+      const first = yield* createThread(kernel, { title: 'First', project: 'web' })
+      const watch = yield* watchThreads(kernel, { project: 'web' })
+      assert.deepStrictEqual(watch.first, { _tag: 'Snapshot', threads: [first] })
+
+      yield* createThread(kernel, { title: 'Elsewhere', project: 'docs' })
+      const second = yield* createThread(kernel, { title: 'Second', project: 'web' })
+      assert.deepStrictEqual(yield* watch.next, { _tag: 'Upserted', thread: second }, 'other projects are filtered out')
+      const renamed = yield* kernel.invoke(threadsRename, { thread: first.id, title: 'First, renamed' })
+      assert.deepStrictEqual(yield* watch.next, { _tag: 'Upserted', thread: renamed })
+      yield* kernel.invoke(threadsArchive, { thread: first.id })
+      assert.deepStrictEqual(yield* watch.next, { _tag: 'Removed', thread: first.id })
+      const restored = yield* kernel.invoke(threadsUnarchive, { thread: first.id })
+      assert.deepStrictEqual(yield* watch.next, { _tag: 'Upserted', thread: restored })
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('data and seq survive a new kernel on the same database; migrations run once', () =>
+    Effect.gen(function* () {
+      const thread = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([threadsPlugin])
+          const created = yield* createThread(kernel)
+          yield* send(kernel, created.id, 'one')
+          return created
+        }),
+      )
+      const kernel = yield* makeKernel([threadsPlugin])
+      assert.strictEqual((yield* kernel.generation).diagnostics.length, 0)
+      assert.strictEqual((yield* send(kernel, thread.id, 'two')).seq, 2)
+    }).pipe(Effect.provide(database)),
+  )
+})
