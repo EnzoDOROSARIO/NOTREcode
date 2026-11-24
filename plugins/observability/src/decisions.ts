@@ -6,11 +6,13 @@ export interface DecisionRingShape {
   readonly record: (decision: Decision) => void
   /** Oldest first; at most `limit` of the newest entries. */
   readonly recent: (limit?: number) => ReadonlyArray<DecisionEntry>
+  /** Verdicts any process recorded (`sqlDecisionRing`), oldest first; absent for the in-memory ring. */
+  readonly persisted?: (limit?: number) => Effect.Effect<ReadonlyArray<DecisionEntry>>
 }
 
 export class DecisionRing extends Context.Service<DecisionRing, DecisionRingShape>()('maocode/observability/DecisionRing') {}
 
-const makeRing = (capacity: number) =>
+export const makeRing = (capacity: number) =>
   Effect.map(Clock.Clock, (clock): DecisionRingShape => {
     const slots: Array<DecisionEntry> = []
     let sequence = 0
@@ -54,6 +56,13 @@ export const decisionsPlugin = definePlugin({
   operations: [decisionsRecent],
   setup: Effect.gen(function* () {
     const ring = yield* DecisionRing
-    return [contribute(decisionsRecent).impl({ name: 'ring', run: input => Effect.sync(() => ({ entries: ring.recent(input.limit) })) })]
+    const persisted = ring.persisted
+    return [
+      contribute(decisionsRecent).impl({
+        name: 'ring',
+        run: input =>
+          persisted === undefined ? Effect.sync(() => ({ entries: ring.recent(input.limit) })) : Effect.map(persisted(input.limit), entries => ({ entries })),
+      }),
+    ]
   }),
 })

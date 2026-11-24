@@ -12,6 +12,7 @@ export {
   UsageStoreError,
 } from './contracts.ts'
 export { DecisionRing, decisionRing, decisionsPlugin, type DecisionRingShape } from './decisions.ts'
+export { sqlDecisionRing } from './decisions-sql.ts'
 export { exportingTracer, tracerLayer, type FinishedSpan, type SpanExporter } from './tracer-exporter.ts'
 export { tracingPlugin } from './tracing.ts'
 export { usagePlugin } from './usage-plugin.ts'
