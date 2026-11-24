@@ -1,7 +1,7 @@
-import { Cause, Effect, Option, Schema, Stream } from 'effect'
+import { Cause, Effect, Exit, Option, Schema, Stream } from 'effect'
 import { erase } from './erase.ts'
 import { type Band, bands, type ContributionSpec, type ObserveEvent, strengths, type Verdict } from './contribution.ts'
-import { ApprovalRequired, InvalidInput, OperationDenied, ResolutionError } from './errors.ts'
+import { ApprovalRequired, errorHints, InvalidInput, OperationDenied, ResolutionError, resolutionError } from './errors.ts'
 import { CurrentApproval } from './approval.ts'
 import { DecisionLog, hashString, type PlanExplanation, type PlanStep } from './explain.ts'
 import { authorityRank, CurrentInvocation, type Invocation } from './invocation.ts'
@@ -65,7 +65,7 @@ export const orderContributions = (
     const target = byId.get(to)
     if (!source || !target) return undefined
     if (bandIndex(source.spec) > bandIndex(target.spec)) {
-      return new ResolutionError({
+      return resolutionError({
         operationId,
         kind: 'Cycle',
         involved: [from, to],
@@ -106,7 +106,7 @@ export const orderContributions = (
   }
   if (ordered.length < items.length) {
     const stuck = items.filter(item => !ordered.includes(item)).map(item => item.id)
-    return new ResolutionError({ operationId, kind: 'Cycle', involved: stuck, message: `ordering constraints form a cycle among ${stuck.join(', ')}` })
+    return resolutionError({ operationId, kind: 'Cycle', involved: stuck, message: `ordering constraints form a cycle among ${stuck.join(', ')}` })
   }
   for (const item of ordered) placedBy.get(item.id)?.push('tie:authority,id')
   return { ordered, placedBy }
@@ -126,7 +126,7 @@ interface ImplSelection {
 /** Strength, then specificity, then explicit `overrides` edges. A remaining tie is an error, never last-wins. */
 const selectImpl = (operationId: string, candidates: ReadonlyArray<Impl>): ImplSelection | ResolutionError => {
   if (candidates.length === 0)
-    return new ResolutionError({ operationId, kind: 'MissingImpl', involved: [], message: `no implementation of ${operationId} applies` })
+    return resolutionError({ operationId, kind: 'MissingImpl', involved: [], message: `no implementation of ${operationId} applies` })
   const overridden = new Set(candidates.flatMap(candidate => candidate.spec.overrides ?? []))
   const live = candidates.filter(candidate => !overridden.has(candidate.id))
   const pool = live.length > 0 ? live : candidates
@@ -136,7 +136,7 @@ const selectImpl = (operationId: string, candidates: ReadonlyArray<Impl>): ImplS
   const top = strongest.filter(candidate => specificityRank(candidate) === bestSpecificity)
   if (top.length > 1) {
     const involved = top.map(candidate => candidate.id).sort()
-    return new ResolutionError({
+    return resolutionError({
       operationId,
       kind: 'ImplConflict',
       involved,
@@ -144,7 +144,7 @@ const selectImpl = (operationId: string, candidates: ReadonlyArray<Impl>): ImplS
     })
   }
   const [winner] = top
-  if (!winner) return new ResolutionError({ operationId, kind: 'MissingImpl', involved: [], message: `no implementation of ${operationId} applies` })
+  if (!winner) return resolutionError({ operationId, kind: 'MissingImpl', involved: [], message: `no implementation of ${operationId} applies` })
   const rest = candidates.filter(candidate => candidate !== winner)
   const previous = rest.length > 0 ? selectImpl(operationId, rest) : undefined
   const lostBecause = (candidate: Impl): string => {
@@ -246,6 +246,9 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
   const preparers = prepares.ordered.filter((item): item is Registered<SpecOf<'prepare'>> => item.spec.phase === 'prepare')
   const isInput = Schema.is(operation.input)
 
+  const notify = (event: ObserveEvent<unknown, unknown, unknown>) =>
+    observers.length === 0 ? Effect.void : Effect.forkDetach(Effect.forEach(observers, item => item.spec.tap(event), { discard: true }))
+
   const admit = (input: unknown): Effect.Effect<void, OperationDenied | ApprovalRequired, Kernel> =>
     admits.length === 0
       ? Effect.void
@@ -261,7 +264,15 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
               log.record({ operationId: operation.id, contribution: entry.item.id, verdict: entry.verdict, correlationId: current.correlationId })
             if (!worst || verdictRank[entry.verdict._tag] > verdictRank[worst.verdict._tag]) worst = entry
           }
-          if (worst?.verdict._tag === 'Deny') return yield* new OperationDenied({ operationId: operation.id, reason: worst.verdict.reason, by: worst.item.id })
+          if (worst?.verdict._tag === 'Deny') {
+            yield* notify({ _tag: 'Denied', input, reason: worst.verdict.reason, by: worst.item.id })
+            return yield* new OperationDenied({
+              operationId: operation.id,
+              reason: worst.verdict.reason,
+              by: worst.item.id,
+              hint: errorHints.denied(operation.id, worst.item.id),
+            })
+          }
           if (worst?.verdict._tag === 'Ask') {
             const grant = yield* CurrentApproval
             if (grant && grant.operationId === operation.id && grant.input === JSON.stringify(input)) {
@@ -274,7 +285,13 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
               })
               return
             }
-            return yield* new ApprovalRequired({ operationId: operation.id, reason: worst.verdict.reason, by: worst.item.id })
+            yield* notify({ _tag: 'Asked', input, reason: worst.verdict.reason, by: worst.item.id })
+            return yield* new ApprovalRequired({
+              operationId: operation.id,
+              reason: worst.verdict.reason,
+              by: worst.item.id,
+              hint: errorHints.approval(operation.id),
+            })
           }
         })
 
@@ -285,14 +302,16 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
       for (const item of preparers) {
         current = yield* item.spec.map(current)
         if (!isInput(current))
-          return yield* new InvalidInput({ operationId: operation.id, by: item.id, message: 'prepare produced input that does not match the operation schema' })
+          return yield* new InvalidInput({
+            operationId: operation.id,
+            by: item.id,
+            message: 'prepare produced input that does not match the operation schema',
+            hint: errorHints.preparedInput(item.id),
+          })
       }
       if (current !== input) yield* admit(current)
       return current
     })
-
-  const notify = (event: ObserveEvent<unknown, unknown, unknown>) =>
-    observers.length === 0 ? Effect.void : Effect.forkDetach(Effect.forEach(observers, item => item.spec.tap(event), { discard: true }))
 
   const finalizeOutput = (output: unknown, input: unknown) =>
     finalizers.length === 0
@@ -308,9 +327,24 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
       Stream.unwrap(
         Effect.map(prepare(input), prepared => {
           const base: Stream.Stream<unknown, unknown, Kernel> = erase(chain(prepared))
-          return base.pipe(
-            Stream.mapEffect(output => finalizeOutput(output, prepared)),
-            Stream.tap(output => notify({ _tag: 'Element', input: prepared, output })),
+          const finalized = finalizers.length === 0 ? base : Stream.mapEffect(base, output => finalizeOutput(output, prepared))
+          if (observers.length === 0) return finalized
+          let elements = 0
+          return Stream.unwrap(
+            Effect.as(
+              notify({ _tag: 'Started', input: prepared }),
+              finalized.pipe(
+                Stream.tap(output => {
+                  elements++
+                  return notify({ _tag: 'Element', input: prepared, output })
+                }),
+                Stream.onExit(exit =>
+                  Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)
+                    ? notify({ _tag: 'Completed', input: prepared, elements })
+                    : notify({ _tag: 'Failed', input: prepared, error: Cause.squash(exit.cause) }),
+                ),
+              ),
+            ),
           )
         }),
       )

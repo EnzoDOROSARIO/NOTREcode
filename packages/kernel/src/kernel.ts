@@ -1,14 +1,34 @@
 import { Context, Deferred, Effect, Exit, Layer, Schema, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
 import { erase } from './erase.ts'
 import type { Contribution, EachContribution } from './contribution.ts'
-import { GenerationRejected, InvalidInput, type InvokeError, OperationFailed, PlanDrift, ResolutionError, type WireError } from './errors.ts'
+import {
+  errorHints,
+  GenerationRejected,
+  InvalidInput,
+  type InvokeError,
+  OperationFailed,
+  PlanDrift,
+  ResolutionError,
+  resolutionError,
+  type WireError,
+} from './errors.ts'
 import { authorityRank, CurrentInvocation, type Invocation } from './invocation.ts'
-import { type GenerationInfo, Kernel, KernelHandle, KernelNotReady, type KernelShape, type PinRef, type ReloadOptions } from './kernel-service.ts'
+import {
+  type GenerationInfo,
+  Kernel,
+  KernelHandle,
+  KernelNotReady,
+  type KernelOptions,
+  type KernelShape,
+  type PinRef,
+  type ReloadOptions,
+} from './kernel-service.ts'
 import { CurrentPin } from './pin.ts'
 import { DecisionLog, hashString } from './explain.ts'
 import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
 import { isStreamingOperation, isUnaryOperation } from './operation-kind.ts'
 import { type CompiledPlan, compilePlan, orderContributions, type Registered } from './plan.ts'
+import { makePlanCache, type PlanCache } from './plan-cache.ts'
 import type { Plugin } from './plugin.ts'
 
 interface Generation {
@@ -22,13 +42,16 @@ interface Generation {
   readonly contributions: ReadonlyMap<string, ReadonlyArray<Registered>>
   /** Plans that do not depend on the invocation (no scoped or matched contributions): resolved once, no lookup key. */
   readonly invariant: Map<string, CompiledPlan | ResolutionError>
-  readonly plans: Map<string, CompiledPlan | ResolutionError>
+  /** Plans keyed by the invocation (scope chain, participant, match key): bounded, least recently used dropped first. */
+  readonly plans: PlanCache<CompiledPlan | ResolutionError>
   inflight: number
   pins: number
   retired: boolean
 }
 
 const emptyList: ReadonlyArray<Registered> = []
+
+const defaultPlanCacheCapacity = 1_024
 
 /** 64-bit content address (two FNV-1a passes): stable across processes, enough to tell plugin sets apart. */
 const identityOf = (parts: ReadonlyArray<string>): string => {
@@ -43,7 +66,7 @@ const validate = (operations: ReadonlyMap<string, AnyOperation>, contributions: 
   for (const [operationId, items] of contributions) {
     if (!operations.has(operationId)) {
       errors.push(
-        new ResolutionError({
+        resolutionError({
           operationId,
           kind: 'UnknownOperation',
           involved: items.map(item => item.id),
@@ -56,13 +79,13 @@ const validate = (operations: ReadonlyMap<string, AnyOperation>, contributions: 
     for (const item of items) {
       const spec = item.spec
       if (spec.phase === 'impl' && spec.strength === 'force' && authorityRank(spec.scope?.level ?? 'installation') > authorityRank('org')) {
-        errors.push(new ResolutionError({ operationId, kind: 'ForceBelowOrg', involved: [item.id], message: `${item.id} uses strength force below org scope` }))
+        errors.push(resolutionError({ operationId, kind: 'ForceBelowOrg', involved: [item.id], message: `${item.id} uses strength force below org scope` }))
       }
       if (spec.phase === 'prepare' || spec.phase === 'around' || spec.phase === 'finalize') {
         const dangling = [...(spec.before ?? []), ...(spec.after ?? [])].filter(target => !ids.has(target))
         if (dangling.length > 0) {
           errors.push(
-            new ResolutionError({
+            resolutionError({
               operationId,
               kind: 'DanglingConstraint',
               involved: [item.id, ...dangling],
@@ -91,7 +114,7 @@ const validate = (operations: ReadonlyMap<string, AnyOperation>, contributions: 
         const ordered = left.spec.overrides?.includes(right.id) || right.spec.overrides?.includes(left.id)
         if (sameSlot && !ordered) {
           errors.push(
-            new ResolutionError({
+            resolutionError({
               operationId,
               kind: 'ImplConflict',
               involved: [left.id, right.id].sort(),
@@ -105,8 +128,14 @@ const validate = (operations: ReadonlyMap<string, AnyOperation>, contributions: 
   return errors
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any -- services captured at makeKernel; reload's plugins are checked against them at runtime
-const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, services: Context.Context<any>, previous: GenerationInfo | undefined) =>
+const buildGeneration = (
+  id: number,
+  plugins: ReadonlyArray<Plugin<unknown>>,
+  // oxlint-disable-next-line typescript/no-explicit-any -- services captured at makeKernel; reload's plugins are checked against them at runtime
+  services: Context.Context<any>,
+  previous: GenerationInfo | undefined,
+  planCacheCapacity: number,
+) =>
   Effect.gen(function* () {
     const diagnostics: Array<string> = []
     const scopes: Array<Scope.Closeable> = []
@@ -142,7 +171,7 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, se
         const existing = operations.get(operation.id)
         if (existing && existing !== operation) {
           errors.push(
-            new ResolutionError({
+            resolutionError({
               operationId: operation.id,
               kind: 'DuplicateOperation',
               involved: [plugin.id],
@@ -205,7 +234,7 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, se
       operations,
       contributions,
       invariant: new Map(),
-      plans: new Map(),
+      plans: makePlanCache(planCacheCapacity),
       inflight: 0,
       pins: 0,
       retired: false,
@@ -227,8 +256,10 @@ type ServicesOf<P> = P extends Plugin<infer R> ? R : never
 // oxlint-disable-next-line typescript/no-explicit-any -- accepts plugins with any requirements; ServicesOf collects them
 export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
   plugins: P,
+  options?: KernelOptions,
 ): Effect.Effect<KernelShape, GenerationRejected, Scope.Scope | ServicesOf<P[number]>> =>
   Effect.gen(function* () {
+    const planCacheCapacity = Math.max(1, Math.floor(options?.planCacheCapacity ?? defaultPlanCacheCapacity))
     const ready = yield* Deferred.make<KernelShape>()
     let live: KernelShape | undefined
     // Setups capture the handle for fibers they fork; the kernel itself does not exist while generation 1 builds.
@@ -239,6 +270,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
               new KernelNotReady({
                 message:
                   'the kernel is still building its first generation: fork a fiber that waits on KernelHandle.ready instead of calling the kernel during setup',
+                hint: 'Fork a fiber that waits on KernelHandle.ready instead of calling the kernel during setup.',
               }),
             )
           : Effect.succeed(live),
@@ -249,10 +281,10 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
     // Reloads build one at a time, so `refresh` never swaps in a set that misses a concurrent reload's plugins.
     const reloadLock = yield* Semaphore.make(1)
     let nextId = 1
-    const first = yield* buildGeneration(nextId++, plugins, services, undefined)
+    const first = yield* buildGeneration(nextId++, plugins, services, undefined, planCacheCapacity)
     if (first.errors.length > 0) {
       yield* closeGeneration(first.generation)
-      return yield* new GenerationRejected({ errors: first.errors })
+      return yield* new GenerationRejected({ errors: first.errors, hint: errorHints.rejected })
     }
     let current = first.generation
     const retained = new Map<number, Generation>([[current.id, current]])
@@ -285,7 +317,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
     }
 
     const unknownOperation = (operation: AnyOperation) =>
-      new ResolutionError({
+      resolutionError({
         operationId: operation.id,
         kind: 'UnknownOperation',
         involved: [],
@@ -299,11 +331,13 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
       if (match) return match
       const now = new Set(current.pluginKeys)
       const then = new Set(pin.plugins)
+      const removed = pin.plugins.filter(key => !now.has(key))
       return new PlanDrift({
         expected: pin.identity,
         actual: current.info.identity,
         added: current.pluginKeys.filter(key => !then.has(key)),
-        removed: pin.plugins.filter(key => !now.has(key)),
+        removed,
+        hint: errorHints.drift(removed),
       })
     }
 
@@ -332,14 +366,16 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         return operation
           ? Effect.succeed(operation)
           : Effect.fail(
-              new ResolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is not registered in this generation` }),
+              resolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is not registered in this generation` }),
             )
       })
 
     /** The encoded boundary speaks JSON: dates, bigints and options cross as their JSON codec forms. */
     const decodeInput = (operation: AnyOperation, input: unknown) =>
       Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(
-        Effect.mapError(error => new InvalidInput({ operationId: operation.id, by: 'boundary', message: error.message })),
+        Effect.mapError(
+          error => new InvalidInput({ operationId: operation.id, by: 'boundary', message: error.message, hint: errorHints.boundaryInput(operation.id) }),
+        ),
       )
 
     const encodeOutput = (operation: AnyOperation, output: unknown) =>
@@ -349,13 +385,17 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
     const isKernelError = (error: unknown): error is InvokeError =>
       typeof error === 'object' && error !== null && '_tag' in error && typeof error._tag === 'string' && kernelErrorTags.has(error._tag)
 
+    /** An operation's own error usually names its recovery path; the wire envelope repeats it so every reader sees one. */
+    const hintOf = (encoded: unknown): string | undefined =>
+      typeof encoded === 'object' && encoded !== null && 'hint' in encoded && typeof encoded.hint === 'string' ? encoded.hint : undefined
+
     /** Kernel errors cross as themselves; an operation's own failure is encoded with its error Schema. */
     const toWire = (operation: AnyOperation, error: unknown): Effect.Effect<WireError> => {
       if (isKernelError(error)) return Effect.succeed(error)
       const schema = operation.error
-      if (!schema) return Effect.succeed(new OperationFailed({ operationId: operation.id, error: String(error) }))
+      if (!schema) return Effect.succeed(new OperationFailed({ operationId: operation.id, error: String(error), hint: errorHints.failed(operation.id) }))
       return Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(error).pipe(
-        Effect.map(encoded => new OperationFailed({ operationId: operation.id, error: encoded })),
+        Effect.map(encoded => new OperationFailed({ operationId: operation.id, error: encoded, hint: hintOf(encoded) ?? errorHints.failed(operation.id) })),
         Effect.orDie,
       )
     }
@@ -363,11 +403,11 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
     /** Make-before-break: builds and validates the next generation, then swaps; the old one closes once drained. */
     const swap = (nextPlugins: ReadonlyArray<Plugin<unknown>>, options: ReloadOptions | undefined) =>
       Effect.gen(function* () {
-        const built = yield* buildGeneration(nextId++, nextPlugins, services, current.info)
+        const built = yield* buildGeneration(nextId++, nextPlugins, services, current.info, planCacheCapacity)
         const failedSetups = options?.strict ? nextPlugins.filter(plugin => !built.generation.info.plugins.some(loaded => loaded.id === plugin.id)) : []
         for (const plugin of failedSetups) {
           built.errors.push(
-            new ResolutionError({
+            resolutionError({
               operationId: '*',
               kind: 'SetupFailed',
               involved: [plugin.id],
@@ -377,7 +417,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         }
         if (built.errors.length > 0) {
           yield* closeGeneration(built.generation)
-          return yield* new GenerationRejected({ errors: built.errors })
+          return yield* new GenerationRejected({ errors: built.errors, hint: errorHints.rejected })
         }
         // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `current` is reassigned below
         const previous = current
@@ -463,7 +503,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         Effect.gen(function* () {
           const operation = yield* lookup(operationId)
           if (!isUnaryOperation(operation)) {
-            return yield* new ResolutionError({
+            return yield* resolutionError({
               operationId,
               kind: 'UnknownOperation',
               involved: [],
@@ -480,7 +520,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
           Effect.gen(function* () {
             const operation = yield* lookup(operationId)
             if (!isStreamingOperation(operation)) {
-              return yield* new ResolutionError({
+              return yield* resolutionError({
                 operationId,
                 kind: 'UnknownOperation',
                 involved: [],
@@ -504,6 +544,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
       operations: Effect.sync(() => [...current.operations.values()]),
       operation: operationId => lookup(operationId),
       generation: Effect.sync(() => current.info),
+      planCache: Effect.sync(() => current.plans.stats()),
       generations: SubscriptionRef.changes(infoRef),
 
       reload: (nextPlugins, options) => reloadLock.withPermit(swap(nextPlugins, options)),
@@ -531,7 +572,9 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
   })
 
 // oxlint-disable-next-line typescript/no-explicit-any -- see makeKernel
-export const layer = <const P extends ReadonlyArray<Plugin<any>>>(plugins: P): Layer.Layer<Kernel, GenerationRejected, ServicesOf<P[number]>> =>
-  Layer.effect(Kernel, makeKernel(plugins))
+export const layer = <const P extends ReadonlyArray<Plugin<any>>>(
+  plugins: P,
+  options?: KernelOptions,
+): Layer.Layer<Kernel, GenerationRejected, ServicesOf<P[number]>> => Layer.effect(Kernel, makeKernel(plugins, options))
 
 export type { Contribution }

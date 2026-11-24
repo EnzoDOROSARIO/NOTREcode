@@ -14,17 +14,20 @@ export {
 } from './contribution.ts'
 export {
   ApprovalRequired,
+  errorHints,
   GenerationRejected,
   InvalidInput,
   OperationDenied,
   OperationFailed,
   PlanDrift,
   ResolutionError,
+  resolutionError,
   WireError,
   type InvokeError,
 } from './errors.ts'
 export { CurrentPin } from './pin.ts'
-export { DecisionLog, type Decision, type PlanExplanation, type PlanStep } from './explain.ts'
+export { DecisionLog, makeDecisionRing, type Decision, type DecisionLogShape, type PlanExplanation, type PlanStep } from './explain.ts'
+export type { PlanCacheStats } from './plan-cache.ts'
 export {
   CurrentInvocation,
   localParticipant,
@@ -46,6 +49,7 @@ export {
   type KernelHandleShape,
   type GenerationInfo,
   type InvokeOptions,
+  type KernelOptions,
   type KernelShape,
   type ReloadOptions,
   type Pin,

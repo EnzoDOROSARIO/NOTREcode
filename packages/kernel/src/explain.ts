@@ -35,9 +35,35 @@ export interface Decision {
   readonly approvedBy?: string
 }
 
-/** Runtime decision records (guard verdicts). The default discards them; a plugin or test provides a sink. */
-export const DecisionLog = Context.Reference<{ readonly record: (decision: Decision) => void }>('maocode/DecisionLog', {
-  defaultValue: () => ({ record: () => undefined }),
+export interface DecisionLogShape {
+  readonly record: (decision: Decision) => void
+  /** The most recent decisions, oldest first, when the sink keeps them in memory. */
+  readonly recent?: () => ReadonlyArray<Decision>
+}
+
+/** Keeps the last `capacity` decisions in memory; older ones are overwritten. */
+export const makeDecisionRing = (capacity: number): Required<DecisionLogShape> => {
+  const size = Math.max(1, Math.floor(capacity))
+  const ring: Array<Decision> = []
+  let next = 0
+  return {
+    record: decision => {
+      ring[next % size] = decision
+      next++
+    },
+    recent: () => (next <= size ? ring.slice(0, next) : [...ring.slice(next % size), ...ring.slice(0, next % size)]),
+  }
+}
+
+/** Default number of guard decisions the process keeps when no plugin provides a durable sink. */
+const defaultDecisionRing = 256
+
+/**
+ * Runtime decision records (guard verdicts). The default keeps the last 256 in a process-wide ring (`recent`), so a
+ * denial is inspectable without a plugin; a plugin (observability) or a test provides a durable sink.
+ */
+export const DecisionLog = Context.Reference<DecisionLogShape>('maocode/DecisionLog', {
+  defaultValue: () => makeDecisionRing(defaultDecisionRing),
 })
 
 export const hashString = (value: string): string => {

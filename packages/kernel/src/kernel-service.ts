@@ -3,6 +3,7 @@ import type { GenerationRejected, InvokeError, ResolutionError, WireError } from
 import type { PlanExplanation } from './explain.ts'
 import type { Invocation } from './invocation.ts'
 import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
+import type { PlanCacheStats } from './plan-cache.ts'
 import type { Plugin } from './plugin.ts'
 
 /**
@@ -29,6 +30,14 @@ export interface GenerationInfo {
   readonly diagnostics: ReadonlyArray<string>
 }
 
+export interface KernelOptions {
+  /**
+   * Keyed plans (scoped or matched contributions) each generation keeps, one per scope chain × participant × match key;
+   * the least recently used is dropped beyond it. Default 1024. Invariant plans are one per operation and not counted.
+   */
+  readonly planCacheCapacity?: number
+}
+
 export interface ReloadOptions {
   /** Reject the whole generation when any plugin's setup fails, instead of committing without it. */
   readonly strict?: boolean
@@ -52,6 +61,8 @@ export interface KernelShape {
   readonly operation: (operationId: string) => Effect.Effect<AnyOperation, ResolutionError>
   readonly generation: Effect.Effect<GenerationInfo>
   readonly generations: Stream.Stream<GenerationInfo>
+  /** Size, capacity and evictions of the current generation's keyed plan cache. */
+  readonly planCache: Effect.Effect<PlanCacheStats>
   /**
    * Make-before-break: builds and validates the new generation, then swaps. The old one closes once drained.
    * Plugin setups get the services the kernel was created with; a plugin needing anything else fails its setup and
@@ -69,7 +80,7 @@ export interface KernelShape {
 
 export class Kernel extends Context.Service<Kernel, KernelShape>()('maocode/Kernel') {}
 
-export class KernelNotReady extends Schema.TaggedError<KernelNotReady>()('KernelNotReady', { message: Schema.String }) {}
+export class KernelNotReady extends Schema.TaggedError<KernelNotReady>()('KernelNotReady', { message: Schema.String, hint: Schema.String }) {}
 
 export interface KernelHandleShape {
   /** The kernel, or `KernelNotReady` while `makeKernel` still builds generation 1. */
@@ -85,7 +96,12 @@ export interface KernelHandleShape {
  */
 export const KernelHandle = Context.Reference<KernelHandleShape>('maocode/KernelHandle', {
   defaultValue: () => ({
-    current: Effect.fail(new KernelNotReady({ message: 'no kernel: KernelHandle is provided to plugin setups by makeKernel' })),
+    current: Effect.fail(
+      new KernelNotReady({
+        message: 'no kernel: KernelHandle is provided to plugin setups by makeKernel',
+        hint: 'Read KernelHandle inside a plugin setup (or a fiber it forks), not outside makeKernel.',
+      }),
+    ),
     ready: Effect.never,
   }),
 })

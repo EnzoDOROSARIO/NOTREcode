@@ -20,6 +20,15 @@ except by `node-import`.
 | `unbounded-concurrency` | info     | `concurrency: 'unbounded'` (fine when the list is bounded where it is built)                                | Performance 7                                    |
 | `unexposed-operation`   | info     | an operation no `exposeTools(...)` names and `packages/runtime/src/exposure.ts` does not list               | golden rule 3, Architecture 12                   |
 
+## Justified hits
+
+`error-hint` and `unbounded-queue` accept `// audit-justified <rule>: <reason>` on the line right above the hit: the
+finding stays in the report as `info` with the reason, so the decision is visible and reviewable. The comment must name
+the same rule; the self-test checks that a comment naming another rule justifies nothing. Use it for an error whose
+other field already carries the recovery path (`recovery`, a `message` documented as the next step), control-flow
+errors never shown to a person, and queues whose producers are bounded by construction or must not drop. Never use it
+to silence a hit you did not read.
+
 ## Known limits
 
 1. Static text only: a description built at runtime reads as missing. Make it a literal or a template over
@@ -28,5 +37,7 @@ except by `node-import`.
    `workspaces.remove` with `force` passes.
 3. `unexposed-operation` cannot tell an internal seam (`runs.body`, `notifications.deliver`) from a forgotten one;
    the README should say which.
-4. Cross-file facts the script does not decide yet (judgment pass): caches keyed by caller data, observe/around
+4. `io-span` matches type references too (`ChildProcessSpawner.ChildProcessSpawner` in a layer or a parameter): a
+   file that only wires the service is a false positive.
+5. Cross-file facts the script does not decide yet (judgment pass): caches keyed by caller data, observe/around
    coverage, CLI/web reachability beyond `ops run`, onboarding, config export.

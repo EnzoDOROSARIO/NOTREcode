@@ -166,6 +166,11 @@ const analyzeFile = (file: SourceFile): FileReport => {
   const operationConsts = new Map<number, string>()
 
   const justified = (line: number) => /oxlint-disable-next-line[^\n]*--/.test(file.text.slice(starts[line - 2] ?? 0, starts[line - 1] ?? 0))
+  /** `// audit-justified <rule>: <reason>` on the line above a heuristic hit turns it into an `info` finding that keeps the reason. */
+  const justification = (line: number, rule: string): string | undefined => {
+    const match = /audit-justified ([a-z-]+): (\S.*)/.exec(file.text.slice(starts[line - 2] ?? 0, starts[line - 1] ?? 0))
+    return match?.[1] === rule ? match[2]?.trim() : undefined
+  }
 
   const nodeImport = (source: string, offset: number) => {
     if (!source.startsWith('node:')) return
@@ -185,11 +190,13 @@ const analyzeFile = (file: SourceFile): FileReport => {
     const tagged = isTaggedErrorClass(node)
     if (tagged === undefined || test) return
     if (tagged.fields !== undefined && propertyNames(tagged.fields).includes('hint')) return
+    const line = at(node.start)
+    const reason = justification(line, 'error-hint')
     add({
       rule: 'error-hint',
-      severity: 'warn',
-      line: at(node.start),
-      message: `${tagged.name} has no \`hint\` field`,
+      severity: reason === undefined ? 'warn' : 'info',
+      line,
+      message: reason === undefined ? `${tagged.name} has no \`hint\` field` : `${tagged.name} has no \`hint\` field (justified: ${reason})`,
       fix: 'add `hint: Schema.String` naming what to change or do next (or justify: a wire envelope that wraps a hinted error)',
       principle: 'Engineering 4 / AGENTS writing plugins 4',
     })
@@ -311,15 +318,18 @@ const analyzeFile = (file: SourceFile): FileReport => {
   }).visit(parsed.program)
 
   if (!test) {
-    for (const match of file.text.matchAll(unboundedQueue))
+    for (const match of file.text.matchAll(unboundedQueue)) {
+      const line = at(match.index)
+      const reason = justification(line, 'unbounded-queue')
       add({
         rule: 'unbounded-queue',
-        severity: 'warn',
-        line: at(match.index),
-        message: `${match[0]} has no capacity`,
+        severity: reason === undefined ? 'warn' : 'info',
+        line,
+        message: reason === undefined ? `${match[0]} has no capacity` : `${match[0]} has no capacity (justified: ${reason})`,
         fix: 'use a bounded/sliding/dropping variant with a documented capacity, or justify why producers are bounded',
         principle: 'Performance 7 (bound everything)',
       })
+    }
     for (const match of file.text.matchAll(unboundedConcurrency))
       add({
         rule: 'unbounded-concurrency',

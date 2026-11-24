@@ -41,7 +41,12 @@ const exposed = (dispatch: Dispatch, operationId: string) =>
   ensureExposed({ kernel: dispatch.kernel, exposure: dispatch.exposure, operationId, participant: dispatch.authenticated.participant })
 
 const invalidResume = (operationId: string, step: 'decode' | 'encode', message: string) =>
-  new InvalidInput({ operationId, by: 'transport', message: `could not ${step} the input resumed at this cursor: ${message}` })
+  new InvalidInput({
+    operationId,
+    by: 'transport',
+    message: `could not ${step} the input resumed at this cursor: ${message}`,
+    hint: 'Restart the stream without a cursor; the cursor belongs to an older input shape.',
+  })
 
 /**
  * The encoded input a stream starts from. With a cursor and a kernel `resume` contract, the input is decoded with the
@@ -97,6 +102,7 @@ const cursorRejected = (operationId: string) =>
     operationId,
     by: 'transport',
     message: `${operationId} takes no resume cursor: it must declare a kernel resume contract, or accept an object input with an optional cursor field`,
+    hint: `Subscribe to ${operationId} without a cursor.`,
   })
 
 const helloTimedOut = new Unauthenticated({ reason: 'no Hello frame in time; send Hello { token } as the first frame' })
@@ -249,7 +255,15 @@ const serveHttp = (options: {
       : options.authenticate.authenticate(token)
     const correlationId = request.headers['x-correlation-id'] ?? `http:${crypto.randomUUID()}`
     const input = yield* Effect.flatMap(request.text, Schema.decodeUnknownEffect(RequestBody)).pipe(
-      Effect.mapError(error => new InvalidInput({ operationId: operation, by: 'transport', message: `the body must be JSON: ${error.message}` })),
+      Effect.mapError(
+        error =>
+          new InvalidInput({
+            operationId: operation,
+            by: 'transport',
+            message: `the body must be JSON: ${error.message}`,
+            hint: 'Send the operation input as a JSON request body.',
+          }),
+      ),
     )
     const output = yield* invoke({ kernel: options.kernel, exposure: options.exposure, authenticated }, { operation, input, correlationId })
     return respond(200, output)

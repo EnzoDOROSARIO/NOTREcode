@@ -88,7 +88,7 @@ describe('connectLocal', () => {
 
         const unknown = yield* Effect.flip(attempt(() => client.call('agent.run', { threadId: 'x' })))
         assert.instanceOf(unknown, ResolutionError, 'the agent loop is off')
-        assert.include(errorHint(unknown), 'enable the plugin')
+        assert.include(errorHint(unknown), 'Enable the plugin')
       }).pipe(Effect.scoped),
     )
 

@@ -1,4 +1,5 @@
 import {
+  errorHints,
   type GenerationInfo,
   InvalidInput,
   type InvokeError,
@@ -69,7 +70,8 @@ const defaultReconnect = Schedule.min([Schedule.exponential(Duration.millis(100)
 const invalidValue = (operationId: string) => (error: Schema.SchemaError) =>
   new ProtocolError({ message: `${operationId}: a value does not match the operation's Schema: ${error.message}` })
 
-const invalidInput = (operationId: string) => (error: Schema.SchemaError) => new InvalidInput({ operationId, by: 'client', message: error.message })
+const invalidInput = (operationId: string) => (error: Schema.SchemaError) =>
+  new InvalidInput({ operationId, by: 'client', message: error.message, hint: errorHints.boundaryInput(operationId) })
 
 /** Decodes an operation's own failure with its error Schema, so a remote call fails like a local one. */
 const operationError = <E>(operation: { readonly id: string; readonly error?: Schema.Codec<E, unknown> }, failure: OperationFailed) =>
@@ -271,6 +273,7 @@ export const connect = Effect.fn('client connect')(function* (
       Effect.gen(function* () {
         const encoded = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
         const id = `s${++nextId}`
+        // audit-justified unbounded-queue: one socket reader feeds every stream; a bounded queue would stall all of them behind one slow consumer until the protocol has flow control
         const queue = yield* Effect.acquireRelease(Queue.unbounded<unknown, WireError | Unauthenticated | Disconnected | Cause.Done>(), () =>
           Effect.suspend(() => {
             const subscription = subscriptions.get(id)

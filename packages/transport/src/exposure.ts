@@ -9,7 +9,12 @@ import { Effect } from 'effect'
 export type Exposure = ReadonlyArray<string> | ((operation: AnyOperation, participant: Participant) => boolean)
 
 const notExposed = (operationId: string) =>
-  new OperationDenied({ operationId, by: 'transport', reason: `${operationId} is not exposed by this server; add it to the server's expose list` })
+  new OperationDenied({
+    operationId,
+    by: 'transport',
+    reason: `${operationId} is not exposed by this server`,
+    hint: `Add ${operationId} to server.expose in the installation's config.json, or call it in-process.`,
+  })
 
 /** Checked on every call against the current generation, so a predicate sees operations added by a reload. */
 export const ensureExposed = (options: {

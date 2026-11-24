@@ -25,7 +25,17 @@ const encodedOperation = <K extends UnaryKind | StreamKind>(id: string, kind: K)
 
 /** Checks a caller's value is JSON before it travels, failing like the kernel boundary would. */
 export const decodeJsonInput = (operationId: string, input: unknown) =>
-  Schema.decodeUnknownEffect(Schema.Json)(input).pipe(Effect.mapError(error => new InvalidInput({ operationId, by: 'sdk', message: error.message })))
+  Schema.decodeUnknownEffect(Schema.Json)(input).pipe(
+    Effect.mapError(
+      error =>
+        new InvalidInput({
+          operationId,
+          by: 'sdk',
+          message: error.message,
+          hint: 'Pass a JSON value (no functions, symbols, bigints or cycles) as the input.',
+        }),
+    ),
+  )
 
 /** The remote channel: one authenticated, auto-reconnecting `@maocode/transport` connection. Closing the scope disconnects. */
 export const remoteConnection = (

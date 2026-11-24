@@ -1,6 +1,6 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, makeKernel, OperationDenied } from '@maocode/kernel'
+import { errorHints, Kernel, type KernelShape, makeKernel, OperationDenied } from '@maocode/kernel'
 import { Deferred, type Duration, Effect, Exit, Fiber, Layer, Queue, Ref, Schedule, Scope, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -150,7 +150,10 @@ describe('transport over a loopback socket', () => {
         assert.instanceOf(missing, NotFound)
         assert.deepStrictEqual(missing instanceof NotFound ? missing.id : undefined, 'nope')
         const overHttp = yield* post({ url: installation.server.url, operation: itemsGet.id, body: { id: 'nope' }, token: 'alice-token' })
-        assert.deepStrictEqual(overHttp, { status: 422, body: { _tag: 'OperationFailed', operationId: 'items.get', error: { _tag: 'NotFound', id: 'nope' } } })
+        assert.deepStrictEqual(overHttp, {
+          status: 422,
+          body: { _tag: 'OperationFailed', operationId: 'items.get', error: { _tag: 'NotFound', id: 'nope' }, hint: errorHints.failed('items.get') },
+        })
         assert.strictEqual((yield* post({ url: installation.server.url, operation: itemsGet.id, body: { id: 42 }, token: 'alice-token' })).status, 400)
       }),
     )

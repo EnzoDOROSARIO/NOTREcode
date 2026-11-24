@@ -47,11 +47,18 @@ interface OrderedMeta extends Meta {
   readonly after?: ReadonlyArray<string>
 }
 
+/**
+ * What observers see. Unary calls: `Started`, then `Succeeded` or `Failed`. Streams: `Started`, one `Element` per
+ * element, then `Completed` (also when the consumer stopped early or was interrupted) or `Failed`. A guard that refuses the call
+ * emits `Denied` (a `Deny` verdict) or `Asked` (an `Ask` without a matching approval) instead, before anything runs.
+ */
 export type ObserveEvent<I, O, E> =
   | { readonly _tag: 'Started'; readonly input: I }
   | { readonly _tag: 'Element'; readonly input: I; readonly output: O }
   | { readonly _tag: 'Succeeded'; readonly input: I; readonly output: O }
+  | { readonly _tag: 'Completed'; readonly input: I; readonly elements: number }
   | { readonly _tag: 'Failed'; readonly input: I; readonly error: E | unknown }
+  | { readonly _tag: 'Denied' | 'Asked'; readonly input: I; readonly reason: string; readonly by: string }
 
 /** Contributions may fail with the operation's errors or with kernel errors from operations they invoke. */
 type Next<I, O, E, K extends Kind> = (input: I) => RunOf<K, O, E | InvokeError, Kernel>
