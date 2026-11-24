@@ -128,14 +128,17 @@ const declaredTokens = (): ReadonlyArray<string> => {
 }
 
 /**
- * The page's design tokens as they resolve now (light or dark), for a sandboxed frame that cannot read the page's
- * stylesheet: `{ scheme, tokens: { '--mao-color-fg': '#171717', … } }`. Sent with `mao.init` and again as `mao.theme`
- * when the scheme changes.
+ * The page's design tokens as they resolve now, for a sandboxed frame that cannot read the page's stylesheet:
+ * `{ scheme, name, tokens: { '--mao-color-fg': '#171717', … } }`. The scheme and theme are the page's own when it
+ * picked them (`data-scheme`, `data-theme` on `<html>`), else the system's. Sent with `mao.init` and again as
+ * `mao.theme` whenever either changes.
  */
 const pageTheme = () => {
-  const style = getComputedStyle(document.documentElement)
+  const root = document.documentElement
+  const style = getComputedStyle(root)
   const tokens = Object.fromEntries(declaredTokens().map(name => [name, style.getPropertyValue(name).trim()]))
-  return { scheme: globalThis.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', tokens }
+  const scheme = root.dataset['scheme'] ?? (globalThis.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  return { scheme, name: root.dataset['theme'] ?? 'default', tokens }
 }
 
 const describe = (error: unknown): string =>
@@ -194,17 +197,21 @@ const frameBody = (options: {
           const onLoad = () => reply({ type: 'mao.init', input, theme: pageTheme() })
           const scheme = globalThis.matchMedia('(prefers-color-scheme: dark)')
           const onScheme = () => reply({ type: 'mao.theme', theme: pageTheme() })
+          // The shell repaints by setting `data-scheme` / `data-theme`: the frame follows once the page has.
+          const painted = new MutationObserver(onScheme)
           yield* Effect.acquireRelease(
             Effect.sync(() => {
               window.addEventListener('message', onMessage)
               frame?.addEventListener('load', onLoad)
               scheme.addEventListener('change', onScheme)
+              painted.observe(document.documentElement, { attributes: true, attributeFilter: ['data-scheme', 'data-theme'] })
             }),
             () =>
               Effect.sync(() => {
                 window.removeEventListener('message', onMessage)
                 frame?.removeEventListener('load', onLoad)
                 scheme.removeEventListener('change', onScheme)
+                painted.disconnect()
               }),
           )
           // `srcdoc` can finish loading before the mount runs: send the input now too (a frame still loading drops it).

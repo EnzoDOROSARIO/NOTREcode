@@ -12,7 +12,7 @@ import { KernelClient } from './kernel-client.ts'
 export const registry = createRegistry<KernelClient>()
 
 /** The panel kinds the shell draws itself. */
-export const shellKinds = { thread: 'thread', usage: 'usage', traces: 'traces' } as const
+export const shellKinds = { thread: 'thread', threads: 'threads', usage: 'usage', traces: 'traces', settings: 'settings' } as const
 
 /** The thread a thread tab shows; `''` is the new-thread page. */
 export const threadOf = (panel: { readonly params: Params }): string => {
@@ -22,28 +22,68 @@ export const threadOf = (panel: { readonly params: Params }): string => {
 
 // One tab per thread: opening a thread that has a tab focuses it (`instanceKey`), and a sidebar pick retargets the
 // focused thread tab unless asked for a new one (middle click, Ctrl/⌘+Enter).
-registry.registerKind({ id: shellKinds.thread, title: 'Thread', icon: h => icon('chat', h, 'sm'), instanceKey: params => threadOf({ params }) })
+// Every New thread tab is its own draft; a thread has one tab.
+registry.registerKind({
+  id: shellKinds.thread,
+  title: 'Thread',
+  icon: h => icon('chat', h, 'sm'),
+  instanceKey: params => {
+    const threadId = threadOf({ params })
+    return threadId === '' ? undefined : threadId
+  },
+})
 registry.registerKind({ id: shellKinds.usage, title: 'Usage', icon: h => icon('clock', h, 'sm'), multiple: false })
 registry.registerKind({ id: shellKinds.traces, title: 'Traces', icon: h => icon('search', h, 'sm'), multiple: false })
+// The thread list: the left sidebar's first item by default, but a panel like any other (drag it into the main area).
+registry.registerKind({ id: shellKinds.threads, title: 'Threads', icon: h => icon('threads', h, 'sm'), multiple: false })
+// Settings opens as a dialog; "Open as tab" makes it this panel, which splits, moves and docks like the others.
+registry.registerKind({ id: shellKinds.settings, title: 'Settings', icon: h => icon('settings', h, 'sm'), multiple: false })
 
 /** The slot plugins contribute header actions to; each item gets `{ threadId }`. */
 export const threadHeaderSlot = 'thread.header.actions'
 
+const leftDock = { collapsed: false, width: 280 } as const
+const rightDock = { group: null, collapsed: false, width: 320 } as const
+
 /**
- * One group holding the thread panel. Spelled out rather than built with `openPanel`, so the layout operations stay in
- * the layout's lazy body instead of the page's entry chunk.
+ * The left sidebar's rail holds Threads, Usage and Traces (the thread list shown), the main area the new-thread page. Spelled out
+ * rather than built with `openPanel`, so the layout operations stay in the layout's lazy body instead of the page's
+ * entry chunk.
  */
 const defaultLayout: Layout = {
   root: { _tag: 'Leaf', group: 'g1' },
-  groups: { g1: { id: 'g1', panels: ['p1'], active: 'p1' } },
-  panels: { p1: { id: 'p1', kind: shellKinds.thread, params: { threadId: '' } } },
+  groups: { g1: { id: 'g1', panels: ['p1'], active: 'p1' }, g2: { id: 'g2', panels: ['p2', 'p3', 'p4'], active: 'p2' } },
+  panels: {
+    p1: { id: 'p1', kind: shellKinds.thread, params: { threadId: '' } },
+    p2: { id: 'p2', kind: shellKinds.threads, params: {} },
+    p3: { id: 'p3', kind: shellKinds.usage, params: {} },
+    p4: { id: 'p4', kind: shellKinds.traces, params: {} },
+  },
   floating: [],
   active: 'g1',
   maximized: null,
-  seq: 2,
+  docks: { left: { ...leftDock, group: 'g2' }, right: rightDock },
+  seq: 5,
 }
 
-export const { Panels } = makeLayout({ registry, defaultDocument: () => ({ version: 2, layout: defaultLayout, states: {} }) })
+/**
+ * A layout saved before the sidebar was a dock (no `docks`): the thread list goes into the left sidebar, as it was
+ * drawn then. A later layout keeps what the user did, a closed or moved thread list included.
+ */
+const upgrade = (layout: Layout): Layout => {
+  if (layout.docks !== undefined) return layout
+  const group = `g${layout.seq}`
+  const panel = `p${layout.seq + 1}`
+  return {
+    ...layout,
+    groups: { ...layout.groups, [group]: { id: group, panels: [panel], active: panel } },
+    panels: { ...layout.panels, [panel]: { id: panel, kind: shellKinds.threads, params: {} } },
+    docks: { left: { ...leftDock, group }, right: rightDock },
+    seq: layout.seq + 2,
+  }
+}
+
+export const { Panels } = makeLayout({ registry, defaultDocument: () => ({ version: 2, layout: defaultLayout, states: {} }), upgrade })
 
 const deviceKey = 'maocode.device'
 const legacyKey = 'maocode.layout'

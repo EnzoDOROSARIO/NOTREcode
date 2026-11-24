@@ -4,7 +4,6 @@ import { budgetsResume } from '@maocode/budgets/contracts'
 import { reviewsAccept, reviewsReject } from '@maocode/reviews/contracts'
 import { runsApprove, runsReject } from '@maocode/runs/contracts'
 import { ThreadSearchHit, threadsSearch } from '@maocode/threads/contracts'
-import { toolsList } from '@maocode/mcp/contracts'
 import * as UiDialog from '@foldkit/ui/dialog'
 import { Duration, Effect, Match, Option, Schema, Stream } from 'effect'
 import { Command, Subscription } from 'foldkit'
@@ -19,11 +18,11 @@ import { describeError } from './errors.ts'
 import { icon } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 import { PaletteAction, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
-import { PaletteTool, PaletteTools, toolFormFor, ToolResult } from './views/palette-tools.ts'
+import { loadedPaletteTools, loadPaletteTools, PaletteTool, toolFormFor, ToolResult } from './views/palette-tools.ts'
 import { Picker, pickerInitial, PickerState, pickerView } from './views/picker.ts'
-import { ConfigView } from './views/config.ts'
+import { ConfigView, Message as ConfigMessage } from './views/config.ts'
 import { Onboarding } from './views/onboarding.ts'
-import { PluginManager } from './views/plugin-manager.ts'
+import { PluginManager, Message as PluginManagerMessage } from './views/plugin-manager.ts'
 import { Plugins } from './views/plugins.ts'
 import { openWakeMenu } from './views/wake-menu.ts'
 import { ThreadList } from './views/thread-list.ts'
@@ -39,9 +38,14 @@ import { type Layout, LayoutStore, Message as LayoutMessage, orderContributions 
 import type { Panel } from '@maocode/docklayout'
 import { placeable } from './views/lazy-bundle.ts'
 import { Panels, registry, shellKinds, threadHeaderSlot, threadOf } from './layout.ts'
+import { Message as ThemeMessage, painted, Theme } from './views/theme.ts'
+import { Message as ProfilesMessage, ProfileLook, Profiles } from './views/profiles.ts'
+import { modeLabels, PageTheme } from './theme.ts'
 
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
+
+const DraftPanelRequest = Schema.Struct({ draftId: Schema.String, title: Schema.String })
 
 const ThreadPanelRequest = Schema.Struct({ threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean, panel: Schema.String })
 
@@ -66,6 +70,8 @@ const Shell = Bundle.compose({
    * `panel` retargets that thread tab (a panel showing the thread it just created).
    */
   threadPanelRequest: Schema.NullOr(ThreadPanelRequest),
+  /** A shared draft to open in its panel (a message shared as a draft); a subscription hands it to the layout once. */
+  draftPanelRequest: Schema.NullOr(DraftPanelRequest),
   /** The thread each thread tab showed when the live panels were last matched to the layout, by panel id. */
   threadSync: Schema.Record(Schema.String, Schema.String),
   /** The thread tab the shell's chrome (picker, palette, page title) acts on: the focused one, else the last focused. */
@@ -74,6 +80,10 @@ const Shell = Bundle.compose({
   runFollow: Schema.Record(Schema.String, Schema.String),
   /** The browser offers to install the app (PWA): the sidebar shows Install until it is installed or dismissed. */
   installable: Schema.Boolean,
+  /** The enabled plugins (`plugins.list`, read again with every generation): a plugin's launcher shows only while it is on. */
+  enabledPlugins: Schema.Array(Schema.String),
+  /** The Settings dialog fills the window (its Expand action), like VS Code's settings editor. */
+  settingsExpanded: Schema.Boolean,
 })
   .pipe(
     Bundle.withMessages({
@@ -81,6 +91,9 @@ const Shell = Bundle.compose({
       ToggledSidebar: {},
       ClosedSidebar: {},
       OpenedSettings: {},
+      /** Settings leaves its dialog and becomes a panel (a tab that splits, moves and docks). */
+      OpenedSettingsTab: {},
+      ToggledSettingsSize: {},
       ToggledPicker: {},
       ClosedPicker: {},
       PickerTyped: { value: Schema.String },
@@ -106,8 +119,9 @@ const Shell = Bundle.compose({
       PaletteToolAnswered: { result: ToolResult },
       MovedFocus: {},
       RequestedThreadPanel: { request: ThreadPanelRequest },
+      RequestedDraftPanel: { request: DraftPanelRequest },
       SyncedThreadPanels: {},
-      LoadedPluginUi: { entries: Schema.Int },
+      LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String) },
       ChangedInstall: { event: Schema.Literals(['available', 'installed']) },
       PressedInstall: {},
       AnsweredInstall: { outcome: Schema.String },
@@ -118,6 +132,8 @@ const Shell = Bundle.compose({
     Bundle.withEach('threads', ThreadPanel, {
       memo: false,
       onOut: (out, key) => model => {
+        // A message shared as a draft: its draft opens in a panel beside the thread.
+        if (out._tag === 'OpenDraft') return { model: { ...model, draftPanelRequest: { draftId: out.draftId, title: out.title } } }
         if (out._tag === 'Open')
           return {
             model: {
@@ -161,6 +177,8 @@ const Shell = Bundle.compose({
     Bundle.withChild('budgets', Budgets),
     Bundle.withChild('backlog', Backlog),
     Bundle.withChild('settings', Bundles.Dialog, { args: { id: 'settings' }, onOut: Bundle.ignore }),
+    Bundle.withChild('theme', Theme),
+    Bundle.withChild('profiles', Profiles),
     // The main area: panels (the thread, usage, traces, plugin kinds) in a layout the user splits, tabs and saves.
     Bundle.withServices<LayoutStore | KernelClient>(),
     Bundle.withChild('panels', placeable(Panels)),
@@ -171,6 +189,13 @@ const Shell = Bundle.compose({
   )
 type Model = typeof Shell.Model.Type
 type Message = typeof Shell.Message.Type
+/** For the WebMCP bridge (`page-agent.ts`, `page-actions.ts`), which reads the Model and sends the shell's Messages. */
+export type { Model as ShellModel, Message as ShellMessage }
+export type ShellMessages = typeof Shell.Message
+
+/** WebMCP's feature check: native `document.modelContext`, or this browser opted into the MCP-B polyfill. */
+const webmcpAvailable = () =>
+  'modelContext' in document || 'modelContext' in navigator || globalThis.localStorage?.getItem('maocode.webmcp.polyfill') === 'mcp-b'
 
 export const App = Surface.application({ Model: Shell.Model, Message: Shell.Message })
 
@@ -184,6 +209,8 @@ const ShellSurface = App.surface('Shell', {
     paletteRequest: model.paletteRequest,
     picker: model.picker,
     installable: model.installable,
+    enabledPlugins: model.enabledPlugins,
+    settingsExpanded: model.settingsExpanded,
   }),
   messages: [
     Shell.Message.ReceivedStatus,
@@ -193,6 +220,8 @@ const ShellSurface = App.surface('Shell', {
     Shell.Message.ToggledSidebar,
     Shell.Message.ClosedSidebar,
     Shell.Message.OpenedSettings,
+    Shell.Message.OpenedSettingsTab,
+    Shell.Message.ToggledSettingsSize,
     Shell.Message.ToggledPicker,
     Shell.Message.ClosedPicker,
     Shell.Message.PickerTyped,
@@ -264,6 +293,16 @@ const PanelsSurface = App.surface('Panels', {
   messages: [Shell.Message.GotPanelsMessage],
 })
 
+const ProfilesSurface = App.surface('Profiles', {
+  model: ({ model }) => ({ profiles: model.profiles }),
+  messages: [Shell.Message.GotProfilesMessage],
+})
+
+const ThemeSurface = App.surface('Theme', {
+  model: ({ model }) => ({ theme: model.theme }),
+  messages: [Shell.Message.GotThemeMessage],
+})
+
 const SettingsSurface = App.surface('Settings', {
   model: ({ model }) => ({ settings: model.settings, settingsTabs: model.settingsTabs }),
   messages: [Shell.Message.GotSettingsMessage, Shell.Message.GotSettingsTabsMessage],
@@ -284,6 +323,8 @@ export const uiModule = Module.make(App, [
   BudgetsSurface,
   BacklogSurface,
   SettingsSurface,
+  ThemeSurface,
+  ProfilesSurface,
 ])
 
 const { placements, children } = Shell
@@ -371,6 +412,14 @@ const OpenWakeMenu = Command.define('OpenWakeMenu', {
 })
 
 /** Hands the layout an open request as its own Message (the helper's command would need the layout's store). */
+/** Opens a shared draft's panel (the `draft` kind the drafts plugin's UI registers), or focuses it when open. */
+const OpenDraftPanel = Command.define('OpenDraftPanel', {
+  args: { draftId: Schema.String, title: Schema.String },
+  messages: [Shell.Message.GotPanelsMessage],
+  execute: ({ draftId, title }: { readonly draftId: string; readonly title: string }) =>
+    Effect.succeed(Shell.Message.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'draft', params: { draftId, title }, title }) })),
+})
+
 const OpenThreadPanel = Command.define('OpenThreadPanel', {
   args: { threadId: Schema.String, title: Schema.String, replace: Schema.Boolean, panel: Schema.String },
   messages: [Shell.Message.GotPanelsMessage],
@@ -387,6 +436,60 @@ const OpenThreadPanel = Command.define('OpenThreadPanel', {
       }),
     ),
 })
+
+/**
+ * Settings reads its sections when it opens, not at boot: a page that never opens it fetches neither their bodies nor
+ * their contracts, and an open always shows fresh values.
+ */
+const LoadSettings = Command.define('LoadSettings', {
+  messages: [Shell.Message.GotConfigMessage],
+  execute: Effect.succeed(Shell.Message.GotConfigMessage({ message: ConfigMessage.Load() })),
+})
+const LoadPluginManager = Command.define('LoadPluginManager', {
+  messages: [Shell.Message.GotPluginManagerMessage],
+  execute: Effect.succeed(Shell.Message.GotPluginManagerMessage({ message: PluginManagerMessage.Load() })),
+})
+
+const LoadProfiles = Command.define('LoadProfiles', {
+  messages: [Shell.Message.GotProfilesMessage],
+  execute: Effect.succeed(Shell.Message.GotProfilesMessage({ message: ProfilesMessage.Load() })),
+})
+
+const presetKey = 'maocode.profile-layout'
+/** Whether this browser has not applied the profile's preset yet; marks it applied. */
+const presetDue = (profile: string, layout: string): boolean => {
+  const marker = `${profile}:${layout}`
+  try {
+    if (globalThis.localStorage.getItem(presetKey) === marker) return false
+    globalThis.localStorage.setItem(presetKey, marker)
+  } catch {
+    // No storage: apply it every load rather than never.
+  }
+  return true
+}
+
+/** Settings as a panel (one at most): opened from the dialog's "Open as tab", focused when it is already a tab. */
+const OpenSettingsPanel = Command.define('OpenSettingsPanel', {
+  messages: [Shell.Message.GotPanelsMessage],
+  execute: Effect.succeed(Shell.Message.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: shellKinds.settings, params: {} }) })),
+})
+
+const ChooseTheme = Command.define('ChooseTheme', {
+  args: { mode: Schema.optionalKey(Schema.Literals(['system', 'light', 'dark'])), name: Schema.optionalKey(Schema.Literals(['default', 'warm', 'contrast'])) },
+  messages: [Shell.Message.GotThemeMessage],
+  execute: choice => Effect.succeed(Shell.Message.GotThemeMessage({ message: ThemeMessage.Chose(choice) })),
+})
+
+/**
+ * Opens Settings and reads its sections: the dialog, or the Settings tab when it is one already (VS Code's settings
+ * editor: a dialog first, "Open as tab" from there).
+ */
+const openSettings = (model: Model) => {
+  if (Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings))
+    return { model, commands: [OpenSettingsPanel(), LoadSettings(), LoadPluginManager()] }
+  const opened = children.settings.helpers.open()(model)
+  return { model: opened.model, commands: [...(opened.commands ?? []), LoadSettings(), LoadPluginManager()] }
+}
 
 const MoveFocus = Command.define('MoveFocus', {
   args: { selector: Schema.String },
@@ -419,19 +522,23 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
         }),
     },
   ),
-  // Plugin UI (`ui.contributions`) registers once connected and again after a reconnect; the layout redraws on it.
+  // Plugin UI (`ui.contributions`) registers once connected, after a reconnect and with every generation (a plugin
+  // turned on or off elsewhere); the layout redraws on it.
   pluginUi: entry(
     { connected: Schema.Boolean },
     {
       modelToDependencies: model => ({ connected: model.status === 'connected' }),
       dependenciesToStream: ({ connected }) =>
         connected
-          ? Stream.fromEffect(
-              Effect.promise(() => import('./plugin-ui.ts')).pipe(
-                Effect.flatMap(module => module.loadPluginUi),
-                Effect.map(entries => Shell.Message.LoadedPluginUi({ entries })),
-                Effect.orElseSucceed(() => Shell.Message.LoadedPluginUi({ entries: 0 })),
+          ? Stream.unwrap(KernelClient.use(client => Effect.succeed(client.generations))).pipe(
+              Stream.mapEffect(() =>
+                Effect.promise(() => import('./plugin-ui.ts')).pipe(
+                  Effect.flatMap(module => module.loadPluginUi),
+                  Effect.map(loaded => Shell.Message.LoadedPluginUi(loaded)),
+                  Effect.orElseSucceed(() => Shell.Message.LoadedPluginUi({ entries: 0, enabled: [] })),
+                ),
               ),
+              Stream.catch(() => Stream.empty),
             )
           : Stream.empty,
     },
@@ -441,6 +548,13 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
     {
       modelToDependencies: model => ({ request: model.threadPanelRequest }),
       dependenciesToStream: ({ request }) => (request === null ? Stream.empty : Stream.make(Shell.Message.RequestedThreadPanel({ request }))),
+    },
+  ),
+  draftPanelRequest: entry(
+    { request: Schema.NullOr(DraftPanelRequest) },
+    {
+      modelToDependencies: model => ({ request: model.draftPanelRequest }),
+      dependenciesToStream: ({ request }) => (request === null ? Stream.empty : Stream.make(Shell.Message.RequestedDraftPanel({ request }))),
     },
   ),
   install: Subscription.persistentEntry(Stream.map(installEvents, event => Shell.Message.ChangedInstall({ event }))),
@@ -493,10 +607,10 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
                     return Shell.Message.PaletteAnswered({ state: `${outcome.resumed.length} resumed` })
                   }
                   case 'RunTool': {
-                    const tools = yield* client.invoke(toolsList, { operations: [request.operation] })
-                    const tool = tools.tools[0]
+                    const toolsBody = yield* loadPaletteTools
+                    const tool = (yield* toolsBody.list(client, [request.operation]))[0]
                     if (tool === undefined) return Shell.Message.PaletteFailed({ message: `${request.operation} is no longer exposed; reopen the palette` })
-                    return Shell.Message.PaletteToolAnswered({ result: yield* PaletteTools.run({ client, tool, input: request.input }) })
+                    return Shell.Message.PaletteToolAnswered({ result: yield* toolsBody.run({ client, tool, input: request.input }) })
                   }
                   default:
                     return Shell.Message.PaletteFailed({ message: 'the palette asked for an action this page does not run' })
@@ -508,7 +622,8 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
             ).pipe(Stream.flatMap(Stream.fromIterable)),
     },
   ),
-  // Every open reads tools.list again, so an operation a plugin just exposed is an action without a page reload.
+  // Every open reads tools.list again, so an operation a plugin just exposed is an action without a page reload; the
+  // first open fetches the form, call and render code (with `tools.list`'s contract), before any tool row is listed.
   paletteTools: entry(
     { open: Schema.Boolean },
     {
@@ -516,8 +631,9 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
       dependenciesToStream: ({ open }) =>
         open
           ? Stream.fromEffect(
-              KernelClient.use(client => client.invoke(toolsList, {})).pipe(
-                Effect.map(result => Shell.Message.PaletteToolsLoaded({ tools: result.tools })),
+              loadPaletteTools.pipe(
+                Effect.flatMap(toolsBody => KernelClient.use(client => toolsBody.list(client))),
+                Effect.map(tools => Shell.Message.PaletteToolsLoaded({ tools })),
                 Effect.catch(error => Effect.succeed(Shell.Message.PaletteFailed({ message: describeError(error) }))),
               ),
             )
@@ -544,6 +660,21 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
     },
   ),
   // Typing restarts the entry, so the delay debounces: only the query that rests for 150 ms reaches the kernel.
+  // The active profile's theme and layout preset: the theme repaints (the person's own pick still wins), the preset is
+  // applied once per profile and preset on this browser, so a later change to the arrangement is not undone at reload.
+  profileLook: entry(
+    { look: ProfileLook },
+    {
+      modelToDependencies: model => ({ look: model.profiles.look }),
+      dependenciesToStream: ({ look }) =>
+        Stream.fromIterable<Message>([
+          Shell.Message.GotThemeMessage({ message: ThemeMessage.ProfileAsked({ theme: look.theme }) }),
+          ...(look.profile !== null && look.layout !== null && presetDue(look.profile, look.layout)
+            ? [Shell.Message.GotPanelsMessage({ message: LayoutMessage.ChosePreset({ name: look.layout }) })]
+            : []),
+        ]),
+    },
+  ),
   paletteThreads: entry(
     { open: Schema.Boolean, query: Schema.String },
     {
@@ -561,11 +692,30 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
       },
     },
   ),
+  // WebMCP (plugins/webmcp): while that plugin is on and the browser can take tools, agents get every exposed
+  // operation and page action as a tool. The bridge is a lazy chunk; `on` alone restarts it, and it reads the newest
+  // Model through `latest` and answers page actions with this update's own Messages.
+  pageAgent: entry(
+    { on: Schema.Boolean, model: Shell.Model },
+    {
+      modelToDependencies: model => ({ on: model.enabledPlugins.includes('webmcp') && webmcpAvailable(), model }),
+      keepAliveEquivalence: (left, right) => left.on === right.on,
+      dependenciesToStream: ({ on }, latest) =>
+        on
+          ? Stream.unwrap(
+              Effect.promise(() => import('./page-agent.ts')).pipe(
+                Effect.map(glue => glue.pageAgent({ messages: Shell.Message, model: () => latest().model })),
+              ),
+            )
+          : Stream.empty,
+    },
+  ),
 }))
 
 const IconStyle = ButtonStyles.icon
 const SettingsButtonStyle = ButtonStyles.ghost
 const DialogStyle = Recipes.Dialog.style({ size: 'lg' })
+const ExpandedDialogStyle = Recipes.Dialog.style({ size: 'full' })
 const TabsStyle = Recipes.Tabs.style({})
 
 const dotBase = { flex: 'none', width: '8px', height: '8px', marginInline: 1, borderRadius: 'round' } as const
@@ -581,20 +731,19 @@ const connectionDot = (status: string): string =>
   status === 'connected' ? connectionDots.connected : status === 'closed' ? connectionDots.closed : connectionDots.connecting
 
 const styles = {
-  app: css.class({ display: 'grid', gridTemplateColumns: '264px minmax(0, 1fr)', height: '100dvh', phone: { gridTemplateColumns: 'minmax(0, 1fr)' } }),
+  app: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', height: '100dvh' }),
   drawerOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
   scrim: css.class({
     display: 'none',
     phone: { '[data-sidebar="open"] &': { position: 'fixed', inset: 0, zIndex: 10, display: 'block', backgroundColor: 'scrim' } },
   }),
+  // The phone's app menu (Settings, Board, Install, theme, connection), a drawer from the left; the sidebars are docks.
   sidebar: css.class({
     display: 'flex',
     flexDirection: 'column',
+    gap: 0.5,
     minHeight: 0,
     backgroundColor: 'bg-sidebar',
-    borderRightWidth: '1px',
-    borderRightStyle: 'solid',
-    borderRightColor: 'border',
     phone: {
       position: 'fixed',
       inset: '0 auto 0 0',
@@ -629,6 +778,11 @@ const styles = {
     borderTopColor: 'border',
   }),
   settingsButton: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start' }),
+  menuList: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0.5, padding: 1 }),
+  railButton: css.class({ width: '40px', minWidth: '40px', height: '40px', minHeight: '40px', padding: 0, justifyContent: 'center' }),
+  threadsPanel: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }),
+  settingsActions: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
+  settingsTab: css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } }),
   main: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -672,8 +826,8 @@ const styles = {
     font: 'inherit',
     fontSize: 'sm',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[aria-expanded="true"], &[aria-expanded="true"]:hover': { backgroundColor: 'bg-active', color: 'fg' },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg', '&[aria-expanded="true"]': { backgroundColor: 'bg-active' } },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
     phone: { height: '44px', maxWidth: '160px' },
   }),
   chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
@@ -691,13 +845,84 @@ const styles = {
   settingsSubhead: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
 }
 
+/** The theme switch: system → light → dark, its icon the scheme it paints now. */
+const themeButton = (model: Model, h: HtmlBuilder<Message>, options: { readonly id: string; readonly compact: boolean }): Html => {
+  const theme = Surface.read(ThemeSurface, model).theme
+  const mode = painted(theme).mode
+  const next = PageTheme.nextMode(mode)
+  return Button.view(
+    {
+      label: options.compact ? `Theme: ${modeLabels[mode]}` : `Theme: ${modeLabels[mode]}`,
+      icon: icon(mode === 'system' ? 'monitor' : mode === 'light' ? 'sun' : 'moon', h),
+      style: options.compact ? IconStyle : SettingsButtonStyle,
+      onClick: Shell.Message.GotThemeMessage({ message: ThemeMessage.Chose({ mode: next }) }),
+      attributes: {
+        button: [
+          h.Id(options.id),
+          h.DataAttribute('theme-mode', mode),
+          // `false` while a choice is on its way to `web.theme` (a reload then would read the previous one back).
+          h.DataAttribute('theme-saved', String(!theme.saving)),
+          ...(theme.notice === '' ? [] : [h.DataAttribute('theme-notice', theme.notice)]),
+          h.Title(theme.notice === '' ? `Theme: ${modeLabels[mode]} (switch to ${modeLabels[next].toLowerCase()})` : theme.notice),
+          ...(options.compact ? [h.Class(styles.railButton)] : [h.Class(styles.settingsButton)]),
+        ],
+      },
+    },
+    h,
+  )
+}
+
+/**
+ * The app's own controls: the Board (while the backlog plugin is on), Install, the theme switch, Settings and the
+ * connection dot. The left rail's foot on a wide screen (`compact`), the phone's menu otherwise.
+ */
+const appControls = (model: Model, h: HtmlBuilder<Message>, compact: boolean): ReadonlyArray<Html> => {
+  const shell = Surface.read(ShellSurface, model)
+  const button = compact ? IconStyle : SettingsButtonStyle
+  const width = compact ? styles.railButton : styles.settingsButton
+  return [
+    // The Board only while the backlog plugin is on: turning it on is a Settings › Plugins switch.
+    shell.enabledPlugins.includes('backlog')
+      ? boardLauncher(Surface.read(BacklogSurface, model).backlog, h, Shell.Message.GotBacklogMessage({ message: BacklogMessage.Opened() }))
+      : null,
+    shell.installable
+      ? Button.view(
+          {
+            label: 'Install',
+            icon: icon('install', h),
+            style: button,
+            onClick: Shell.Message.PressedInstall(),
+            attributes: { button: [h.Id('install-app'), h.Class(width), h.Title('Install maocode as an app')] },
+          },
+          h,
+        )
+      : null,
+    themeButton(model, h, { id: 'theme-switch', compact }),
+    Button.view(
+      {
+        label: 'Settings',
+        icon: icon('settings', h),
+        style: button,
+        onClick: Shell.Message.OpenedSettings(),
+        attributes: { button: [h.Id('open-settings'), h.Class(width), h.Title('Settings')] },
+      },
+      h,
+    ),
+    h.span(
+      [h.Id('connection'), h.Class(connectionDot(shell.status)), h.DataAttribute('status', shell.status), h.Title(`Connection ${shell.status}`)],
+      [h.span([h.Class(srOnly)], [shell.status])],
+    ),
+  ]
+}
+
+/** The phone's app menu: a drawer from the left, since a phone draws no rail. */
 const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const shell = Surface.read(ShellSurface, model)
   return h.aside(
     [
       h.Id('sidebar'),
       h.Class(classes(styles.sidebar, phoneTargets)),
-      h.AriaLabel('Threads'),
+      h.AriaLabel('Menu'),
       h.OnKeyDownPreventDefault(key => (key === 'Escape' && shell.sidebarOpen ? Option.some(Shell.Message.ClosedSidebar()) : Option.none())),
     ],
     [
@@ -707,7 +932,7 @@ const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html => {
           h.span([h.Class(styles.brand)], ['maocode']),
           Button.view(
             {
-              label: 'Close threads',
+              label: 'Close menu',
               icon: icon('close', h),
               style: IconStyle,
               onClick: Shell.Message.ClosedSidebar(),
@@ -717,47 +942,37 @@ const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html => {
           ),
         ],
       ),
-      children.threadList.view(model, h, { activeId: currentThreadId(model) }),
-      filled(shellSlots.sidebar) ? h.div([h.Class(styles.sidebarSlot)], [sidebarSlot(model, h, { slot: { name: shellSlots.sidebar, input: {} } })]) : null,
-      // Plugin status items (`statusbar.items`): one quiet row above the footer, wrapping when crowded.
-      filled(shellSlots.statusbar)
-        ? h.div([h.Class(styles.statusRow), h.DataAttribute('statusbar', '')], [statusSlot(model, h, { slot: { name: shellSlots.statusbar, input: {} } })])
-        : null,
-      h.div(
-        [h.Class(styles.sidebarFoot)],
-        [
-          boardLauncher(Surface.read(BacklogSurface, model).backlog, h, Shell.Message.GotBacklogMessage({ message: BacklogMessage.Opened() })),
-          shell.installable
-            ? Button.view(
-                {
-                  label: 'Install',
-                  icon: icon('install', h),
-                  style: IconStyle,
-                  onClick: Shell.Message.PressedInstall(),
-                  attributes: { button: [h.Id('install-app'), h.Title('Install maocode as an app')] },
-                },
-                h,
-              )
-            : null,
-          Button.view(
-            {
-              label: 'Settings',
-              icon: icon('settings', h),
-              style: SettingsButtonStyle,
-              onClick: Shell.Message.OpenedSettings(),
-              attributes: { button: [h.Id('open-settings'), h.Class(styles.settingsButton)] },
-            },
-            h,
-          ),
-          h.span(
-            [h.Id('connection'), h.Class(connectionDot(shell.status)), h.DataAttribute('status', shell.status), h.Title(`Connection ${shell.status}`)],
-            [h.span([h.Class(srOnly)], [shell.status])],
-          ),
-        ],
-      ),
+      h.div([h.Class(styles.menuList)], appControls(model, h, false)),
     ],
   )
 }
+
+/** The thread list as a panel: the left sidebar's Threads by default, with the plugins' sidebar sections and status items. */
+const threadsPanelView = (model: Model, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [h.Class(classes(styles.threadsPanel, phoneTargets)), h.DataAttribute('threads-panel', '')],
+    [
+      children.threadList.view(model, h, { activeId: currentThreadId(model) }),
+      filled(shellSlots.sidebar) ? h.div([h.Class(styles.sidebarSlot)], [sidebarSlot(model, h, { slot: { name: shellSlots.sidebar, input: {} } })]) : null,
+      // Plugin status items (`statusbar.items`): one quiet row under the list, wrapping when crowded.
+      filled(shellSlots.statusbar)
+        ? h.div([h.Class(styles.statusRow), h.DataAttribute('statusbar', '')], [statusSlot(model, h, { slot: { name: shellSlots.statusbar, input: {} } })])
+        : null,
+    ],
+  )
+
+/** The phone's way to the threads drawer (and Settings in it); hidden on a wide screen, where the sidebar is a column. */
+const drawerButton = (model: Model, h: HtmlBuilder<Message>, id: string): Html =>
+  Button.view(
+    {
+      label: 'Menu',
+      icon: icon('panel', h),
+      style: IconStyle,
+      onClick: Shell.Message.ToggledSidebar(),
+      attributes: { button: [h.Id(id), h.Class(styles.drawerOnly), h.AriaExpanded(model.sidebarOpen), h.AriaControls('sidebar')] },
+    },
+    h,
+  )
 
 /**
  * What the shell draws into one thread panel: the drawer button (phone), the model chip, budgets, plugin slots, the
@@ -768,17 +983,7 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
   const threadId = threadView.threadId
   const chipLabel = threadView.agent.model !== '' ? threadView.agent.model : threadView.agent.id !== '' ? threadView.agent.id : 'Choose model'
   return {
-    lead: () =>
-      Button.view(
-        {
-          label: 'Threads',
-          icon: icon('panel', h),
-          style: IconStyle,
-          onClick: Shell.Message.ToggledSidebar(),
-          attributes: { button: [h.Id(scopedId('open-sidebar')), h.Class(styles.drawerOnly), h.AriaExpanded(model.sidebarOpen), h.AriaControls('sidebar')] },
-        },
-        h,
-      ),
+    lead: () => drawerButton(model, h, scopedId('open-sidebar')),
     chip: () =>
       h.button(
         [
@@ -812,13 +1017,29 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
         h,
       ),
     // The first-run checklist sits on the empty page until setup is done or skipped.
-    onboarding: () => (threadId === '' ? children.onboarding.view(model, h) : null),
+    // One placement of the checklist: only the current New thread tab draws it (two drew one slot twice and crashed).
+    onboarding: () =>
+      threadId === '' && (model.currentPanel === '' || model.threads[model.currentPanel] === item) ? children.onboarding.view(model, h) : null,
     toolCard: (row: { readonly tool: string; readonly callId: string }) =>
       filled(shellSlots.toolCard(row.tool))
         ? slotIn(`timeline-card-slot:${row.callId}`)(model, h, {
             slot: { name: shellSlots.toolCard(row.tool), input: { threadId, callId: row.callId }, key: row.callId },
           })
         : h.span([], []),
+    // Plugin details beside a tool row's head and after a finished turn (`timeline.tool.meta`, `timeline.turn.footer`).
+    toolMeta: (row: { readonly tool: string; readonly callId: string }) =>
+      filled(shellSlots.toolMeta)
+        ? slotIn(`timeline-tool-meta-slot:${row.callId}`)(model, h, {
+            slot: { name: shellSlots.toolMeta, input: { threadId, callId: row.callId }, key: row.callId },
+          })
+        : null,
+    turnFooter: (turn: { readonly runId: string }) =>
+      filled(shellSlots.turnFooter)
+        ? slotIn(`timeline-turn-footer-slot:${turn.runId}`)(model, h, {
+            slot: { name: shellSlots.turnFooter, input: { threadId, runId: turn.runId }, key: turn.runId },
+          })
+        : null,
+    shareDraft: model.enabledPlugins.includes('drafts'),
     accessories: () =>
       filled(shellSlots.composer)
         ? slotIn(`composer-accessories-slot:${threadId}`)(model, h, { slot: { name: shellSlots.composer, input: { threadId }, key: threadId } })
@@ -826,72 +1047,115 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
   }
 }
 
-const settingsView = (model: Model, h: HtmlBuilder<Message>): Html => {
-  const { settings, settingsTabs } = Surface.read(SettingsSurface, model)
+/** Settings' sections as tabs: the same in the dialog and in the Settings panel (only one of them is ever drawn). */
+const settingsSections = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const { settingsTabs } = Surface.read(SettingsSurface, model)
   const titles = Object.fromEntries(model.threadList.threads.map(thread => [thread.id, thread.title]))
+  return Tabs.view(
+    {
+      model: settingsTabs,
+      onMessage: message => Shell.Message.GotSettingsTabsMessage({ message }),
+      label: 'Settings sections',
+      value: model.settingsTab,
+      style: TabsStyle,
+      tabs: [
+        { value: 'general', label: 'General', panel: children.config.view(model, h) },
+        {
+          value: 'plugins',
+          label: 'Plugins',
+          // The manager first; the hot-plugin versions (history and revert) below it.
+          panel: h.div(
+            [h.Class(settingsPanel)],
+            [children.pluginManager.view(model, h), h.h3([h.Class(styles.settingsSubhead)], ['Plugin file versions']), children.plugins.view(model, h)],
+          ),
+        },
+        { value: 'usage', label: 'Usage', panel: children.usage.view(model, h, { titles }) },
+        { value: 'traces', label: 'Traces', panel: children.traces.view(model, h) },
+        { value: 'budgets', label: 'Budgets', panel: children.budgets.view(model, h) },
+        { value: 'profile', label: 'Profile', panel: children.profiles.view(model, h) },
+        // One tab per plugin section (`settings.sections`), in their declared order.
+        ...orderContributions(registry.slotItems(shellSlots.settings)).ordered.map(item => ({
+          value: `plugin:${item.id}`,
+          label: item.title ?? item.id,
+          panel: h.div(
+            [h.Class(settingsPanel), h.DataAttribute('settings-section', item.id)],
+            [settingsSlot(model, h, { slot: { name: shellSlots.settings, input: {}, key: 'settings', item: item.id } })],
+          ),
+        })),
+      ],
+    },
+    h,
+  )
+}
+
+const settingsAction = (h: HtmlBuilder<Message>, options: { readonly id: string; readonly label: string; readonly icon: Html; readonly onClick: Message }) =>
+  Button.view(
+    {
+      label: options.label,
+      icon: options.icon,
+      style: IconStyle,
+      onClick: options.onClick,
+      attributes: { button: [h.Id(options.id), h.Title(options.label)] },
+    },
+    h,
+  )
+
+/**
+ * Settings opens as a dialog (VS Code's): Expand fills the window, Open as tab moves it into the layout as a Settings
+ * panel that splits, moves and docks like any other.
+ */
+const settingsView = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const { settings } = Surface.read(SettingsSurface, model)
+  const expanded = Surface.read(ShellSurface, model).settingsExpanded
   return h.submodel({
     slotId: settings.id,
     model: settings,
     view: UiDialog.view,
     viewInputs: {
-      toView: Dialog.toView([DialogStyle.mixin, ...Dialog.focusReturn], { h, isLeaving: Dialog.isLeaving(settings) }, dialog =>
-        h.dialog(
-          dialog.dialog,
-          dialog.isVisible
-            ? [
-                h.div(dialog.backdrop),
-                h.div(dialog.panel, [
-                  h.div(
-                    [h.Class(classes(styles.settingsSheet, phoneTargets))],
-                    [
-                      h.div(
-                        [h.Class(styles.settingsHead)],
-                        [h.h2(dialog.title, ['Settings']), h.button([...dialog.closeButton, h.AriaLabel('Close settings')], [icon('close', h)])],
-                      ),
-                      Tabs.view(
-                        {
-                          model: settingsTabs,
-                          onMessage: message => Shell.Message.GotSettingsTabsMessage({ message }),
-                          label: 'Settings sections',
-                          value: model.settingsTab,
-                          style: TabsStyle,
-                          tabs: [
-                            { value: 'general', label: 'General', panel: children.config.view(model, h) },
-                            {
-                              value: 'plugins',
-                              label: 'Plugins',
-                              // The manager first; the hot-plugin versions (history and revert) below it.
-                              panel: h.div(
-                                [h.Class(settingsPanel)],
-                                [
-                                  children.pluginManager.view(model, h),
-                                  h.h3([h.Class(styles.settingsSubhead)], ['Plugin file versions']),
-                                  children.plugins.view(model, h),
-                                ],
-                              ),
-                            },
-                            { value: 'usage', label: 'Usage', panel: children.usage.view(model, h, { titles }) },
-                            { value: 'traces', label: 'Traces', panel: children.traces.view(model, h) },
-                            { value: 'budgets', label: 'Budgets', panel: children.budgets.view(model, h) },
-                            // One tab per plugin section (`settings.sections`), in their declared order.
-                            ...orderContributions(registry.slotItems(shellSlots.settings)).ordered.map(item => ({
-                              value: `plugin:${item.id}`,
-                              label: item.title ?? item.id,
-                              panel: h.div(
-                                [h.Class(settingsPanel), h.DataAttribute('settings-section', item.id)],
-                                [settingsSlot(model, h, { slot: { name: shellSlots.settings, input: {}, key: 'settings', item: item.id } })],
-                              ),
-                            })),
+      toView: Dialog.toView(
+        [(expanded ? ExpandedDialogStyle : DialogStyle).mixin, ...Dialog.focusReturn],
+        { h, isLeaving: Dialog.isLeaving(settings) },
+        dialog =>
+          h.dialog(
+            dialog.dialog,
+            dialog.isVisible
+              ? [
+                  h.div(dialog.backdrop),
+                  h.div(dialog.panel, [
+                    h.div(
+                      [h.Class(classes(styles.settingsSheet, phoneTargets)), h.DataAttribute('settings-expanded', String(expanded))],
+                      [
+                        h.div(
+                          [h.Class(styles.settingsHead)],
+                          [
+                            h.h2(dialog.title, ['Settings']),
+                            h.div(
+                              [h.Class(styles.settingsActions)],
+                              [
+                                settingsAction(h, {
+                                  id: 'settings-expand',
+                                  label: expanded ? 'Restore size' : 'Expand',
+                                  icon: icon(expanded ? 'collapse' : 'expand', h),
+                                  onClick: Shell.Message.ToggledSettingsSize(),
+                                }),
+                                settingsAction(h, {
+                                  id: 'settings-as-tab',
+                                  label: 'Open as tab',
+                                  icon: icon('tab', h),
+                                  onClick: Shell.Message.OpenedSettingsTab(),
+                                }),
+                                h.button([...dialog.closeButton, h.AriaLabel('Close settings')], [icon('close', h)]),
+                              ],
+                            ),
                           ],
-                        },
-                        h,
-                      ),
-                    ],
-                  ),
-                ]),
-              ]
-            : [],
-        ),
+                        ),
+                        settingsSections(model, h),
+                      ],
+                    ),
+                  ]),
+                ]
+              : [],
+          ),
       ),
     },
     toParentMessage: message => Shell.Message.GotSettingsMessage({ message }),
@@ -920,11 +1184,19 @@ const panelView = (model: Model, h: HtmlBuilder<Message>, panel: Panel): Html =>
     return withIdScope(panel.id === plain ? '' : panel.id, () => children.threads.view(model, h, panel.id, threadInputs(model, h, item)))
   }
   const titles = Object.fromEntries(model.threadList.threads.map(thread => [thread.id, thread.title]))
-  if (panel.kind === shellKinds.usage) return h.div([h.Class(panelPadding)], [children.usage.view(model, h, { titles })])
-  if (panel.kind === shellKinds.traces) return h.div([h.Class(panelPadding)], [children.traces.view(model, h)])
+  if (panel.kind === shellKinds.usage) return h.div([h.Class(panelPadding)], [usagePanel(model, h, { titles })])
+  if (panel.kind === shellKinds.traces) return h.div([h.Class(panelPadding)], [tracesPanel(model, h)])
+  if (panel.kind === shellKinds.threads) return threadsPanelView(model, h)
+  // The dialog is closed while Settings is a tab (`OpenedSettingsTab`), so its sections are drawn once.
+  if (panel.kind === shellKinds.settings)
+    return h.div([h.Class(classes(styles.settingsTab, phoneTargets)), h.DataAttribute('settings-panel', '')], [settingsSections(model, h)])
   return h.p([h.Class(panelPadding)], [`No view for the ${panel.kind} panel: enable the plugin that provides it, or close this tab.`])
 }
 
+// Usage and Traces are drawn twice, in their panel and in a Settings tab: each placement is its own slot (two draws of
+// one placement crashed the page with a duplicate `h.submodel` slotId, test/usage-settings.system.test.ts).
+const usagePanel = children.usage.viewIn('usage-panel')
+const tracesPanel = children.traces.viewIn('traces-panel')
 const settingsSlot = children.panels.viewIn('settings-sections-slot')
 const sidebarSlot = children.panels.viewIn('sidebar-sections-slot')
 const statusSlot = children.panels.viewIn('statusbar-items-slot')
@@ -949,6 +1221,8 @@ const shellSlots = {
   composer: 'thread.composer.accessories',
   palette: 'palette.actions',
   toolCard: (tool: string) => `timeline.card:${tool}`,
+  toolMeta: 'timeline.tool.meta',
+  turnFooter: 'timeline.turn.footer',
 } as const
 
 /** A slot is drawn only when something is contributed to it: an empty slot leaves no wrapper or gap. */
@@ -975,11 +1249,33 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
     body: h.div(
       [h.Class(styles.app), h.DataAttribute('sidebar', model.sidebarOpen ? 'open' : 'closed')],
       [
-        sidebarView(model, h),
-        h.div([h.Class(styles.scrim), h.AriaHidden(true), h.OnClick(Shell.Message.ClosedSidebar())], []),
+        // A phone draws no rail: its app menu is a drawer the switcher's lead button opens.
+        model.panels.phone ? sidebarView(model, h) : null,
+        model.panels.phone ? h.div([h.Class(styles.scrim), h.AriaHidden(true), h.OnClick(Shell.Message.ClosedSidebar())], []) : null,
         h.main(
           [h.Id('thread-view'), h.Class(styles.main), h.DataAttribute('empty', empty ? 'true' : 'false')],
-          [children.panels.view(model, h, { panelView: panel => panelView(model, h, panel), panelTitle: panel => panelTitle(model, panel) })],
+          [
+            children.panels.view(model, h, {
+              panelView: panel => panelView(model, h, panel),
+              panelTitle: panel => panelTitle(model, panel),
+              // The left rail's foot: the app's own controls (Settings, theme, Install, Board, connection).
+              // Everything moved into the sidebars or closed: the main area offers a new thread instead of a blank.
+              emptyMain: () =>
+                Button.view(
+                  {
+                    label: 'New thread',
+                    icon: icon('plus', h),
+                    style: ButtonStyles.secondary,
+                    onClick: Shell.Message.PaletteRan({ action: { _tag: 'NewThread' } }),
+                    attributes: { button: [h.Id('main-new-thread')] },
+                  },
+                  h,
+                ),
+              railFoot: side => (side === 'left' ? h.div([h.Class(styles.menuList), h.DataAttribute('rail-foot', '')], appControls(model, h, true)) : null),
+              // A thread panel draws its own drawer button; every other panel gets it before the phone's switcher.
+              phoneLead: panel => (panel?.kind === shellKinds.thread ? null : h.span([h.Class(phoneTargets)], [drawerButton(model, h, 'open-sidebar')])),
+            }),
+          ],
         ),
         settingsView(model, h),
         children.backlog.view(model, h),
@@ -1046,10 +1342,13 @@ export const threadsApplication = placements.runtime({
     paletteRequest: null,
     picker: pickerInitial,
     threadPanelRequest: null,
+    draftPanelRequest: null,
     threadSync: {},
     currentPanel: '',
     runFollow: {},
     installable: false,
+    enabledPlugins: [],
+    settingsExpanded: false,
   },
   update: placements.update((model, message) =>
     Match.valueTags(message, {
@@ -1060,16 +1359,22 @@ export const threadsApplication = placements.runtime({
       }),
       ClosedSidebar: () => (model.sidebarOpen ? { model: { ...model, sidebarOpen: false }, commands: [MoveFocus({ selector: '#open-sidebar' })] } : { model }),
       MovedFocus: () => ({ model }),
-      LoadedPluginUi: () => ({ model }),
+      LoadedPluginUi: ({ enabled }) => ({ model: { ...model, enabledPlugins: enabled } }),
       RequestedThreadPanel: ({ request }) => ({
         model: { ...model, threadPanelRequest: null },
         commands: [OpenThreadPanel({ threadId: request.threadId, title: request.title, replace: !request.newTab, panel: request.panel })],
       }),
       SyncedThreadPanels: () => syncThreads(model),
+      RequestedDraftPanel: ({ request }) => ({ model: { ...model, draftPanelRequest: null }, commands: [OpenDraftPanel(request)] }),
       ChangedInstall: ({ event }) => ({ model: { ...model, installable: event === 'available' } }),
       PressedInstall: () => ({ model: { ...model, installable: false }, commands: [PromptInstall()] }),
       AnsweredInstall: ({ outcome }) => ({ model: { ...model, installable: outcome === 'unavailable' ? false : model.installable } }),
-      OpenedSettings: () => children.settings.helpers.open()({ ...model, sidebarOpen: false }),
+      OpenedSettings: () => openSettings({ ...model, sidebarOpen: false }),
+      OpenedSettingsTab: () => {
+        const closed = children.settings.helpers.close()(model)
+        return { model: closed.model, commands: [...(closed.commands ?? []), OpenSettingsPanel(), LoadSettings(), LoadPluginManager()] }
+      },
+      ToggledSettingsSize: () => ({ model: { ...model, settingsExpanded: !model.settingsExpanded } }),
       ToggledPicker: () =>
         model.picker.open
           ? { model: { ...model, picker: pickerInitial }, commands: [MoveFocus({ selector: inCurrent(model, '#model-chip') })] }
@@ -1144,8 +1449,9 @@ export const threadsApplication = placements.runtime({
       PaletteToolSubmitted: () => {
         const form = model.palette.form
         const tool = form === null ? undefined : model.palette.tools.find(each => each.operation === form.operation)
-        if (form === null || tool === undefined) return { model }
-        const built = PaletteTools.inputOf(tool, form)
+        const toolsBody = loadedPaletteTools()
+        if (form === null || tool === undefined || toolsBody === undefined) return { model }
+        const built = toolsBody.inputOf(tool, form)
         if ('error' in built) return { model: { ...model, palette: { ...model.palette, form: { ...form, error: built.error } } } }
         const action = { _tag: 'RunTool' as const, operation: tool.operation, input: built.input }
         return { model: { ...model, paletteRequest: action, palette: { ...model.palette, answering: true, error: '' } } }
@@ -1184,7 +1490,19 @@ export const threadsApplication = placements.runtime({
           case 'SwitchThread':
             return { model: openThreadFrom(model, action.threadId, action.title), commands: [MoveFocus({ selector: inCurrent(model, '#message-draft') })] }
           case 'OpenSettings':
-            return children.settings.helpers.open()({ ...model, sidebarOpen: false, palette: paletteInitial })
+            return openSettings({ ...model, sidebarOpen: false, palette: paletteInitial })
+          case 'OpenProfiles': {
+            const opened = openSettings({ ...model, sidebarOpen: false, palette: paletteInitial, settingsTab: 'profile' })
+            return { model: opened.model, commands: [...opened.commands, LoadProfiles()] }
+          }
+          case 'SetTheme':
+            return {
+              model: { ...model, palette: paletteInitial },
+              commands: [
+                ChooseTheme({ ...(action.mode === undefined ? {} : { mode: action.mode }), ...(action.name === undefined ? {} : { name: action.name }) }),
+                MoveFocus({ selector: inCurrent(model, '#message-draft') }),
+              ],
+            }
           case 'ChangeModel':
             return {
               model: { ...model, palette: paletteInitial, picker: { ...pickerInitial, open: true, loading: true } },

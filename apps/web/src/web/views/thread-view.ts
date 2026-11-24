@@ -20,6 +20,7 @@ import { describeError } from '../errors.ts'
 import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { makeKeptStreams } from '../kept-streams.ts'
 import { markdownView, prose } from '../markdown.ts'
 import { type Item, type SteerStatus, timelineItems, type ToolRow } from '../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from './attachments.ts'
@@ -92,13 +93,18 @@ const Message = defineMessageUnion({
   AddedFiles: { items: Schema.Array(Pending), tooLarge: Schema.Array(Schema.String) },
   RemovedFile: { index: Schema.Number },
   LoadedThumb: { uri: Schema.String, dataUrl: Schema.String },
+  /** "Share as draft" on a message: a shared draft starts from its text, linked to the thread and the message. */
+  SharedAsDraft: { messageId: Schema.String, text: Schema.String },
+  DraftShared: { draftId: Schema.String, title: Schema.String },
 })
 type Message = typeof Message.Type
 
 /** What the thread view tells the shell: a new turn started, or a thread was created for its first message. */
 const StartedRun = Schema.TaggedStruct('StartedRun', { runId: Schema.String })
 const ThreadCreated = Schema.TaggedStruct('ThreadCreated', { threadId: Schema.String })
-const ThreadViewOut = Schema.Union([StartedRun, ThreadCreated])
+/** A message was shared as a draft: the shell opens the draft's panel. */
+const OpenDraft = Schema.TaggedStruct('OpenDraft', { draftId: Schema.String, title: Schema.String })
+const ThreadViewOut = Schema.Union([StartedRun, ThreadCreated, OpenDraft])
 type ThreadViewOut = typeof ThreadViewOut.Type
 
 const idleStep: LiveStep = { runId: '', step: 0, text: '', calls: [] }
@@ -238,6 +244,27 @@ const advanceSteer = (steers: Model['steers'], messageId: string, next: SteerSta
   return { ...steers, [messageId]: next }
 }
 
+/**
+ * Starts a shared draft from a message (plugins/drafts): its text, with the thread and the message as references. The
+ * drafts contract loads with the first share, not with the page.
+ */
+const ShareDraft = Command.define('ShareDraft', {
+  args: { threadId: Schema.String, messageId: Schema.String, text: Schema.String },
+  messages: [Message.DraftShared, Message.Failed],
+  execute: (args: { readonly threadId: string; readonly messageId: string; readonly text: string }) =>
+    Effect.promise(() => import('@maocode/drafts/contracts')).pipe(
+      Effect.flatMap(({ draftsCreate, maxDraftCharacters }) =>
+        KernelClient.use(client => {
+          const text = { text: args.text.slice(0, maxDraftCharacters) }
+          const linked = args.threadId === '' ? text : { ...text, thread: args.threadId }
+          return client.invoke(draftsCreate, args.messageId === '' ? linked : { ...linked, message: args.messageId })
+        }),
+      ),
+      Effect.map(created => Message.DraftShared({ draftId: created.draft.id, title: created.draft.title })),
+      Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
+    ),
+})
+
 const stepOf = (live: LiveStep, event: { readonly runId: string; readonly step: number }): LiveStep =>
   live.runId === event.runId && live.step === event.step ? live : { runId: event.runId, step: event.step, text: '', calls: [] }
 
@@ -315,6 +342,8 @@ const update = (model: Model, message: Message) =>
       },
     }),
     RemovedFile: ({ index }) => ({ model: { ...model, pending: model.pending.filter((_, at) => at !== index) } }),
+    SharedAsDraft: ({ messageId, text }) => ({ model: { ...model, error: '' }, commands: [ShareDraft({ threadId: model.threadId, messageId, text })] }),
+    DraftShared: ({ draftId, title }) => ({ model, outMessage: OpenDraft.make({ draftId, title }) }),
     LoadedThumb: ({ uri, dataUrl }) => ({ model: { ...model, thumbs: { ...model.thumbs, [uri]: dataUrl } } }),
     StartedRun: ({ runId }) => ({ model: { ...model, runId, busy: true, error: '' }, outMessage: StartedRun.make({ runId }) }),
     Steered: ({ runId, delivered, messageId, mode }) => {
@@ -349,6 +378,12 @@ const update = (model: Model, message: Message) =>
     Failed: ({ message: error }) => ({ model: { ...model, busy: false, error } }),
   })
 
+/**
+ * A thread tab's live streams outlive the tab collection's Subscription restarts (`kept-streams.ts`, plans/17 WB5):
+ * opening or closing another tab restarted every tab's streams, and `agent.events` chunks sent in that gap were lost.
+ */
+const liveStreams = makeKeptStreams<Message>({ grace: '5 seconds' })
+
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
     messages: entry(
@@ -358,9 +393,12 @@ const subscriptions = () =>
         dependenciesToStream: ({ threadId }) =>
           threadId === ''
             ? Stream.empty
-            : Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId })))).pipe(
-                Stream.map(event => Message.ReceivedMessages({ event })),
-                Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+            : liveStreams.stream(
+                `messages:${threadId}`,
+                Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId })))).pipe(
+                  Stream.map(event => Message.ReceivedMessages({ event })),
+                  Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+                ),
               ),
       },
     ),
@@ -371,10 +409,13 @@ const subscriptions = () =>
         dependenciesToStream: ({ threadId }) =>
           threadId === ''
             ? Stream.empty
-            : Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
-                Stream.filter(isAgentProgress),
-                Stream.map(event => Message.ReceivedAgentEvent({ event })),
-                Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+            : liveStreams.stream(
+                `agent:${threadId}`,
+                Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+                  Stream.filter(isAgentProgress),
+                  Stream.map(event => Message.ReceivedAgentEvent({ event })),
+                  Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+                ),
               ),
       },
     ),
@@ -453,6 +494,32 @@ const styles = {
   }),
   notice: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', textAlign: 'center' }),
   tool: css.class({ '& + &': { marginTop: '-1.5' } }),
+  toolHeadRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  toolMeta: css.class({ flex: 'none', marginLeft: 'auto', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  turnFooter: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  share: css.class({
+    alignSelf: 'flex-start',
+    minHeight: '28px',
+    marginTop: 0.5,
+    paddingInline: 1,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    opacity: 0,
+    transitionProperty: 'opacity, background-color, color',
+    transitionDuration: 'fast',
+    transitionTimingFunction: 'hover',
+    _groupHover: { opacity: 1 },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { opacity: 1 },
+    '[data-turn="user"] > &': { alignSelf: 'flex-end' },
+    touch: { opacity: 1, minHeight: '44px' },
+    phone: { opacity: 1, minHeight: '44px' },
+  }),
   toolHead: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -566,27 +633,29 @@ const steerStatusView = (steer: SteerStatus, h: HtmlBuilder<Message>): Html =>
     [steerWords[steer.state][steer.mode]],
   )
 
-const toolView = (row: ToolRow & { readonly key: string }, open: boolean, h: HtmlBuilder<Message>): Html => {
+const toolView = (row: ToolRow & { readonly key: string }, open: boolean, meta: Html | null, h: HtmlBuilder<Message>): Html => {
   const bodyId = `tool-${row.callId}`
+  const head = h.button(
+    [
+      h.Class(styles.toolHead),
+      h.DataAttribute('part', 'tool-head'),
+      h.AriaExpanded(open),
+      h.AriaControls(scopedId(bodyId)),
+      h.OnClick(Message.ToggledTool({ callId: row.callId })),
+    ],
+    [
+      h.span([h.Class(toolDots[row.status]), h.Title(statusWords[row.status])], [h.span([h.Class(srOnly)], [statusWords[row.status]])]),
+      h.span([h.Class(styles.toolName)], [Format.toolLabel(row.tool)]),
+      h.span([h.Class(classes(styles.toolArgs, truncate))], [Format.summarizeInput(row.input)]),
+      icon('chevron', h, '2xs'),
+    ],
+  )
   return h.keyed('div')(
     row.key,
     [h.Class(styles.tool), h.DataAttribute('part', 'tool'), h.DataAttribute('status', row.status)],
     [
-      h.button(
-        [
-          h.Class(styles.toolHead),
-          h.DataAttribute('part', 'tool-head'),
-          h.AriaExpanded(open),
-          h.AriaControls(scopedId(bodyId)),
-          h.OnClick(Message.ToggledTool({ callId: row.callId })),
-        ],
-        [
-          h.span([h.Class(toolDots[row.status]), h.Title(statusWords[row.status])], [h.span([h.Class(srOnly)], [statusWords[row.status]])]),
-          h.span([h.Class(styles.toolName)], [Format.toolLabel(row.tool)]),
-          h.span([h.Class(classes(styles.toolArgs, truncate))], [Format.summarizeInput(row.input)]),
-          icon('chevron', h, '2xs'),
-        ],
-      ),
+      // Plugin details beside the row's head (`timeline.tool.meta`), outside its button.
+      meta === null ? head : h.div([h.Class(styles.toolHeadRow)], [head, h.span([h.Class(styles.toolMeta)], [meta])]),
       open
         ? h.div(
             [h.Id(scopedId(bodyId)), h.Class(styles.toolBody), h.DataAttribute('part', 'tool-body')],
@@ -602,35 +671,62 @@ const toolView = (row: ToolRow & { readonly key: string }, open: boolean, h: Htm
   )
 }
 
-const itemView = (model: Model, item: Item, inputs: Inputs, h: HtmlBuilder<Message>): Html => {
+/** "Share as draft" under a posted message, while the drafts plugin is on: quiet until the message is hovered or focused. */
+const shareView = (messageId: string, text: string, inputs: Inputs, h: HtmlBuilder<Message>): ReadonlyArray<Html> =>
+  inputs.shareDraft !== true || messageId === '' || text.trim() === ''
+    ? []
+    : [
+        h.button(
+          [
+            h.Type('button'),
+            h.Class(styles.share),
+            h.DataAttribute('part', 'share-draft'),
+            h.DataAttribute('message', messageId),
+            h.OnClick(Message.SharedAsDraft({ messageId, text })),
+          ],
+          ['Share as draft'],
+        ),
+      ]
+
+const itemView = (model: Model, item: Item, inputs: Inputs, h: HtmlBuilder<Message>): Html | null => {
   switch (item._tag) {
     case 'User':
       return h.keyed('div')(
         item.key,
-        [h.Class(styles.turnUser), h.DataAttribute('turn', 'user')],
+        [h.Class(classes(styles.turnUser, 'group')), h.DataAttribute('turn', 'user')],
         [
           ...(item.author === undefined ? [] : [h.p([h.Class(styles.author)], [item.author])]),
           ...(item.files.length === 0 ? [] : [Attachments.files(item.files, model.thumbs, h)]),
           ...(item.text === '' ? [] : [h.div([h.Class(styles.bubble)], [item.text])]),
           ...(item.steer === undefined ? [] : [steerStatusView(item.steer, h)]),
+          ...shareView(item.messageId, item.text, inputs, h),
         ],
       )
     case 'Prose':
       return h.keyed('div')(
         item.key,
-        [h.Class(styles.turnAgent), h.DataAttribute('turn', 'agent'), ...(item.live ? [h.Id(scopedId('thread-streaming')), h.AriaBusy(true)] : [])],
+        [
+          h.Class(classes(styles.turnAgent, 'group')),
+          h.DataAttribute('turn', 'agent'),
+          ...(item.live ? [h.Id(scopedId('thread-streaming')), h.AriaBusy(true)] : []),
+        ],
         [
           ...(item.author === undefined ? [] : [h.p([h.Class(styles.author)], [item.author])]),
           h.div([h.Class(classes(prose, item.live && styles.liveCaret))], markdownView(item.text, h)),
+          ...(item.live ? [] : shareView(item.messageId, item.text, inputs, h)),
         ],
       )
     case 'Tool': {
       const card = inputs.toolCard?.(item) ?? null
-      const row = toolView(item, model.expanded.includes(item.callId), h)
+      const row = toolView(item, model.expanded.includes(item.callId), inputs.toolMeta?.(item) ?? null, h)
       return card === null ? row : h.keyed('div')(`${item.key}:card`, [], [row, card])
     }
     case 'Notice':
       return h.keyed('p')(item.key, [h.Class(styles.notice)], [item.text])
+    case 'TurnEnd': {
+      const footer = inputs.turnFooter?.({ runId: item.runId }) ?? null
+      return footer === null ? null : h.keyed('div')(item.key, [h.Class(styles.turnFooter), h.DataAttribute('part', 'turn-footer')], [footer])
+    }
   }
 }
 
@@ -748,8 +844,14 @@ interface Inputs {
   readonly part: 'timeline' | 'composer'
   /** Plugin cards under a tool row (`timeline.card:<tool>`), drawn by the shell; `null` when nothing is contributed. */
   readonly toolCard?: (row: { readonly tool: string; readonly callId: string }) => Html
+  /** Plugin details beside a tool row's head (`timeline.tool.meta`); `null` when nothing is contributed. */
+  readonly toolMeta?: (row: { readonly tool: string; readonly callId: string }) => Html | null
+  /** Plugin lines after a finished agent turn (`timeline.turn.footer`); `null` when nothing is contributed. */
+  readonly turnFooter?: (turn: { readonly runId: string }) => Html | null
   /** Plugin controls beside Attach (`thread.composer.accessories`). */
   readonly accessories?: () => Html | null
+  /** The drafts plugin is on: each posted message offers "Share as draft". */
+  readonly shareDraft?: boolean
 }
 
 const view = defineView<Model, Message, Inputs>((model, inputs, h) =>

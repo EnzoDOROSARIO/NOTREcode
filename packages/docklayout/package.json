@@ -12,7 +12,8 @@
     "./contracts": "./src/contracts.ts",
     "./plugin": "./src/plugin.ts",
     "./sources": "./src/sources.ts",
-    "./serve-ui": "./src/serve-ui.ts"
+    "./serve-ui": "./src/serve-ui.ts",
+    "./actions": "./src/actions.ts"
   },
   "dependencies": {
     "@maocode/design": "workspace:*",

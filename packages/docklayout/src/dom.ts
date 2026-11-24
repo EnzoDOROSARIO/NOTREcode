@@ -28,6 +28,16 @@ const dropTargetAt = (x: number, y: number): DropTarget | null => {
   const root = document.querySelector('[data-wb-root]')
   const hit = document.elementFromPoint(x, y)
   if (root === null || hit === null || !root.contains(hit)) return null
+  // A dock's rail (or the drop strip of an empty dock): the index among its items, top to bottom.
+  const rail = hit.closest('[data-wb-dock-side]')
+  const side = rail?.getAttribute('data-wb-dock-side')
+  if (rail !== null && (side === 'left' || side === 'right')) {
+    const index = [...rail.querySelectorAll('[data-wb-rail-item]')].filter(item => {
+      const rect = item.getBoundingClientRect()
+      return rect.top + rect.height / 2 < y
+    }).length
+    return { _tag: 'Dock', side, index }
+  }
   const strip = hit.closest('[data-wb-tabs]')
   const stripGroup = strip?.getAttribute('data-wb-tabs')
   if (strip !== null && stripGroup !== null && stripGroup !== undefined) {
@@ -38,12 +48,17 @@ const dropTargetAt = (x: number, y: number): DropTarget | null => {
     }).length
     return { _tag: 'Tab', group: stripGroup, index }
   }
-  const bounds = root.getBoundingClientRect()
+  // A dock's shown panel takes the tab as one more rail item.
+  const dockGroup = hit.closest('[data-wb-dock]')?.getAttribute('data-wb-group')
+  if (dockGroup !== null && dockGroup !== undefined) return { _tag: 'Center', group: dockGroup }
+  const bounds = (root.querySelector('[data-wb-center]') ?? root).getBoundingClientRect()
   const band = nearestEdge((x - bounds.left) / bounds.width, (y - bounds.top) / bounds.height)
   const bandPixels = band.edge === 'left' || band.edge === 'right' ? band.distance * bounds.width : band.distance * bounds.height
   if (bandPixels < rootZone) return { _tag: 'Root', edge: band.edge }
   const group = hit.closest('[data-wb-group]')
   const groupId = group?.getAttribute('data-wb-group')
+  // An empty main area (everything docked or closed) takes the tab as its first group.
+  if (group === null && hit.closest('[data-wb-empty]') !== null) return { _tag: 'Root', edge: band.edge }
   if (group === null || groupId === null || groupId === undefined) return null
   if (group.hasAttribute('data-wb-floating')) return { _tag: 'Center', group: groupId }
   const rect = group.getBoundingClientRect()
@@ -59,8 +74,9 @@ const branchExtent = (path: ReadonlyArray<number>): number => {
   return branch.getAttribute('data-orientation') === 'column' ? rect.height : rect.width
 }
 
+/** The split tree's area (floating rects are fractions of it), the whole layout when no dock is drawn. */
 const rootSize = (): { readonly width: number; readonly height: number } => {
-  const rect = document.querySelector('[data-wb-root]')?.getBoundingClientRect()
+  const rect = (document.querySelector('[data-wb-center]') ?? document.querySelector('[data-wb-root]'))?.getBoundingClientRect()
   return { width: rect?.width ?? 0, height: rect?.height ?? 0 }
 }
 

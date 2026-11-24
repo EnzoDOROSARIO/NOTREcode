@@ -67,6 +67,17 @@ const devPlugins = Effect.gen(function* () {
   )
 })
 
+/**
+ * Whether `listen` opens the app in the default browser: yes when a person started the server in a terminal, never from
+ * a script or test (stdout is a pipe there). `MAOCODE_OPEN=0` keeps it closed, `MAOCODE_OPEN=1` opens it anyway.
+ */
+export const opensBrowser = Effect.map(Config.option(Config.String('MAOCODE_OPEN')), wanted =>
+  Option.match(wanted, {
+    onNone: () => globalThis.process?.stdout?.isTTY === true && globalThis.process.env['CI'] === undefined,
+    onSome: value => value !== '0' && value !== 'false',
+  }),
+)
+
 /** The installation's local identity: boot recovery and any in-process call stamp this participant. */
 const devParticipant = { id: 'web-dev', kind: 'human' } as const
 
@@ -154,6 +165,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
     scripted: scriptedTurns !== undefined,
   })
 
+  const open = yield* opensBrowser
   const shared = webViteConfig({ root })
   const startVite = Effect.acquireRelease(
     Effect.promise(() =>
@@ -175,6 +187,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
           host: '127.0.0.1',
           port: options.port,
           strictPort: options.port !== 0,
+          open,
           warmup: { clientFiles: ['./src/web/entry.ts'] },
         },
       }).then(created => created.listen()),

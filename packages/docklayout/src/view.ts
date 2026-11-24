@@ -5,7 +5,7 @@ import { Mount } from 'foldkit'
 import { Effect } from 'effect'
 import { defineView } from 'foldkit/submodel'
 import { Layouts } from './layout/ops.ts'
-import type { Branch, DropTarget, Group, Panel, SplitNode } from './layout/schema.ts'
+import { type Branch, dockWidthBounds, type DropTarget, type Group, type Panel, type SplitNode } from './layout/schema.ts'
 import { type GroupAction, Message, type Model, type ViewInputs } from './model.ts'
 import { orderContributions } from './order.ts'
 import { type Params, type Registry, slotItemKey } from './registry.ts'
@@ -40,7 +40,8 @@ const styles = {
     cursor: 'col-resize',
     outlineOffset: '0px',
     '&::after': { content: '""', position: 'absolute', inset: '0 -4px', touch: { inset: '0 -12px' } },
-    '&:hover, &:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
+    _hover: { backgroundColor: 'accent' },
+    '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
   }),
   splitterColumn: css.class({
     position: 'relative',
@@ -50,7 +51,8 @@ const styles = {
     cursor: 'row-resize',
     outlineOffset: '0px',
     '&::after': { content: '""', position: 'absolute', inset: '-4px 0', touch: { inset: '-12px 0' } },
-    '&:hover, &:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
+    _hover: { backgroundColor: 'accent' },
+    '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
   }),
   group: css.class({
     position: 'relative',
@@ -113,9 +115,9 @@ const styles = {
     transitionProperty: 'background-color, color',
     transitionDuration: 'fast',
     transitionTimingFunction: 'hover',
-    '&:hover': { backgroundColor: 'bg-hover', color: 'fg' },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg', '& [data-wb-close]': { opacity: 1 } },
     '&[aria-selected="true"]': { backgroundColor: 'bg', color: 'fg' },
-    '&:hover [data-wb-close], &[aria-selected="true"] [data-wb-close]': { opacity: 1 },
+    '&[aria-selected="true"] [data-wb-close]': { opacity: 1 },
     // The selected tab joins its panel: it covers the strip's bottom hairline.
     '&[aria-selected="true"]::after': { content: '""', position: 'absolute', insetInline: 0, bottom: '-1px', height: '1px', backgroundColor: 'bg' },
     '&[data-focused="true"]::before': { content: '""', position: 'absolute', insetInline: 0, top: 0, height: '2px', backgroundColor: 'accent' },
@@ -148,7 +150,8 @@ const styles = {
     transitionProperty: 'background-color, color, opacity',
     transitionDuration: 'fast',
     transitionTimingFunction: 'hover',
-    '&:hover, &[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    _hover: { backgroundColor: 'bg-active', color: 'fg' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
     '&:active': { transform: 'scale(0.96)' },
     touch: { minWidth: '44px', minHeight: '44px' },
     phone: { minWidth: '44px', minHeight: '44px' },
@@ -186,7 +189,8 @@ const styles = {
     fontSize: 'sm',
     textAlign: 'left',
     cursor: 'pointer',
-    '&:hover, &:focus-visible': { backgroundColor: 'bg-hover' },
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:focus-visible': { backgroundColor: 'bg-hover' },
     '&[aria-current="true"]': { color: 'accent-ink' },
     touch: { minHeight: '44px' },
   }),
@@ -256,15 +260,22 @@ const styles = {
   phone: css.class({ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0 }),
   switcher: css.class({
     display: 'flex',
+    alignItems: 'center',
     flex: '0 0 auto',
     gap: 0.5,
     padding: 0.5,
-    overflowX: 'auto',
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
     backgroundColor: 'bg-sidebar',
-    scrollbarWidth: 'none',
+  }),
+  switchList: css.class({ display: 'flex', flex: '1 1 auto', gap: 0.5, minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none' }),
+  switchItem: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    flex: '0 0 auto',
+    borderRadius: 'md',
+    '&[data-selected="true"]': { backgroundColor: 'bg', boxShadow: 'raised' },
   }),
   switch: css.class({
     display: 'flex',
@@ -281,10 +292,97 @@ const styles = {
     font: 'inherit',
     fontSize: 'sm',
     cursor: 'pointer',
-    '&[aria-selected="true"]': { backgroundColor: 'bg', color: 'fg', boxShadow: 'raised' },
+    '&[aria-selected="true"]': { color: 'fg' },
   }),
+  switchLead: css.class({ display: 'flex', alignItems: 'center', flex: '0 0 auto' }),
   phoneBody: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'auto' }),
   slot: css.class({ display: 'contents' }),
+  center: css.class({ position: 'relative', display: 'flex', flex: '1 1 0px', minWidth: 0, minHeight: 0 }),
+  rail: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 0.25,
+    flex: '0 0 auto',
+    width: '64px',
+    paddingBlock: 1,
+    paddingInline: 0.5,
+    backgroundColor: 'bg-sidebar',
+    overflowY: 'auto',
+    scrollbarWidth: 'none',
+    '&[data-side="left"]': { borderRightWidth: '1px', borderRightStyle: 'solid', borderRightColor: 'border' },
+    '&[data-side="right"]': { borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border' },
+  }),
+  railItems: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  railItem: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 0.25,
+    minHeight: '48px',
+    paddingBlock: 0.5,
+    paddingInline: 0.25,
+    borderRadius: 'md',
+    color: 'fg-muted',
+    fontSize: '3xs',
+    lineHeight: 'snug',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outlineOffset: '-2px',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    '&[data-insert="before"]::after': { content: '""', position: 'absolute', insetInline: '4px', top: '-2px', height: '2px', backgroundColor: 'accent' },
+    '&[data-insert="after"]::after': { content: '""', position: 'absolute', insetInline: '4px', bottom: '-2px', height: '2px', backgroundColor: 'accent' },
+  }),
+  railIcon: css.class({ display: 'inline-flex', color: 'inherit', '& svg': { width: '18px', height: '18px' } }),
+  railLabel: css.class({ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  railFoot: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, marginTop: 'auto', paddingTop: 1 }),
+  dockList: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    flex: '0 0 auto',
+    minWidth: 0,
+    minHeight: 0,
+    backgroundColor: 'bg-sidebar',
+  }),
+  dockHeader: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    flex: '0 0 auto',
+    minHeight: '44px',
+    paddingLeft: 2,
+    paddingRight: 0.5,
+    color: 'fg',
+    fontSize: 'md',
+    fontWeight: 'medium',
+  }),
+  dockBody: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'auto' }),
+  dockSplitter: css.class({
+    position: 'relative',
+    flex: '0 0 1px',
+    backgroundColor: 'border',
+    zIndex: 2,
+    cursor: 'col-resize',
+    outlineOffset: '0px',
+    '&::after': { content: '""', position: 'absolute', inset: '0 -4px', touch: { inset: '0 -12px' } },
+    _hover: { backgroundColor: 'accent' },
+    '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
+  }),
+  dockDrop: css.class({
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    zIndex: 25,
+    width: '16px',
+    backgroundColor: 'accent-subtle',
+    '&[data-side="left"]': { left: 0 },
+    '&[data-side="right"]': { right: 0 },
+    '&[data-target="true"]': { backgroundColor: 'accent', opacity: 0.5 },
+  }),
 }
 
 const groupActions: ReadonlyArray<{ readonly action: GroupAction; readonly title: string; readonly floating?: boolean }> = [
@@ -294,7 +392,21 @@ const groupActions: ReadonlyArray<{ readonly action: GroupAction; readonly title
   { action: 'dock', title: 'Dock', floating: true },
   { action: 'maximize', title: 'Maximize', floating: false },
   { action: 'close', title: 'Close group' },
+  { action: 'toLeft', title: 'Move to left sidebar' },
+  { action: 'toRight', title: 'Move to right sidebar' },
 ]
+
+/** A dock's own menu: its tab goes back to the main area or to the other side. */
+const dockActions: Readonly<Record<'left' | 'right', ReadonlyArray<{ readonly action: GroupAction; readonly title: string }>>> = {
+  left: [
+    { action: 'toMain', title: 'Move to main area' },
+    { action: 'toRight', title: 'Move to right sidebar' },
+  ],
+  right: [
+    { action: 'toMain', title: 'Move to main area' },
+    { action: 'toLeft', title: 'Move to left sidebar' },
+  ],
+}
 
 const pathKey = (path: ReadonlyArray<number>) => path.join('.')
 
@@ -324,6 +436,7 @@ const glyphs = {
   tabs: ['M7 10l5 5 5-5'],
   split: ['M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M12 4v16'],
   more: ['M6 12h.01', 'M12 12h.01', 'M18 12h.01'],
+  sidebar: ['M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M9 4v16'],
 } as const
 
 const glyph = (name: keyof typeof glyphs, h: HtmlBuilder<Message>): Html =>
@@ -474,7 +587,7 @@ export const makeView = <R>(registry: Registry<R>) => {
 
   const overlayFor = (model: Model, group: Group, h: HtmlBuilder<Message>): ReadonlyArray<Html> => {
     const target = model.gesture.value === 'dragging' ? model.gesture.context.target : null
-    if (target === null || target._tag === 'Root' || target._tag === 'Float' || target.group !== group.id || target._tag === 'Tab') return []
+    if (target === null || (target._tag !== 'Center' && target._tag !== 'Edge') || target.group !== group.id) return []
     const zone = { inset: target._tag === 'Center' ? '0' : overlayInsets[target.edge] }
     return [h.div([h.Class(styles.overlay), h.DataAttribute('wb-overlay', target._tag === 'Center' ? 'center' : target.edge), h.Style(zone)], [])]
   }
@@ -735,12 +848,228 @@ export const makeView = <R>(registry: Registry<R>) => {
     ]
   }
 
+  const dragTarget = (model: Model) => (model.gesture.value === 'dragging' ? model.gesture.context.target : null)
+
+  /** One rail item: the dock's tab, drawn as an icon over a short label; a press starts a drag, a click shows or collapses. */
+  const railItem = (model: Model, side: 'left' | 'right', group: Group, panel: Panel, inputs: ViewInputs, h: HtmlBuilder<Message>): Html => {
+    const title = titleOf(panel, inputs)
+    const collapsed = Layouts.docksOf(model.layout)[side].collapsed
+    const selected = group.active === panel.id && !collapsed
+    const position = group.panels.indexOf(panel.id)
+    const target = dragTarget(model)
+    const insert =
+      target?._tag === 'Dock' && target.side === side
+        ? target.index === position
+          ? 'before'
+          : target.index === group.panels.length && position === group.panels.length - 1
+            ? 'after'
+            : undefined
+        : undefined
+    return h.keyed('div')(
+      panel.id,
+      [
+        h.Role('tab'),
+        h.Id(`wb-tab-${panel.id}`),
+        h.DataAttribute('wb-tab', panel.id),
+        h.DataAttribute('wb-rail-item', panel.id),
+        h.Class(styles.railItem),
+        h.AriaSelected(selected),
+        h.AriaControls(`wb-panel-${group.id}`),
+        ...(insert === undefined ? [] : [h.DataAttribute('insert', insert)]),
+        h.Tabindex(group.active === panel.id ? 0 : -1),
+        h.Title(title),
+        h.OnPointerDown((pointerType, button, _sx, _sy, _t, clientX, clientY) =>
+          Option.some(Message.PressedTab({ panel: panel.id, x: clientX, y: clientY, button: pointerType === 'mouse' ? button : 0 })),
+        ),
+        h.OnClick(Message.ClickedRail({ panel: panel.id })),
+        h.OnKeyDownPreventDefault((key, modifiers) => {
+          if (modifiers.ctrlKey || modifiers.altKey || modifiers.metaKey) return Option.none()
+          const index = group.panels.indexOf(panel.id)
+          const neighbour =
+            key === 'ArrowDown' ? group.panels[index + 1] : key === 'ArrowUp' ? group.panels[index - 1] : tabNeighbours[key]?.(group.panels, index)
+          if (neighbour !== undefined) return Option.some(Message.ActivatedTab({ panel: neighbour, focus: true }))
+          if (key === 'Delete') return Option.some(Message.ClosedTab({ panel: panel.id }))
+          if (key === 'Enter' || key === ' ') return Option.some(Message.ClickedRail({ panel: panel.id }))
+          return Option.none()
+        }),
+      ],
+      [
+        h.span([h.Class(styles.railIcon), h.AriaHidden(true)], [registry.kind(panel.kind)?.icon?.(h) ?? glyph('sidebar', h)]),
+        h.span([h.Class(styles.railLabel)], [title]),
+      ],
+    )
+  }
+
+  /** A side area: the rail (its group's tabs, vertical) and, unless collapsed, the shown panel with a resize handle. */
+  const dockView = (model: Model, side: 'left' | 'right', inputs: ViewInputs, h: HtmlBuilder<Message>): ReadonlyArray<Html> => {
+    const dock = Layouts.docksOf(model.layout)[side]
+    const group = dock.group === null ? undefined : model.layout.groups[dock.group]
+    const foot = inputs.railFoot?.(side) ?? null
+    const target = dragTarget(model)
+    // An empty dock with nothing at its foot draws no rail; while a tab is dragged it is a thin drop strip at the edge.
+    if (group === undefined && foot === null)
+      return model.gesture.value === 'dragging'
+        ? [
+            h.div(
+              [
+                h.Class(styles.dockDrop),
+                h.DataAttribute('side', side),
+                h.DataAttribute('wb-dock-side', side),
+                h.DataAttribute('target', String(target?._tag === 'Dock' && target.side === side)),
+                h.AriaHidden(true),
+              ],
+              [],
+            ),
+          ]
+        : []
+    const rail = h.div(
+      [h.Class(styles.rail), h.DataAttribute('side', side), h.DataAttribute('wb-dock-side', side), h.DataAttribute('wb-rail', side)],
+      [
+        h.div(
+          [
+            h.Role('tablist'),
+            h.Class(styles.railItems),
+            h.AriaOrientation('vertical'),
+            h.AriaLabel(side === 'left' ? 'Left sidebar' : 'Right sidebar'),
+            ...(group === undefined ? [] : [h.DataAttribute('wb-rail-group', group.id)]),
+          ],
+          group === undefined
+            ? []
+            : group.panels.flatMap(id => {
+                const panel = model.layout.panels[id]
+                return panel === undefined ? [] : [railItem(model, side, group, panel, inputs, h)]
+              }),
+        ),
+        foot === null ? null : h.div([h.Class(styles.railFoot)], [foot]),
+      ],
+    )
+    const shown = group === undefined ? undefined : model.layout.panels[group.active]
+    if (group === undefined || shown === undefined || dock.collapsed) return [h.keyed('div')(`dock-${side}`, [h.Class(styles.contents)], [rail])]
+    const title = titleOf(shown, inputs)
+    const menuKey = `menu:${group.id}`
+    const list = h.section(
+      [
+        h.Class(styles.dockList),
+        h.DataAttribute('wb-dock', side),
+        h.DataAttribute('wb-group', group.id),
+        h.DataAttribute('active-group', String(model.layout.active === group.id)),
+        h.Style({ width: `${dock.width}px` }),
+        h.AriaLabel(`${title} sidebar`),
+        h.OnPointerDown(() => (model.layout.active === group.id ? Option.none() : Option.some(Message.FocusedGroup({ group: group.id })))),
+      ],
+      [
+        h.div(
+          [h.Class(styles.dockHeader)],
+          [
+            h.span([h.Class(styles.grow)], [title]),
+            h.div(
+              [h.Class(styles.actions)],
+              [
+                h.button(
+                  [
+                    h.Type('button'),
+                    h.Class(styles.iconButton),
+                    h.AriaLabel('Sidebar actions'),
+                    h.AriaHasPopup('menu'),
+                    h.AriaExpanded(model.menu === menuKey),
+                    h.DataAttribute('wb-menu', group.id),
+                    h.OnClick(Message.ToggledMenu({ menu: menuKey })),
+                  ],
+                  [glyph('more', h)],
+                ),
+                h.button(
+                  [
+                    h.Type('button'),
+                    h.Class(styles.iconButton),
+                    h.AriaLabel(side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar'),
+                    h.Title('Ctrl+Alt+B'),
+                    h.DataAttribute('wb-dock-toggle', side),
+                    h.OnClick(Message.ToggledDock({ side })),
+                  ],
+                  [glyph('sidebar', h)],
+                ),
+                ...(model.menu === menuKey
+                  ? [
+                      h.div(
+                        [h.Role('menu'), h.Class(styles.menu), h.AriaLabel('Sidebar actions')],
+                        [
+                          ...dockActions[side].map(item =>
+                            h.button(
+                              [
+                                h.Type('button'),
+                                h.Role('menuitem'),
+                                h.Class(styles.menuItem),
+                                h.DataAttribute('wb-action', item.action),
+                                h.OnClick(Message.ChoseGroupAction({ group: group.id, action: item.action })),
+                              ],
+                              [item.title],
+                            ),
+                          ),
+                          h.button(
+                            [
+                              h.Type('button'),
+                              h.Role('menuitem'),
+                              h.Class(styles.menuItem),
+                              h.DataAttribute('wb-action', 'closeTab'),
+                              h.OnClick(Message.ClosedTab({ panel: shown.id })),
+                            ],
+                            [`Close ${title}`],
+                          ),
+                        ],
+                      ),
+                    ]
+                  : []),
+              ],
+            ),
+          ],
+        ),
+        h.div(
+          [
+            h.Role('tabpanel'),
+            h.Id(`wb-panel-${group.id}`),
+            h.Class(styles.dockBody),
+            h.AriaLabelledBy(`wb-tab-${group.active}`),
+            h.DataAttribute('wb-body', group.active),
+          ],
+          [keyedBody(model, shown, inputs, h), ...overlayFor(model, group, h)],
+        ),
+      ],
+    )
+    const resizing = model.gesture.value === 'resizing' && model.gesture.context.path[0] === (side === 'left' ? -1 : -2)
+    const splitterView = h.div(
+      [
+        h.Role('separator'),
+        h.Class(styles.dockSplitter),
+        h.Tabindex(0),
+        h.DataAttribute('wb-dock-splitter', side),
+        h.DataAttribute('active', String(resizing)),
+        h.AriaOrientation('vertical'),
+        h.AriaValuenow(dock.width),
+        h.AriaValuemin(dockWidthBounds.minimum),
+        h.AriaValuemax(dockWidthBounds.maximum),
+        h.AriaLabel(side === 'left' ? 'Resize the left sidebar' : 'Resize the right sidebar'),
+        h.OnPointerDown((_type, button, _sx, _sy, _t, clientX, clientY) =>
+          button === 0 ? Option.some(Message.PressedDockSplitter({ side, x: clientX, y: clientY })) : Option.none(),
+        ),
+        h.OnKeyDownPreventDefault((key, modifiers) => {
+          const step = (modifiers.shiftKey ? 64 : 16) * (side === 'left' ? 1 : -1)
+          if (key === 'ArrowRight') return Option.some(Message.NudgedDock({ side, delta: step }))
+          if (key === 'ArrowLeft') return Option.some(Message.NudgedDock({ side, delta: -step }))
+          return Option.none()
+        }),
+      ],
+      [],
+    )
+    return [h.keyed('div')(`dock-${side}`, [h.Class(styles.contents)], side === 'left' ? [rail, list, splitterView] : [splitterView, list, rail])]
+  }
+
   const notice = (model: Model, h: HtmlBuilder<Message>): ReadonlyArray<Html> =>
     model.notice === '' ? [] : [h.p([h.Class(styles.notice), h.Role('status'), h.DataAttribute('wb-notice', '')], [model.notice])]
 
   const phoneView = (model: Model, inputs: ViewInputs, h: HtmlBuilder<Message>): Html => {
     const panels = Layouts.panelOrder(model.layout)
     const current = Layouts.activePanel(model.layout) ?? panels[0]
+    const lead = inputs.phoneLead?.(current) ?? null
     return h.section(
       [
         h.Class(styles.root),
@@ -753,25 +1082,51 @@ export const makeView = <R>(registry: Registry<R>) => {
         h.div(
           [h.Class(styles.phone)],
           [
-            // One panel needs no switcher: the row would only push the panel's own header down.
-            panels.length < 2
+            // One panel needs no switcher (the row would only push the panel's own header down), unless the shell has
+            // a lead control for it: a panel without the shell's own chrome (Usage) still gets the way back.
+            panels.length < 2 && lead === null
               ? null
-              : h.nav(
-                  [h.Role('tablist'), h.Class(styles.switcher), h.AriaLabel('Open panels'), h.DataAttribute('wb-switcher', '')],
-                  panels.map(panel =>
-                    h.keyed('button')(
-                      panel.id,
-                      [
-                        h.Type('button'),
-                        h.Role('tab'),
-                        h.Class(styles.switch),
-                        h.DataAttribute('wb-switch', panel.id),
-                        h.AriaSelected(current?.id === panel.id),
-                        h.OnClick(Message.ActivatedTab({ panel: panel.id, focus: false })),
-                      ],
-                      [iconOf(panel, h), h.span([h.Class(styles.tabTitle)], [titleOf(panel, inputs)])],
+              : h.div(
+                  [h.Class(styles.switcher), h.DataAttribute('wb-switcher', '')],
+                  [
+                    lead === null ? null : h.div([h.Class(styles.switchLead), h.DataAttribute('wb-phone-lead', '')], [lead]),
+                    h.nav(
+                      [h.Role('tablist'), h.Class(styles.switchList), h.AriaLabel('Open panels')],
+                      panels.map(panel => {
+                        const title = titleOf(panel, inputs)
+                        return h.keyed('div')(
+                          panel.id,
+                          [h.Class(styles.switchItem), h.DataAttribute('selected', String(current?.id === panel.id))],
+                          [
+                            h.button(
+                              [
+                                h.Type('button'),
+                                h.Role('tab'),
+                                h.Class(styles.switch),
+                                h.DataAttribute('wb-switch', panel.id),
+                                h.AriaSelected(current?.id === panel.id),
+                                h.OnClick(Message.ActivatedTab({ panel: panel.id, focus: false })),
+                              ],
+                              [iconOf(panel, h), h.span([h.Class(styles.tabTitle)], [title])],
+                            ),
+                            // The last panel stays: closing it would leave a phone with nothing to switch back to.
+                            panels.length < 2
+                              ? null
+                              : h.button(
+                                  [
+                                    h.Type('button'),
+                                    h.Class(styles.iconButton),
+                                    h.DataAttribute('wb-switch-close', panel.id),
+                                    h.AriaLabel(`Close ${title}`),
+                                    h.OnClick(Message.ClosedTab({ panel: panel.id })),
+                                  ],
+                                  [glyph('close', h)],
+                                ),
+                          ],
+                        )
+                      }),
                     ),
-                  ),
+                  ],
                 ),
             current === undefined
               ? h.p([h.Class(styles.empty)], ['No panels open.'])
@@ -818,15 +1173,23 @@ export const makeView = <R>(registry: Registry<R>) => {
         h.OnPointerUp(() => Option.some(Message.PointerReleased())),
       ],
       [
-        layout.root === null
-          ? h.p([h.Class(styles.empty)], ['No panels open.'])
-          : maximized !== undefined
-            ? groupView(model, maximized, inputs, h, { maximized: true })
-            : node(model, layout.root, [], inputs, h),
-        ...layout.floating.flatMap(entry => {
-          const group = layout.groups[entry.group]
-          return group === undefined ? [] : [groupView(model, group, inputs, h, { floating: entry.rect })]
-        }),
+        ...dockView(model, 'left', inputs, h),
+        h.keyed('div')(
+          'center',
+          [h.Class(styles.center), h.DataAttribute('wb-center', '')],
+          [
+            layout.root === null
+              ? h.div([h.Class(styles.empty), h.DataAttribute('wb-empty', '')], [inputs.emptyMain?.() ?? 'No panels open.'])
+              : maximized !== undefined
+                ? groupView(model, maximized, inputs, h, { maximized: true })
+                : node(model, layout.root, [], inputs, h),
+            ...layout.floating.flatMap(entry => {
+              const group = layout.groups[entry.group]
+              return group === undefined ? [] : [groupView(model, group, inputs, h, { floating: entry.rect })]
+            }),
+          ],
+        ),
+        ...dockView(model, 'right', inputs, h),
         ...ghost(model, inputs, h),
         ...notice(model, h),
       ],

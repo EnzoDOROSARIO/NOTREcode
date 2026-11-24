@@ -1,7 +1,12 @@
 import {
   type Branch,
   type Child,
+  type Dock,
+  type Docks,
+  type DockSide,
+  dockWidthBounds,
   type DropTarget,
+  emptyDocks,
   type Edge,
   type Group,
   type GroupId,
@@ -30,8 +35,35 @@ const isLeading = (edge: Edge) => edge === 'left' || edge === 'top'
 const leaves = (node: SplitNode | null): ReadonlyArray<GroupId> =>
   node === null ? [] : node._tag === 'Leaf' ? [node.group] : node.children.flatMap(child => leaves(child.node))
 
-/** Docked groups in reading order, then floating groups: the order keyboard focus and the phone switcher follow. */
-const groupOrder = (layout: Layout): ReadonlyArray<GroupId> => [...leaves(layout.root), ...layout.floating.map(entry => entry.group)]
+const docksOf = (layout: Layout): Docks => layout.docks ?? emptyDocks
+
+const dockSides: ReadonlyArray<DockSide> = ['left', 'right']
+
+/** The side whose dock shows `group`, if it is a dock's group. */
+const dockOf = (layout: Layout, group: GroupId): DockSide | undefined => dockSides.find(side => docksOf(layout)[side].group === group)
+
+const dockGroup_ = (layout: Layout, side: DockSide): ReadonlyArray<GroupId> => {
+  const group = docksOf(layout)[side].group
+  return group === null ? [] : [group]
+}
+
+const withDock = (layout: Layout, side: DockSide, change: Partial<Dock>): Layout => {
+  const docks = docksOf(layout)
+  const dock = { ...docks[side], ...change }
+  if (dock.group === docks[side].group && dock.collapsed === docks[side].collapsed && dock.width === docks[side].width) return layout
+  return { ...layout, docks: { ...docks, [side]: dock } }
+}
+
+/**
+ * The left dock, the split tree in reading order, the right dock, then floating groups: the order keyboard focus and
+ * the phone switcher follow.
+ */
+const groupOrder = (layout: Layout): ReadonlyArray<GroupId> => [
+  ...dockGroup_(layout, 'left'),
+  ...leaves(layout.root),
+  ...dockGroup_(layout, 'right'),
+  ...layout.floating.map(entry => entry.group),
+]
 
 /** Every panel in group order, each group's tabs left to right. */
 const panelOrder = (layout: Layout): ReadonlyArray<Panel> =>
@@ -92,9 +124,11 @@ const withRoot = (layout: Layout, root: SplitNode | null): Layout => ({ ...layou
 const removeGroup = (layout: Layout, group: GroupId): Layout => {
   const { [group]: _removed, ...groups } = layout.groups
   const root = layout.root === null ? null : normalize(mapLeaf(layout.root, group, () => null))
+  const side = dockOf(layout, group)
+  const docked = side === undefined ? layout : withDock(layout, side, { group: null })
   const remaining = [...leaves(root), ...layout.floating.filter(entry => entry.group !== group).map(entry => entry.group)]
   return {
-    ...layout,
+    ...docked,
     root,
     groups,
     floating: layout.floating.filter(entry => entry.group !== group),
@@ -120,8 +154,9 @@ const insertTab = (layout: Layout, options: { readonly group: GroupId; readonly 
   const index = Math.min(options.index, group.panels.length)
   const [first, ...rest] = [...group.panels.slice(0, index), options.panel, ...group.panels.slice(index)]
   if (first === undefined) return layout
+  const side = dockOf(layout, group.id)
   return {
-    ...layout,
+    ...(side === undefined ? layout : withDock(layout, side, { collapsed: false })),
     groups: { ...layout.groups, [group.id]: { id: group.id, panels: [first, ...rest], active: options.panel } },
     active: group.id,
     maximized: layout.maximized === null || layout.maximized === group.id ? layout.maximized : null,
@@ -160,10 +195,23 @@ const placeAt = (layout: Layout, panel: PanelId, to: DropTarget): Layout => {
       })
     case 'Float':
       return placeInNewGroup(layout, panel, (next, id) => ({ ...next, floating: [...next.floating, { group: id, rect: to.rect }] }))
+    case 'Dock': {
+      const group = docksOf(layout)[to.side].group
+      if (group !== null) return insertTab(layout, { group, panel, index: to.index })
+      return placeInNewGroup(layout, panel, (next, id) => withDock(next, to.side, { group: id, collapsed: false }))
+    }
   }
 }
 
-const targetExists = (layout: Layout, to: DropTarget) => to._tag === 'Root' || to._tag === 'Float' || layout.groups[to.group] !== undefined
+const targetExists = (layout: Layout, to: DropTarget) =>
+  to._tag === 'Root' || to._tag === 'Float' || to._tag === 'Dock' || layout.groups[to.group] !== undefined
+
+/** A drop on a dock that already shows a group is a drop on that group's strip. */
+const resolveDock = (layout: Layout, to: DropTarget): DropTarget => {
+  if (to._tag !== 'Dock') return to
+  const group = docksOf(layout)[to.side].group
+  return group === null ? to : { _tag: 'Tab', group, index: to.index }
+}
 
 /**
  * Opens a new panel instance (`nextPanelId` is its id) at `to`, or as a tab of the focused group; with no group at
@@ -197,9 +245,13 @@ const closeGroup = (layout: Layout, options: { readonly group: GroupId }): Layou
 
 const activatePanel = (layout: Layout, options: { readonly panel: PanelId }): Layout => {
   const group = groupOf(layout, options.panel)
-  if (group === undefined || (group.active === options.panel && layout.active === group.id)) return layout
+  if (group === undefined) return layout
+  // Showing a panel of a collapsed dock opens the dock.
+  const side = dockOf(layout, group.id)
+  const opened = side === undefined ? layout : withDock(layout, side, { collapsed: false })
+  if (group.active === options.panel && layout.active === group.id) return opened
   return {
-    ...layout,
+    ...opened,
     groups: { ...layout.groups, [group.id]: { ...group, active: options.panel } },
     active: group.id,
     maximized: layout.maximized === null || layout.maximized === group.id ? layout.maximized : null,
@@ -236,9 +288,9 @@ const cycleTab = (layout: Layout, options: { readonly step: 1 | -1 }): Layout =>
  */
 const movePanel = (layout: Layout, options: { readonly panel: PanelId; readonly to: DropTarget }): Layout => {
   const source = groupOf(layout, options.panel)
-  const to = options.to
+  const to = resolveDock(layout, options.to)
   if (source === undefined || !targetExists(layout, to)) return layout
-  if (to._tag !== 'Root' && to._tag !== 'Float' && to.group === source.id) {
+  if (to._tag !== 'Root' && to._tag !== 'Float' && to._tag !== 'Dock' && to.group === source.id) {
     if (to._tag === 'Center') return activatePanel(layout, { panel: options.panel })
     if (to._tag === 'Edge' && source.panels.length === 1) return layout
     if (to._tag === 'Tab') {
@@ -364,6 +416,16 @@ const toggleMaximize = (layout: Layout, options: { readonly group: GroupId }): L
   return { ...layout, maximized: layout.maximized === options.group ? null : options.group, active: options.group }
 }
 
+/** Collapses or expands a dock's list (the rail stays); `collapsed` omitted toggles it. */
+const toggleDock = (layout: Layout, options: { readonly side: DockSide; readonly collapsed?: boolean }): Layout =>
+  withDock(layout, options.side, { collapsed: options.collapsed ?? !docksOf(layout)[options.side].collapsed })
+
+/** Sets a dock's list width in pixels, clamped to `dockWidthBounds`. */
+const resizeDock = (layout: Layout, options: { readonly side: DockSide; readonly width: number }): Layout =>
+  Number.isFinite(options.width)
+    ? withDock(layout, options.side, { width: Math.round(Math.min(Math.max(options.width, dockWidthBounds.minimum), dockWidthBounds.maximum)) })
+    : layout
+
 /** Sets the instance title a panel shows on its tab (a thread's title once it is known). */
 const retitlePanel = (layout: Layout, options: { readonly panel: PanelId; readonly title: string }): Layout => {
   const panel = layout.panels[options.panel]
@@ -390,8 +452,16 @@ const branchPaths = (layout: Layout): ReadonlyArray<{ readonly path: ReadonlyArr
 }
 
 /** The layout operations: pure, each returns a valid layout, the same object for a no-op. */
+/** The split tree's groups in reading order (no dock, no floating group). */
+const mainGroups = (layout: Layout): ReadonlyArray<GroupId> => leaves(layout.root)
+
 export const Layouts = {
   nextPanelId,
+  mainGroups,
+  docksOf,
+  dockOf,
+  toggleDock,
+  resizeDock,
   groupOrder,
   panelOrder,
   groupOf,

@@ -39,7 +39,7 @@ const startDev = (options: {
   Effect.gen(function* () {
     const child = yield* ChildProcess.make(process.execPath, [options.paths.dev, '--port', '0', '--home', options.home, ...options.args], {
       cwd: options.paths.root,
-      env: { ...options.env, MAOCODE_SCRIPTED_MODEL: options.scriptFile },
+      env: { ...options.env, MAOCODE_SCRIPTED_MODEL: options.scriptFile, MAOCODE_OPEN: '0' },
       extendEnv: true,
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runForEach(Console.error), Effect.forkScoped)
@@ -59,6 +59,8 @@ export interface Viewport {
   readonly height: number
   /** The page's `prefers-color-scheme`; omitted means Chromium's default (light). */
   readonly colorScheme?: 'light' | 'dark'
+  /** A phone's touch screen: touch events and `(hover: none)`, so a tap is not a hover. */
+  readonly touch?: boolean
 }
 
 /**
@@ -66,7 +68,15 @@ export interface Viewport {
  * concurrently. `open` gives a page at a viewport, connected; page errors are collected for the test's final
  * assertion. Closing the scope kills the dev process and the browser.
  */
-export const openSession = (script: string, options: { readonly devArgs?: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> } = {}) =>
+export const openSession = (
+  script: string,
+  options: {
+    readonly devArgs?: ReadonlyArray<string>
+    readonly env?: Readonly<Record<string, string>>
+    /** Chromium flags; `webmcpBrowser` turns on the WebMCP API (`document.modelContext`). */
+    readonly browserArgs?: ReadonlyArray<string>
+  } = {},
+) =>
   Effect.gen(function* () {
     const paths = yield* layout
     const fs = yield* FileSystem.FileSystem
@@ -79,7 +89,7 @@ export const openSession = (script: string, options: { readonly devArgs?: Readon
     if (screenshots) yield* fs.makeDirectory(paths.artifacts, { recursive: true })
 
     const launch = Effect.acquireRelease(
-      Effect.promise(() => chromium.launch()),
+      Effect.promise(() => chromium.launch({ args: [...(options.browserArgs ?? [])] })),
       browser => Effect.promise(() => browser.close()),
     )
     const [ready, browser] = yield* Effect.all([startDev({ paths, home, scriptFile, args: options.devArgs ?? [], env: options.env ?? {} }), launch], {
@@ -93,6 +103,8 @@ export const openSession = (script: string, options: { readonly devArgs?: Readon
           viewport: { width: viewport.width, height: viewport.height },
           reducedMotion: 'reduce',
           colorScheme: viewport.colorScheme ?? 'light',
+          hasTouch: viewport.touch ?? false,
+          isMobile: viewport.touch ?? false,
         })
         page.on('pageerror', error => pageErrors.push(error.message))
         page.on('console', message => {
@@ -109,13 +121,21 @@ export const openSession = (script: string, options: { readonly devArgs?: Readon
           viewport: { width: viewport.width, height: viewport.height },
           reducedMotion: 'reduce',
           colorScheme: viewport.colorScheme ?? 'light',
+          hasTouch: viewport.touch ?? false,
+          isMobile: viewport.touch ?? false,
         })
         page.on('pageerror', error => pageErrors.push(error.message))
         await page.goto(`${ready.url}${path}`)
         return page
       })
-    return { paths, open, openAt, pageErrors }
+    return { paths, open, openAt, pageErrors, home }
   })
+
+/**
+ * Chromium's WebMCP switch (Blink runtime feature `WebMCP`; `chrome://flags/#enable-webmcp-testing` in a desktop
+ * Chrome): the bundled Chromium 159 then has `document.modelContext` with `getTools` and `executeTool`.
+ */
+export const webmcpBrowser = ['--enable-blink-features=WebMCP'] as const
 
 /** Waits on a DOM signal (no timeout of its own); the test's deadline bounds a hung run. */
 export const seeText = (page: Page, selector: string, text: string) => Effect.promise(() => page.locator(selector, { hasText: text }).waitFor({ timeout: 0 }))

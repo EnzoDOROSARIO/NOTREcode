@@ -19,7 +19,14 @@ import { pureCalls } from './demo/vite.ts'
  * Then 13 439 B gz with init Commands for hosted bodies (`StartedBody`: a plugin module loads its data when it starts,
  * +232 B gz): budget 13 600.
  */
-export const layoutBudgets = { eagerGzipBytes: 4_600, bodyGzipBytes: 13_600 } as const
+/**
+ * 2026-11-25 (h-web-shell): docks (side areas, user feedback items 4–5): eager 4 820 B gz (the `Dock` Schema in the
+ * Model, four Messages: budget 5 000), body 16 209 B gz (+2 770: the rail, the dock list and its menu and resize
+ * handle, dock drops, `toggleDock` / `resizeDock`, opening into the main area from a focused dock). The web shell draws
+ * a dock on its first frame after the body loads, so splitting the dock view into another chunk would only add a
+ * round trip: budget 16 400.
+ */
+export const layoutBudgets = { eagerGzipBytes: 5_000, bodyGzipBytes: 16_400 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

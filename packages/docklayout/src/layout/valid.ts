@@ -27,7 +27,8 @@ const branchProblem = (node: SplitNode, parent: Orientation | null): string | un
 export const layoutProblem = (layout: LayoutType): string | undefined => {
   const docked = layout.root === null ? [] : leavesOf(layout.root)
   const floating = layout.floating.map(entry => entry.group)
-  const placed = [...docked, ...floating]
+  const sides = layout.docks === undefined ? [] : [layout.docks.left.group, layout.docks.right.group].flatMap(group => (group === null ? [] : [group]))
+  const placed = [...docked, ...floating, ...sides]
   if (new Set(placed).size !== placed.length) return 'a group is placed twice'
   const groupIds = Object.keys(layout.groups)
   if (groupIds.length !== placed.length || placed.some(id => layout.groups[id] === undefined)) return 'every group is placed exactly once'

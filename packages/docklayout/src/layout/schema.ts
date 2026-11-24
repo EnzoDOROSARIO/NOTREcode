@@ -87,13 +87,39 @@ export type Floating = typeof Floating.Type
 export const Edge = Schema.Literals(['left', 'right', 'top', 'bottom'])
 export type Edge = typeof Edge.Type
 
-/** Where a dragged or moved panel lands: a tab strip position, a group's centre, one of its edges, the layout edge or a new floating group. */
+/** A side area beside the split tree: an icon rail and the list beside it (dshfiles' double sidebar). */
+export const DockSide = Schema.Literals(['left', 'right'])
+export type DockSide = typeof DockSide.Type
+
+/** The narrowest and widest a dock's list draws, in pixels (a dock keeps pixels: a sidebar is not a share of the window). */
+export const dockWidthBounds = { minimum: 180, maximum: 640 } as const
+
+export const Dock = Schema.Struct({
+  /** The tab group the dock shows (its tabs are the rail); `null` while nothing is docked there. */
+  group: Schema.NullOr(GroupId),
+  /** The list is hidden and only the rail shows. */
+  collapsed: Schema.Boolean,
+  width: Schema.Number.check(Schema.isBetween(dockWidthBounds)),
+})
+export type Dock = typeof Dock.Type
+
+export const Docks = Schema.Struct({ left: Dock, right: Dock })
+export type Docks = typeof Docks.Type
+
+export const emptyDocks: Docks = {
+  left: { group: null, collapsed: false, width: 264 },
+  right: { group: null, collapsed: false, width: 320 },
+}
+
+/** Where a dragged or moved panel lands: a tab strip position, a group's centre, one of its edges, the layout edge, a dock's rail or a new floating group. */
 export const DropTarget = Schema.Union([
   Schema.TaggedStruct('Tab', { group: GroupId, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
   Schema.TaggedStruct('Center', { group: GroupId }),
   Schema.TaggedStruct('Edge', { group: GroupId, edge: Edge }),
   Schema.TaggedStruct('Root', { edge: Edge }),
   Schema.TaggedStruct('Float', { rect: Rect }),
+  /** A dock's rail at `index` (created when the dock is empty). */
+  Schema.TaggedStruct('Dock', { side: DockSide, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
 ])
 export type DropTarget = typeof DropTarget.Type
 
@@ -106,6 +132,8 @@ const LayoutFields = Schema.Struct({
   active: Schema.NullOr(GroupId),
   /** A docked group drawn over the whole tree; the tree is kept as it was. */
   maximized: Schema.NullOr(GroupId),
+  /** The side areas. Omitted (a layout saved before docks existed) means both are empty. */
+  docks: Schema.optionalKey(Docks),
   /** The next id the operations mint (`g<seq>`, `p<seq>`), so they stay pure and deterministic. */
   seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })

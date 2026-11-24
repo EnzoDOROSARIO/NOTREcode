@@ -9,6 +9,7 @@ import { classes, inlineError, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { makeKeptStreams } from '../kept-streams.ts'
 import { ButtonStyles } from '../ui/button.ts'
 import { Ui } from '../ui/parts.ts'
 import { scopedId } from '../id-scope.ts'
@@ -69,6 +70,9 @@ const update = (model: Model, message: Message) =>
     Failed: ({ message: error }) => ({ model: { ...model, answering: false, error } }),
   })
 
+/** This tab's stream outlives the tab collection's Subscription restarts (`kept-streams.ts`, plans/17 WB5). */
+const liveStreams = makeKeptStreams<Message>({ grace: '5 seconds' })
+
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
     runs: entry(
@@ -78,9 +82,12 @@ const subscriptions = () =>
         dependenciesToStream: ({ runId }) =>
           runId === ''
             ? Stream.empty
-            : Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
-                Stream.map(event => Message.ReceivedRunEvent({ event })),
-                Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+            : liveStreams.stream(
+                `run:${runId}`,
+                Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
+                  Stream.map(event => Message.ReceivedRunEvent({ event })),
+                  Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+                ),
               ),
       },
     ),

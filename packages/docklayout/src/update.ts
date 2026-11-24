@@ -4,7 +4,7 @@ import { stepGesture } from './gesture.ts'
 import { idleGesture } from './gesture-schema.ts'
 import { documentVersion, LayoutDocument } from './layout/document.ts'
 import { Layouts } from './layout/ops.ts'
-import { type Layout, minimumFraction, type SplitNode } from './layout/schema.ts'
+import { type DockSide, type Layout, minimumFraction, type SplitNode } from './layout/schema.ts'
 import { type KeyCommand, Message, type Model } from './model.ts'
 import type { Registry } from './registry.ts'
 import { LayoutStore } from './store.ts'
@@ -36,8 +36,17 @@ export const documentOf = <R>(model: Model, registry: Registry<R>): LayoutDocume
 
 const tabSelector = (panel: string) => `[data-wb-tab="${panel}"]`
 
-export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonly defaultDocument: () => LayoutDocument }) => {
+/** A dock's width resize rides the splitter gesture under a negative path, so the FSM needs no second resize state. */
+const dockPath = { left: [-1], right: [-2] } as const
+const dockOfPath = (path: ReadonlyArray<number>): DockSide | undefined => (path[0] === -1 ? 'left' : path[0] === -2 ? 'right' : undefined)
+
+export const makeUpdate = <R>(options: {
+  readonly registry: Registry<R>
+  readonly defaultDocument: () => LayoutDocument
+  readonly upgrade?: (layout: Layout) => Layout
+}) => {
   const registry = options.registry
+  const upgrade = options.upgrade ?? ((layout: Layout) => layout)
 
   const SaveLayout = Command.define('SaveLayout', {
     args: { revision: Schema.Int, document: LayoutDocument },
@@ -108,7 +117,24 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
   const commit = (model: Model, layout: Layout, commands: ReadonlyArray<Command.Command<Message, never, R | LayoutStore>> = []): Return =>
     layout === model.layout
       ? { model, commands }
-      : { model: { ...model, layout, revision: model.revision + 1, states: keepStates(model.states, layout) }, commands }
+      : {
+          model: {
+            ...model,
+            layout,
+            revision: model.revision + 1,
+            states: keepStates(model.states, layout),
+            mainGroup: layout.active !== null && Layouts.mainGroups(layout).includes(layout.active) ? layout.active : model.mainGroup,
+          },
+          commands,
+        }
+
+  /** Where a panel opened without a target goes: the focused group, or the main area when a dock or nothing has focus. */
+  const openTarget = (model: Model): string | undefined => {
+    const active = model.layout.active
+    const main = Layouts.mainGroups(model.layout)
+    if (active !== null && Layouts.dockOf(model.layout, active) === undefined) return active
+    return model.mainGroup !== null && main.includes(model.mainGroup) ? model.mainGroup : main[0]
+  }
 
   /** Panel states follow their panels; slot states (`slot:` keys) are not the layout's to drop. */
   const keepStates = (states: Model['states'], layout: Layout): Model['states'] =>
@@ -150,7 +176,22 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
         return Layouts.isFloating(layout, layout.active)
           ? Layouts.dockGroup(layout, { group: layout.active })
           : Layouts.floatGroup(layout, { group: layout.active })
+      case 'toggleLeft':
+        return Layouts.toggleDock(layout, { side: 'left' })
+      case 'toggleRight':
+        return Layouts.toggleDock(layout, { side: 'right' })
     }
+  }
+
+  /** Moves a group's shown tab into a dock or out of one into the split tree (the menu's keyboard way to do a drag). */
+  const moveShown = (layout: Layout, group: string, action: 'toLeft' | 'toRight' | 'toMain'): Layout => {
+    const panel = layout.groups[group]?.active
+    if (panel === undefined) return layout
+    if (action === 'toMain') return Layouts.movePanel(layout, { panel, to: { _tag: 'Root', edge: 'right' } })
+    const side = action === 'toLeft' ? 'left' : 'right'
+    const dockGroup = Layouts.docksOf(layout)[side].group
+    const index = dockGroup === null ? 0 : (layout.groups[dockGroup]?.panels.length ?? 0)
+    return Layouts.movePanel(layout, { panel, to: { _tag: 'Dock', side, index } })
   }
 
   /** Opening a kind that is single-instance, or an instance whose key is already open, focuses the open panel. */
@@ -164,13 +205,18 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
     )
     if (existing !== undefined)
       return commit(model, Layouts.activatePanel(model.layout, { panel: existing.id }), [FocusSelector({ selector: tabSelector(existing.id) })])
-    const group = model.layout.active === null ? undefined : model.layout.groups[model.layout.active]
+    const into = openTarget(model)
+    const group = into === undefined ? undefined : model.layout.groups[into]
     const focused = group === undefined ? undefined : model.layout.panels[group.active]
     const target = message.panel === undefined ? (message.replace === true ? focused : undefined) : model.layout.panels[message.panel]
     if (target?.kind === message.kind)
       return commit(
         model,
-        Layouts.retargetPanel(model.layout, { panel: target.id, params: message.params, ...(message.title === undefined ? {} : { title: message.title }) }),
+        // The retargeted panel is shown, also when another area had the focus (a phone showing Usage).
+        Layouts.activatePanel(
+          Layouts.retargetPanel(model.layout, { panel: target.id, params: message.params, ...(message.title === undefined ? {} : { title: message.title }) }),
+          { panel: target.id },
+        ),
         [],
       )
     const id = Layouts.nextPanelId(model.layout)
@@ -178,7 +224,7 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
       kind: message.kind,
       params: message.params,
       ...(message.title === undefined ? {} : { title: message.title }),
-      ...(message.to === undefined ? {} : { to: message.to }),
+      to: message.to ?? (into === undefined ? { _tag: 'Root', edge: 'right' } : { _tag: 'Center', group: into }),
     })
     return commit(model, layout, [FocusSelector({ selector: tabSelector(id) })])
   }
@@ -186,6 +232,12 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
   const pointerMoved = (model: Model, message: Extract<Message, { readonly _tag: 'PointerMoved' }>): Return => {
     const gesture = stepGesture(model.gesture, { type: 'move', x: message.x, y: message.y, target: message.target })
     const context = gesture.context
+    const side = dockOfPath(context.path)
+    if (gesture.value === 'resizing' && side !== undefined) {
+      const start = context.startSizes[0] ?? 0
+      const along = message.x - context.startX
+      return { model: { ...model, gesture, layout: Layouts.resizeDock(model.layout, { side, width: side === 'left' ? start + along : start - along }) } }
+    }
     if (gesture.value === 'resizing' && message.extent > 0) {
       const start = { before: context.startSizes[context.index] ?? 0, after: context.startSizes[context.index + 1] ?? 0 }
       const along = branchAt(model.layout.root, context.path)?.orientation === 'column' ? message.y - context.startY : message.x - context.startX
@@ -217,6 +269,9 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
   const cancelled = (model: Model): Return => {
     const context = model.gesture.context
     const gesture = stepGesture(model.gesture, { type: 'cancel' })
+    const side = dockOfPath(context.path)
+    if (model.gesture.value === 'resizing' && side !== undefined)
+      return { model: { ...model, gesture, layout: Layouts.resizeDock(model.layout, { side, width: context.startSizes[0] ?? 0 }) } }
     if (model.gesture.value === 'resizing')
       return { model: { ...model, gesture, layout: Layouts.setSizes(model.layout, { path: context.path, sizes: context.startSizes }) } }
     if (model.gesture.value === 'movingFloat' && context.group !== null && context.startRect !== null)
@@ -251,7 +306,7 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
         // A change made before the saved layout arrived wins: it is newer than what was stored.
         if (model.revision > 0) return { model: { ...model, restored: true, notice } }
         const restored = document ?? options.defaultDocument()
-        return { model: { ...model, layout: restored.layout, stored: restored.states, states: {}, restored: true, notice } }
+        return { model: { ...model, layout: upgrade(restored.layout), stored: restored.states, states: {}, restored: true, notice } }
       },
       SaveDue: ({ revision }) =>
         revision === model.revision && model.restored ? { model, commands: [SaveLayout({ revision, document: documentOf(model, registry) })] } : { model },
@@ -262,7 +317,10 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
       OpenedPanel: opened => open(model, opened),
       PressedTab: ({ panel, x, y, button }) => {
         if (button !== 0) return { model }
-        const activated = commit(model, Layouts.activatePanel(model.layout, { panel }))
+        // A rail item is shown by its click (`ClickedRail`), which also collapses the dock it already shows.
+        const group = Layouts.groupOf(model.layout, panel)
+        const inDock = group !== undefined && Layouts.dockOf(model.layout, group.id) !== undefined
+        const activated = inDock ? { model } : commit(model, Layouts.activatePanel(model.layout, { panel }))
         return { model: { ...activated.model, gesture: stepGesture(model.gesture, { type: 'pressTab', panel, x, y }), menu: null } }
       },
       ActivatedTab: ({ panel, focus }) =>
@@ -271,6 +329,31 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
         const layout = Layouts.closePanel(model.layout, { panel })
         return commit({ ...model, menu: null }, layout, focusActiveTab(layout))
       },
+      ClickedRail: ({ panel }) => {
+        const group = Layouts.groupOf(model.layout, panel)
+        const side = group === undefined ? undefined : Layouts.dockOf(model.layout, group.id)
+        if (group === undefined || side === undefined) return { model }
+        const shown = group.active === panel && !Layouts.docksOf(model.layout)[side].collapsed
+        return commit(
+          { ...model, menu: null },
+          shown ? Layouts.toggleDock(model.layout, { side, collapsed: true }) : Layouts.activatePanel(model.layout, { panel }),
+        )
+      },
+      ToggledDock: ({ side }) => commit({ ...model, menu: null }, Layouts.toggleDock(model.layout, { side })),
+      PressedDockSplitter: ({ side, x, y }) => ({
+        model: {
+          ...model,
+          gesture: stepGesture(model.gesture, {
+            type: 'pressSplitter',
+            path: dockPath[side],
+            index: 0,
+            x,
+            y,
+            sizes: [Layouts.docksOf(model.layout)[side].width],
+          }),
+        },
+      }),
+      NudgedDock: ({ side, delta }) => commit(model, Layouts.resizeDock(model.layout, { side, width: Layouts.docksOf(model.layout)[side].width + delta })),
       FocusedGroup: ({ group }) => (model.layout.active === group ? { model } : commit(model, Layouts.focusGroup(model.layout, { group }))),
       PressedSplitter: ({ path, index, x, y }) => {
         const sizes = branchSizes(model.layout, path)
@@ -296,9 +379,11 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
         const layout =
           action === 'close'
             ? Layouts.closeGroup(model.layout, { group })
-            : action === 'dock'
-              ? Layouts.dockGroup(model.layout, { group })
-              : keyCommand(focused, action === 'splitRight' ? 'splitRight' : action === 'splitDown' ? 'splitDown' : action === 'float' ? 'float' : 'maximize')
+            : action === 'toLeft' || action === 'toRight' || action === 'toMain'
+              ? moveShown(model.layout, group, action)
+              : action === 'dock'
+                ? Layouts.dockGroup(model.layout, { group })
+                : keyCommand(focused, action === 'splitRight' ? 'splitRight' : action === 'splitDown' ? 'splitDown' : action === 'float' ? 'float' : 'maximize')
         return commit({ ...model, menu: null }, layout, focusActiveTab(layout))
       },
       ToggledMenu: ({ menu }) => {
@@ -316,7 +401,11 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
       PresetDone: ({ notice }) => ({ model: { ...model, notice } }),
       MovedFloating: ({ group, rect }) => commit(model, Layouts.moveFloating(model.layout, { group, rect })),
       ChangedViewport: ({ phone }) => ({ model: model.phone === phone ? model : { ...model, phone, menu: null, gesture: idleGesture } }),
-      ChangedKinds: ({ version }) => ({ model: { ...model, kinds: version } }),
+      // A plugin reload unregisters and re-registers bodies, which drops their code from the registry. Forget the
+      // keys it dropped: otherwise the placeholder sees `loaded`, asks for nothing, and the panel stays on Loading….
+      ChangedKinds: ({ version }) => ({
+        model: { ...model, kinds: version, loaded: model.loaded.filter(key => registry.loaded(key) !== undefined) },
+      }),
       ShownBody: ({ key }) =>
         model.loaded.includes(key) || registry.loaded(key) !== undefined
           ? { model: model.loaded.includes(key) ? model : { ...model, loaded: [...model.loaded, key] } }
@@ -340,7 +429,7 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
         return { model: { ...model, states: { ...model.states, [instance]: started.state } }, commands }
       },
       AppliedDocument: ({ document }) => ({
-        model: { ...model, layout: document.layout, stored: document.states, states: {}, menu: null, revision: model.revision + 1 },
+        model: { ...model, layout: upgrade(document.layout), stored: document.states, states: {}, menu: null, revision: model.revision + 1 },
       }),
       FocusedElement: () => ({ model }),
     })

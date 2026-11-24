@@ -8,6 +8,25 @@ import { cssExtractor, webViteConfig } from '../src/vite-config.ts'
 /** Raw color literals: views name semantic tokens (`fg`, `bg-raised`, `accent`…) and only the preset holds values. */
 const rawColor = /#[0-9a-f]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\(/i
 
+/** The sheet without its `@media (hover: hover) { … }` blocks (balanced braces, nested media included). */
+const outsideHoverMedia = (sheet: string): string => {
+  const marker = '@media (hover: hover)'
+  let rest = sheet
+  let kept = ''
+  for (let start = rest.indexOf(marker); start !== -1; start = rest.indexOf(marker)) {
+    kept += rest.slice(0, start)
+    let depth = 0
+    let index = rest.indexOf('{', start)
+    for (; index < rest.length; index += 1) {
+      if (rest[index] === '{') depth += 1
+      if (rest[index] === '}') depth -= 1
+      if (depth === 0) break
+    }
+    rest = rest.slice(index + 1)
+  }
+  return kept + rest
+}
+
 describe('web styles', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect(
@@ -20,9 +39,15 @@ describe('web styles', () => {
           const sheet = stylesheets[0]?.text ?? ''
           // Atomic: one declaration per class rule, the preset's semantic tokens as variables, light and dark.
           assert.match(sheet, /\.[\w\\ ]+\{display:flex\}/)
-          assert.match(sheet, /@media \(prefers-color-scheme: dark\)\{:root \{--/)
+          // Dark follows the OS until the page picks a scheme (`data-scheme`), then the attribute decides (themes too).
+          assert.match(sheet, /@media \(prefers-color-scheme: dark\)\{:root:not\(\[data-scheme\]\) \{--/)
+          assert.match(sheet, /:root\[data-scheme="dark"\] \{--/)
+          assert.match(sheet, /:root\[data-theme="warm"\]\[data-scheme="dark"\] \{--/)
           assert.match(sheet, /@media \(max-width: 767px\)/)
           assert.notMatch(sheet, /\.(?:thread-row|tool-head|composer|sidebar)\b/, 'no hand-written component classes')
+          // Hover tints only where a pointer hovers (plans/17 WB6): a tap fires `:hover` on a phone and the tint stuck.
+          assert.include(sheet, '@media (hover: hover)')
+          assert.deepStrictEqual(outsideHoverMedia(sheet).match(/[^{}]*:hover[^{}]*\{/gu) ?? [], [], 'a :hover rule outside @media (hover: hover)')
           // Every call was replaced by its class string at build time: the css() runtime and the preset never ship.
           const script = files
             .filter(file => file.kind === 'chunk')

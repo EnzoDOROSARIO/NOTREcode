@@ -32,14 +32,25 @@ export type Item =
   | {
       readonly _tag: 'User'
       readonly key: string
+      readonly messageId: string
       readonly author: string | undefined
       readonly text: string
       readonly steer: SteerStatus | undefined
       readonly files: ReadonlyArray<FileRef>
     }
-  | { readonly _tag: 'Prose'; readonly key: string; readonly author: string | undefined; readonly text: string; readonly live: boolean }
+  | {
+      readonly _tag: 'Prose'
+      readonly key: string
+      /** The posted message it is part of; `''` for the streamed preview. */
+      readonly messageId: string
+      readonly author: string | undefined
+      readonly text: string
+      readonly live: boolean
+    }
   | (ToolRow & { readonly key: string })
   | { readonly _tag: 'Notice'; readonly key: string; readonly text: string }
+  /** After the last item of a finished agent turn: where plugins draw the turn's summary (`timeline.turn.footer`). */
+  | { readonly _tag: 'TurnEnd'; readonly key: string; readonly runId: string }
 
 interface LiveStep {
   readonly runId: string
@@ -97,8 +108,17 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   }
 
   const items: Array<Item> = []
+  // The turn the agent rows so far belong to: a human message or another run's step ends it.
+  let turn = ''
+  const endTurn = () => {
+    if (turn !== '') items.push({ _tag: 'TurnEnd', key: `turn:${turn}`, runId: turn })
+    turn = ''
+  }
   for (const message of input.messages) {
     const isHuman = message.author.kind === 'human'
+    const runId = isHuman ? '' : (stampOf(message)?.runId ?? '')
+    if (runId !== turn) endTurn()
+    turn = runId
     const named = isHuman ? message.author.id !== input.me : message.author.id !== input.defaultAuthor
     let author: string | undefined = named ? nameOf(message.author.id) : undefined
     if (isHuman) {
@@ -106,13 +126,14 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       const files = message.parts.flatMap(part =>
         part._tag === 'AttachmentRef' ? [{ uri: part.uri, name: part.name ?? part.uri, mediaType: part.mediaType, size: part.size }] : [],
       )
-      if (text.trim() !== '' || files.length > 0) items.push({ _tag: 'User', key: message.id, author, text, steer: input.steers?.[message.id], files })
+      if (text.trim() !== '' || files.length > 0)
+        items.push({ _tag: 'User', key: message.id, messageId: message.id, author, text, steer: input.steers?.[message.id], files })
       continue
     }
     message.parts.forEach((part, index) => {
       const key = `${message.id}:${index}`
       if (part._tag === 'Text' && part.text.trim() !== '') {
-        items.push({ _tag: 'Prose', key, author, text: part.text, live: false })
+        items.push({ _tag: 'Prose', key, messageId: message.id, author, text: part.text, live: false })
         author = undefined
       }
       if (part._tag === 'ToolCall')
@@ -129,8 +150,10 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     })
   }
 
+  // The last turn is finished unless it is the one still running.
+  if (!(input.busy && turn !== '' && turn === input.live.runId)) endTurn()
   if (input.live.runId !== '' && !livePosted(input.messages, input.live)) {
-    if (input.live.text !== '') items.push({ _tag: 'Prose', key: 'live', author: undefined, text: input.live.text, live: true })
+    if (input.live.text !== '') items.push({ _tag: 'Prose', key: 'live', messageId: '', author: undefined, text: input.live.text, live: true })
     for (const call of input.live.calls)
       items.push({
         _tag: 'Tool',

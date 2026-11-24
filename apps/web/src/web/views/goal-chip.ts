@@ -10,6 +10,7 @@ import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { makeKeptStreams } from '../kept-streams.ts'
 import { ButtonStyles } from '../ui/button.ts'
 import { scopedId } from '../id-scope.ts'
 
@@ -60,6 +61,9 @@ const update = (model: Model, message: Message) =>
   })
 
 /** The thread's goal as it changes (`goals.watch`); a kernel without the goals plugin shows nothing. */
+/** This tab's stream outlives the tab collection's Subscription restarts (`kept-streams.ts`, plans/17 WB5). */
+const liveStreams = makeKeptStreams<Message>({ grace: '5 seconds' })
+
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
     goal: entry(
@@ -69,9 +73,12 @@ const subscriptions = () =>
         dependenciesToStream: ({ threadId }) =>
           threadId === ''
             ? Stream.empty
-            : Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(goalsWatch, { threadId })))).pipe(
-                Stream.map(event => Message.Watched({ goal: event.goal })),
-                Stream.catch(() => Stream.empty),
+            : liveStreams.stream(
+                `goals:${threadId}`,
+                Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(goalsWatch, { threadId })))).pipe(
+                  Stream.map(event => Message.Watched({ goal: event.goal })),
+                  Stream.catch(() => Stream.empty),
+                ),
               ),
       },
     ),

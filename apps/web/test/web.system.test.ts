@@ -27,8 +27,11 @@ const viewports: ReadonlyArray<Viewport> = [
 const phone = (viewport: Viewport) => viewport.width < 768
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
-/** On a phone the sidebar is a drawer: open it before reaching for what it holds. */
-const openSidebar = (page: Page, viewport: Viewport) => (phone(viewport) ? click(page, 'button', 'Threads') : Effect.void)
+/** On a phone one area shows at a time: the thread list is the switcher's Threads panel. */
+const openSidebar = (page: Page, viewport: Viewport) =>
+  phone(viewport) ? Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Threads' }).click()) : Effect.void
+/** On a phone the app's controls (Settings, theme) are a menu drawer; a wide screen has them at the rail's foot. */
+const openMenu = (page: Page, viewport: Viewport) => (phone(viewport) ? click(page, 'button', 'Menu') : Effect.void)
 
 describe('maocode web app', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -130,7 +133,7 @@ describe('maocode web app', () => {
             yield* seeAttached(page, '#thread-view[data-empty="true"]')
 
             // Plugins and usage live behind Settings; usage names the thread and the picked model, not ids.
-            yield* openSidebar(page, viewport)
+            yield* openMenu(page, viewport)
             if (phone(viewport)) yield* shoot('05-drawer')
             yield* click(page, 'button', 'Settings')
             yield* click(page, 'tab', 'Plugins')

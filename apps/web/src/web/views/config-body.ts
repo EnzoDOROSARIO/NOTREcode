@@ -1,7 +1,7 @@
-import { configExport, configImport, configSet, configUnset, type EffectiveSetting, type SettingInfo } from '@maocode/config/contracts'
+import { configExport, configGet, configImport, configSchema, configSet, configUnset, type EffectiveSetting, type SettingInfo } from '@maocode/config/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { Command, type Update } from 'foldkit'
-import type { Html, HtmlBuilder } from 'foldkit/html'
+import type { HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
 import { Button } from 'foldkit-mixins-ui'
@@ -9,11 +9,23 @@ import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { Load, Message, type Model } from './config.ts'
+import { Message, type Model } from './config.ts'
 import { ButtonStyles } from '../ui/button.ts'
+import { fieldId, settingControl } from './setting-fields.ts'
+import { type Shape, SettingShape } from './setting-shape.ts'
+
+const { defaultFor, isWide, parseText, problemOf, setIn, at: shapeAt, of: shapeOf } = SettingShape
 
 const savedNotice = (result: { readonly key: string; readonly restartRequired: boolean; readonly note: string | null }) =>
   [`Saved ${result.key}.`, result.restartRequired ? 'Applies after a restart.' : '', result.note ?? ''].filter(part => part !== '').join(' ')
+
+const Load = Command.define('LoadConfig', {
+  messages: [Message.Loaded, Message.Failed],
+  execute: KernelClient.use(client => Effect.all([client.invoke(configSchema, {}), client.invoke(configGet, {})], { concurrency: 'unbounded' })).pipe(
+    Effect.map(([schema, values]) => Message.Loaded({ plugins: schema.plugins, settings: values.settings })),
+    Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
+  ),
+})
 
 const SetValue = Command.define('SetConfigValue', {
   args: { key: Schema.String, value: Schema.Json },
@@ -65,37 +77,98 @@ const RunImport = Command.define('ImportConfig', {
 
 const infoOf = (model: Model, key: string): SettingInfo | undefined => model.plugins.flatMap(plugin => plugin.settings).find(info => info.key === key)
 
-/** A field's text as the JSON value its Schema takes: numbers and booleans by type, JSON for anything structured. */
-const valueFromText = (info: SettingInfo, text: string): Option.Option<Schema.Json> => {
-  const type = info.jsonSchema['type']
-  if (type === 'integer' || type === 'number') {
-    const parsed = Number(text)
-    return text.trim() === '' || Number.isNaN(parsed) ? Option.none() : Option.some(parsed)
-  }
-  if (type === 'boolean') return Option.some(text === 'true')
-  if (type === 'string' || Array.isArray(info.jsonSchema['enum'])) return Option.some(text)
-  return Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text)
+const shapes = new WeakMap<SettingInfo, Shape>()
+/** A setting's shape, read once per registry entry. */
+const shapeFor = (info: SettingInfo): Shape => {
+  const known = shapes.get(info)
+  if (known !== undefined) return known
+  const shape = shapeOf(info.jsonSchema, { secret: info.secret })
+  shapes.set(info, shape)
+  return shape
 }
 
-const withoutKey = (record: { readonly [key: string]: string }, key: string) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
+const withoutKey = <A>(record: { readonly [key: string]: A }, key: string) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
+const withoutPrefix = <A>(record: { readonly [key: string]: A }, prefix: string) =>
+  Object.fromEntries(Object.entries(record).filter(([name]) => !name.startsWith(prefix)))
+
+const draftKey = (key: string, path: ReadonlyArray<string>) => `${key}::${path.join('/')}`
+
+/**
+ * Replaces the value at `path` inside a setting and saves the whole setting, unless its shape refuses it: then the
+ * edit stays on screen with what to enter instead, and nothing is sent. A `$on` last segment is a value that may be
+ * off (`null`) switched on (its default) or off.
+ */
+const setAt = (model: Model, key: string, path: ReadonlyArray<string>, value: Schema.Json): Update.Return<Model, Message, KernelClient> => {
+  const info = infoOf(model, key)
+  const setting = model.settings.find(entry => entry.key === key)
+  if (info === undefined || setting === undefined) return { model }
+  const shape = shapeFor(info)
+  const toggled = path.at(-1) === '$on'
+  const target = toggled ? path.slice(0, -1) : path
+  const inner = shapeAt(shape, target)
+  const next =
+    toggled && value === true
+      ? target.length === 0 && setting.default !== null
+        ? setting.default
+        : defaultFor(inner?.kind === 'nullable' ? inner.inner : (inner ?? shape))
+      : toggled
+        ? null
+        : value
+  const root = setIn(model.pending[key] ?? setting.value, target, next)
+  const drafts = withoutPrefix(model.drafts, `${key}::`)
+  const problem = problemOf(shape, root)
+  if (problem !== undefined) return { model: { ...model, drafts, pending: { ...model.pending, [key]: root }, errors: { ...model.errors, [key]: problem } } }
+  return {
+    model: { ...model, drafts, pending: { ...model.pending, [key]: root }, errors: withoutKey(model.errors, key) },
+    commands: [SetValue({ key, value: root })],
+  }
+}
+
+const commitAt = (model: Model, key: string, path: ReadonlyArray<string>, text: string): Update.Return<Model, Message, KernelClient> => {
+  const info = infoOf(model, key)
+  const shape = info === undefined ? undefined : shapeAt(shapeFor(info), path)
+  if (shape === undefined) return { model }
+  return Option.match(parseText(shape, text), {
+    onNone: () => ({
+      model: {
+        ...model,
+        drafts: { ...model.drafts, [draftKey(key, path)]: text },
+        errors: {
+          ...model.errors,
+          [key]: `${path.length === 0 ? key : path.join('.')} is not valid ${shape.kind === 'json' ? 'JSON' : `for a ${shape.kind}`}. Fix it, or Reset.`,
+        },
+      },
+    }),
+    onSome: value => setAt(model, key, path, value),
+  })
+}
 
 const update = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message, KernelClient>>(message, {
-    Loaded: ({ plugins, settings }) => ({ model: { ...model, plugins, settings, error: '' } }),
+    Load: () => ({ model: { ...model, opened: true }, commands: [Load()] }),
+    Loaded: ({ plugins, settings }) => ({
+      // A refused edit stays on screen until it is fixed; every other key shows what was read.
+      model: {
+        ...model,
+        plugins,
+        settings,
+        error: '',
+        pending: Object.fromEntries(Object.entries(model.pending).filter(([key]) => model.errors[key] !== undefined)),
+      },
+    }),
     Typed: ({ value }) => ({ model: { ...model, query: value } }),
     ToggledModified: () => ({ model: { ...model, modifiedOnly: !model.modifiedOnly } }),
     Drafted: ({ key, value }) => ({ model: { ...model, drafts: { ...model.drafts, [key]: value } } }),
-    Committed: ({ key, value }) => {
-      const info = infoOf(model, key)
-      if (info === undefined) return { model }
-      return Option.match(valueFromText(info, value), {
-        onNone: () => ({ model: { ...model, errors: { ...model.errors, [key]: 'Not a valid value for this setting.' } } }),
-        onSome: parsed => ({ model: { ...model, errors: withoutKey(model.errors, key) }, commands: [SetValue({ key, value: parsed })] }),
-      })
-    },
-    Reset: ({ key }) => ({ model, commands: [UnsetValue({ key })] }),
+    Committed: ({ key, value }) => commitAt(model, key, [], value),
+    EditedAt: ({ key, path, text }) => ({ model: { ...model, drafts: { ...model.drafts, [draftKey(key, path)]: text } } }),
+    CommittedAt: ({ key, path, text }) => commitAt(model, key, path, text),
+    SetAt: ({ key, path, value }) => setAt(model, key, path, value),
+    Reset: ({ key }) => ({
+      model: { ...model, pending: withoutKey(model.pending, key), drafts: withoutPrefix(model.drafts, `${key}::`), errors: withoutKey(model.errors, key) },
+      commands: [UnsetValue({ key })],
+    }),
     Saved: ({ key, notice }) => ({
-      model: { ...model, notice, drafts: withoutKey(model.drafts, key), errors: withoutKey(model.errors, key) },
+      model: { ...model, notice, drafts: withoutPrefix(withoutKey(model.drafts, key), `${key}::`), errors: withoutKey(model.errors, key) },
       commands: [Load()],
     }),
     Refused: ({ key, message: reason }) => ({ model: { ...model, errors: { ...model.errors, [key]: reason } } }),
@@ -155,25 +228,16 @@ const styles = {
     borderLeftColor: 'transparent',
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
     '&[data-modified="true"]': { borderLeftColor: 'accent' },
+    // A group, list or JSON value takes its own line under the text.
+    '&[data-wide="true"]': { gridTemplateColumns: 'minmax(0, 1fr)' },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
   }),
   text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'md' }),
   key: css.class({ fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
   source: css.class({ color: 'fg-muted', fontSize: 'xs' }),
-  control: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
-  field: css.class(fieldBase),
+  control: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0, '& > :first-child': { flex: '1 1 auto', minWidth: 0 } }),
   json: css.class(fieldBase, { minHeight: '64px', maxHeight: '160px', overflowY: 'auto', fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
   checkbox: css.class({ width: '18px', height: '18px', margin: 0, accentColor: 'accent', cursor: 'pointer' }),
-  // The label is the target: 32 px on a desktop, 44 px on a phone, so the 18 px box is easy to hit.
-  checkTarget: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: '32px',
-    minHeight: '32px',
-    cursor: 'pointer',
-    phone: { minWidth: '44px', minHeight: '44px' },
-  }),
   portable: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   changes: css.class({ margin: 0, paddingLeft: 3, fontFamily: 'mono', fontSize: 'xs' }),
 }
@@ -199,58 +263,17 @@ const matches = (model: Model, setting: EffectiveSetting) => {
     .every(word => haystack.includes(word))
 }
 
-const fieldId = (key: string) => `setting-${key.replace(/[^A-Za-z0-9_-]/g, '-')}`
-
-const controlView = (model: Model, info: SettingInfo, setting: EffectiveSetting, h: HtmlBuilder<Message>): Html => {
-  const id = fieldId(info.key)
-  const label = h.AriaLabel(info.key)
-  const enumValues = info.jsonSchema['enum']
-  if (info.jsonSchema['type'] === 'boolean')
-    return h.label(
-      [h.Class(styles.checkTarget)],
-      [
-        h.input([
-          h.Type('checkbox'),
-          h.Id(id),
-          label,
-          h.Class(styles.checkbox),
-          h.Checked(setting.value === true),
-          h.OnClick(Message.Committed({ key: info.key, value: setting.value === true ? 'false' : 'true' })),
-        ]),
-      ],
-    )
-  if (Array.isArray(enumValues))
-    return h.select(
-      [h.Id(id), label, h.Class(styles.field), h.OnChange(value => Message.Committed({ key: info.key, value }))],
-      enumValues.map(option => h.option([h.Value(show(option)), h.Selected(show(option) === show(setting.value))], [show(option)])),
-    )
-  const draft = model.drafts[info.key]
-  const type = info.jsonSchema['type']
-  if (type === 'integer' || type === 'number' || type === 'string')
-    return h.input([
-      h.Type(type === 'string' ? 'text' : 'number'),
-      h.Id(id),
-      label,
-      h.Class(styles.field),
-      h.Value(draft ?? (setting.value === null ? '' : show(setting.value))),
-      h.OnInput(value => Message.Drafted({ key: info.key, value })),
-      h.OnChange(value => Message.Committed({ key: info.key, value })),
-    ])
-  return h.textarea([
-    h.Id(id),
-    label,
-    h.Class(styles.json),
-    h.Rows(3),
-    h.Value(draft ?? (setting.value === null ? '' : JSON.stringify(setting.value, null, 2))),
-    h.OnInput(value => Message.Drafted({ key: info.key, value })),
-    h.OnChange(value => Message.Committed({ key: info.key, value })),
-  ])
-}
-
-const rowView = (model: Model, info: SettingInfo, setting: EffectiveSetting, h: HtmlBuilder<Message>) =>
-  h.keyed('li')(
+const rowView = (model: Model, info: SettingInfo, setting: EffectiveSetting, h: HtmlBuilder<Message>) => {
+  const shape = shapeFor(info)
+  return h.keyed('li')(
     info.key,
-    [h.Class(styles.row), h.DataAttribute('modified', setting.modified ? 'true' : 'false'), h.DataAttribute('key', info.key)],
+    [
+      h.Class(styles.row),
+      h.DataAttribute('modified', setting.modified ? 'true' : 'false'),
+      h.DataAttribute('key', info.key),
+      h.DataAttribute('shape', shape.kind === 'nullable' ? `nullable-${shape.inner.kind}` : shape.kind),
+      h.DataAttribute('wide', String(isWide(shape))),
+    ],
     [
       h.div(
         [h.Class(styles.text)],
@@ -265,7 +288,7 @@ const rowView = (model: Model, info: SettingInfo, setting: EffectiveSetting, h: 
       h.div(
         [h.Class(styles.control)],
         [
-          controlView(model, info, setting, h),
+          settingControl({ model, info, setting, shape, h }),
           ...(setting.modified && setting.source !== 'env'
             ? [
                 Button.view(
@@ -283,6 +306,7 @@ const rowView = (model: Model, info: SettingInfo, setting: EffectiveSetting, h: 
       ),
     ],
   )
+}
 
 const portableView = (model: Model, h: HtmlBuilder<Message>) =>
   h.div(

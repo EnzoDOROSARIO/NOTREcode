@@ -7,6 +7,7 @@ import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { makeKeptStreams } from '../kept-streams.ts'
 import { placeable } from './lazy-bundle.ts'
 
 export const Side = Schema.Literals(['new', 'old'])
@@ -44,6 +45,9 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** A review card message in the thread (in the snapshot or as it arrives) reloads the thread's newest review. */
+/** This tab's stream outlives the tab collection's Subscription restarts (`kept-streams.ts`, plans/17 WB5). */
+const liveStreams = makeKeptStreams<Message>({ grace: '5 seconds' })
+
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
     cards: entry(
@@ -53,14 +57,17 @@ const subscriptions = () =>
         dependenciesToStream: ({ threadId }) =>
           threadId === ''
             ? Stream.empty
-            : Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId })))).pipe(
-                Stream.filter(event =>
-                  (event._tag === 'Snapshot' ? event.messages : [event.message]).some(message =>
-                    message.parts.some(part => part._tag === 'Extension' && part.kind === reviewPartKind),
+            : liveStreams.stream(
+                `review:${threadId}`,
+                Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId })))).pipe(
+                  Stream.filter(event =>
+                    (event._tag === 'Snapshot' ? event.messages : [event.message]).some(message =>
+                      message.parts.some(part => part._tag === 'Extension' && part.kind === reviewPartKind),
+                    ),
                   ),
+                  Stream.map(() => Message.SawCard()),
+                  Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
                 ),
-                Stream.map(() => Message.SawCard()),
-                Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
               ),
       },
     ),

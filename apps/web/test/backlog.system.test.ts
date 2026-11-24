@@ -17,7 +17,7 @@ const cardIn = (column: string, title: string) => `#backlog-column-${column} but
 describe('web: backlog board', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'the board turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done',
+      'the Board shows once Settings turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(script)
@@ -25,15 +25,21 @@ describe('web: backlog board', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `backlog-${viewport.name}-${name}.png`)
             const title = `Fix login (${viewport.name})`
+            if (!phone(viewport)) {
+              // The plugin is off on a fresh installation: no Board button until Settings › Plugins turns it on (user
+              // feedback 2026-11-25 item 7: a launcher that only says "turn the plugin on" was a dead end).
+              yield* seeAttached(page, '#open-settings')
+              assert.strictEqual(yield* Effect.promise(() => page.locator('#open-board').count()), 0, 'no Board while the backlog is off')
+              yield* click(page, 'button', 'Settings')
+              yield* click(page, 'tab', 'Plugins')
+              yield* fill(page, '#plugin-search', 'backlog')
+              yield* Effect.promise(() => page.locator('#plugin-toggle-backlog').click())
+              yield* seeAttached(page, '#plugin-list li[data-plugin="backlog"][data-status="enabled"]')
+              yield* Effect.promise(() => page.keyboard.press('Escape'))
+            }
             if (phone(viewport)) yield* click(page, 'button', 'Threads')
             yield* click(page, 'button', 'Board')
             yield* seeAttached(page, '#backlog')
-
-            if (!phone(viewport)) {
-              // The plugin is off on a fresh installation: the board turns it on (a live config write).
-              yield* seeText(page, '#backlog', 'The backlog plugin is off.')
-              yield* click(page, 'button', 'Turn on')
-            }
             yield* seeAttached(page, '#backlog-column-todo')
             yield* fill(page, '#backlog-new', title)
             yield* press(page, '#backlog-new', 'Enter')

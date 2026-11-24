@@ -23,6 +23,8 @@ export const keyBindings: ReadonlyArray<{ readonly command: KeyCommand; readonly
   { command: 'closeTab', keys: 'Ctrl+Alt+W', title: 'Close tab' },
   { command: 'maximize', keys: 'Ctrl+Alt+Enter', title: 'Maximize or restore group' },
   { command: 'float', keys: 'Ctrl+Alt+F', title: 'Float or dock group' },
+  { command: 'toggleLeft', keys: 'Ctrl+Alt+B', title: 'Show or hide the left sidebar' },
+  { command: 'toggleRight', keys: 'Ctrl+Alt+Shift+B', title: 'Show or hide the right sidebar' },
 ]
 
 const plain: Readonly<Record<string, KeyCommand>> = {
@@ -36,9 +38,16 @@ const plain: Readonly<Record<string, KeyCommand>> = {
   Enter: 'maximize',
   NumpadEnter: 'maximize',
   KeyF: 'float',
+  KeyB: 'toggleLeft',
 }
 
-const shifted: Readonly<Record<string, KeyCommand>> = { ArrowLeft: 'moveLeft', ArrowRight: 'moveRight', ArrowUp: 'moveUp', ArrowDown: 'moveDown' }
+const shifted: Readonly<Record<string, KeyCommand>> = {
+  ArrowLeft: 'moveLeft',
+  ArrowRight: 'moveRight',
+  ArrowUp: 'moveUp',
+  ArrowDown: 'moveDown',
+  KeyB: 'toggleRight',
+}
 
 /**
  * The command a key press runs, if any. It reads the physical key (`code`): with Alt held, macOS reports a typed

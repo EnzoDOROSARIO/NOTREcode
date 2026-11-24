@@ -38,8 +38,11 @@ export interface PanelKind<R = never> {
   readonly icon?: <Message>(h: HtmlBuilder<Message>) => Html
   /** `false`: at most one instance; opening it again focuses the open one. Default true. */
   readonly multiple?: boolean
-  /** Instances with the same key are the same panel (a thread by its id): opening it again focuses the open one. */
-  readonly instanceKey?: (params: Params) => string
+  /**
+   * Instances with the same key are the same panel (a thread by its id): opening it again focuses the open one.
+   * `undefined`: this instance has no key, so opening it always makes a new panel.
+   */
+  readonly instanceKey?: (params: Params) => string | undefined
   /** The plugin that contributed the kind; first-party kinds may omit it. */
   readonly plugin?: string
   /** Opt-in: the layout hosts the body and keeps each instance's State; without it the shell's `panelView` draws it. */

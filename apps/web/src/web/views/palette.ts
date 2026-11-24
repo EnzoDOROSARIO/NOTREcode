@@ -6,13 +6,20 @@ import { css } from '../design/css.ts'
 import { fuzzyRank } from '../fuzzy.ts'
 import { icon } from '../icons.ts'
 import { overlayStyles } from './overlay-styles.ts'
-import { PaletteTool, PaletteTools, ToolForm, ToolResult } from './palette-tools.ts'
+import { loadedPaletteTools, PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
 
 /** Every action the palette lists: shell transitions, the picker, and the kernel writes the shell answers. */
 export const PaletteAction = Schema.Union([
   Schema.TaggedStruct('NewThread', {}),
   Schema.TaggedStruct('SwitchThread', { threadId: Schema.String, title: Schema.String }),
   Schema.TaggedStruct('OpenSettings', {}),
+  /** Settings › Profile: the active profile, where it came from, the others to switch to. */
+  Schema.TaggedStruct('OpenProfiles', {}),
+  /** A scheme (`system`, `light`, `dark`) or a built-in theme for the page and the installation (`web.theme`). */
+  Schema.TaggedStruct('SetTheme', {
+    mode: Schema.optionalKey(Schema.Literals(['system', 'light', 'dark'])),
+    name: Schema.optionalKey(Schema.Literals(['default', 'warm', 'contrast'])),
+  }),
   Schema.TaggedStruct('ChangeModel', {}),
   Schema.TaggedStruct('Approve', { runId: Schema.String, approval: Schema.String }),
   Schema.TaggedStruct('Reject', { runId: Schema.String, approval: Schema.String }),
@@ -151,6 +158,47 @@ const actionRows = (context: PaletteContext): ReadonlyArray<PaletteRow> => {
   return rows
 }
 
+const wordsStart = (query: string, text: string) => {
+  const words = text.toLowerCase().split(/[^a-z0-9]+/u)
+  return query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)
+    .filter(part => part !== '')
+    .every(part => words.some(word => word.startsWith(part)))
+}
+
+/**
+ * The theme switch and the profile picker as actions; listed for a query only ("dark", "theme", "profile"), so the
+ * resting list stays short.
+ */
+const themeRows: ReadonlyArray<PaletteRow> = [
+  { key: 'action:theme-light', label: 'Theme: light', description: '', keywords: 'appearance color scheme day', action: { _tag: 'SetTheme', mode: 'light' } },
+  { key: 'action:theme-dark', label: 'Theme: dark', description: '', keywords: 'appearance color scheme night', action: { _tag: 'SetTheme', mode: 'dark' } },
+  {
+    key: 'action:theme-system',
+    label: 'Theme: follow the system',
+    description: '',
+    keywords: 'appearance color scheme auto os',
+    action: { _tag: 'SetTheme', mode: 'system' },
+  },
+  {
+    key: 'action:theme-default',
+    label: 'Theme: graphite',
+    description: '',
+    keywords: 'appearance default palette',
+    action: { _tag: 'SetTheme', name: 'default' },
+  },
+  { key: 'action:theme-warm', label: 'Theme: warm', description: '', keywords: 'appearance palette stone', action: { _tag: 'SetTheme', name: 'warm' } },
+  { key: 'action:profiles', label: 'Switch profile', description: '', keywords: 'user person minimal full', action: { _tag: 'OpenProfiles' } },
+  {
+    key: 'action:theme-contrast',
+    label: 'Theme: high contrast',
+    description: '',
+    keywords: 'appearance accessibility palette',
+    action: { _tag: 'SetTheme', name: 'contrast' },
+  },
+]
+
 /** A generated action per exposed operation, labelled by its title or id, searchable by its description. */
 const toolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<PaletteRow> =>
   tools.map(tool => ({
@@ -184,7 +232,10 @@ export class Palette {
     readonly tools?: ReadonlyArray<PaletteTool>
   }): ReadonlyArray<PaletteRow> {
     const query = input.query.trim()
-    const actions = fuzzyRank(actionRows(input.context), query, row => `${row.label} ${row.keywords}`)
+    // The theme actions rank with the curated ones ("dark" finds "Theme: dark" first), but only for a query whose
+    // every word starts one of theirs: a subsequence would offer "Theme: follow the system" for most queries.
+    const themes = query === '' ? [] : themeRows.filter(row => wordsStart(query, `${row.label} ${row.keywords}`))
+    const actions = fuzzyRank([...actionRows(input.context), ...themes], query, row => `${row.label} ${row.keywords}`)
     if (query === '') return actions
     // The curated actions stay on top; every exposed operation follows, then the threads.
     const tools = fuzzyRank(toolRows(input.tools ?? []), query, row => row.keywords)
@@ -310,6 +361,7 @@ export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: Ht
   const tools = rows.filter(row => row.key.startsWith('tool:'))
   const threads = rows.filter(row => row.key.startsWith('thread:'))
   const chosen = model.form === null ? undefined : model.tools.find(tool => tool.operation === model.form?.operation)
+  const toolsBody = loadedPaletteTools()
   const section = (heading: string, listed: ReadonlyArray<PaletteRow>) =>
     listed.length === 0
       ? []
@@ -357,8 +409,8 @@ export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: Ht
               ]),
             ],
           ),
-          chosen !== undefined && model.form !== null
-            ? PaletteTools.formView(
+          chosen !== undefined && model.form !== null && toolsBody !== undefined
+            ? toolsBody.formView(
                 {
                   tool: chosen,
                   form: model.form,

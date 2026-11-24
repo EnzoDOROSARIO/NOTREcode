@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import type { Html } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { Gesture } from './gesture-schema.ts'
-import { DropTarget, LayoutShape, type Panel, Rect, LayoutDocumentShape } from './layout/schema.ts'
+import { DockSide, DropTarget, LayoutShape, type Panel, Rect, LayoutDocumentShape } from './layout/schema.ts'
 import type { Params } from './registry.ts'
 
 /**
@@ -32,6 +32,8 @@ export const Model = Schema.Struct({
   /** The saved layouts listed in the group menu (read when it opens) and the name typed to save the current one. */
   presets: Schema.Array(Schema.Struct({ name: Schema.String, panels: Schema.Int })),
   presetName: Schema.String,
+  /** The split-tree group focused last: a panel opened while a dock has focus lands there, not in the dock. */
+  mainGroup: Schema.NullOr(Schema.String),
 })
 export type Model = typeof Model.Type
 
@@ -49,10 +51,13 @@ export const KeyCommand = Schema.Literals([
   'closeTab',
   'maximize',
   'float',
+  'toggleLeft',
+  'toggleRight',
 ])
 export type KeyCommand = typeof KeyCommand.Type
 
-export const GroupAction = Schema.Literals(['splitRight', 'splitDown', 'float', 'dock', 'maximize', 'close'])
+/** `toLeft` / `toRight` move the group's active tab into a side dock, `toMain` moves a dock's tab into the split tree. */
+export const GroupAction = Schema.Literals(['splitRight', 'splitDown', 'float', 'dock', 'maximize', 'close', 'toLeft', 'toRight', 'toMain'])
 export type GroupAction = typeof GroupAction.Type
 
 const point = { x: Schema.Number, y: Schema.Number }
@@ -76,6 +81,11 @@ export const Message = defineMessageUnion({
   ClosedTab: { panel: Schema.String },
   ActivatedTab: { panel: Schema.String, focus: Schema.Boolean },
   FocusedGroup: { group: Schema.String },
+  /** A rail item clicked: shows its panel, or collapses the dock when it is the one already shown. */
+  ClickedRail: { panel: Schema.String },
+  ToggledDock: { side: DockSide },
+  PressedDockSplitter: { side: DockSide, ...point },
+  NudgedDock: { side: DockSide, delta: Schema.Number },
   PressedSplitter: { path: Schema.Array(Schema.Int), index: Schema.Int, ...point },
   NudgedSplitter: { path: Schema.Array(Schema.Int), index: Schema.Int, delta: Schema.Number },
   EqualizedSplitter: { path: Schema.Array(Schema.Int) },
@@ -119,6 +129,15 @@ export interface ViewInputs {
   readonly panelView?: (panel: Panel) => Html
   /** A live title for a panel (a thread's current name); `undefined` falls back to the panel's own title, then its kind's. */
   readonly panelTitle?: (panel: Panel) => string | undefined
+  /**
+   * On a phone, a control drawn before the panel switcher for the shown panel (the shell's drawer button when that
+   * panel has none of its own); `null` draws nothing, and a single panel then shows no switcher.
+   */
+  readonly phoneLead?: (panel: Panel | undefined) => Html | null
+  /** Drawn in the main area when it holds no panel (the shell's "New thread"); default a short line. */
+  readonly emptyMain?: () => Html
+  /** Drawn at the foot of a dock's rail (the shell's Settings button and connection dot on the left). */
+  readonly railFoot?: (side: 'left' | 'right') => Html | null
   /** Draws one slot's items instead of the layout (place the same Bundle again with `viewIn`). */
   readonly slot?: {
     readonly name: string

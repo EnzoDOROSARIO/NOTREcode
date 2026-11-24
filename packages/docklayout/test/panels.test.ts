@@ -206,3 +206,83 @@ describe('layout update', () => {
     expect(Object.keys(current().states)).toEqual([`${key}#default`])
   })
 })
+
+describe('docks', () => {
+  /** Notes in the left dock, a thread in the tree, the thread's group focused. */
+  const docked = async () => {
+    const harness = await setup()
+    harness.send(Message.OpenedPanel({ kind: 'notes', params: {}, to: { _tag: 'Dock', side: 'left', index: 0 } }))
+    harness.send(Message.OpenedPanel({ kind: 'thread', params: { threadId: 't1' }, to: { _tag: 'Root', edge: 'right' } }))
+    return harness
+  }
+
+  it('collapses the dock when its shown rail item is clicked, and a press on a rail item never activates it', async () => {
+    const { send, current } = await docked()
+    send(Message.OpenedPanel({ kind: 'counter', params: {}, to: { _tag: 'Dock', side: 'left', index: 1 } }))
+    expect(current().layout.groups.g1?.active).toBe('p4')
+    send(Message.PressedTab({ panel: 'p0', x: 10, y: 10, button: 0 }))
+    send(Message.PointerReleased())
+    expect(current().layout.groups.g1?.active, 'the press leaves the shown item alone').toBe('p4')
+    send(Message.ClickedRail({ panel: 'p0' }))
+    expect(current().layout.groups.g1?.active).toBe('p0')
+    expect(Layouts.docksOf(current().layout).left.collapsed).toBe(false)
+    send(Message.ClickedRail({ panel: 'p0' }))
+    expect(Layouts.docksOf(current().layout).left.collapsed).toBe(true)
+    send(Message.ClickedRail({ panel: 'p4' }))
+    expect(Layouts.docksOf(current().layout).left.collapsed, 'another item opens it again').toBe(false)
+    send(Message.Pressed({ command: 'toggleLeft' }))
+    expect(Layouts.docksOf(current().layout).left.collapsed).toBe(true)
+  })
+
+  it('drags a thread tab onto the rail and back into the tree', async () => {
+    const { send, current } = await docked()
+    send(Message.PressedTab({ panel: 'p2', x: 300, y: 10, button: 0 }))
+    send(Message.PointerMoved({ x: 20, y: 80, target: { _tag: 'Dock', side: 'left', index: 1 }, extent: 0, width: 1000, height: 800 }))
+    send(Message.PointerReleased())
+    expect(current().layout.groups.g1?.panels).toEqual(['p0', 'p2'])
+    expect(current().layout.root).toBeNull()
+    send(Message.ChoseGroupAction({ group: 'g1', action: 'toMain' }))
+    expect(current().layout.groups.g1?.panels).toEqual(['p0'])
+    expect(current().layout.root?._tag).toBe('Leaf')
+    send(Message.ChoseGroupAction({ group: 'g1', action: 'toRight' }))
+    expect(Layouts.docksOf(current().layout).left.group).toBeNull()
+    expect(Layouts.docksOf(current().layout).right.group).not.toBeNull()
+  })
+
+  it("opens a panel in the main area while the sidebar has focus, and replaces the main area's panel, not the sidebar's", async () => {
+    const { send, current } = await docked()
+    send(Message.FocusedGroup({ group: 'g1' }))
+    send(Message.OpenedPanel({ kind: 'thread', params: { threadId: 't2' } }))
+    expect(current().layout.groups.g1?.panels, 'the sidebar keeps its own tabs').toEqual(['p0'])
+    expect(current().layout.groups.g3?.panels).toEqual(['p2', 'p4'])
+    send(Message.FocusedGroup({ group: 'g1' }))
+    send(Message.OpenedPanel({ kind: 'thread', params: { threadId: 't3' }, replace: true }))
+    expect(current().layout.panels.p4?.params).toEqual({ threadId: 't3' })
+  })
+
+  it('reloads a body a plugin reload cleared, instead of leaving its panel on Loading…', async () => {
+    const { send, registry, current, commands } = await setup()
+    const key = slotItemKey({ slot: 'statusbar.items', id: 'panels' })
+    send(Message.ShownBody({ key }))
+    send(Message.LoadedBody({ key }))
+    expect(current().loaded).toContain(key)
+    // A generation reload re-registers the slot item, which drops its code from the registry.
+    registry.registerSlotItem({ slot: 'statusbar.items', id: 'panels', body: () => Promise.resolve(statusBody) })
+    expect(registry.loaded(key)).toBeUndefined()
+    send(Message.ChangedKinds({ version: registry.version() }))
+    expect(current().loaded, 'the dropped code is forgotten').not.toContain(key)
+    send(Message.ShownBody({ key }))
+    expect(commands(), 'the placeholder asks for the code again').toContain('LoadBody')
+  })
+
+  it('resizes a dock by pointer from the press width, restores it on cancel, and nudges it by keyboard', async () => {
+    const { send, current } = await docked()
+    send(Message.PressedDockSplitter({ side: 'left', x: 264, y: 100 }))
+    send(Message.PointerMoved({ x: 364, y: 100, target: null, extent: 0, width: 1000, height: 800 }))
+    expect(Layouts.docksOf(current().layout).left.width).toBe(364)
+    send(Message.GestureCancelled())
+    expect(Layouts.docksOf(current().layout).left.width).toBe(264)
+    send(Message.NudgedDock({ side: 'left', delta: 16 }))
+    expect(Layouts.docksOf(current().layout).left.width).toBe(280)
+  })
+})

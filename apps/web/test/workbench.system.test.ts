@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect } from 'effect'
-import { click, fill, openSession, platform, press, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { pageTools, type ToolAnswer } from '@maocode/webmcp/driver'
+import { Effect, Schema } from 'effect'
+import { click, fill, openSession, platform, press, pressKey, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
 
 /**
  * The workbench in the real app: thread tabs per thread with live titles, a plugin's panel kind opened twice with
@@ -42,15 +43,35 @@ const drag = (page: Page, from: { x: number; y: number }, to: { x: number; y: nu
 
 const count = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
 
-/** Opens a kind from the first group's menu and waits until the new instance's body is drawn in its group. */
+const OpenedPanels = Schema.Struct({
+  layout: Schema.Struct({
+    groups: Schema.Array(Schema.Struct({ id: Schema.String, panels: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })) })),
+  }),
+})
+const groupsOf = (answer: ToolAnswer) => Schema.decodeUnknownSync(OpenedPanels)(answer.structuredContent).layout.groups
+const panelsOf = (answer: ToolAnswer, kind: string) =>
+  groupsOf(answer)
+    .flatMap(group => group.panels)
+    .filter(panel => panel.kind === kind)
+    .map(panel => panel.id)
+
+/**
+ * Opens a kind through the page's `page.layout.open` tool (WebMCP, as an agent would; the group menu's click path is
+ * covered by live-tabs, layout-store and phone-tabs) and waits until the new instance's body is drawn.
+ */
 const openKind = (page: Page, kind: string) =>
   Effect.gen(function* () {
-    const before = yield* Effect.promise(() => page.locator('[data-wb-tab]').count())
-    yield* Effect.promise(() => page.locator('[data-wb-menu]').first().click())
-    yield* Effect.promise(() => page.locator(`[data-wb-open-kind="${kind}"]`).first().click())
-    yield* Effect.promise(() => page.locator('[data-wb-tab]').nth(before).waitFor())
-    const id = yield* Effect.promise(() => page.locator('[data-wb-tab]').nth(before).getAttribute('data-wb-tab'))
-    yield* Effect.promise(() => page.locator(`[data-wb-body="${id}"] [data-scratchpad]`).waitFor())
+    const tools = pageTools(page)
+    yield* Effect.promise(() => tools.ready(['page.state', 'page.layout.open']))
+    const state = yield* Effect.promise(() => tools.call('page.state'))
+    const before = panelsOf(state, kind)
+    // Into the group holding the thread, as that group's menu did (the focused group may be a side dock).
+    const main = groupsOf(state).find(group => group.panels.some(panel => panel.kind === 'thread'))
+    const to = main === undefined ? {} : { to: { _tag: 'Center', group: main.id } }
+    const after = panelsOf(yield* Effect.promise(() => tools.call('page.layout.open', { kind, ...to })), kind)
+    const id = after.find(candidate => !before.includes(candidate))
+    assert.isDefined(id, `page.layout.open made a new ${kind} panel`)
+    yield* Effect.promise(() => page.locator(`[data-wb-body="${id ?? ''}"] [data-scratchpad]`).waitFor())
   })
 
 describe('workbench: panels, plugin UI and slots in the real app', () => {
@@ -61,6 +82,7 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify(variants.flatMap(() => turns)), {
             env: { MAOCODE_WEB_PLUGINS: plugin, MAOCODE_WEB_ENABLE: 'members' },
+            browserArgs: webmcpBrowser,
           })
           for (const viewport of variants) {
             const page = yield* open(viewport)

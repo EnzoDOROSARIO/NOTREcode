@@ -1,4 +1,4 @@
-import { onboardingSkip, onboardingStatus, OnboardingReport, type OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
+import type * as Contracts from '@maocode/plugin-manager/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { Command, Subscription, type Update } from 'foldkit'
 import type { Html, HtmlBuilder } from 'foldkit/html'
@@ -11,6 +11,16 @@ import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { ButtonStyles } from '../ui/button.ts'
+import { contractValue } from './contract-value.ts'
+
+type OnboardingStepStatus = Contracts.OnboardingStepStatus
+const OnboardingReport = contractValue<Contracts.OnboardingReport>('OnboardingReport')
+
+/**
+ * The plugin-manager contract arrives with the first status read, beside the first paint: the module also carries the
+ * plugin manager's operations, which only Settings needs.
+ */
+const contracts = Effect.promise(() => import('@maocode/plugin-manager/contracts'))
 
 const Model = Schema.Struct({
   report: Schema.NullOr(OnboardingReport),
@@ -18,6 +28,8 @@ const Model = Schema.Struct({
   answers: Schema.Record(Schema.String, Schema.String),
   /** The step whose action runs now (`<plugin>/<step>`). */
   running: Schema.String,
+  /** The step shown open (`<plugin>/<step>`); `''` opens the first one left to do. Every other step is one row. */
+  expanded: Schema.String,
   dismissed: Schema.Boolean,
   error: Schema.String,
 })
@@ -27,6 +39,7 @@ const Message = defineMessageUnion({
   Load: {},
   Loaded: { report: OnboardingReport },
   Answered: { key: Schema.String, value: Schema.String },
+  Toggled: { key: Schema.String },
   Ran: { plugin: Schema.String, step: Schema.String },
   Skipped: { plugin: Schema.String, step: Schema.String, skipped: Schema.Boolean },
   Done: {},
@@ -37,7 +50,7 @@ type Message = typeof Message.Type
 
 const Load = Command.define('LoadOnboarding', {
   messages: [Message.Loaded, Message.Failed],
-  execute: KernelClient.use(client => client.invoke(onboardingStatus, {})).pipe(
+  execute: Effect.flatMap(contracts, ({ onboardingStatus }) => KernelClient.use(client => client.invoke(onboardingStatus, {}))).pipe(
     Effect.map(report => Message.Loaded({ report })),
     Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
   ),
@@ -69,7 +82,7 @@ const SkipStep = Command.define('SkipOnboardingStep', {
   args: { plugin: Schema.String, id: Schema.String, skipped: Schema.Boolean },
   messages: [Message.Done, Message.Failed],
   execute: (args: { readonly plugin: string; readonly id: string; readonly skipped: boolean }) =>
-    KernelClient.use(client => client.invoke(onboardingSkip, args)).pipe(
+    Effect.flatMap(contracts, ({ onboardingSkip }) => KernelClient.use(client => client.invoke(onboardingSkip, args))).pipe(
       Effect.as(Message.Done()),
       Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
     ),
@@ -85,6 +98,7 @@ const update = (model: Model, message: Message) =>
     Load: () => ({ model, commands: [Load()] }),
     Loaded: ({ report }) => ({ model: { ...model, report, running: '' } }),
     Answered: ({ key, value }) => ({ model: { ...model, answers: { ...model.answers, [key]: value } } }),
+    Toggled: ({ key }) => ({ model: { ...model, expanded: openStep(model) === key ? '-' : key } }),
     Ran: ({ plugin, step }) => {
       const found = model.report?.steps.find(each => each.plugin === plugin && each.id === step)
       if (found === undefined || found.action === null) return { model }
@@ -158,9 +172,25 @@ const styles = {
   }),
   head: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold' }),
-  steps: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, margin: 0, padding: 0, listStyle: 'none' }),
+  steps: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
   step: css.class({ display: 'flex', gap: 1.25, alignItems: 'flex-start' }),
-  body: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, flex: 1, minWidth: 0 }),
+  toggle: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    width: '100%',
+    minHeight: '32px',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+  }),
+  body: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, flex: 1, minWidth: 0 }),
+  // The details line up under the title, past the mark (22 px) and the gap.
+  details: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, paddingLeft: 4, paddingBottom: 1 }),
   stepTitle: css.class({ fontSize: 'md', fontWeight: 'medium', '[data-status="done"] &': { color: 'fg-muted' } }),
   hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   // A command is copied whole: it scrolls inside its own line instead of breaking mid-JSON.
@@ -223,75 +253,100 @@ const promptsView = (model: Model, step: OnboardingStepStatus, h: HtmlBuilder<Me
         ])
   })
 
-const stepView = (model: Model, step: OnboardingStepStatus, h: HtmlBuilder<Message>) =>
-  h.keyed('li')(
-    stepKey(step),
-    [h.Class(styles.step), h.DataAttribute('step', stepKey(step)), h.DataAttribute('status', step.status)],
+/** The step shown open: the one the user opened, else the first one left to do (`-` after closing it: none). */
+const openStep = (model: Model): string => {
+  if (model.expanded !== '') return model.expanded
+  const first = model.report?.steps.find(step => step.status === 'todo')
+  return first === undefined ? '' : stepKey(first)
+}
+
+const stepDetails = (model: Model, step: OnboardingStepStatus, h: HtmlBuilder<Message>): ReadonlyArray<Html> => [
+  h.p([h.Class(styles.hint)], [step.hint]),
+  ...(step.status === 'todo' && step.action !== null
+    ? [
+        h.div(
+          [h.Class(styles.prompts)],
+          [
+            ...promptsView(model, step, h),
+            Button.view(
+              {
+                label: model.running === stepKey(step) ? 'Working…' : step.action.label,
+                style: ActionStyle,
+                disabled: model.running !== '',
+                onClick: Message.Ran({ plugin: step.plugin, step: step.id }),
+                attributes: { button: [h.Id(`onboarding-run-${step.plugin}-${step.id}`)] },
+              },
+              h,
+            ),
+            Button.view(
+              {
+                label: 'Skip',
+                style: SkipStyle,
+                disabled: model.running !== '',
+                onClick: Message.Skipped({ plugin: step.plugin, step: step.id, skipped: true }),
+                attributes: { button: [h.Id(`onboarding-skip-${step.plugin}-${step.id}`)] },
+              },
+              h,
+            ),
+          ],
+        ),
+      ]
+    : []),
+  ...(step.status === 'skipped'
+    ? [
+        h.div(
+          [h.Class(styles.prompts)],
+          [
+            Button.view(
+              {
+                label: 'Offer again',
+                style: SkipStyle,
+                disabled: model.running !== '',
+                onClick: Message.Skipped({ plugin: step.plugin, step: step.id, skipped: false }),
+                attributes: { button: [h.Id(`onboarding-unskip-${step.plugin}-${step.id}`)] },
+              },
+              h,
+            ),
+          ],
+        ),
+      ]
+    : []),
+  ...(step.command === null ? [] : [h.span([h.Class(styles.command)], [step.command])]),
+]
+
+/**
+ * One step: a row with its mark and title that opens or closes it. Only one step is open at a time, so the checklist
+ * and the composer under it fit the first screen; a done step opens to its hint and command.
+ */
+const stepView = (model: Model, step: OnboardingStepStatus, h: HtmlBuilder<Message>) => {
+  const key = stepKey(step)
+  const open = openStep(model) === key
+  return h.keyed('li')(
+    key,
+    [h.Class(styles.step), h.DataAttribute('step', key), h.DataAttribute('status', step.status), h.DataAttribute('open', String(open))],
     [
-      h.span([h.Class(marks[step.status]), h.AriaHidden(true)], [glyph[step.status]]),
       h.div(
         [h.Class(styles.body)],
         [
-          h.span([h.Class(styles.stepTitle)], [step.title, step.optional ? ' (optional)' : '']),
-          ...(step.status === 'done'
-            ? []
-            : [
-                h.p([h.Class(styles.hint)], [step.hint]),
-                ...(step.status === 'todo' && step.action !== null
-                  ? [
-                      h.div(
-                        [h.Class(styles.prompts)],
-                        [
-                          ...promptsView(model, step, h),
-                          Button.view(
-                            {
-                              label: model.running === stepKey(step) ? 'Working…' : step.action.label,
-                              style: ActionStyle,
-                              disabled: model.running !== '',
-                              onClick: Message.Ran({ plugin: step.plugin, step: step.id }),
-                              attributes: { button: [h.Id(`onboarding-run-${step.plugin}-${step.id}`)] },
-                            },
-                            h,
-                          ),
-                          Button.view(
-                            {
-                              label: 'Skip',
-                              style: SkipStyle,
-                              disabled: model.running !== '',
-                              onClick: Message.Skipped({ plugin: step.plugin, step: step.id, skipped: true }),
-                              attributes: { button: [h.Id(`onboarding-skip-${step.plugin}-${step.id}`)] },
-                            },
-                            h,
-                          ),
-                        ],
-                      ),
-                    ]
-                  : []),
-                ...(step.status === 'skipped'
-                  ? [
-                      h.div(
-                        [h.Class(styles.prompts)],
-                        [
-                          Button.view(
-                            {
-                              label: 'Offer again',
-                              style: SkipStyle,
-                              disabled: model.running !== '',
-                              onClick: Message.Skipped({ plugin: step.plugin, step: step.id, skipped: false }),
-                              attributes: { button: [h.Id(`onboarding-unskip-${step.plugin}-${step.id}`)] },
-                            },
-                            h,
-                          ),
-                        ],
-                      ),
-                    ]
-                  : []),
-                ...(step.command === null ? [] : [h.span([h.Class(styles.command)], [step.command])]),
-              ]),
+          h.button(
+            [
+              h.Type('button'),
+              h.Class(styles.toggle),
+              h.Id(`onboarding-toggle-${step.plugin}-${step.id}`),
+              h.AriaExpanded(open),
+              h.OnClick(Message.Toggled({ key })),
+            ],
+            [
+              h.span([h.Class(marks[step.status]), h.AriaHidden(true)], [glyph[step.status]]),
+              h.span([h.Class(styles.stepTitle)], [step.title, step.optional ? ' (optional)' : '']),
+            ],
+          ),
+          ...(open ? [h.div([h.Class(styles.details)], stepDetails(model, step, h))] : []),
         ],
       ),
     ],
   )
+}
 
 const view = defineView<Model, Message>((model, h) => {
   const report = model.report
@@ -327,7 +382,7 @@ const view = defineView<Model, Message>((model, h) => {
 export const Onboarding = Bundle.make('Onboarding', {
   Model,
   Message,
-  init: () => ({ model: { report: null, answers: {}, running: '', dismissed: false, error: '' }, commands: [Load()] }),
+  init: () => ({ model: { report: null, answers: {}, running: '', expanded: '', dismissed: false, error: '' }, commands: [Load()] }),
   update,
   subscriptions,
   view,

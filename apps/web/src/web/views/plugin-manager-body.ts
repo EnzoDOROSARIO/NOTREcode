@@ -4,6 +4,7 @@ import {
   type PackPlan,
   type PackSummary,
   packsInstall,
+  packsList,
   packsPreview,
   packsRemove,
   packsUpdate,
@@ -14,6 +15,7 @@ import {
   pluginsEnable,
   pluginsInfo,
   pluginsInstall,
+  pluginsList,
   pluginsRemove,
 } from '@maocode/plugin-manager/contracts'
 import { Effect, Schema } from 'effect'
@@ -24,9 +26,10 @@ import type { Bundle } from 'foldkit-bundle'
 import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
+import { describeError } from '../errors.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { failed, LoadAll, Message, type Model } from './plugin-manager.ts'
+import { Message, type Model } from './plugin-manager.ts'
 import { ButtonStyles } from '../ui/button.ts'
 
 const fileName = (file: string) => file.split('/').slice(-2).join('/')
@@ -41,6 +44,17 @@ const changeNotice = (verb: string, files: ReadonlyArray<FileChange>, generation
     ...(generation === null ? [] : [`generation ${generation.generation}${plugins.length === 0 ? '' : ` ${plugins.join(' ')}`}`]),
   ].join(' · ')
 }
+
+const failed = (error: unknown) => Effect.succeed(Message.Failed({ message: describeError(error) }))
+
+const LoadAll = Command.define('LoadPlugins', {
+  messages: [Message.Loaded, Message.Failed],
+  execute: Effect.gen(function* () {
+    const client = yield* KernelClient
+    const [plugins, packs] = yield* Effect.all([client.invoke(pluginsList, {}), client.invoke(packsList, {})], { concurrency: 'unbounded' })
+    return Message.Loaded({ plugins, packs })
+  }).pipe(Effect.catch(failed)),
+})
 
 const LoadDetail = Command.define('LoadPluginDetail', {
   args: { id: Schema.String },
@@ -243,7 +257,7 @@ export const configFromForm = (
 
 const update = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message, KernelClient>>(message, {
-    Load: () => ({ model, commands: [LoadAll()] }),
+    Load: () => ({ model: { ...model, opened: true }, commands: [LoadAll()] }),
     Loaded: ({ plugins, packs }) => ({ model: { ...model, plugins, packs, busy: false } }),
     Typed: ({ value }) => ({ model: { ...model, query: value } }),
     Toggled: ({ id, enabled }) => ({ model: { ...model, busy: true, error: '' }, commands: [SetEnabled({ id, enabled, open: model.selected })] }),

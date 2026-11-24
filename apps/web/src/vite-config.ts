@@ -53,8 +53,20 @@ const scannedSources = [/\/apps\/web\/src\//, /\/packages\/docklayout\/src\//, /
 export const cssExtractor = () => yumcssExtractVite(css, { root: repositoryRoot, include: scannedSources })
 
 /** Libraries only a lazy chunk uses stay out of `vendor` (a group takes every match): Effect's crypto (the relay
- * handshake) and XState (the layout's drag and layout machines, in its lazy body). */
-const vendorModule = (id: string) => id.includes('/node_modules/') && !id.includes('/effect/dist/crypto/') && !id.includes('/xstate/')
+ * handshake), XState (the layout's drag and layout machines, in its lazy body), the opt-in WebMCP polyfill
+ * (`@mcp-b/*` with its MCP SDK and zod, plugins/webmcp) and Yjs with lib0 (the shared-draft editor, `draft-sync.ts`). */
+const lazyOnly = [
+  '/effect/dist/crypto/',
+  '/xstate/',
+  '/@mcp-b/',
+  '/@w3c/webmcp-polyfill/',
+  '/webmcp-types/',
+  '/@modelcontextprotocol/',
+  '/zod/',
+  '/yjs/',
+  '/lib0/',
+]
+const vendorModule = (id: string) => id.includes('/node_modules/') && !lazyOnly.some(path => id.includes(path))
 
 export const webViteConfig = (options: { readonly root: string }): InlineConfig => ({
   root: options.root,

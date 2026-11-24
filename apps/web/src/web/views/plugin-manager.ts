@@ -1,13 +1,21 @@
-import { PackPlan, PackSummary, packsList, PluginDetail, PluginSummary, pluginsList } from '@maocode/plugin-manager/contracts'
+import type * as Contracts from '@maocode/plugin-manager/contracts'
 import { Effect, Schema, Stream } from 'effect'
-import { Command, Subscription } from 'foldkit'
+import { Subscription } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
 import { Bundle } from 'foldkit-bundle'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { contractValue } from './contract-value.ts'
 import { placeable } from './lazy-bundle.ts'
 
+const PluginSummary = contractValue<Contracts.PluginSummary>('PluginSummary')
+const PackSummary = contractValue<Contracts.PackSummary>('PackSummary')
+const PluginDetail = contractValue<Contracts.PluginDetail>('PluginDetail')
+const PackPlan = contractValue<Contracts.PackPlan>('PackPlan')
+
 export const Model = Schema.Struct({
+  /** Settings opened once: the list was read and other clients' changes reload it. */
+  opened: Schema.Boolean,
   plugins: Schema.Array(PluginSummary),
   packs: Schema.Array(PackSummary),
   query: Schema.String,
@@ -70,30 +78,21 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-export const failed = (error: unknown) => Effect.succeed(Message.Failed({ message: describeError(error) }))
-
-export const LoadAll = Command.define('LoadPlugins', {
-  messages: [Message.Loaded, Message.Failed],
-  execute: Effect.gen(function* () {
-    const client = yield* KernelClient
-    const [plugins, packs] = yield* Effect.all([client.invoke(pluginsList, {}), client.invoke(packsList, {})], { concurrency: 'unbounded' })
-    return Message.Loaded({ plugins, packs })
-  }).pipe(Effect.catch(failed)),
-})
-
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
     // Another client (the CLI, an agent, a file edit picked up by the host) changing plugins is a new generation.
     generations: entry(
-      {},
+      { opened: Schema.Boolean },
       {
-        modelToDependencies: () => ({}),
-        dependenciesToStream: () =>
-          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.generations))).pipe(
-            Stream.drop(1),
-            Stream.map(() => Message.Load()),
-            Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
-          ),
+        modelToDependencies: model => ({ opened: model.opened }),
+        dependenciesToStream: ({ opened }) =>
+          !opened
+            ? Stream.empty
+            : Stream.unwrap(KernelClient.use(client => Effect.succeed(client.generations))).pipe(
+                Stream.drop(1),
+                Stream.map(() => Message.Load()),
+                Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+              ),
       },
     ),
   }))
@@ -101,8 +100,8 @@ const subscriptions = () =>
 /**
  * Settings > Plugins: every plugin with its switch, a search, an info sheet with the config form its Schema generates,
  * install from a directory, git URL or npm package, and packs. Every change is a plugin-manager operation and the page
- * says what it wrote and which plugins the new generation loaded. Its update and view load with the settings chunk
- * (`plugin-manager-body.ts`).
+ * says what it wrote and which plugins the new generation loaded. Its update, view and the plugin-manager contract load
+ * when Settings first opens (`Load`, `plugin-manager-body.ts`).
  */
 export const PluginManager = placeable(
   Bundle.lazy(
@@ -112,6 +111,7 @@ export const PluginManager = placeable(
       Message,
       init: () => ({
         model: {
+          opened: false,
           plugins: [],
           packs: [],
           query: '',
@@ -131,7 +131,7 @@ export const PluginManager = placeable(
           notice: '',
           error: '',
         },
-        commands: [LoadAll()],
+        commands: [],
       }),
       subscriptions,
     },

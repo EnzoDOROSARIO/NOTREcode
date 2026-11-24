@@ -11,6 +11,7 @@ import { kernelClientLayer } from './kernel-client.ts'
 import { threadsApplication, uiModule } from './main.ts'
 import { layoutStoreLayer } from './layout.ts'
 import { registerServiceWorker } from './install.ts'
+import { PageTheme } from './theme.ts'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
 
@@ -26,6 +27,8 @@ const theme = Theme.make({
   shape: { radius: 1 },
 })
 Style.install(AppStyle.make({ theme }).stylesheet)
+// The theme this browser painted last, before the first frame; the installation's `web.theme` follows once connected.
+PageTheme.apply(PageTheme.stored())
 
 const container = document.getElementById('app')
 if (container === null) throw new Error('the page has no #app element; restore index.html.')

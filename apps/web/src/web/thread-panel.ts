@@ -14,12 +14,13 @@ import { WakeMenu, wakeMenuInitial } from './views/wake-menu.ts'
 import { scopedId } from './id-scope.ts'
 
 /**
- * What a thread panel asks the shell for: show the thread this panel just created (its tab follows), or open another
- * thread (a branch, a fork, a handoff) following that thread's run.
+ * What a thread panel asks the shell for: show the thread this panel just created (its tab follows), open another
+ * thread (a branch, a fork, a handoff) following that thread's run, or open a draft a message was shared as.
  */
 export const ThreadPanelOut = Schema.Union([
   Schema.TaggedStruct('Created', { threadId: Schema.String, title: Schema.String }),
   Schema.TaggedStruct('Open', { threadId: Schema.String, title: Schema.String, runId: Schema.String }),
+  Schema.TaggedStruct('OpenDraft', { draftId: Schema.String, title: Schema.String }),
 ])
 export type ThreadPanelOut = typeof ThreadPanelOut.Type
 
@@ -42,6 +43,7 @@ const Composed = Bundle.compose({ outbox: Schema.NullOr(ThreadPanelOut) }).pipe(
     memo: false,
     onOut: out => model => {
       if (out._tag === 'ThreadCreated') return { model: { ...model, outbox: { _tag: 'Created', threadId: out.threadId, title: model.threadView.title } } }
+      if (out._tag === 'OpenDraft') return { model: { ...model, outbox: { _tag: 'OpenDraft', draftId: out.draftId, title: out.title } } }
       const threadId = model.threadView.threadId
       return {
         model: {
@@ -165,7 +167,8 @@ const styles = {
     // Short content sits at the top through an auto margin, not `justify-content: flex-end`: that one sends a long
     // timeline's overflow past the bottom edge, where it cannot be scrolled to (the approval card ended under the composer).
     '& > :first-child': { marginBottom: 'auto' },
-    '[data-thread-empty="true"] &': { flex: '0 0 auto', marginTop: 'auto' },
+    // The empty page: the checklist shrinks and scrolls from its top, so the composer under it stays on the first screen.
+    '[data-thread-empty="true"] &': { flex: '0 1 auto', flexDirection: 'column', marginTop: 'auto' },
   }),
   timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 2, phone: { paddingTop: 2, paddingBottom: 1.5 } }),
   composerColumn: css.class(columnBase, {
@@ -189,6 +192,10 @@ export interface Inputs {
   /** The first-run checklist, on the empty page only. */
   readonly onboarding: () => Html | null
   readonly toolCard: (row: { readonly tool: string; readonly callId: string }) => Html
+  readonly toolMeta: (row: { readonly tool: string; readonly callId: string }) => Html | null
+  readonly turnFooter: (turn: { readonly runId: string }) => Html | null
+  /** The drafts plugin is on: messages offer "Share as draft". */
+  readonly shareDraft: boolean
   readonly accessories: () => Html | null
 }
 
@@ -243,7 +250,13 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
             [h.Class(styles.timelineColumn)],
             [
               inputs.onboarding(),
-              threadPart(model, h, { part: 'timeline', toolCard: inputs.toolCard }),
+              threadPart(model, h, {
+                part: 'timeline',
+                toolCard: inputs.toolCard,
+                toolMeta: inputs.toolMeta,
+                turnFooter: inputs.turnFooter,
+                shareDraft: inputs.shareDraft,
+              }),
               children.runControl.view(model, h, { call: pendingCall(model.threadView) }),
               children.reviewCard.view(model, h),
             ],

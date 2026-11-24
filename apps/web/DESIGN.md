@@ -62,7 +62,9 @@ Groups: 2–8 inside a group, 12–24 between groups, 32–48 between sections. 
 
 ## Color
 
-Semantic tokens only (`--mao-color-*`). Light is the base; dark follows `prefers-color-scheme`.
+Semantic tokens only (`--mao-color-*`). Light is the base; dark follows `prefers-color-scheme` until the user picks a
+scheme (`data-scheme` on `<html>`), and a built-in theme (`data-theme`: `warm`, `contrast`) repaints the same tokens in
+both schemes. The table is the default theme (graphite); the others are in "Themes".
 
 | Token                                                 | Light                           | Dark                            | Use                             |
 | ----------------------------------------------------- | ------------------------------- | ------------------------------- | ------------------------------- |
@@ -83,6 +85,18 @@ Every text role reaches 4.5:1 on every surface it sits on (`fg-subtle` on `bg-mu
 dark). Proof: `packages/design/test/preset.test.ts` checks every text role on its surfaces, the focus ring at 3:1 and
 that this table matches the preset; `test/redesign.system.test.ts` reads every visible text element's computed color
 against its painted background, in both schemes.
+
+### Themes
+
+| Theme      | Neutrals                                 | Accent            | For                                                     |
+| ---------- | ---------------------------------------- | ----------------- | ------------------------------------------------------- |
+| `default`  | graphite (the table above)               | cobalt            | everyone                                                |
+| `warm`     | stone (light) / umber (dark), same steps | clay (terracotta) | long sessions on a warmer screen (dshfiles' paper look) |
+| `contrast` | pure white / black, borders at full ink  | deep cobalt       | low vision, bright rooms: text reaches 7:1, not 4.5:1   |
+
+Status colors stay the default's (inks deepened in `contrast`). Every theme passes the same contrast checks
+(`packages/design/test/preset.test.ts` loops over every theme and scheme). The Foldkit widgets keep the cobalt accent
+in `warm` (plans/17 WB10).
 
 ## Radius and elevation
 
@@ -125,26 +139,26 @@ needs color gets a status dot, not a colored icon.
 The primitives live in [`src/web/ui/`](src/web/ui) and render on the gallery page (`/?gallery`). Each has these
 states; a view that needs another variant adds it there, not inline.
 
-| Component               | Variants                                                                                                                              | States                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Button                  | primary (inverse), secondary (raised + hairline), ghost, danger, icon; sizes sm 28 / md 32 / lg 40, 44 on a phone                     | hover, focus-visible ring, active scale, disabled 50 %, busy (label kept, `aria-busy`)   |
-| Input, textarea, select | one height per size, `bg-raised` + `border-strong`, 16 px text on a phone (no zoom)                                                   | placeholder `fg-subtle`, focus ring, invalid (`danger` border + message below), disabled |
-| Checkbox / switch       | native control with accent-color, label row is the 44 px target                                                                       | checked, focus, disabled                                                                 |
-| Menu / popover          | `bg-raised`, `popover` elevation, `lg` radius, rows 32 (44 phone)                                                                     | highlighted row `bg-active`, checked mark, disabled                                      |
-| Dialog / sheet          | Foldkit Plus Dialog; sheet slides from the right on desktop, from the bottom on a phone                                               | open, leaving, focus trapped and returned                                                |
-| Tabs                    | Foldkit Plus Tabs; underline indicator in `fg`, labels `fg-muted` → `fg`                                                              | hover, selected, focus                                                                   |
-| Toast                   | bottom-right (bottom-center on a phone), `bg-inverse`                                                                                 | enter/exit 200 ms, pause on hover                                                        |
-| Badge / chip            | neutral, accent, success, warning, danger; 20 tall, `xs` text                                                                         | —                                                                                        |
-| Kbd                     | mono `xs`, `bg-muted`, hairline, 4 radius                                                                                             | —                                                                                        |
-| Card                    | `bg-raised`, hairline, `lg` radius, 16 padding (12 phone)                                                                             | tone stripe for approval/review (left border in status)                                  |
-| List row                | 32 / 36 / 44 rows; icon box, label, meta right                                                                                        | hover, selected (`bg-active` + `fg`), focus ring inset, unread badge                     |
-| Code block              | `bg-code`, hairline, `md` radius, mono 13, horizontal scroll, copy button                                                             | —                                                                                        |
-| Diff                    | line numbers `fg-subtle`, `+` lines `success-subtle`, `-` lines `danger-subtle`, comment button per line                              | selected line                                                                            |
-| Markdown                | prose 15/1.6, 65ch measure, headings 1.2em 600, inline code `bg-muted`                                                                | streaming caret                                                                          |
-| Empty / loading / error | one title (`md` 500), one line, one action; loading is a skeleton row, not a spinner wall; error in `danger-subtle` with the recovery | —                                                                                        |
-| Tooltip                 | native `title` for now; a styled one waits for Foldkit Plus Tooltip                                                                   | —                                                                                        |
-| Readout                 | the context meter: a 14 px ring filled to the share, the figure in mono `2xs` beside it; no border, a surface only on hover or open   | low (accent), high (warning), full (danger)                                              |
-| Model chip              | ghost control: chip icon + model name in `sm`, truncates at 240 px (160 on a phone); not a mono pill                                  | hover, open (`bg-active`)                                                                |
+| Component               | Variants                                                                                                                                                             | States                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Button                  | primary (inverse), secondary (raised + hairline), ghost, danger, icon; sizes sm 28 / md 32 / lg 40, 44 on a phone                                                    | hover, focus-visible ring, active scale, disabled 50 %, busy (label kept, `aria-busy`)   |
+| Input, textarea, select | one height per size, `bg-raised` + `border-strong`, 16 px text on a phone (no zoom)                                                                                  | placeholder `fg-subtle`, focus ring, invalid (`danger` border + message below), disabled |
+| Checkbox / switch       | checkbox: native control with accent-color; switch (settings): `role=switch` button, 32 × 18 track in `accent` when on, the label row is the 32 px (44 phone) target | checked, focus, disabled                                                                 |
+| Menu / popover          | `bg-raised`, `popover` elevation, `lg` radius, rows 32 (44 phone)                                                                                                    | highlighted row `bg-active`, checked mark, disabled                                      |
+| Dialog / sheet          | Foldkit Plus Dialog; sheet slides from the right on desktop, from the bottom on a phone                                                                              | open, leaving, focus trapped and returned                                                |
+| Tabs                    | Foldkit Plus Tabs; underline indicator in `fg`, labels `fg-muted` → `fg`                                                                                             | hover, selected, focus                                                                   |
+| Toast                   | bottom-right (bottom-center on a phone), `bg-inverse`                                                                                                                | enter/exit 200 ms, pause on hover                                                        |
+| Badge / chip            | neutral, accent, success, warning, danger; 20 tall, `xs` text                                                                                                        | —                                                                                        |
+| Kbd                     | mono `xs`, `bg-muted`, hairline, 4 radius                                                                                                                            | —                                                                                        |
+| Card                    | `bg-raised`, hairline, `lg` radius, 16 padding (12 phone)                                                                                                            | tone stripe for approval/review (left border in status)                                  |
+| List row                | 32 / 36 / 44 rows; icon box, label, meta right                                                                                                                       | hover, selected (`bg-active` + `fg`), focus ring inset, unread badge                     |
+| Code block              | `bg-code`, hairline, `md` radius, mono 13, horizontal scroll, copy button                                                                                            | —                                                                                        |
+| Diff                    | line numbers `fg-subtle`, `+` lines `success-subtle`, `-` lines `danger-subtle`, comment button per line                                                             | selected line                                                                            |
+| Markdown                | prose 15/1.6, 65ch measure, headings 1.2em 600, inline code `bg-muted`                                                                                               | streaming caret                                                                          |
+| Empty / loading / error | one title (`md` 500), one line, one action; loading is a skeleton row, not a spinner wall; error in `danger-subtle` with the recovery                                | —                                                                                        |
+| Tooltip                 | native `title` for now; a styled one waits for Foldkit Plus Tooltip                                                                                                  | —                                                                                        |
+| Readout                 | the context meter: a 14 px ring filled to the share, the figure in mono `2xs` beside it; no border, a surface only on hover or open                                  | low (accent), high (warning), full (danger)                                              |
+| Model chip              | ghost control: chip icon + model name in `sm`, truncates at 240 px (160 on a phone); not a mono pill                                                                 | hover, open (`bg-active`)                                                                |
 
 ## Panels
 
@@ -153,18 +167,25 @@ states; a view that needs another variant adds it there, not inline.
 2. **A panel header is a toolbar row**: the model chip and context readout lead, the panel's actions sit at the end,
    run state last; 44 px tall (52 on a phone), no hairline under it (the tab strip already separates).
 3. **Every thread tab is the same view**: what differs between two tabs is their state, never their chrome.
-4. **A slot owns its targets.** The shell's slot containers give plugin controls 32 px on a pointer and 44 px on touch or
+4. **The sidebars are areas, not chrome.** A rail item is a panel of the dock (icon over a short label, 64 px rail,
+   48 px items); the list beside it is the shown panel with a 44 px header (title, its menu, hide). Nothing is pinned to
+   a sidebar: what the shell puts there by default (Threads, Usage, Traces) moves like any tab, and every drag has a
+   menu path. The app's own controls (Settings, theme, Install, Board, connection) sit at the rail's foot.
+5. **A slot owns its targets.** The shell's slot containers give plugin controls 32 px on a pointer and 44 px on touch or
    a phone, so a plugin's small status button is still a target.
 
 ## Phone
 
-1. `phone` condition = ≤ 767 px. The sidebar is a drawer from the left on the drawer curve; scrim `scrim`.
+1. `phone` condition = ≤ 767 px. One layout area at a time: the switcher lists every panel (the sidebars' first); the
+   app's controls are a menu drawer from the left on the drawer curve; scrim `scrim`.
 2. 44 px for every control (`phoneTargets`), 16 px input text, safe-area padding on the composer and sheets.
 3. Sheets are bottom sheets, full width; menus become full-width lists.
 4. No horizontal page overflow: long ids, paths and code scroll inside their own block; a copyable command scrolls on
    its own line instead of breaking mid-JSON, and form fields take their own line on a phone.
-5. Hover is not yet gated by `(hover: hover) and (pointer: fine)` (`_hover` is the preset's selector): a tapped row
-   can keep its hover tint until the next tap (plans/17 WB6). Press feedback is `:active` and works on touch.
+5. Hover only where a pointer hovers: `_hover`, `_groupHover` and `_peerHover` are `@media (hover: hover)` in the
+   preset, so a tapped row never keeps a tint (plans/17 WB6); write `_hover`, never a raw `:hover` selector
+   (`test/styles.test.ts` fails on one). Press feedback is `:active` and works on touch; controls revealed on hover
+   (a tab's close button, "Share as draft") are always shown under `touch` or `phone`.
 6. Installed (PWA): theme color per scheme (`#f4f4f5` / `#0f0f10`, the top surfaces), keycap icon, standalone display.
 
 ## Adding a rule

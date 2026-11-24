@@ -1,15 +1,37 @@
 import { Effect } from 'effect'
-import { iconByName } from './icons.ts'
+import { icon, iconByName } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 import { registry } from './layout.ts'
 
 let unregister: () => void = () => undefined
+let unregisterDraft: (() => void) | undefined
+
+/**
+ * The shared-draft editor (`views/draft-body.ts`, hosted and lazy) while the drafts plugin is on: open, edit and follow
+ * one draft live. One tab per draft; the kind without a draft lists them and starts one.
+ */
+const syncDraftKind = (on: boolean) => {
+  if (on && unregisterDraft === undefined)
+    unregisterDraft = registry.registerKind({
+      id: 'draft',
+      title: 'Draft',
+      plugin: 'drafts',
+      icon: h => icon('plan', h, 'sm'),
+      instanceKey: params => (typeof params['draftId'] === 'string' ? params['draftId'] : undefined),
+      body: () => import('./views/draft-body.ts').then(chunk => chunk.body),
+    })
+  if (!on && unregisterDraft !== undefined) {
+    unregisterDraft()
+    unregisterDraft = undefined
+  }
+}
 
 /**
  * Registers the panel kinds and slot items plugins declare (`ui.contributions`) on the shell's registry, replacing
  * what an earlier connection registered (a plugin may have been disabled meanwhile). A frame may call the operations
  * its plugin exposes (`plugins.list` → `exposes`); the kernel still checks every call as for any client. The contract
- * modules load here, after the first paint, not with the page.
+ * modules load here, after the first paint, not with the page. The enabled plugin ids come back too: the shell offers
+ * a plugin's launcher (the backlog's Board) only while that plugin is on.
  */
 export const loadPluginUi = Effect.gen(function* () {
   const client = yield* KernelClient
@@ -29,5 +51,7 @@ export const loadPluginUi = Effect.gen(function* () {
     icons: iconByName,
     grants: Object.fromEntries(plugins.map(plugin => [plugin.id, plugin.exposes])),
   })
-  return entries.length
+  const enabled = plugins.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : []))
+  syncDraftKind(enabled.includes('drafts'))
+  return { entries: entries.length, enabled }
 })

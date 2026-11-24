@@ -79,6 +79,7 @@ export const initialModel = (options: { readonly document: LayoutDocument; reado
   kinds: options.kinds,
   presets: [],
   presetName: '',
+  mainGroup: null,
 })
 
 const callbackStream = <A>(register: (emit: (value: A) => void) => () => void): Stream.Stream<A> =>
@@ -176,6 +177,11 @@ export interface LayoutOptions<R> {
   readonly defaultDocument?: () => LayoutDocument
   /** Milliseconds a change waits before it is saved; later changes restart the wait. Default 400. */
   readonly saveDelay?: number
+  /**
+   * Every restored or applied layout passes through it before it is shown: a shell docks the panels it always had in
+   * a layout saved before docks existed (`docks` absent). Must return a valid layout (use `Layouts`).
+   */
+  readonly upgrade?: (layout: Layout) => Layout
 }
 
 /**
@@ -246,7 +252,8 @@ export const makeLayout = <R = never>(options: LayoutOptions<R>) => {
         return h.div([h.DataAttribute('wb-root', ''), h.DataAttribute('wb-loading', '')], [inputs.panelView(panel)])
       }),
     },
-    () => import('./body.ts').then(chunk => chunk.makeBody({ registry, defaultDocument })),
+    () =>
+      import('./body.ts').then(chunk => chunk.makeBody({ registry, defaultDocument, ...(options.upgrade === undefined ? {} : { upgrade: options.upgrade }) })),
   )
 
   return { Panels, registry }

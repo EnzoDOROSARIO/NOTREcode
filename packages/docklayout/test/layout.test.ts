@@ -174,6 +174,67 @@ describe('layout operations', () => {
   })
 })
 
+describe('docks', () => {
+  /** A threads list in the left dock, a thread tab in the tree: the web shell's default arrangement. */
+  const shell = () => {
+    const withList = valid(Layouts.openPanel(emptyLayout, { kind: 'threads', to: { _tag: 'Dock', side: 'left', index: 0 } }))
+    return valid(Layouts.openPanel(withList, { kind: 'thread', params: { threadId: 'a' }, to: { _tag: 'Root', edge: 'right' } }))
+  }
+
+  it('opens a panel into an empty dock as its group, outside the split tree', () => {
+    const layout = shell()
+    expect(Layouts.docksOf(layout).left.group).toBe('g1')
+    expect(layout.root).toEqual({ _tag: 'Leaf', group: 'g3' })
+    expect(Layouts.groupOrder(layout)).toEqual(['g1', 'g3'])
+    expect(Layouts.dockOf(layout, 'g1')).toBe('left')
+  })
+
+  it('moves a running thread into the sidebar and back to the tree', () => {
+    const layout = shell()
+    const docked = valid(Layouts.movePanel(layout, { panel: 'p2', to: { _tag: 'Dock', side: 'left', index: 1 } }))
+    expect(docked.groups['g1']?.panels).toEqual(['p0', 'p2'])
+    expect(docked.root).toBeNull()
+    const back = valid(Layouts.movePanel(docked, { panel: 'p2', to: { _tag: 'Root', edge: 'right' } }))
+    expect(back.groups['g1']?.panels).toEqual(['p0'])
+    expect(back.root?._tag).toBe('Leaf')
+  })
+
+  it('moves the sidebar list into the tree and leaves the dock empty, then docks it on the right', () => {
+    const layout = shell()
+    const inTree = valid(Layouts.movePanel(layout, { panel: 'p0', to: { _tag: 'Edge', group: 'g3', edge: 'left' } }))
+    expect(Layouts.docksOf(inTree).left.group).toBeNull()
+    const right = valid(Layouts.movePanel(inTree, { panel: 'p0', to: { _tag: 'Dock', side: 'right', index: 0 } }))
+    expect(Layouts.docksOf(right).right.group).not.toBeNull()
+    expect(Layouts.groupOrder(right).at(-1)).toBe(Layouts.docksOf(right).right.group)
+  })
+
+  it('collapses and expands a dock; showing one of its panels or dropping on it expands it', () => {
+    const collapsed = valid(Layouts.toggleDock(shell(), { side: 'left' }))
+    expect(Layouts.docksOf(collapsed).left.collapsed).toBe(true)
+    expect(Layouts.docksOf(Layouts.activatePanel(collapsed, { panel: 'p0' })).left.collapsed).toBe(false)
+    expect(Layouts.docksOf(Layouts.movePanel(collapsed, { panel: 'p2', to: { _tag: 'Dock', side: 'left', index: 0 } })).left.collapsed).toBe(false)
+    expect(Layouts.toggleDock(collapsed, { side: 'left', collapsed: true })).toBe(collapsed)
+  })
+
+  it('clamps a dock width to its bounds', () => {
+    expect(Layouts.docksOf(Layouts.resizeDock(shell(), { side: 'left', width: 20 })).left.width).toBe(180)
+    expect(Layouts.docksOf(Layouts.resizeDock(shell(), { side: 'left', width: 2000 })).left.width).toBe(640)
+    expect(Layouts.resizeDock(shell(), { side: 'left', width: Number.NaN })).toEqual(shell())
+  })
+
+  it('refuses a dock group that is also in the tree', () => {
+    const layout = shell()
+    expect(layoutProblem({ ...layout, docks: { ...Layouts.docksOf(layout), right: { group: 'g3', collapsed: false, width: 320 } } })).toBe(
+      'a group is placed twice',
+    )
+  })
+
+  it('reads a layout saved before docks existed as empty docks', () => {
+    const { docks: _none, ...old } = shell()
+    expect(Layouts.docksOf({ ...old, groups: { g3: old.groups['g3']! }, panels: { p2: old.panels['p2']! } }).left.group).toBeNull()
+  })
+})
+
 /** A small deterministic generator, so a failing sequence reproduces from its seed. */
 const random = (seed: number) => {
   let state = seed
@@ -198,6 +259,7 @@ const randomStep = (layout: Layout, next: (max: number) => number): Layout => {
     { _tag: 'Edge', group, edge },
     { _tag: 'Root', edge },
     { _tag: 'Float', rect: { x: next(5) / 10, y: next(5) / 10, width: 0.3, height: 0.3 } },
+    { _tag: 'Dock', side: next(2) === 0 ? 'left' : 'right', index: next(3) },
   ]
   const steps: ReadonlyArray<() => Layout> = [
     () => Layouts.openPanel(layout, { kind: 'notes' }),
@@ -212,6 +274,9 @@ const randomStep = (layout: Layout, next: (max: number) => number): Layout => {
     () => Layouts.focusAdjacent(layout, { step: next(2) === 0 ? 1 : -1 }),
     () => Layouts.splitActive(layout, { edge }),
     () => Layouts.activatePanel(layout, { panel }),
+    () => Layouts.movePanel(layout, { panel, to: { _tag: 'Dock', side: next(2) === 0 ? 'left' : 'right', index: next(3) } }),
+    () => Layouts.toggleDock(layout, { side: next(2) === 0 ? 'left' : 'right' }),
+    () => Layouts.resizeDock(layout, { side: 'left', width: 100 + next(700) }),
   ]
   return (pick(next, steps) ?? (() => layout))()
 }

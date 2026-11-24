@@ -1,4 +1,4 @@
-import { backlogWatch, Column, Item, ItemDetail } from '@maocode/backlog/contracts'
+import type * as Contracts from '@maocode/backlog/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { Subscription } from 'foldkit'
 import type { Html, HtmlBuilder } from 'foldkit/html'
@@ -8,8 +8,13 @@ import { Button } from 'foldkit-mixins-ui'
 import { css } from '../design/css.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { contractValue } from './contract-value.ts'
 import { placeable } from './lazy-bundle.ts'
 import { ButtonStyles } from '../ui/button.ts'
+
+const Column = contractValue<Contracts.Column>('Column')
+const Item = contractValue<Contracts.Item>('Item')
+const ItemDetail = contractValue<Contracts.ItemDetail>('ItemDetail')
 
 export const Model = Schema.Struct({
   open: Schema.Boolean,
@@ -64,7 +69,11 @@ const subscriptions = () =>
         modelToDependencies: model => ({ open: model.open && model.available === 'on' }),
         dependenciesToStream: ({ open }) =>
           open
-            ? Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(backlogWatch, {})))).pipe(
+            ? Stream.unwrap(
+                Effect.promise(() => import('@maocode/backlog/contracts')).pipe(
+                  Effect.flatMap(contracts => KernelClient.use(client => Effect.succeed(client.stream(contracts.backlogWatch, {})))),
+                ),
+              ).pipe(
                 Stream.filter(change => change._tag === 'Changed'),
                 Stream.map(() => Message.Refresh()),
                 Stream.catch(() => Stream.empty),

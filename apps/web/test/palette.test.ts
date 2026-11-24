@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { ThreadSearchHit } from '@maocode/threads/contracts'
 import { Palette } from '../src/web/views/palette.ts'
-import { type PaletteTool, PaletteTools, toolFormFor } from '../src/web/views/palette-tools.ts'
+import { type PaletteTool, toolFormFor } from '../src/web/views/palette-tools.ts'
+import { PaletteTools } from '../src/web/views/palette-tools-body.ts'
 
 const hit = (id: string, title: string): ThreadSearchHit => ({
   thread: {

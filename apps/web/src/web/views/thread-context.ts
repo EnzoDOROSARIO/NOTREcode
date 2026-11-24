@@ -4,6 +4,7 @@ import { Subscription } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
 import { Bundle } from 'foldkit-bundle'
 import { KernelClient } from '../kernel-client.ts'
+import { makeKeptStreams } from '../kept-streams.ts'
 import { placeable } from './lazy-bundle.ts'
 
 /**
@@ -56,6 +57,9 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** Read again when the thread changes and after every finished turn: that is when the prompt grew. */
+/** This tab's stream outlives the tab collection's Subscription restarts (`kept-streams.ts`, plans/17 WB5). */
+const liveStreams = makeKeptStreams<Message>({ grace: '5 seconds' })
+
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
     context: entry(
@@ -67,10 +71,13 @@ const subscriptions = () =>
             ? Stream.empty
             : Stream.concat(
                 Stream.make(Message.Refresh()),
-                Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
-                  Stream.filter(event => event._tag === 'TurnFinished'),
-                  Stream.map(() => Message.Refresh()),
-                  Stream.catch(() => Stream.empty),
+                liveStreams.stream(
+                  `context:${threadId}`,
+                  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+                    Stream.filter(event => event._tag === 'TurnFinished'),
+                    Stream.map(() => Message.Refresh()),
+                    Stream.catch(() => Stream.empty),
+                  ),
                 ),
               ),
       },
