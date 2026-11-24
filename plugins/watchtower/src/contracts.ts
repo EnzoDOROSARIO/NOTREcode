@@ -2,8 +2,8 @@ import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 
 /**
- * Watchtower: a weekly watch of related harnesses (t3code, OpenCode, DSH, dshfiles, pi, Claude Code, Codex) that keeps
- * a feature map — what they do that maocode does not, and the reverse — current. Every behavior is an operation, so the
+ * Watchtower: a weekly watch of related harnesses, orchestrators and workbenches (t3code, OpenCode, DSH, Claude Code,
+ * Codex, Paperclip, Gas City, Paseo, …; `defaultSources` lists them) that keeps a feature map — what they do that maocode does not, and the reverse — current. Every behavior is an operation, so the
  * CLI (`mao op run watchtower.scan`), the weekly run kind and agents call the same code.
  */
 
@@ -24,6 +24,11 @@ export type HelpCommand = typeof HelpCommand.Type
 export const Source = Schema.Struct({
   id: SourceId,
   name: Schema.String.check(Schema.isNonEmpty()),
+  /**
+   * Matrix section the project is rendered in, for example `Harnesses` or `Orchestrators`. The first cohort gets the full
+   * matrix with evidence; later cohorts get one compact table each. Default: the first cohort.
+   */
+  cohort: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())),
   /** Git URL. Cloned read-only into `<home>/watchtower/sources/<id>` and fetched on each scan; never pushed. */
   repo: Schema.optionalKey(Schema.String),
   /** An existing checkout or directory (`~` expands). Read as is: watchtower never fetches or pulls a local checkout. */
@@ -123,6 +128,7 @@ export const FeatureGroup = Schema.Literals([
   'UI/CLI',
   'deploy',
   'codemode',
+  'orchestration',
   'evals',
 ])
 export type FeatureGroup = typeof FeatureGroup.Type
@@ -141,6 +147,7 @@ export type FeatureRow = typeof FeatureRow.Type
 export const ProjectColumn = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
+  cohort: Schema.NullOr(Schema.String),
   head: Schema.NullOr(Schema.String),
   scannedAt: Schema.NullOr(Count),
 })

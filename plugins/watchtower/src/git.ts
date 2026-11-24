@@ -19,9 +19,6 @@ const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>)
     (state, chunk) => (state.bytes >= maxOutputBytes ? state : { text: state.text + new TextDecoder().decode(chunk), bytes: state.bytes + chunk.length }),
   ).pipe(Effect.map(state => state.text))
 
-/** Host environment, read in this one adapter: Effect has no service that lists variables. */
-const hostEnvironment = (): Readonly<Record<string, string | undefined>> => globalThis.process?.env ?? {}
-
 export interface CommandResult {
   readonly stdout: string
   readonly stderr: string
@@ -38,13 +35,14 @@ export interface Runner {
 export const makeRunner = (options: { readonly timeoutMs: number; readonly environment?: Readonly<Record<string, string | undefined>> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    // A git that waits on a credential prompt would hang a scheduled scan until the timeout.
-    const env = { ...hostEnvironment(), GIT_TERMINAL_PROMPT: '0', ...options.environment }
+    // A git that waits on a credential prompt would hang a scheduled scan until the timeout. `extendEnv` merges these over
+    // the inherited environment, so no adapter reads the host's variables here.
+    const env = { GIT_TERMINAL_PROMPT: '0', ...options.environment }
     const run = (command: string, args: ReadonlyArray<string>, cwd?: string): Effect.Effect<CommandResult, CommandFailed> => {
       const line = [command, ...args].join(' ')
       return Effect.scoped(
         Effect.gen(function* () {
-          const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: false, stdin: 'ignore', forceKillAfter: '1 second' }))
+          const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }))
           const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
           return { stdout, stderr, exitCode: Number(exitCode) }
         }),

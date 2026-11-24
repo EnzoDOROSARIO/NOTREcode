@@ -1,4 +1,4 @@
-import type { Cell, Commit, FeatureGroup, FeatureMap, FeatureRow, FeatureStatus, SourceDiff, StatusChange, WatchDiff } from './contracts.ts'
+import type { Cell, Commit, FeatureGroup, FeatureMap, FeatureRow, FeatureStatus, ProjectColumn, SourceDiff, StatusChange, WatchDiff } from './contracts.ts'
 import { Extractors } from './extract.ts'
 import type { Snapshot, StoredReport } from './store.ts'
 
@@ -21,6 +21,18 @@ const groupsInOrder = (rows: ReadonlyArray<FeatureRow>): ReadonlyArray<FeatureGr
 const leaders = (map: FeatureMap, row: FeatureRow, status: FeatureStatus) =>
   map.projects.filter(project => row.cells[project.id]?.status === status).map(project => project.name)
 
+const nameList = (names: ReadonlyArray<string>, max: number) =>
+  names.length > max ? `${names.slice(0, max).join(', ')} +${names.length - max}` : names.join(', ')
+
+/** Projects split by cohort, in source order; a project without a cohort joins the first project's. */
+const cohortsOf = (
+  projects: ReadonlyArray<ProjectColumn>,
+): ReadonlyArray<{ readonly label: string | null; readonly projects: ReadonlyArray<ProjectColumn> }> => {
+  const first = projects[0]?.cohort ?? null
+  const labels = Array.from(new Set(projects.map(project => project.cohort ?? first)))
+  return labels.map(label => ({ label, projects: projects.filter(project => (project.cohort ?? first) === label) }))
+}
+
 /** Features maocode lacks (no or partial) that at least one watched project has, most important first. */
 const theyHaveWeDont = (map: FeatureMap): ReadonlyArray<FeatureRow> =>
   map.rows
@@ -39,6 +51,8 @@ export interface RenderInput {
   readonly oursName?: string
   /** Notable commits listed per project. */
   readonly commitLimit?: number
+  /** Entries in “they have, we don’t”; the rest stay in the matrix. */
+  readonly gapLimit?: number
 }
 
 /** COMPARISON.md: deterministic for the same map and snapshots, so a re-render without changes is a no-op diff. */
@@ -46,9 +60,14 @@ const renderReport = (input: RenderInput): string => {
   const { map } = input
   const ours = input.oursName ?? 'maocode'
   const limit = input.commitLimit ?? 8
+  const gapLimit = input.gapLimit ?? 25
   const snapshotOf = new Map(input.snapshots.map(snapshot => [snapshot.sourceId, snapshot]))
   const lines: Array<string> = []
   const push = (...more: ReadonlyArray<string>) => lines.push(...more)
+  const cohorts = cohortsOf(map.projects)
+  const [main, ...compact] = cohorts
+  const mainProjects = main?.projects ?? []
+  const cohortColumn = cohorts.length > 1
 
   push(
     '# Harness comparison',
@@ -58,59 +77,90 @@ const renderReport = (input: RenderInput): string => {
     '',
     `Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, then the shortest evidence. \`${ours}\` is this repository (live operation registry + plugin READMEs).`,
     '',
-    '| Project | Read at | Scanned |',
-    '| --- | --- | --- |',
+    cohortColumn ? '| Project | Cohort | Read at | Scanned |' : '| Project | Read at | Scanned |',
+    cohortColumn ? '| --- | --- | --- | --- |' : '| --- | --- | --- |',
     ...map.projects.map(
       project =>
-        `| ${project.name} | ${project.head === null ? '—' : `\`${project.head.slice(0, 10)}\``} | ${project.scannedAt === null ? 'never' : dateOf(project.scannedAt)} |`,
+        `| ${project.name} |${cohortColumn ? ` ${project.cohort ?? main?.label ?? ''} |` : ''} ${project.head === null ? '—' : `\`${project.head.slice(0, 10)}\``} | ${project.scannedAt === null ? 'never' : dateOf(project.scannedAt)} |`,
     ),
     '',
-    '## Capability matrix',
+    cohortColumn && typeof main?.label === 'string' ? `## Capability matrix: ${main.label}` : '## Capability matrix',
     '',
   )
   for (const group of groupsInOrder(map.rows)) {
     push(
       `### ${group}`,
       '',
-      `| Feature | ${ours} | ${map.projects.map(project => project.name).join(' | ')} |`,
-      `| --- | --- | ${map.projects.map(() => '---').join(' | ')} |`,
+      `| Feature | ${ours} | ${mainProjects.map(project => project.name).join(' | ')} |`,
+      `| --- | --- | ${mainProjects.map(() => '---').join(' | ')} |`,
     )
     for (const row of map.rows.filter(candidate => candidate.group === group))
-      push(`| ${escapeCell(row.name)} | ${cellText(row.ours)} | ${map.projects.map(project => cellText(row.cells[project.id])).join(' | ')} |`)
+      push(`| ${escapeCell(row.name)} | ${cellText(row.ours)} | ${mainProjects.map(project => cellText(row.cells[project.id])).join(' | ')} |`)
+    push('')
+  }
+  // Later cohorts: status glyphs only, and only the rows where one of their projects is known, so the page stays scannable.
+  for (const cohort of compact) {
+    push(
+      `## Capability matrix: ${cohort.label ?? 'other projects'}`,
+      '',
+      `| Group | Feature | ${ours} | ${cohort.projects.map(project => project.name).join(' | ')} |`,
+      `| --- | --- | --- | ${cohort.projects.map(() => '---').join(' | ')} |`,
+    )
+    for (const group of groupsInOrder(map.rows)) {
+      const known = map.rows
+        .filter(row => row.group === group)
+        .map(row => ({ row, cells: cohort.projects.map(project => row.cells[project.id]?.status ?? 'unknown') }))
+        .filter(entry => entry.cells.some(status => status !== 'unknown'))
+      known.forEach((entry, index) =>
+        push(
+          `| ${index === 0 ? group : ''} | ${escapeCell(entry.row.name)} | ${glyphs[entry.row.ours.status]} | ${entry.cells.map(status => glyphs[status]).join(' | ')} |`,
+        ),
+      )
+    }
     push('')
   }
 
   push('## They have, we don’t (prioritized)', '')
   const missing = theyHaveWeDont(map)
   if (missing.length === 0) push('Nothing: every feature a watched project has, maocode has too.')
-  missing.forEach((row, index) =>
-    push(
-      `${index + 1}. **${row.name}** (${row.group}) — ${ours} ${glyphs[row.ours.status]}${row.ours.evidence[0] === undefined ? '' : ` ${escapeCell(row.ours.evidence[0].text)}`}. Have it: ${leaders(map, row, 'yes').join(', ')}${leaders(map, row, 'partial').length > 0 ? `; partial: ${leaders(map, row, 'partial').join(', ')}` : ''}.`,
-    ),
-  )
+  missing
+    .slice(0, gapLimit)
+    .forEach((row, index) =>
+      push(
+        `${index + 1}. **${row.name}** (${row.group}) — ${ours} ${glyphs[row.ours.status]}${row.ours.evidence[0] === undefined ? '' : ` ${escapeCell(row.ours.evidence[0].text)}`}. Have it: ${nameList(leaders(map, row, 'yes'), 6)}${leaders(map, row, 'partial').length > 0 ? `; partial: ${nameList(leaders(map, row, 'partial'), 4)}` : ''}.`,
+      ),
+    )
+  if (missing.length > gapLimit) push('', `${missing.length - gapLimit} lower-priority gap(s) more: see the matrix.`)
   push('', '## We have, they don’t', '')
   const unique = weHaveTheyDont(map)
   if (unique.length === 0) push('Nothing unique right now.')
   unique.forEach((row, index) =>
     push(
-      `${index + 1}. **${row.name}** — ${escapeCell(row.ours.evidence[0]?.text ?? '')}${leaders(map, row, 'partial').length > 0 ? ` (partial elsewhere: ${leaders(map, row, 'partial').join(', ')})` : ''}`,
+      `${index + 1}. **${row.name}** — ${escapeCell(row.ours.evidence[0]?.text ?? '')}${leaders(map, row, 'partial').length > 0 ? ` (partial elsewhere: ${nameList(leaders(map, row, 'partial'), 6)})` : ''}`,
     ),
   )
 
   push('', '## Recent notable changes', '')
+  const mainIds = new Set(mainProjects.map(project => project.id))
   for (const project of map.projects) {
     const snapshot = snapshotOf.get(project.id)
+    // Projects outside the first cohort get a shorter digest, so the page stays scannable as the watch list grows.
+    const entries = mainIds.has(project.id) ? { commits: limit, changelog: 5 } : { commits: Math.min(limit, 3), changelog: 3 }
     push(`### ${project.name}`, '')
     if (snapshot === undefined) {
       push('Not scanned yet.', '')
       continue
     }
-    const notable = snapshot.commits.filter(Extractors.isNotable).slice(0, limit)
+    const notable = snapshot.commits.filter(Extractors.isNotable).slice(0, entries.commits)
     const newSince = snapshot.previousHead === null ? 'first scan' : `${snapshot.commits.length} new commit(s) since \`${snapshot.previousHead.slice(0, 7)}\``
     push(`${newSince}; ${notable.length} notable.`, '')
     if (snapshot.summary !== null) push(`Summary: ${snapshot.summary.trim()}`, '')
     if (snapshot.changelog.length > 0)
-      push(`Changelog ${escapeCell(snapshot.changelog[0] ?? '')}:`, ...snapshot.changelog.slice(1, 6).map(entry => `- ${escapeCell(shorten(entry, 200))}`), '')
+      push(
+        `Changelog ${escapeCell(snapshot.changelog[0] ?? '')}:`,
+        ...snapshot.changelog.slice(1, 1 + entries.changelog).map(entry => `- ${escapeCell(shorten(entry, 200))}`),
+        '',
+      )
     if (notable.length > 0) push(...notable.map(commit => `- ${commitLine(commit)}`), '')
     if (snapshot.warnings.length > 0) push(...snapshot.warnings.map(warning => `- ⚠ ${escapeCell(warning)}`), '')
   }

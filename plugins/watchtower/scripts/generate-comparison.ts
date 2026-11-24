@@ -9,9 +9,9 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { watchtowerReport, watchtowerScan } from '../src/contracts.ts'
+import { watchtowerOperations, watchtowerReport, watchtowerScan } from '../src/contracts.ts'
 import { watchtowerPlugin } from '../src/index.ts'
 
 const OperationList = Schema.fromJsonString(
@@ -31,7 +31,14 @@ const registrySnapshot = (repo: string) =>
       const path = yield* Path.Path
       const handle = yield* spawner.spawn(ChildProcess.make('node', [path.join(repo, 'apps/cli/src/main.ts'), 'ops', '--json'], { cwd: repo, stdin: 'ignore' }))
       const output = yield* Stream.mkString(Stream.decodeText(handle.stdout))
-      return yield* Schema.decodeUnknownEffect(OperationList)(output)
+      return yield* Schema.decodeUnknownEffect(OperationList)(output).pipe(
+        Effect.mapError(
+          () =>
+            new Error(
+              `\`mao ops --json\` printed no operation list (${output.trim().split('\n')[0]?.slice(0, 160) || 'empty output'}); run \`node apps/cli/src/main.ts ops --json\`, fix the CLI, then rerun this script`,
+            ),
+        ),
+      )
     }),
   )
 
@@ -39,7 +46,9 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const repo = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
-  const operations = yield* registrySnapshot(repo)
+  // The CLI registers watchtower itself; mirroring its operations next to the real plugin would define them twice.
+  const own = new Set(watchtowerOperations.map(operation => operation.id))
+  const operations = (yield* registrySnapshot(repo)).filter(operation => !own.has(operation.id))
   const registry = definePlugin({
     id: 'maocode-registry-snapshot',
     version: '1.0.0',
@@ -55,7 +64,7 @@ const program = Effect.gen(function* () {
     setup: Effect.succeed([]),
   })
   const home = yield* fs.makeTempDirectoryScoped()
-  const online = (globalThis.process?.argv ?? []).includes('--online')
+  const online = (yield* (yield* Stdio.Stdio).args).includes('--online')
   yield* Effect.gen(function* () {
     const kernel = yield* makeKernel([watchtowerPlugin({ home, oursRoot: repo }), registry])
     const scan = yield* kernel.invoke(watchtowerScan, { offline: !online })

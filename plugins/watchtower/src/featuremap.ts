@@ -94,6 +94,7 @@ export const buildFeatureMap = (input: FeatureMapInput): FeatureMap => {
   const projects = input.sources.map((source): ProjectColumn => ({
     id: source.id,
     name: source.name,
+    cohort: source.cohort ?? null,
     head: latest.get(source.id)?.head ?? null,
     scannedAt: latest.get(source.id)?.at ?? null,
   }))

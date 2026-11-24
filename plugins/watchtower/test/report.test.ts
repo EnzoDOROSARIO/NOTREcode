@@ -19,8 +19,8 @@ const map: FeatureMap = {
   scanId: 'scan-1',
   curatedAt: '2026-11-24',
   projects: [
-    { id: 'a', name: 'A', head: 'abcdef1234567', scannedAt: Date.UTC(2026, 10, 24) },
-    { id: 'b', name: 'B', head: null, scannedAt: null },
+    { id: 'a', name: 'A', cohort: null, head: 'abcdef1234567', scannedAt: Date.UTC(2026, 10, 24) },
+    { id: 'b', name: 'B', cohort: null, head: null, scannedAt: null },
   ],
   rows: [
     row('late', 9, 'no', 'yes', 'yes'),
@@ -75,5 +75,24 @@ describe('comparison report', () => {
     assert.notInclude(markdown, 'chore: bump')
     assert.include(markdown, '- ⚠ clone failed; check the URL')
     assert.include(markdown, '### B\n\nNot scanned yet.')
+    assert.notInclude(markdown, 'Cohort', 'one cohort keeps the single matrix')
+  })
+
+  it('renders later cohorts as compact glyph tables that skip rows nobody in them is known for', () => {
+    const cohorts: FeatureMap = {
+      ...map,
+      projects: [
+        { id: 'a', name: 'A', cohort: 'Harnesses', head: null, scannedAt: null },
+        { id: 'b', name: 'B', cohort: 'Orchestrators', head: null, scannedAt: null },
+      ],
+    }
+    const markdown = Comparison.renderReport({ map: cohorts, snapshots: [], gapLimit: 2 })
+    assert.include(markdown, '| Project | Cohort | Read at | Scanned |')
+    assert.include(markdown, '## Capability matrix: Harnesses')
+    assert.include(markdown, '| Feature | maocode | A |\n')
+    assert.include(markdown, '## Capability matrix: Orchestrators\n\n| Group | Feature | maocode | B |')
+    assert.include(markdown, '| tools | Feature late | ✗ | ✓ |\n|  | Feature first | ◐ | ✓ |')
+    assert.notInclude(markdown, '| Feature nobody | ✗ | ? |', 'an all-unknown row is left out of a compact table')
+    assert.include(markdown, '1 lower-priority gap(s) more: see the matrix.')
   })
 })

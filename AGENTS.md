@@ -24,7 +24,7 @@ These apply even without the global contract.
 6. **Hot reload is make-before-break and reversible.** Build and validate the next generation, swap, drain the old one. Never tear down a plugin before its replacement is live. Every loaded plugin version is recorded by content hash; a version that throws defects during probation is reverted automatically, and `plugins.revert` restores any earlier version, also after a restart. Durable runs pin their plan; guards always come from the current generation.
 7. **The fast path stays fast.** An operation nobody extends compiles to its implementation. Do not add mandatory persistence, RPC or spans to every call; make them contributions or opt-in.
 8. **State machines and actors use XState v6** (beta is accepted), on the server and in the client. Effect owns effects, resources and concurrency; XState owns explicit lifecycles.
-9. **The web UI is Foldkit**, as a plugin. Reuse Foldkit and Foldkit Plus packages before writing framework code.
+9. **The web UI is Foldkit**, as a plugin. Reuse Foldkit and Foldkit Plus packages before writing framework code. Web styling uses YumCSS with the maocode preset (typed `css()` next to each view, tokens only, one atomic stylesheet; see [apps/web/README.md](apps/web/README.md#styling-a-view)).
 
 ## Adopt, port or build
 
@@ -47,7 +47,7 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 5. **Configuration is portable.** The whole configuration, one plugin's or one feature's can be exported, shared and imported, and the user can always see what differs from the defaults (like VS Code / dshfiles settings, or better).
 6. **Runs anywhere.** The same plugins run on a laptop, a VPS, a phone-reachable server, Cloudflare Durable Objects or a serverless function; storage, transport and process services are pluggable layers, never assumed.
 7. **Subscriptions through official CLIs.** Provider subscriptions (Claude, Codex, OpenCode Go, Copilot…) are used only by wrapping each provider's official CLI with a profile per account, never by extracting their tokens. Several accounts per provider and accounts on remote hosts are supported.
-8. **Know the competition.** The watchtower plugin tracks t3code, opencode, DSH, pi, Claude Code, Codex and dshfiles; [COMPARISON.md](COMPARISON.md) says what they do that we do not and the reverse.
+8. **Know the competition.** The watchtower plugin tracks the harnesses, orchestrators and workbenches listed in its sources (t3code, opencode, DSH, pi, Claude Code, Codex, dshfiles, Orca, Paradev, and others); [plans/15-inspiration.md](plans/15-inspiration.md) records what we adopt, adapt or reject and why; [COMPARISON.md](COMPARISON.md) says what they do that we do not and the reverse.
 9. **Proof per feature.** Every plugin and user-visible feature ships with automated tests and, when it has UI or CLI output, verification evidence: screenshots (desktop and phone) or recorded CLI output, refreshed with `MAOCODE_SCREENSHOTS=1`, kept next to the feature.
 10. **Fast and lean.** The CLI boots under the budget in [plans/03-harness.md](plans/03-harness.md#performance-budgets); unused features cost nothing at startup.
 

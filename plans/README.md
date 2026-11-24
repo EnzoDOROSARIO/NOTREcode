@@ -34,3 +34,7 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 
 1. `T:<line>` references point to `full.md`, the full export of the design conversation, kept in version control history at commit `ffcaa5b0` (`jj file show -r ffcaa5b0 full.md`). The same commit holds the earlier `VISION.md` and `SOURCE.md`.
 2. [sources/research-hook-composition.md](sources/research-hook-composition.md) — how other harnesses and plugin systems compose hooks.
+
+- [13-cli.md](13-cli.md): CLI design survey and command surface
+- [14-gap-audit.md](14-gap-audit.md): Requirements vs code, principle gaps, waves
+- [15-inspiration.md](15-inspiration.md): Ideas from other projects: adopt / adapt / reject

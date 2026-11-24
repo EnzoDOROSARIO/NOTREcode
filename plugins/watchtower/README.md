@@ -1,6 +1,16 @@
 # @maocode/watchtower
 
-Watches the harnesses maocode competes with — t3code, OpenCode, DSH, dshfiles, pi, Claude Code, Codex — and keeps a feature map current: what they do that we do not, and the reverse. The rendered map is [COMPARISON.md](../../COMPARISON.md) at the repository root (AGENTS.md golden rule 8).
+Watches the projects maocode competes with or learns from and keeps a feature map current: what they do that we do not, and the reverse. The rendered map is [COMPARISON.md](../../COMPARISON.md) at the repository root (AGENTS.md golden rule 8); what to take from each project is in [plans/15-inspiration.md](../../plans/15-inspiration.md).
+
+| Cohort                      | Projects                                                                |
+| --------------------------- | ----------------------------------------------------------------------- |
+| Harnesses                   | t3code, OpenCode, DSH, dshfiles, pi, Claude Code, Codex, Goose          |
+| Orchestrators               | Paperclip, Gas City, Symphony, Multica, Vibe Kanban, Temporal Agent Kit |
+| Workbenches                 | Paseo, cmux, Emdash, Happier, Orca, Paradev                             |
+| Closed products (docs only) | Conductor, Cursor, Zed agent, Factory                                   |
+| Agent systems (Joel Hooks)  | rat-stack, Mischief, peons, Rat King, joelclaw                          |
+
+Open-source projects are read from `~/.references/<id>` (`git clone --depth 50`; Temporal Agent Kit from `~/.references/temporal-agent-harness`); closed products and the Orca, Paradev and joelclaw changelog/article pages through `docsUrls`.
 
 ## What it provides
 
@@ -49,19 +59,19 @@ node plugins/watchtower/scripts/generate-comparison.ts       # offline regenerat
 
 ## Configuration (`WatchtowerOptions`)
 
-| Option             | Default                                                        | Effect                                                                                                                                                                                           |
-| ------------------ | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sources`          | `defaultSources` (7 projects, local reference checkouts + git) | `{ id, name, repo?, localPath?, docs?, packageDirs?, changelog?, configSchemas?, docsUrls?, help?, helpFiles? }`                                                                                 |
-| `home`             | `MAOCODE_HOME`, else `$HOME/.maocode`                          | Git cache in `<home>/watchtower/sources`.                                                                                                                                                        |
-| `maxCommits`       | 50                                                             | Commits kept per source per scan.                                                                                                                                                                |
-| `commandTimeoutMs` | 60 000                                                         | Kill a git or `--help` command after this.                                                                                                                                                       |
-| `oursRoot`         | unset                                                          | maocode checkout whose plugin/package READMEs feed the `ours` column next to the registry.                                                                                                       |
-| `curated`          | `[]`                                                           | `{ feature, project, status, evidence }` overrides of the built-in baseline.                                                                                                                     |
-| `summarize`        | off                                                            | `{ enabled, model = 'deepseek/deepseek-chat', maxOutputTokens = 400 }`: a `finalize` on `watchtower.scan` that summarizes each changed source through `models.invoke`. Spends tokens, hence off. |
+| Option             | Default                                                                         | Effect                                                                                                                                                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sources`          | `defaultSources` (29 projects in 5 cohorts, local checkouts + git + docs pages) | `{ id, name, cohort?, repo?, localPath?, docs?, packageDirs?, changelog?, configSchemas?, docsUrls?, help?, helpFiles? }`; `cohort` picks the matrix section (the first cohort gets the full matrix with evidence, later ones a compact glyph table) |
+| `home`             | `MAOCODE_HOME`, else `$HOME/.maocode`                                           | Git cache in `<home>/watchtower/sources`.                                                                                                                                                                                                            |
+| `maxCommits`       | 50                                                                              | Commits kept per source per scan.                                                                                                                                                                                                                    |
+| `commandTimeoutMs` | 60 000                                                                          | Kill a git or `--help` command after this.                                                                                                                                                                                                           |
+| `oursRoot`         | unset                                                                           | maocode checkout whose plugin/package READMEs feed the `ours` column next to the registry.                                                                                                                                                           |
+| `curated`          | `[]`                                                                            | `{ feature, project, status, evidence }` overrides of the built-in baseline.                                                                                                                                                                         |
+| `summarize`        | off                                                                             | `{ enabled, model = 'deepseek/deepseek-chat', maxOutputTokens = 400 }`: a `finalize` on `watchtower.scan` that summarizes each changed source through `models.invoke`. Spends tokens, hence off.                                                     |
 
 ## Design
 
-1. **Deterministic first.** Extractors read doc headings (Markdown, HTML), `--help` commands and flags (three layouts: `Commands:`, `SUBCOMMANDS`, `<cli> <cmd>`), package/plugin directory names (scoped `@x/*` expanded), the newest changelog section and JSON Schema property paths. A catalog of 62 features (13 groups) matches them with regexes: a command, package or registry operation is proof (`yes`), one weak signal is `partial`, nothing is `no` — rendered `?`, because “not seen” proves nothing.
+1. **Deterministic first.** Extractors read doc headings (Markdown, HTML), `--help` commands and flags (three layouts: `Commands:`, `SUBCOMMANDS`, `<cli> <cmd>`), package/plugin directory names (scoped `@x/*` expanded), the newest changelog section and JSON Schema property paths. A catalog of 74 features (14 groups) matches them with regexes: a command, package or registry operation is proof (`yes`), one weak signal is `partial`, nothing is `no` — rendered `?`, because “not seen” proves nothing.
 2. **Curated baseline wins, extractors keep it honest.** `src/catalog.ts` holds the hand-checked status per project (dated `curatedAt`, evidence from plans/14-gap-audit.md, plans/13-cli.md, the checkouts and `--help`). When extractors strongly see a feature the baseline says is absent, the report lists it under “Needs review”. The first real run found t3code's scheduled tasks and `/goal` support this way.
 3. **Read-only.** A local checkout is read in place, never fetched or pulled; remote sources live in watchtower's own cache (blobless clone, `fetch --prune`, detached checkout of `origin/HEAD`). `GIT_TERMINAL_PROMPT=0` so a scheduled scan cannot hang on credentials. Nothing fails a scan: a missing path, failed clone or absent CLI becomes a warning with the fix.
 4. **Snapshots in SQLite** (`watchtower_scans`, `watchtower_snapshots` with the signals, `watchtower_reports` with the rendered map), so the feature map rebuilds without re-reading and `diff` compares against the last report.
@@ -74,9 +84,10 @@ node plugins/watchtower/scripts/generate-comparison.ts       # offline regenerat
 
 ## Open
 
-1. Register `watchtowerPlugin` / `watchtowerWeeklyPlugin` in the runtime builtins (owned by `packages/runtime`), so `mao op run watchtower.*` works and the script's `mao ops --json` registry mirror can go.
+1. The CLI registers `watchtowerPlugin` (`mao op run watchtower.*` works); the script still mirrors `mao ops --json` for the `ours` column, minus the `watchtower.*` operations it loads itself.
 2. A schedules plugin should start `watchtower.weekly` itself instead of cron/launchd.
-3. No release-feed reader (GitHub releases / RSS); `docsUrls` reads pages, the changelog file covers most projects. pi and Claude Code have no local checkout, so offline scans see only their `--help` until one online scan caches their repos.
+3. No release-feed reader (GitHub releases / RSS); `docsUrls` reads pages, the changelog file (its first 256 KB, where the newest section is) covers most projects. The offline script provides no `HttpClient`, so docs-only sources (Conductor, Cursor, Zed, Factory) show only their curated cells until an online scan through the runtime.
 4. DSH's default `localPath` is the versioned pnpm store path of this machine; it breaks on a DSH upgrade (the scan then warns). The runtime knows the DSH checkout path and could pass it.
 5. Extra catalog features come from code (`catalog.ts`); configuration can override statuses but not add features yet.
-6. Detection is regex-based and English-only; the model summary is the place for nuance, and it is off until measured.
+6. Detection is regex-based and English-only; the model summary is the place for nuance, and it is off until measured. Broad patterns (`terminal`, `import`, `review`) produced false hits on the 2026-11-24 cohort scan and were narrowed; a feature with no curated cell for a project shows only extractor evidence.
+7. The `~/.references` checkouts are shallow and read in place; refresh them with `git -C ~/.references/<id> pull --depth 50` before a scan, or drop `localPath` to let watchtower keep its own clone.

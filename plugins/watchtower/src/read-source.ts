@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path } from 'effect'
+import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { Signal, Source } from './contracts.ts'
 import { Extractors } from './extract.ts'
@@ -54,6 +54,8 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
         Effect.flatMap(info => (Number(info.size) > maxFileBytes ? Effect.succeed(null) : fs.readFileString(file))),
         Effect.orElseSucceed(() => null),
       )
+    // The newest changelog section is at the top, so a long changelog (Claude Code's is >1 MB) is read from its head.
+    const readHead = (file: string) => Stream.mkString(Stream.decodeText(fs.stream(file, { bytesToRead: maxFileBytes }))).pipe(Effect.orElseSucceed(() => null))
 
     const root = yield* Effect.gen(function* () {
       if (source.localPath !== undefined) {
@@ -127,13 +129,12 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
       signals.push(...packages.flat())
 
       const changelogFile = source.changelog === undefined ? path.join(root, 'CHANGELOG.md') : path.resolve(root, source.changelog)
-      const changelogText = (yield* exists(changelogFile)) ? yield* readSmall(changelogFile) : null
+      const changelogText = (yield* exists(changelogFile)) ? yield* readHead(changelogFile) : null
       if (changelogText !== null) {
         const newest = Extractors.changelogEntries({ text: changelogText })
         if (newest.version !== null) changelog.push(newest.version, ...newest.entries)
         signals.push(...newest.entries.map((text): Signal => ({ kind: 'changelog', text, location: relative(changelogFile) })))
-      } else if (source.changelog !== undefined)
-        warnings.push(`changelog ${source.changelog} is missing or larger than 256 KB; fix sources[${source.id}].changelog`)
+      } else if (source.changelog !== undefined) warnings.push(`changelog ${source.changelog} is missing or unreadable; fix sources[${source.id}].changelog`)
 
       const configs = yield* Effect.forEach(source.configSchemas ?? [], schemaFile =>
         Effect.gen(function* () {

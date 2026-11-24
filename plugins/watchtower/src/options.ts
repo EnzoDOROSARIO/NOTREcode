@@ -1,11 +1,23 @@
 import { Schema } from 'effect'
 import { FeatureStatus, type Source, Source as SourceSchema } from './contracts.ts'
 
-/** The projects watched by default. Every path can be overridden through `sources`; a missing path becomes a warning. */
+const harnesses = 'Harnesses'
+const orchestrators = 'Orchestrators'
+const workbenches = 'Workbenches'
+const closed = 'Closed products (docs only)'
+const joelhooks = 'Agent systems (Joel Hooks)'
+
+/**
+ * The projects watched by default, in five cohorts: coding harnesses, agent orchestrators (work graphs, organizations,
+ * issue-driven runs), multi-agent workbenches (parallel workspaces, cross-device control), closed products read from
+ * their public docs, and Joel Hooks' Effect agent systems (one contract on every surface, durable plans, run memory). Open-source projects are read from `~/.references/<id>` (`git clone --depth 50`); every path can be
+ * overridden through `sources`, and a missing path becomes a warning.
+ */
 export const defaultSources: ReadonlyArray<Source> = [
   {
     id: 't3code',
     name: 't3code',
+    cohort: harnesses,
     repo: 'https://github.com/pingdotgg/t3code.git',
     localPath: '~/.references/t3code',
     docs: ['README.md', 'docs/README.md', 'docs/user', 'docs/orchestration-v2'],
@@ -14,6 +26,7 @@ export const defaultSources: ReadonlyArray<Source> = [
   {
     id: 'opencode',
     name: 'OpenCode',
+    cohort: harnesses,
     repo: 'https://github.com/anomalyco/opencode.git',
     localPath: '~/.references/opencode',
     docs: ['README.md'],
@@ -23,6 +36,7 @@ export const defaultSources: ReadonlyArray<Source> = [
   {
     id: 'dsh',
     name: 'DSH',
+    cohort: harnesses,
     localPath:
       '~/.local/share/pnpm/global/v11/f168-18e759269c376b78-0/node_modules/.pnpm/@deepseek-ai+dsh-harness-dev-context@0.2.2-rc.2_@deepseek-ai+cordis@4.1.0_@deepseek-ai+_b18c3472807daeb7b82fb5fb158c59fc/node_modules/@deepseek-ai',
     docs: ['cordis/README.md', 'dsh-agent/README.md', 'dsh-harness-dev-context/README.md', 'dsh-session/README.md', 'dsh-system-prompt/README.md'],
@@ -31,6 +45,7 @@ export const defaultSources: ReadonlyArray<Source> = [
   {
     id: 'dshfiles',
     name: 'dshfiles',
+    cohort: harnesses,
     repo: 'https://github.com/astahmer/dshfiles.git',
     localPath: '~/dev/dshfiles',
     // `docs/` holds competitor research whose headings name other projects' features; the plugin list is the evidence.
@@ -40,27 +55,224 @@ export const defaultSources: ReadonlyArray<Source> = [
   {
     id: 'pi',
     name: 'pi',
+    cohort: harnesses,
     repo: 'https://github.com/badlogic/pi-mono.git',
-    docs: ['README.md', 'packages/coding-agent/README.md'],
+    localPath: '~/.references/pi',
+    docs: ['README.md', 'packages/coding-agent/README.md', 'packages/coding-agent/docs'],
     packageDirs: ['packages'],
     help: [{ command: 'pi', args: ['--help'] }],
   },
   {
     id: 'claude-code',
     name: 'Claude Code',
+    cohort: harnesses,
     repo: 'https://github.com/anthropics/claude-code.git',
-    docs: ['README.md'],
+    localPath: '~/.references/claude-code',
+    docs: ['README.md', 'plugins/README.md'],
+    packageDirs: ['plugins'],
     changelog: 'CHANGELOG.md',
     help: [{ command: 'claude', args: ['--help'] }],
   },
   {
     id: 'codex',
     name: 'Codex',
+    cohort: harnesses,
     repo: 'https://github.com/openai/codex.git',
     localPath: '~/.references/codex',
     docs: ['README.md', 'codex-rs/README.md', 'codex-rs/config.md'],
     packageDirs: ['codex-rs'],
     help: [{ command: 'codex', args: ['--help'] }],
+  },
+  {
+    id: 'goose',
+    name: 'Goose',
+    cohort: harnesses,
+    repo: 'https://github.com/block/goose.git',
+    localPath: '~/.references/goose',
+    docs: ['README.md', 'documentation/docs/guides'],
+    packageDirs: ['crates'],
+  },
+  {
+    id: 'paperclip',
+    name: 'Paperclip',
+    cohort: orchestrators,
+    repo: 'https://github.com/paperclipai/paperclip.git',
+    localPath: '~/.references/paperclip',
+    docs: ['README.md', 'ROADMAP.md', 'docs/agents-runtime.md', 'docs/guides'],
+    packageDirs: ['packages', 'packages/plugins'],
+  },
+  {
+    id: 'gascity',
+    name: 'Gas City',
+    cohort: orchestrators,
+    repo: 'https://github.com/gastownhall/gascity.git',
+    localPath: '~/.references/gascity',
+    docs: ['README.md', 'docs/getting-started', 'docs/guides'],
+    packageDirs: ['internal'],
+  },
+  {
+    id: 'symphony',
+    name: 'Symphony',
+    cohort: orchestrators,
+    repo: 'https://github.com/openai/symphony.git',
+    localPath: '~/.references/symphony',
+    docs: ['README.md', 'SPEC.md'],
+    packageDirs: [],
+  },
+  {
+    id: 'multica',
+    name: 'Multica',
+    cohort: orchestrators,
+    repo: 'https://github.com/multica-ai/multica.git',
+    localPath: '~/.references/multica',
+    docs: ['README.md', 'VISION.md', 'CLI_AND_DAEMON.md', 'SELF_HOSTING.md'],
+    packageDirs: ['apps', 'packages'],
+  },
+  {
+    id: 'vibe-kanban',
+    name: 'Vibe Kanban',
+    cohort: orchestrators,
+    repo: 'https://github.com/BloopAI/vibe-kanban.git',
+    localPath: '~/.references/vibe-kanban',
+    docs: ['README.md', 'docs/core-features', 'docs/workspaces', 'docs/integrations'],
+    packageDirs: ['crates', 'packages'],
+  },
+  {
+    id: 'temporal-agent-kit',
+    name: 'Temporal Agent Kit',
+    cohort: orchestrators,
+    repo: 'https://github.com/temporal-community/temporal-agent-harness.git',
+    localPath: '~/.references/temporal-agent-harness',
+    docs: ['README.md', 'docs/design'],
+    packageDirs: [],
+  },
+  {
+    id: 'paseo',
+    name: 'Paseo',
+    cohort: workbenches,
+    repo: 'https://github.com/getpaseo/paseo.git',
+    localPath: '~/.references/paseo',
+    docs: ['README.md', 'docs/product.md', 'docs/architecture.md', 'docs/connected-hosts.md', 'docs/agent-lifecycle.md', 'docs/plugins.md'],
+    packageDirs: ['packages', 'plugins'],
+  },
+  {
+    id: 'cmux',
+    name: 'cmux',
+    cohort: workbenches,
+    repo: 'https://github.com/manaflow-ai/cmux.git',
+    localPath: '~/.references/cmux',
+    docs: ['README.md', 'docs/agent-hooks.md', 'docs/agent-messages.md', 'docs/agent-recovery.md', 'docs/automations.md'],
+    packageDirs: [],
+  },
+  {
+    id: 'emdash',
+    name: 'Emdash',
+    cohort: workbenches,
+    repo: 'https://github.com/generalaction/emdash.git',
+    localPath: '~/.references/emdash',
+    docs: ['README.md', 'docs/adr'],
+    packageDirs: ['apps', 'packages'],
+  },
+  {
+    id: 'happier',
+    name: 'Happier',
+    cohort: workbenches,
+    repo: 'https://github.com/happier-dev/happier.git',
+    localPath: '~/.references/happier',
+    docs: ['README.md', 'docs'],
+    packageDirs: ['apps', 'packages'],
+  },
+  {
+    id: 'orca',
+    name: 'Orca',
+    cohort: workbenches,
+    repo: 'https://github.com/stablyai/orca.git',
+    localPath: '~/.references/orca',
+    docs: ['README.md', 'docs/site/content/docs'],
+    packageDirs: [],
+    docsUrls: ['https://orca.dev/changelog'],
+  },
+  {
+    id: 'paradev',
+    name: 'Paradev',
+    cohort: workbenches,
+    repo: 'https://github.com/paradevai/paradev.git',
+    localPath: '~/.references/paradev',
+    docs: ['README.md', 'apps/docs/content/docs'],
+    packageDirs: ['apps', 'packages', 'plugins'],
+    docsUrls: ['https://paradev.com/changelog'],
+  },
+  {
+    id: 'conductor',
+    name: 'Conductor',
+    cohort: closed,
+    docsUrls: ['https://www.conductor.build/docs', 'https://www.conductor.build/changelog'],
+  },
+  {
+    id: 'cursor',
+    name: 'Cursor',
+    cohort: closed,
+    docsUrls: ['https://cursor.com/docs/cloud-agent', 'https://cursor.com/changelog'],
+  },
+  {
+    id: 'zed',
+    name: 'Zed agent',
+    cohort: closed,
+    // Zed is open source, but the editor checkout is far larger than the agent panel it would tell us about.
+    docsUrls: ['https://zed.dev/docs/ai/agent-panel', 'https://zed.dev/docs/ai/external-agents'],
+  },
+  {
+    id: 'factory',
+    name: 'Factory',
+    cohort: closed,
+    docsUrls: ['https://docs.factory.com/welcome/index.md', 'https://docs.factory.ai/changelog/release-notes'],
+  },
+  {
+    id: 'rat-stack',
+    name: 'rat-stack',
+    cohort: joelhooks,
+    repo: 'https://github.com/joelhooks/rat-stack.git',
+    localPath: '~/.references/rat-stack',
+    docs: ['README.md', 'VISION.md'],
+    packageDirs: ['apps', 'packages'],
+  },
+  {
+    id: 'mischief',
+    name: 'Mischief',
+    cohort: joelhooks,
+    repo: 'https://github.com/joelhooks/mischief.git',
+    localPath: '~/.references/mischief',
+    docs: ['README.md', 'VISION.md'],
+    packageDirs: ['apps', 'packages'],
+  },
+  {
+    id: 'peons',
+    name: 'peons',
+    cohort: joelhooks,
+    repo: 'https://github.com/joelhooks/peons.git',
+    localPath: '~/.references/peons',
+    docs: ['README.md', 'docs'],
+    packageDirs: ['templates'],
+  },
+  {
+    id: 'rat-king',
+    name: 'Rat King',
+    cohort: joelhooks,
+    repo: 'https://github.com/joelhooks/rat-king.git',
+    localPath: '~/.references/rat-king',
+    docs: ['README.md', 'VISION.md'],
+    packageDirs: ['apps', 'packages'],
+  },
+  {
+    id: 'joelclaw',
+    name: 'joelclaw',
+    cohort: joelhooks,
+    repo: 'https://github.com/joelhooks/joelclaw.git',
+    localPath: '~/.references/joelclaw',
+    // The root README is the Turborepo starter; SYSTEM.md and BRAIN.md describe the system.
+    docs: ['SYSTEM.md', 'BRAIN.md', 'CONTEXT.md'],
+    packageDirs: ['apps', 'packages'],
+    docsUrls: ['https://joelclaw.com/memory-that-watches-itself'],
   },
 ]
 
