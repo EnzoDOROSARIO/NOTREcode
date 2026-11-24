@@ -9,7 +9,16 @@ export interface PlanCacheStats {
  * Least-recently-used map for keyed plans (scoped or matched contributions), so a long-lived server that sees many
  * threads × participants × match keys keeps a bounded set. `Map` keeps insertion order: a hit re-inserts its key.
  */
-export const makePlanCache = <V>(capacity: number) => {
+export interface PlanCache<V> {
+  readonly get: (key: string) => V | undefined
+  readonly set: (key: string, value: V) => void
+  readonly stats: () => PlanCacheStats
+}
+
+/** Builds one generation's keyed plan cache. It must keep at most `capacity` entries. */
+export type PlanCachePolicy = <V>(capacity: number) => PlanCache<V>
+
+export const makePlanCache: PlanCachePolicy = <V>(capacity: number): PlanCache<V> => {
   const entries = new Map<string, V>()
   let evictions = 0
   return {
@@ -31,5 +40,3 @@ export const makePlanCache = <V>(capacity: number) => {
     stats: (): PlanCacheStats => ({ size: entries.size, capacity, evictions }),
   }
 }
-
-export type PlanCache<V> = ReturnType<typeof makePlanCache<V>>

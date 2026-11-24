@@ -34,8 +34,10 @@ export const stdioTransport = Effect.fn('mcp stdio connect')(function* (options:
   const process = yield* spawner.spawn(options.command).pipe(Effect.mapError(error => clientError(`cannot spawn the MCP server: ${error.message}`)))
   const pending = new Map<RequestId, Deferred.Deferred<JsonRpcResponse, McpClientError.McpClientError>>()
   const closed = yield* Deferred.make<never, McpClientError.McpClientError>()
-  const input = yield* Queue.unbounded<string, Cause.Done>()
-  const notifications = yield* Queue.unbounded<JsonRpcNotification>()
+  // Requests wait for the server's stdin (backpressure); notifications keep the newest 256, since a reader that stalls on
+  // them would also stall the responses behind them.
+  const input = yield* Queue.bounded<string, Cause.Done>(256)
+  const notifications = yield* Queue.sliding<JsonRpcNotification>(256)
   let nextRawId = 1
 
   const write = (message: McpSchema.JsonRpcMessage) =>

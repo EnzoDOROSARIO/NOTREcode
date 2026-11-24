@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { HistoryEntry } from './history.ts'
 
 /** The kernel's `GenerationInfo.changes`: plugin ids added, removed or changed relative to the previous generation. */
@@ -50,6 +50,9 @@ export type PluginEvent = typeof PluginEvent.Type
 export class RevertUnavailable extends Schema.TaggedError<RevertUnavailable>()('RevertUnavailable', {
   id: Schema.Number,
   reason: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('List the versions this host can restore with plugins.history, then revert to one of them.')),
+  ),
 }) {}
 
 export const pluginsHistory = defineOperation({

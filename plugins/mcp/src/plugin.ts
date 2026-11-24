@@ -4,6 +4,7 @@ import { migrate } from '@maocode/storage-sqlite'
 import { type Duration, Effect, Option, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
+import { recordApprovalIssuer } from './approval-issuer.ts'
 import { defaultExposures, listTools } from './catalog.ts'
 import { searchCatalog } from './search.ts'
 import type { ConnectionPool, Lease } from './client.ts'
@@ -161,6 +162,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       const sql = yield* SqlClient.SqlClient
       const installationMode = Option.match(yield* Effect.serviceOption(RuntimeConfig), { onNone: () => 'ask', onSome: config => config.approvals.mode })
       yield* migrate({ plugin: 'mcp', migrations })
+      yield* recordApprovalIssuer
       const store = makeStore(sql)
       const configs = yield* store.all
       const leased =

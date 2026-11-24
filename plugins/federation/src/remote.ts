@@ -92,7 +92,8 @@ const failWire = (error: WireError, host: string): Effect.Effect<never, RemoteEr
       if (Option.isSome(decoded)) return yield* Effect.fail(decoded.value)
       return yield* protocolFailure(error.operationId, `undecodable domain error ${JSON.stringify(error.error)}`)
     }
-    if (error._tag === 'OperationDenied') return yield* new OperationDenied({ operationId: error.operationId, reason: error.reason, by: `${host}:${error.by}` })
+    if (error._tag === 'OperationDenied')
+      return yield* new OperationDenied({ operationId: error.operationId, reason: error.reason, by: `${host}:${error.by}`, hint: error.hint })
     return yield* Effect.fail(error)
   })
 
@@ -149,16 +150,18 @@ const signedRequest = (
     if (signer === undefined) {
       return yield* new OperationDenied({
         operationId: options.operation,
-        reason: `participant ${options.participant.id} holds no key on this installation; create one here and act as it`,
+        reason: `participant ${options.participant.id} holds no key on this installation`,
         by: 'federation',
+        hint: 'Create an identity key on this installation and act as it.',
       })
     }
     const capability = yield* deps.store.heldCapability({ resource: options.resource, grantee: options.participant.id })
     if (capability === undefined) {
       return yield* new OperationDenied({
         operationId: options.operation,
-        reason: `no capability for ${options.resource}; ask its owner for an invitation and accept it here`,
+        reason: `no capability for ${options.resource}`,
         by: 'federation',
+        hint: `Ask the owner of ${options.resource} for an invitation and accept it here.`,
       })
     }
     const payload = encodeRequestPayload({
@@ -288,6 +291,7 @@ export class RemoteThreads {
     Stream.scoped(
       Stream.unwrap(
         Effect.gen(function* () {
+          // audit-justified unbounded-queue: fed by one remote stream reader that must not block on a slow consumer until the federation protocol has flow control
           const queue = yield* Queue.unbounded<MessagesEvent, RemoteError | Cause.Done>()
           const cursor = yield* Ref.make(options.input.cursor ?? 0)
           const resource = options.input.thread

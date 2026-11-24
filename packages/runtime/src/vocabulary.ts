@@ -1,0 +1,12 @@
+/**
+ * The vocabulary this runtime registers with the kernel: maocode's scope levels and participant kinds (defined next to
+ * the kernel as data, re-exported here), and the plugins trusted to turn a human's approval into a grant.
+ */
+export { coreScopeModel, participantKinds, scopeLevels, type CoreParticipantKind, type CoreScopeLevel } from '@maocode/kernel/vocabulary'
+
+/**
+ * Plugins whose setup may claim the kernel's approval issuer: the agent loop re-runs an approved tool call, code mode
+ * resumes an approved program's pending call, the MCP server re-runs an elicited approval. Any other plugin's grant is
+ * ignored, so it cannot approve its own calls.
+ */
+export const approvalIssuers: ReadonlyArray<string> = ['agent-loop', 'codemode', 'mcp']

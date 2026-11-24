@@ -1,9 +1,10 @@
 import { Context, Effect, Schema, type Stream } from 'effect'
 import type { GenerationRejected, InvokeError, ResolutionError, WireError } from './errors.ts'
 import type { PlanExplanation } from './explain.ts'
-import type { Invocation } from './invocation.ts'
+import type { ApprovalIssuerShape } from './approval.ts'
+import type { Invocation, ScopeModel } from './invocation.ts'
 import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
-import type { PlanCacheStats } from './plan-cache.ts'
+import type { PlanCachePolicy, PlanCacheStats } from './plan-cache.ts'
 import type { Plugin } from './plugin.ts'
 
 /**
@@ -36,6 +37,24 @@ export interface KernelOptions {
    * the least recently used is dropped beyond it. Default 1024. Invariant plans are one per operation and not counted.
    */
   readonly planCacheCapacity?: number
+  /**
+   * Replaces the keyed plan cache's eviction policy. It is called once per generation with the capacity and must stay
+   * within it. The kernel keys entries by generation, pinned guard generation, scope chain, participant and match key,
+   * so a policy cannot mix plans across those; it only decides what to drop. Default: least recently used.
+   */
+  readonly planCachePolicy?: PlanCachePolicy
+  /** Ranked scope levels. Default: the core vocabulary (`installation > org > user > project > thread`, force at org). */
+  readonly scopes?: ScopeModel
+  /**
+   * Ids of the plugins whose setup may claim the approval issuer (`claimApprovalIssuer`). Default: none, so no grant is
+   * honored and every `Ask` stays a refusal. An id loaded twice in one generation is refused for both copies.
+   */
+  readonly approvalIssuers?: ReadonlyArray<string>
+  /**
+   * The issuer the kernel recognizes grants from. Default: a private one. A composition root passes its own when a
+   * transport it runs (not a plugin) must also issue grants; it must not hand it to plugins.
+   */
+  readonly approvalIssuer?: ApprovalIssuerShape
 }
 
 export interface ReloadOptions {

@@ -89,7 +89,12 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
   edits, gitignore (nested, negation), grep include/case, patch add/update/move/delete, atomicity, syntax errors, approval
   modes and mode changes.
 - `test/shell.system.test.ts`: real shells: exit code and streams, cwd, secret stripping, tail truncation, timeout
-  killing a grandchild, background output and kill, spawn failure.
+  killing a grandchild, background output and kill, spawn failure; terminal notification escapes (OSC 9 on stdout, OSC
+  777 on stderr) stripped from the output and recorded through `notifications.terminal` with the command and thread.
+
+`shell.run` strips terminal notification escapes (OSC 9, 99, 777; `@maocode/inbox/osc`) from both streams as they
+arrive, a sequence split across chunks included, and records each one through `notifications.terminal` with source
+`{ kind: 'shell', id: <command> }` and the calling thread, when the inbox is loaded. A failed record only logs a warning.
 
 ## Open
 

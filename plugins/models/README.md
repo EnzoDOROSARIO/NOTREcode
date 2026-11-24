@@ -88,7 +88,7 @@ Smoke test against a real provider (opt-in, never run by `pnpm test`): `ANTHROPI
 7. A model's partial output followed by a failure is not retried; the caller (agent loop) decides whether to retry the turn.
 8. `models.list` does not deduplicate ids two providers both list.
 9. A `scriptedModels(...)` value keeps its turn counter, so reusing one plugin value across kernels shares the script; create one per test.
-10. The real-provider smoke script was not run against a live API in this build (no keys in the environment); provider wiring is covered by a local HTTP server speaking each protocol (Anthropic errors, chat-completions streaming).
+10. Provider wiring is covered by a local HTTP server speaking each protocol (Anthropic errors, chat-completions streaming); the real-provider smoke is `pnpm run verify:periodic --only 'models/*'` (`DEEPSEEK_API_KEY` / `ANTHROPIC_API_KEY`), never part of `pnpm test` ([plans/17-verification-debt.md](../../plans/17-verification-debt.md) M1, M2).
 
 ## Kernel wish
 

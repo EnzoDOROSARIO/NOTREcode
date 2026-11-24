@@ -263,7 +263,7 @@ export const accountsMarkRefused = defineOperation({
   id: 'accounts.markRefused',
   kind: 'mutation',
   description:
-    'Records that a provider refused an account, so routing skips it. `quota`: until `until` (default: the reset of its fullest plan window, else the configured cool-down). `auth`: until a status check (accounts.status) sees it signed in. Called by runtimes on a refusal, or when the user asked.',
+    'Records that a provider refused an account, so routing skips it. `quota`: until `until` (default: the reset of its fullest plan window, else the configured cool-down). `auth`: until a status check (accounts.status) sees it signed in. Runs only when a runtime reports a refusal or the user asked.',
   input: Schema.Struct({
     account: AccountId,
     refusal: Refusal,
@@ -291,7 +291,7 @@ export const accountsObserveRateLimits = defineOperation({
   id: 'accounts.observeRateLimits',
   kind: 'mutation',
   description:
-    "Records rate-limit windows an account's CLI reported on its own during a turn (Claude Code's rate_limit_event) as a fresh quota reading: merged into the last one, a rejected plan window exhausts the account until its reset, an admitted turn lifts a runtime exhaustion. Starts no process, spends no tokens. Called by runtimes, or when the user asked.",
+    "Records rate-limit windows an account's CLI reported on its own during a turn (Claude Code's rate_limit_event) as a fresh quota reading: merged into the last one, a rejected plan window exhausts the account until its reset, an admitted turn lifts a runtime exhaustion. Starts no process, spends no tokens. Runs only when a runtime reports a reading or the user asked.",
   input: Schema.Struct({ account: AccountId, windows: Schema.Array(ObservedWindow) }),
   output: Quota,
   error: AccountsError,

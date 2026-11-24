@@ -96,10 +96,11 @@ leaves it to the other guards), `http: { enabled, path }` (off; `/mcp`): the Str
 
 `events.watch` is the trigger seam: every MCP notification is an event `{ seq, at, source: 'mcp:<server>', type:
 'notifications/…', subject: <uri or null>, data }`, and any plugin can `events.publish`. The hub outlives generations
-and retains the last `retainEvents` events, so a watch passing `after` resumes gap-free across reloads. A future
-automations plugin binds a trigger as a durable run that subscribes to `events.watch` with a filter (e.g.
-`{ sources: ['mcp:github'], types: ['notifications/resources/updated'] }`), journals the last `seq` it handled, and
-resumes with `after: <seq>` after a restart; dedup and loop protection (plan 14 D16/D17) belong to that plugin.
+and retains the last `retainEvents` events, so a watch passing `after` resumes gap-free across reloads.
+[`@maocode/triggers`](../triggers/README.md)' `event` source subscribes with a filter (e.g.
+`{ sources: ['mcp:github'], types: ['notifications/resources/updated'] }`) and owns dedup and loop protection (plan 14
+D16/D17): `mao wake <thread> on event mcp:github --event notifications/resources/updated`. The hub's sequence restarts
+with the process, so that source is live-only.
 
 ## Tests
 

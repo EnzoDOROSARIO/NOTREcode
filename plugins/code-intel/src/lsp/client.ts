@@ -110,7 +110,8 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
         ),
       )
 
-    const outgoing = yield* Queue.unbounded<Uint8Array>()
+    /** Frames waiting for the server's stdin; a full queue makes the next request wait instead of growing memory. */
+    const outgoing = yield* Queue.bounded<Uint8Array>(256)
     const pending = new Map<number, Deferred.Deferred<unknown, CodeIntelFailure>>()
     const waiters = new Map<string, Set<Waiter>>()
     const latest = new Map<string, ReadonlyArray<PublishedDiagnostic>>()
@@ -343,4 +344,4 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
     yield* notify({ method: 'initialized', params: {} })
 
     return { language: options.language, request, notify, diagnostics, symbols }
-  })
+  }).pipe(Effect.withSpan('language-server start', { attributes: { language: options.language } }))

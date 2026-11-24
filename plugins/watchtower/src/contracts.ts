@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 /**
  * Watchtower: a weekly watch of related harnesses, orchestrators and workbenches (t3code, OpenCode, DSH, Claude Code,
@@ -208,6 +208,11 @@ export class UnknownSource extends Schema.TaggedError<UnknownSource>()('UnknownS
   sourceId: Schema.String,
   known: Schema.Array(Schema.String),
   message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed('Use one of the source ids in `known` (watchtower.sources), or add the source to the watchtower configuration.'),
+    ),
+  ),
 }) {}
 
 export class ReportWriteFailed extends Schema.TaggedError<ReportWriteFailed>()('ReportWriteFailed', {

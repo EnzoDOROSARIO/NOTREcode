@@ -1,6 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Context, Deferred, Effect, Schema, Stream } from 'effect'
-import { contribute, DecisionLog, defineOperation, definePlugin, Kernel, makeKernel, Verdict, withApproval } from '../src/index.ts'
+import { Context, Deferred, Effect, Option, Schema, Stream } from 'effect'
+import {
+  type ApprovalIssuerShape,
+  claimApprovalIssuer,
+  contribute,
+  DecisionLog,
+  defineOperation,
+  definePlugin,
+  Kernel,
+  makeKernel,
+  Verdict,
+  withApproval,
+} from '../src/index.ts'
 import { coreThreads, threadsCreate, threadsList } from './fixtures.ts'
 
 class Greeting extends Context.Service<Greeting, { readonly word: string }>()('test/Greeting') {}
@@ -152,6 +163,44 @@ describe('plan identity and pins', () => {
     }),
   )
 
+  it.live("a pinned run's stored input still decodes after a reload changed the operation's input Schema", () =>
+    Effect.gen(function* () {
+      const renameV1 = defineOperation({
+        id: 'notes.rename',
+        kind: 'mutation',
+        version: '1',
+        input: Schema.Struct({ title: Schema.String }),
+        output: Schema.String,
+      })
+      const renameV2 = defineOperation({
+        id: 'notes.rename',
+        kind: 'mutation',
+        version: '2',
+        input: Schema.Struct({ name: Schema.String, at: Schema.DateTimeUtcFromString }),
+        output: Schema.String,
+      })
+      const notesV1 = definePlugin({
+        id: 'notes',
+        version: '1',
+        operations: [renameV1],
+        setup: Effect.succeed([contribute(renameV1).impl({ name: 'impl', run: input => Effect.succeed(`v1:${input.title}`) })]),
+      })
+      const notesV2 = definePlugin({
+        id: 'notes',
+        version: '2',
+        operations: [renameV2],
+        setup: Effect.succeed([contribute(renameV2).impl({ name: 'impl', run: input => Effect.succeed(`v2:${input.name}`) })]),
+      })
+      const kernel = yield* makeKernel([notesV1])
+      const pin = yield* kernel.pin
+      const stored: unknown = JSON.parse(JSON.stringify({ title: 'draft' }))
+      yield* kernel.reload([notesV2])
+      assert.strictEqual(yield* kernel.invokeEncoded('notes.rename', stored, { pin }), 'v1:draft')
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('notes.rename', stored)))._tag, 'InvalidInput', 'the current contract rejects it')
+      yield* pin.release
+    }),
+  )
+
   it.live('nested calls of a pinned call stay on the pinned behavior', () =>
     Effect.gen(function* () {
       const nested = definePlugin({
@@ -291,16 +340,27 @@ describe('approval grants', () => {
           contribute(threadsCreate).admit({ name: 'deny-x', guard: input => Effect.succeed(input.title === 'x' ? Verdict.deny('no x') : Verdict.allow) }),
         ]),
       })
-      const kernel = yield* makeKernel([coreThreads, asking])
+      const issuer = yield* Deferred.make<ApprovalIssuerShape>()
+      const approver = definePlugin({
+        id: 'approver',
+        version: '1',
+        setup: Effect.gen(function* () {
+          const claimed = yield* claimApprovalIssuer
+          if (Option.isSome(claimed)) yield* Deferred.succeed(issuer, claimed.value)
+          return []
+        }),
+      })
+      const kernel = yield* makeKernel([coreThreads, asking, approver], { approvalIssuers: ['approver'] })
       const approved = { title: 'ok', project: 'p1' }
-      const grant = { operationId: 'threads.create', input: JSON.stringify(approved), by: 'human:me' }
+      const issue = (yield* Deferred.await(issuer)).issue
+      const grant = issue({ operationId: 'threads.create', input: approved, by: 'human:me' })
       assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsCreate, approved)))._tag, 'ApprovalRequired')
       assert.strictEqual((yield* kernel.invoke(threadsCreate, approved).pipe(withApproval(grant))).title, 'ok')
       assert.strictEqual(
         (yield* Effect.flip(kernel.invoke(threadsCreate, { title: 'other', project: 'p1' }).pipe(withApproval(grant))))._tag,
         'ApprovalRequired',
       )
-      const xGrant = { operationId: 'threads.create', input: JSON.stringify({ title: 'x', project: 'p1' }), by: 'human:me' }
+      const xGrant = issue({ operationId: 'threads.create', input: { title: 'x', project: 'p1' }, by: 'human:me' })
       assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsCreate, { title: 'x', project: 'p1' }).pipe(withApproval(xGrant))))._tag, 'OperationDenied')
     }),
   )

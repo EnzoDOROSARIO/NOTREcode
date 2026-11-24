@@ -6,16 +6,17 @@ An **operation** is a typed contract (`id`, kind, Effect Schema input/output/err
 
 ## What it provides
 
-| Area              | Exports                                                                                                                                                                                                                |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Contracts         | `defineOperation`, `OperationDef`, `AnyOperation`, `Kind`, `UnaryKind`, `StreamKind`, `isUnaryOperation`, `isStreamingOperation`                                                                                       |
-| Plugins           | `definePlugin`, `Plugin`, `contribute`, `contributeEach`, `Contribution`, `EachContribution`, `bands`, `Band`, `strengths`, `Strength`, `Phase`, `Match`, `Verdict`, `ObserveEvent`                                    |
-| Runtime           | `makeKernel`, `layer`, `Kernel`, `KernelShape`, `invoke`, `GenerationInfo`, `ReloadOptions`                                                                                                                            |
-| Errors            | `ResolutionError` (+ `resolutionErrorKinds`, `resolutionError`), `GenerationRejected`, `InvalidInput`, `OperationDenied`, `ApprovalRequired`, `PlanDrift`, `OperationFailed`, `WireError`, `InvokeError`, `errorHints` |
-| Pins              | `Pin`, `PinRef`, `CurrentPin`                                                                                                                                                                                          |
-| Invocation        | `Invocation`, `Participant`, `ParticipantKind`, `ScopeChain`, `ScopeLevel`, `scopeLevels`, `ScopeRef`, `CurrentInvocation`, `withInvocation`, `localParticipant`                                                       |
-| Explain/decisions | `explain` and `planCache` (on the service), `PlanExplanation`, `PlanStep`, `PlanCacheStats`, `DecisionLog`, `DecisionLogShape`, `makeDecisionRing`, `Decision`                                                         |
-| Approvals         | `CurrentApproval`, `withApproval`, `ApprovalGrant`                                                                                                                                                                     |
+| Area              | Exports                                                                                                                                                                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contracts         | `defineOperation`, `OperationDef`, `AnyOperation`, `Kind`, `UnaryKind`, `StreamKind`, `isUnaryOperation`, `isStreamingOperation`                                                                                                              |
+| Plugins           | `definePlugin`, `Plugin`, `contribute`, `contributeEach`, `Contribution`, `EachContribution`, `bands`, `Band`, `strengths`, `Strength`, `Phase`, `Match`, `Verdict`, `ObserveEvent`                                                           |
+| Runtime           | `makeKernel`, `layer`, `Kernel`, `KernelShape`, `invoke`, `GenerationInfo`, `ReloadOptions`                                                                                                                                                   |
+| Errors            | `ResolutionError` (+ `resolutionErrorKinds`, `ResolutionErrorKind`, `resolutionError`), `GenerationRejected`, `InvalidInput`, `OperationDenied`, `ApprovalRequired`, `PlanDrift`, `OperationFailed`, `WireError`, `InvokeError`, `errorHints` |
+| Pins              | `Pin`, `PinRef`, `CurrentPin`                                                                                                                                                                                                                 |
+| Invocation        | `Invocation`, `Participant`, `ParticipantKind`, `ScopeChain`, `ScopeLevel`, `ScopeRef`, `ScopeModel`, `CurrentInvocation`, `withInvocation`, `localParticipant`                                                                               |
+| Vocabulary (data) | `coreScopeModel`, `scopeLevels`, `participantKinds`, `CoreScopeLevel`, `CoreParticipantKind` (also `@maocode/kernel/vocabulary`, re-exported by `@maocode/runtime`)                                                                           |
+| Explain/decisions | `explain` and `planCache` (on the service), `PlanExplanation`, `PlanStep`, `PlanCacheStats`, `PlanCache`, `PlanCachePolicy`, `makePlanCache`, `DecisionLog`, `DecisionLogShape`, `makeDecisionRing`, `Decision`                               |
+| Approvals         | `CurrentApproval`, `withApproval`, `ApprovalGrant`, `ApprovedCall`, `ApprovalIssuerShape`, `claimApprovalIssuer`, `makeApprovalIssuer`                                                                                                        |
 
 ## Operations
 
@@ -94,20 +95,22 @@ The ordering test loads the same plugins in opposite orders and asserts the same
 An `impl` declares `strength: 'default' | 'normal' | 'force'` (omitted means `normal`) and optionally `overrides: ['plugin/contribution']`.
 
 1. Highest strength wins.
-2. Then the most specific scope (`thread` > `project` > `user` > `org` > `installation`).
+2. Then the most specific scope: the deepest level of the scope model (core vocabulary: `thread` > `project` > `user` > `org` > `installation`).
 3. Then an explicit `overrides` edge.
 4. A remaining tie at the same scope and strength is a `ResolutionError` (`ImplConflict`) naming both candidates; a generation that introduces one is rejected, and the previous generation stays live.
 
-`force` below `org` authority is rejected (`ForceBelowOrg`): force is an installation/org policy, not a per-project convenience. Two replacements in the same slot must `overrides` one another or move to different scopes.
+`force` below the scope model's `forceFloor` is rejected (`ForceBelowFloor`; the core vocabulary sets it to `org`): force is an installation/org policy, not a per-project convenience. Two replacements in the same slot must `overrides` one another or move to different scopes.
 
 ## Scopes and participants
 
 An invoker carries an `Invocation`: `{ participant, scope, correlationId }`. The default is a local human (`localParticipant`, empty scope, `'local'` correlation id).
 
-- `scope` is a chain of ids per level. A contribution with `scope: { level: 'project', id: 'p1' }` applies only when `invocation.scope.project === 'p1'`; unscoped contributions are installation-wide.
-- Specificity order is `thread > project > user > org > installation` for choosing among normal candidates. Authority order is the reverse (`installation` most authoritative), used for `force`.
+The kernel knows no level or kind names. Its composition root registers a **scope model**, `makeKernel(plugins, { scopes: { levels, forceFloor? } })`: level names in authority order (most authoritative first), and the least authoritative level `force` may use. Participant kinds are opaque strings that only guards and `match.participant` compare. maocode's names are data in [src/vocabulary.ts](src/vocabulary.ts) (`coreScopeModel`: `installation > org > user > project > thread`, force down to `org`; `participantKinds`); the runtime registers them explicitly and re-exports them, and a kernel built without `scopes` falls back to them. The same module fills two type registries (`ScopeLevelRegistry`, `ParticipantKindRegistry`) by declaration merging, so `ScopeLevel` and `ParticipantKind` still type-check as those literal unions at call sites while the dispatcher only sees ranks ([test/scope-model.test.ts](test/scope-model.test.ts): a reversed model makes `project` beat `thread`, an unregistered level is `UnknownScope`, a lowered floor admits `force` at `project`).
+
+- `scope` is a chain of ids per level. A contribution with `scope: { level: 'project', id: 'p1' }` applies only when `invocation.scope.project === 'p1'`; unscoped contributions sit at the first (root) level. A level the model does not register is rejected at generation build (`UnknownScope`).
+- Specificity is the reverse of the registered order for choosing among normal candidates; authority (the registered order) is used for `force` and as an ordering tie-break.
 - `match.participant` accepts a `ParticipantKind` or `{ id }`. Agents are **participants, not scopes**: a contribution targets `agent:reviewer` by id, the same way it targets a tool name, and the scope chain stays human/project/thread.
-- `withInvocation` sets the invocation for a call. Scoped plans are keyed by the full scope chain, participant and `matchKey`, so thousands of threads share the small set of invariant plans.
+- `withInvocation` sets the invocation for a call. Scoped plans are keyed by the registered levels of the scope chain, participant and `matchKey`, so thousands of threads share the small set of invariant plans.
 
 The scope test shows the same operation returning the install default, the project implementation and the thread implementation as the chain gets deeper, and the reviewer-only finalize applying only to that participant.
 
@@ -125,13 +128,28 @@ The scope test shows the same operation returning the install default, the proje
 
 `generation` returns `GenerationInfo`: `id`, content `identity`, loaded `plugins` (`id@version`), `changes` (`added` / `removed` / `changed` relative to the previous generation), and `diagnostics`. `generations` is a stream of the same info.
 
-**Identity** is a 64-bit content address (two FNV-1a passes) over the `pluginId@version` of every plugin that defines operations or non-guard/non-observer behavior, plus every `operationId@version`. Consequences:
+**Identity** is a 64-bit content address (two FNV-1a passes) over the sorted `pluginId@version` of every plugin that defines operations or non-guard/non-observer behavior, then `|`, then every sorted `operationId@version`.
+
+| In the identity                                                                              | Why                                                                                                |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `pluginId@version` of a plugin that defines an operation                                     | its contracts (Schemas, `matchKey`, `resume`) shape what a pinned call decodes and how it is keyed |
+| `pluginId@version` of a plugin with a `prepare`, `around`, `impl` or `finalize` contribution | these decide what a pinned call does and returns                                                   |
+| `operationId@version` of every operation                                                     | the contract and its default behavior; bump it when either changes                                 |
+
+| Not in the identity                                        | Why                                                                                                                                |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| guard-only (`admit`) and observer-only (`observe`) plugins | guards always come from the current generation and observers never change a result, so adding a policy must not strand pinned runs |
+| load order, generation id, process                         | identity must be equal across processes and orders, so a stored pin resumes after a restart                                        |
+| plugin configuration, services, the code itself            | the kernel cannot see them; a loader expresses them through `version`                                                              |
+| the scope model, approval issuers and plan cache policy    | composition-root settings: they are fixed per kernel, not per generation                                                           |
+
+Consequences:
 
 - The same plugins give the same identity in a fresh process, in any order — that is what lets a stored pin resume.
 - Adding, removing or bumping a behavioral plugin or an operation version changes the identity.
-- Adding or removing a guard-only or observer-only plugin does **not** change it, because guards always come from the current generation ([test/boundary.test.ts](test/boundary.test.ts) "pin identity scope").
-- A loader that reloads changed code must change `plugin.version` (a content hash works); otherwise a pin would resume on different code under the same identity.
-- 64-bit is a content address, not a cryptographic digest.
+- Adding or removing a guard-only or observer-only plugin does **not** change it ([test/boundary.test.ts](test/boundary.test.ts) "pin identity scope").
+- The identity trusts declared versions. A loader that reloads changed code, or a plugin whose behavior depends on config, must change `plugin.version` (a content hash of code and config works; [`packages/plugin-host`](../plugin-host/README.md) hashes files); otherwise a pin resumes on different code under the same identity.
+- 64-bit FNV is a content address for telling plugin sets apart, not a cryptographic digest and not proof of identical code.
 
 A file-based loader (discovery, content hashing, probation, revert) is [`packages/plugin-host`](../plugin-host/README.md), not the kernel.
 
@@ -147,6 +165,7 @@ A durable run pins the behavior it started with. `kernel.pin` returns `Pin` (`id
 - When no retained generation has the identity, the call fails with `PlanDrift { expected, actual, added, removed }` instead of silently running current behavior. Resuming on other behavior is the caller's choice: re-pin.
 - **Guards still come from the current generation** while behavior comes from the pinned one, so a new `admit` contribution reaches in-flight runs. The test "a pinned durable run keeps its behavior but guards come from the current generation" covers both halves.
 - A stored pin survives a process restart if the same plugins load: `{ identity, plugins }` is plain JSON ([test/boundary.test.ts](test/boundary.test.ts) "a stored pin resumes in a new process").
+- An encoded call with a pin (explicit or ambient `CurrentPin`) decodes its input with the contract of the generation serving the pin, so a run's stored input still decodes after a reload changed the operation's Schema ([test/boundary.test.ts](test/boundary.test.ts) "a pinned run's stored input still decodes").
 - Call `release` once per pin; it decrements the generation's pin count and lets a fully drained generation close.
 
 The runs plugin persists pins and compares them on resume; it owns `rePin` and the run-level drift report ([plugins/runs](../../plugins/runs/README.md)).
@@ -155,11 +174,11 @@ The runs plugin persists pins and compares them on resume; it owns `rePin` and t
 
 Transports (CLI JSON, HTTP, WebSocket, MCP, peers) never import an operation's types. They call by id:
 
-- `invokeEncoded(operationId, input, options?)` finds the operation in the current generation, checks it is unary, decodes `input` with its JSON codec, calls the plan, and encodes the output with the same codec. `Date`, `Option`, `bigint` and friends cross as their JSON forms.
+- `invokeEncoded(operationId, input, options?)` finds the operation in the current generation (or, with a pin, in the generation serving it), checks it is unary, decodes `input` with its JSON codec, calls the plan, and encodes the output with the same codec. `Date`, `Option`, `bigint` and friends cross as their JSON forms.
 - `streamEncoded(operationId, input, options?)` is the streaming twin; a unary operation is a `ResolutionError` telling the caller to use the other one.
 - `WireError` is the one Schema every encoded call can fail with: kernel errors (`OperationDenied`, `ApprovalRequired`, `ResolutionError`, `InvalidInput`, `PlanDrift`) cross as themselves; an operation's own typed error is encoded with its error Schema and wrapped in `OperationFailed { operationId, error }`. A transport decodes exactly this union ([packages/transport](../transport/README.md)).
 
-Every kernel error has an optional `hint`, the recovery path, filled at each construction site (`errorHints`, `resolutionError` per kind: "add `overrides`…", "enable the plugin that defines…", "run operations.explain…"). `OperationFailed.hint` repeats the operation error's own `hint` when it has one. The field is optional so a peer built before it still decodes; the SDK's `errorHint` and the CLI renderer print it.
+The JSON codec and wire mapping live in [src/boundary.ts](src/boundary.ts) (`EncodedBoundary`), and recovery text in [src/hints.ts](src/hints.ts); dispatch (`invoke`/`stream`) never encodes. Every kernel error has an optional `hint`, the recovery path, filled at each construction site (`errorHints`, `resolutionError` per kind: "add `overrides`…", "enable the plugin that defines…", "run operations.explain…"). The text names maocode operations (`runs.approve`, `tools.list`, …) as suggestions only; the kernel does not call or require them. `OperationFailed.hint` repeats the operation error's own `hint` when it has one. The field is optional so a peer built before it still decodes; the SDK's `errorHint` and the CLI renderer print it.
 
 Tested in [test/boundary.test.ts](test/boundary.test.ts): dates arrive as ISO strings, an unknown id is a `ResolutionError`, `{ id: 42 }` is `InvalidInput`, a `Deny` guard is `OperationDenied`, and a typed `NotFound` arrives as `OperationFailed` with its encoded body.
 
@@ -175,13 +194,21 @@ Without `resume`, a restarted subscription starts from its original input. The k
 
 `admit` guards can return `Verdict.ask(reason)`. The kernel then fails the call with `ApprovalRequired { operationId, reason, by }`; `Deny` verdicts always win over `Ask`.
 
-A human's answer is an `ApprovalGrant { operationId, input: JSON.stringify(approvedInput), by }` provided with `withApproval(grant)`. While it is in context:
+A human's answer is an `ApprovalGrant { operationId, input, by }` provided with `withApproval(grant)`, where `input` is `JSON.stringify` of the decoded input. **Only a grant the kernel's issuer minted counts.** The issuer remembers every grant object it issued (a `WeakSet`), so a grant built by hand, spread into a copy, parsed back from JSON or minted by another issuer is ignored and the `Ask` stands ([test/approval.test.ts](test/approval.test.ts)).
 
-- an `Ask` on the same operation with the exact same `JSON.stringify(input)` is admitted; a different input is not covered;
+Who can mint:
+
+- `makeKernel(plugins, { approvalIssuers: ['agent-loop', …] })` names the plugin ids whose **setup** may call `claimApprovalIssuer`. Each such setup can claim the issuer once, only while it runs; a fiber the setup forked, a contribution at call time, another plugin and the caller all get `None`. An id loaded twice in one generation gets it in neither copy (with a diagnostic), so claiming a trusted id does not work. Default: no issuers, so no grant is honored.
+- `approvalIssuer: makeApprovalIssuer()` lets the composition root keep one issuer for itself, for a transport it runs that is not a plugin. It must not hand it to plugins.
+- The runtime trusts `agent-loop` (re-runs an approved tool call), `codemode` (resumes an approved program's pending call, after checking the program's own grant with `approverOf`) and `mcp` (re-runs an elicited approval) ([`approvalIssuers`](../runtime/src/vocabulary.ts)).
+
+While a genuine grant is in context:
+
+- an `Ask` on the same operation with the exact same input is admitted; a different input is not covered;
 - the call keeps its own participant (the agent), rather than re-running as the approver;
 - the admission is recorded in `DecisionLog` as an `Allow` decision with `approvedBy`, and the guard's own `Ask` was recorded before.
 
-The kernel is the primitive: approval storage, parking and resume across processes belong to `plugins/runs` (`runs.approve` / `runs.reject` re-run the parked activity with the grant). Test: [test/boundary.test.ts](test/boundary.test.ts) "approval grants" — a grant for `{ title: 'ok' }` does not admit `{ title: 'other' }`, and a `Deny` still wins when a grant exists.
+Limits: a grant is a capability object, so whoever holds it can reuse it for that same operation and input until it is dropped; nested calls of the approved call see it too. Issuers scope it to one call (`withApproval` around that call only). Grants do not survive a process: a resumed run re-issues one after its stored approval. Approval storage, parking and resume across processes belong to `plugins/runs` (`runs.approve` / `runs.reject`). Test: [test/boundary.test.ts](test/boundary.test.ts) "approval grants" — a grant for `{ title: 'ok' }` does not admit `{ title: 'other' }`, and a `Deny` still wins when a grant exists.
 
 ## `DecisionLog` and `explain`
 
@@ -194,7 +221,7 @@ The kernel is the primitive: approval storage, parking and resume across process
 - `impl`: `winner`, optional `previous`, and `shadowed` (`{ contribution, lostBecause }`) — strength, specificity or an override;
 - `skipped`: contributions that did not apply, with the reason (`scope project:p1 not in chain`, `match key bash not in [curl]`, `participant kind agent`, …).
 
-The plan cache is per generation: invariant plans (no scope, no match) resolve once and are reused by every invocation; scoped/matched plans are keyed by the full invocation key (scope chain, participant, match key) in an LRU of `planCacheCapacity` entries (`makeKernel(plugins, { planCacheCapacity })`, default 1024). `kernel.planCache` reports `{ size, capacity, evictions }` for the current generation. `planHash` identifies the contribution list in that generation.
+The plan cache is per generation: invariant plans (no scope, no match) resolve once and are reused by every invocation; scoped/matched plans are keyed by the full invocation key (scope chain, participant, match key) in an LRU of `planCacheCapacity` entries (`makeKernel(plugins, { planCacheCapacity })`, default 1024). `planCachePolicy` replaces the eviction policy only: it is called once per generation with the capacity and must stay within it, and the kernel still builds every key, so a policy cannot mix plans across generations, pinned guard generations or invocations ([test/scope-model.test.ts](test/scope-model.test.ts) "plan cache policy seam"). `kernel.planCache` reports `{ size, capacity, evictions }` for the current generation. `planHash` identifies the contribution list in that generation.
 
 ## Using it
 
@@ -205,14 +232,14 @@ The plan cache is per generation: invariant plans (no scope, no match) resolve o
 
 ## What the kernel does not do
 
-1. **No domain types.** It has no thread, agent, model, workspace or storage concept. Those are plugins ([plan 02](../../plans/02-kernel-plugins.md)).
+1. **No domain types.** It has no thread, agent, model, workspace or storage concept. Those are plugins ([plan 02](../../plans/02-kernel-plugins.md)). Scope level names and participant kinds are registered data ([src/vocabulary.ts](src/vocabulary.ts)); the dispatcher sees ranks and opaque strings. Two defaults remain: a kernel without `scopes` uses the core vocabulary, and `localParticipant` is `{ id: 'local', kind: 'human' }`.
 2. **No discovery or install.** It loads the plugin list it is given; file watching, content hashes, probation and revert are [`packages/plugin-host`](../plugin-host/README.md). There is no plugin manifest, dependency graph or scoped plugin services yet — a missing service fails a setup, not a named dependency check.
 3. **No worker unload.** Imported modules stay in memory for the process lifetime; generations close their scopes, not their module. Worker-based placement is a plan 02 item.
 4. **No transport, config or storage.** The runtime composes those; the transport speaks `invokeEncoded`/`streamEncoded`.
 5. **No durable execution.** A pin records behavior; journals, timers, approvals-across-restarts are [`plugins/runs`](../../plugins/runs/README.md).
 6. **No mandatory observability.** `observe`, `DecisionLog` and tracing are opt-in; an unextended operation is a direct call.
 7. **No unbounded plan cache.** Keyed plans are evicted least recently used beyond `planCacheCapacity`; an evicted plan recompiles on its next call. Invariant plans are one per operation and never evicted.
-8. **No `locked` flag.** `force` (rejected below org) is the only authority escalation; plan 01's explicit lock is not implemented.
+8. **No `locked` flag.** `force` (rejected below the scope model's force floor) is the only authority escalation; plan 01's explicit lock is not implemented.
 
 ## Performance
 
@@ -235,10 +262,12 @@ Reading it: a direct plan costs one context read and one map lookup and is 7.4×
 
 Bounded plan cache (P-10), same machine under load (load average ≈ 16, other agents running), `node packages/kernel/bench/invoke.ts 500000`, median ns/call: before (3 runs) 688 direct plan / 2,708 admit+around+finalize / 1,104 keyed lookup; after (8 runs) 667 / 2,843 / 1,136. The direct plan does not touch the LRU (its path is unchanged); the keyed lookup pays one `Map` delete + set per hit, within run-to-run noise here.
 
+Kernel scope changes (plan 18: unforgeable grants, registered scope model, boundary module), same machine under load (load average ≈ 15), `node packages/kernel/bench/invoke.ts 500000`, ns/call: before 644 direct plan / 2,431 admit+around+finalize / 1,013 keyed lookup; after (2 runs) 638 and 659 / 2,536 and 2,421 / 1,173 and 1,029. The direct plan path is unchanged; the keyed key now walks the registered levels instead of five fixed fields, within run-to-run noise here.
+
 ## Tests
 
 ```sh
 pnpm exec vitest run packages/kernel
 ```
 
-Four test files (plus fixtures), 42 tests: [test/operations.test.ts](test/operations.test.ts) covers the six phases, direct plans, replacement with `previous`, same-slot conflict and `overrides`, bands/constraints/cycles/dangling ids, guard combination and `DecisionLog`, scopes and participant matching, observers/finalizers, subscription decoration and restart, make-before-break, rejected reloads, failed setups, pinned behavior with live guards, and nested workflow composition; [test/boundary.test.ts](test/boundary.test.ts) covers plugin services, the encoded boundary, identity and `changes`, `PlanDrift`, a stored pin in a new process, nested pinned calls, strict reload, pin identity scope, approval grants, `DecisionLog` fallback and finite restart subscriptions; [test/observability.test.ts](test/observability.test.ts) covers the LRU plan cache (capacity, recency, evictions), stream `Started`/`Element`/`Completed`/`Failed`, `Denied`/`Asked` observe events, the default decision ring, wire error hints and decoding a hintless error from an older peer; [test/refresh.test.ts](test/refresh.test.ts) covers `refresh` and `KernelHandle`.
+Six test files (plus fixtures), 53 tests: [test/operations.test.ts](test/operations.test.ts) covers the six phases, direct plans, replacement with `previous`, same-slot conflict and `overrides`, bands/constraints/cycles/dangling ids, guard combination and `DecisionLog`, scopes and participant matching, observers/finalizers, subscription decoration and restart, make-before-break, rejected reloads, failed setups, pinned behavior with live guards, and nested workflow composition; [test/boundary.test.ts](test/boundary.test.ts) covers plugin services, the encoded boundary, identity and `changes`, `PlanDrift`, a stored pin in a new process, nested pinned calls, strict reload, pin identity scope, approval grants, `DecisionLog` fallback and finite restart subscriptions; [test/observability.test.ts](test/observability.test.ts) covers the LRU plan cache (capacity, recency, evictions), stream `Started`/`Element`/`Completed`/`Failed`, `Denied`/`Asked` observe events, the default decision ring, wire error hints and decoding a hintless error from an older peer; [test/refresh.test.ts](test/refresh.test.ts) covers `refresh` and `KernelHandle`; [test/approval.test.ts](test/approval.test.ts) covers unforgeable grants (hand-built, copied, replayed and foreign grants are ignored; a plugin cannot mint one for a nested call) and the setup-only issuer claim; [test/scope-model.test.ts](test/scope-model.test.ts) covers the registered scope model and the plan cache policy seam. The boundary file also covers a pinned run's stored input decoding with the pinned contract.

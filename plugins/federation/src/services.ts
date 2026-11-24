@@ -20,5 +20,6 @@ export class FederationEvents extends Context.Service<FederationEvents, { readon
 
 export const layerFederationEvents: Layer.Layer<FederationEvents> = Layer.effect(
   FederationEvents,
+  // audit-justified unbounded-queue: one record per owner-signed thread move; rare by construction
   Effect.map(PubSub.unbounded<SignedHostRecord>(), moved => FederationEvents.of({ moved })),
 )

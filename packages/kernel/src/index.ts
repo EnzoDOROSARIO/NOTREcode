@@ -14,7 +14,6 @@ export {
 } from './contribution.ts'
 export {
   ApprovalRequired,
-  errorHints,
   GenerationRejected,
   InvalidInput,
   OperationDenied,
@@ -22,24 +21,28 @@ export {
   PlanDrift,
   ResolutionError,
   resolutionError,
+  resolutionErrorKinds,
   WireError,
   type InvokeError,
+  type ResolutionErrorKind,
 } from './errors.ts'
+export { errorHints } from './hints.ts'
 export { CurrentPin } from './pin.ts'
 export { DecisionLog, makeDecisionRing, type Decision, type DecisionLogShape, type PlanExplanation, type PlanStep } from './explain.ts'
-export type { PlanCacheStats } from './plan-cache.ts'
+export { makePlanCache, type PlanCache, type PlanCachePolicy, type PlanCacheStats } from './plan-cache.ts'
 export {
   CurrentInvocation,
   localParticipant,
-  scopeLevels,
   withInvocation,
   type Invocation,
   type Participant,
   type ParticipantKind,
   type ScopeChain,
   type ScopeLevel,
+  type ScopeModel,
   type ScopeRef,
 } from './invocation.ts'
+export { coreScopeModel, participantKinds, scopeLevels, type CoreParticipantKind, type CoreScopeLevel } from './vocabulary.ts'
 export { layer, makeKernel } from './kernel.ts'
 export {
   invoke,
@@ -58,4 +61,5 @@ export {
 export { defineOperation, type AnyOperation, type Kind, type OperationDef, type RunOf, type StreamKind, type UnaryKind } from './operation.ts'
 export { definePlugin, type Plugin } from './plugin.ts'
 export { isStreamingOperation, isUnaryOperation } from './operation-kind.ts'
-export { CurrentApproval, withApproval, type ApprovalGrant } from './approval.ts'
+export { CurrentApproval, makeApprovalIssuer, withApproval, type ApprovalGrant, type ApprovalIssuerShape, type ApprovedCall } from './approval.ts'
+export { claimApprovalIssuer } from './approval-claim.ts'

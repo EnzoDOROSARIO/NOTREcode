@@ -30,6 +30,7 @@ import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.
 import { layerEnvSecrets } from './secrets.ts'
 import type { MountedRoute, ServerControl } from './server.ts'
 import { makeProjectTrust, type TrustChange, type TrustInfo, type TrustReport, TrustStore } from './trust.ts'
+import { approvalIssuers, coreScopeModel } from './vocabulary.ts'
 
 interface HostedExtras {
   /** Built-in ids to list in `runtime.info`, in load order. */
@@ -370,7 +371,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(ConfigStore, store),
         Layer.succeed(LiveConfig, liveConfig),
       ).pipe(Layer.provideMerge(storage))
-      const kernel = kernelLayer(base, { planCacheCapacity: config.planCacheCapacity }).pipe(Layer.provideMerge(services))
+      const kernel = kernelLayer(base, { planCacheCapacity: config.planCacheCapacity, scopes: coreScopeModel, approvalIssuers }).pipe(
+        Layer.provideMerge(services),
+      )
 
       const boot = Effect.gen(function* () {
         const shape = yield* Kernel

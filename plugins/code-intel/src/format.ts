@@ -165,7 +165,10 @@ const attemptFormatter = (input: {
       const tail = (yield* Ref.get(stderr)).trim()
       return { ok: false, message: `${input.formatter.name} exited ${Number(exitCode)}${tail === '' ? '' : `: ${tail}`}` }
     }),
-  ).pipe(Effect.catchCause(cause => Effect.succeed({ ok: false, message: `${input.formatter.name} failed: ${cause.toString()}` })))
+  ).pipe(
+    Effect.catchCause(cause => Effect.succeed({ ok: false, message: `${input.formatter.name} failed: ${cause.toString()}` })),
+    Effect.withSpan('formatter run', { attributes: { formatter: input.formatter.name } }),
+  )
 
 /** Runs the first formatter that succeeds; every one it tried is reported when none does. */
 const runFormatters = (input: {

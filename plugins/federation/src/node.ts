@@ -39,6 +39,7 @@ export const startInstallation = Effect.fn('federation installation')(function* 
     const store = makeFederationStore({ sql, identities })
     const installation = yield* installationIdentity(store)
     const server = yield* bindFederationServer({ port: options.port, host: options.host })
+    // audit-justified unbounded-queue: one record per owner-signed thread move; rare by construction
     const moved = yield* PubSub.unbounded<SignedHostRecord>()
     const events = { moved }
     const kernel = yield* makeKernel([threadsPlugin, federationPlugin]).pipe(

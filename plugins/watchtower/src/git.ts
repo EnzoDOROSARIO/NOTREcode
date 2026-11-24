@@ -7,6 +7,11 @@ export class CommandFailed extends Schema.TaggedError<CommandFailed>()('CommandF
   command: Schema.String,
   exitCode: Schema.Int,
   message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed('Check that the command is installed and the source is reachable; the scan reports it as a warning and continues.'),
+    ),
+  ),
 }) {}
 
 /** `--help` pages and git logs are small; the cap keeps a misbehaving CLI from filling memory. */

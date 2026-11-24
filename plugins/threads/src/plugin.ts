@@ -71,7 +71,9 @@ const liveFor = (sql: SqlClient.SqlClient) =>
     const existing = lives.get(sql)
     if (existing) return existing
     const created: Live = {
+      // audit-justified unbounded-queue: watchers need every thread change; writes are serialized by `writes`
       threads: yield* PubSub.unbounded<Thread>(),
+      // audit-justified unbounded-queue: watchers need every message; writes are serialized by `writes`
       messages: yield* PubSub.unbounded<Message>(),
       writes: yield* Semaphore.make(1),
       presence: makePresence(),

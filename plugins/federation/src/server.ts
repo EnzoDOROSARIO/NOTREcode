@@ -38,9 +38,21 @@ const encodeRedirect = Schema.encodeSync(Redirect)
 
 const utf8 = new TextEncoder()
 
-const invalid = (error: Schema.SchemaError) => new InvalidInput({ operationId: 'federation', by: 'federation', message: error.message })
+const invalid = (error: Schema.SchemaError) =>
+  new InvalidInput({
+    operationId: 'federation',
+    by: 'federation',
+    message: error.message,
+    hint: 'Send a signed federation request envelope; peers on another maocode version must upgrade to match.',
+  })
 
-const deny = (reason: string) => new OperationDenied({ operationId: 'federation', reason, by: 'federation' })
+const deny = (reason: string) =>
+  new OperationDenied({
+    operationId: 'federation',
+    reason,
+    by: 'federation',
+    hint: 'Ask the resource owner for a capability (an invitation), accept it, and sign the request with that key.',
+  })
 
 const errorResponse = (error: WireError) => HttpServerResponse.jsonUnsafe(encodeWireError(error), { status: wireStatus(error) })
 

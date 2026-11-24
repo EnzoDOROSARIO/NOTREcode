@@ -8,11 +8,19 @@ import type { Snapshot } from './snapshot.ts'
 export class LeaseExpired extends Schema.TaggedError<LeaseExpired>()('LeaseExpired', {
   workerId: Schema.String,
   silentForMs: Schema.Number,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed('Check that the worker process runs and reaches the coordinator; restart it, and its shard goes to a live worker meanwhile.'),
+    ),
+  ),
 }) {}
 
 export class WorkerUnavailable extends Schema.TaggedError<WorkerUnavailable>()('WorkerUnavailable', {
   workerId: Schema.String,
   message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Start a worker with the fleet token (fleet.enroll), or wait for one to reconnect, then retry.')),
+  ),
 }) {}
 
 export type CoordinatorEvent =
@@ -88,7 +96,8 @@ const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
  */
 export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (options: CoordinatorOptions) {
   const random = yield* SecureRandom.SecureRandom
-  const events = yield* PubSub.unbounded<CoordinatorEvent>()
+  // Observers (logs, UI) keep the newest 1024 events when they lag; scheduling never reads this hub.
+  const events = yield* PubSub.sliding<CoordinatorEvent>(1_024)
   const sessions = new Map<string, WorkerSession>()
   const tokens = new Map<string, number>()
   const publish = (event: CoordinatorEvent) => PubSub.publishUnsafe(events, event)

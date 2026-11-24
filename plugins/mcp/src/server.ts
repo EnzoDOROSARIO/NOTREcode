@@ -1,8 +1,18 @@
-import { type Invocation, type KernelShape, type Participant, type ScopeChain, WireError, withApproval, withInvocation } from '@maocode/kernel'
+import {
+  type ApprovalIssuerShape,
+  type Invocation,
+  type KernelShape,
+  type Participant,
+  type ScopeChain,
+  WireError,
+  withApproval,
+  withInvocation,
+} from '@maocode/kernel'
 import { Authenticate, type Authenticated } from '@maocode/transport'
 import { Cause, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { approvalIssuerFor } from './approval-issuer.ts'
 import { type ResourceDescriptor, type ToolDescriptor, toolsList } from './contracts.ts'
 
 export interface McpServeOptions {
@@ -18,6 +28,11 @@ export interface McpServeOptions {
   readonly exclude?: ReadonlyArray<string>
   /** On an `Ask` verdict: `elicit` asks the client's user when it supports elicitation (default); `deny` always returns the hint. */
   readonly approvals?: 'elicit' | 'deny'
+  /**
+   * Mints the grant an elicited approval re-runs the call with. Default: the issuer the kernel gave the mcp plugin (when
+   * the kernel lists it in `approvalIssuers`); without one, an `Ask` is returned to the client as with `deny`.
+   */
+  readonly approvalIssuer?: ApprovalIssuerShape
   /** Maps bearer tokens to participants (the HTTP endpoint). Without it a request carrying a token is refused. */
   readonly authenticate?: Authenticate['Service']
 }
@@ -88,7 +103,8 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: unkno
     const first = yield* Effect.result(call)
     if (first._tag === 'Success') return toolResult(first.success)
     const error = first.failure
-    if (error._tag !== 'ApprovalRequired' || options.approvals === 'deny' || !(yield* supportsElicitation)) return errorResult(error)
+    const issuer = options.approvalIssuer ?? approvalIssuerFor(options.kernel)
+    if (error._tag !== 'ApprovalRequired' || options.approvals === 'deny' || issuer === undefined || !(yield* supportsElicitation)) return errorResult(error)
     const serverClient = yield* Effect.serviceOption(McpSchema.McpServerClient)
     if (Option.isNone(serverClient)) return errorResult(error)
     const answer = yield* McpServer.elicit({ message: `${tool.operation} asks for approval: ${error.reason}. Approve this call?`, schema: Approval }).pipe(
@@ -99,7 +115,7 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: unkno
     const operation = yield* options.kernel.operation(tool.operation).pipe(Effect.orDie)
     const decoded = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(payload ?? {}).pipe(Effect.orDie)
     const by = invocation.participant.onBehalfOf?.id ?? invocation.participant.id
-    const approved = yield* Effect.result(call.pipe(withApproval({ operationId: tool.operation, input: JSON.stringify(decoded), by })))
+    const approved = yield* Effect.result(call.pipe(withApproval(issuer.issue({ operationId: tool.operation, input: decoded, by }))))
     return approved._tag === 'Success' ? toolResult(approved.success) : errorResult(approved.failure)
   }).pipe(Effect.withSpan('mcp tool serve', { attributes: { operation: tool.operation } }))
 

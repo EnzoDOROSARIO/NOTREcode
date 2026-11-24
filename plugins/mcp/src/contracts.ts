@@ -152,15 +152,24 @@ export type ServerStatus = typeof ServerStatus.Type
 export class McpServerNotFound extends Schema.TaggedError<McpServerNotFound>()('McpServerNotFound', {
   name: Schema.String,
   message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('List the configured servers with mcp.servers.list, or add this one with mcp.servers.add.')),
+  ),
 }) {}
 
 export class McpServerConflict extends Schema.TaggedError<McpServerConflict>()('McpServerConflict', {
   name: Schema.String,
   message: Schema.String,
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Pick another name, or remove the existing server first with mcp.servers.remove.'))),
 }) {}
 
 export class McpStorageFailure extends Schema.TaggedError<McpStorageFailure>()('McpStorageFailure', {
   message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed('Check that the SQLite database under MAOCODE_HOME is writable and not locked by another process, then retry.'),
+    ),
+  ),
 }) {}
 
 export class McpToolFailed extends Schema.TaggedError<McpToolFailed>()('McpToolFailed', {
@@ -169,6 +178,11 @@ export class McpToolFailed extends Schema.TaggedError<McpToolFailed>()('McpToolF
   message: Schema.String,
   /** The tool's content blocks (text, images) when the server reported the error as a result. */
   content: Schema.Array(Schema.Json),
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed("Read `content` for the server's explanation; fix the arguments or the server's configuration, then call the tool again."),
+    ),
+  ),
 }) {}
 
 export const ServersError = Schema.Union([McpServerNotFound, McpServerConflict, McpStorageFailure])

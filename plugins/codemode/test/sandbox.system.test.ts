@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { ApprovalRequired, Kernel, withApproval, withInvocation } from '@maocode/kernel'
 import { Effect, Ref } from 'effect'
 import { codeRun, type CodeRunOutput } from '../src/index.ts'
-import { kernelLayer, type Ledger, makeLedger } from './harness.ts'
+import { approvals, kernelLayer, type Ledger, makeLedger } from './harness.ts'
 
 /** Each program is a fresh `node --permission` process: ~150 ms on an M-series laptop, more on a loaded CI worker. */
 const processTimeout = 15_000
@@ -178,7 +178,7 @@ describe('code.run sandbox', () => {
             assert.strictEqual(yield* Ref.get(ledger.bumps), 1, 'the call before the ask ran once')
             assert.deepStrictEqual(yield* Ref.get(ledger.records), [], 'the asked call did not run')
 
-            const grant = { operationId: 'code.run', input: JSON.stringify(input), by: 'local' }
+            const grant = approvals.issue({ operationId: 'code.run', input, by: 'local' })
             const resumed = yield* kernel.invoke(codeRun, input).pipe(withApproval(grant), withInvocation(agent))
             assert.deepStrictEqual(valueOf(resumed), { bumped: { count: 1 }, recorded: { participant: 'agent:coder', note: 'hi' } })
             assert.deepStrictEqual(

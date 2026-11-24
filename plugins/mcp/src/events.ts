@@ -28,7 +28,8 @@ export const matches = (filter: EventFilter, event: HarnessEvent) =>
  */
 export const makeEventHub = (options: { readonly retain: number }): EventHub => {
   const ring: Array<HarnessEvent> = []
-  const live = Effect.runSync(PubSub.unbounded<HarnessEvent>())
+  // A lagging watcher loses at most what the ring also forgets, and resumes by `seq` from the ring.
+  const live = Effect.runSync(PubSub.sliding<HarnessEvent>(Math.max(1, options.retain)))
   let seq = 0
   return {
     publish: input =>

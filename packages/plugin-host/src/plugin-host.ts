@@ -41,7 +41,12 @@ export interface PluginHostOptions {
   readonly debounce?: Duration.Input
 }
 
-class PluginLoadFailed extends Schema.TaggedError<PluginLoadFailed>()('PluginLoadFailed', { reason: Schema.String }) {}
+class PluginLoadFailed extends Schema.TaggedError<PluginLoadFailed>()('PluginLoadFailed', {
+  reason: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Fix the plugin file the reason names and save it: the host loads it again on the next file event.')),
+  ),
+}) {}
 
 interface LoadedPlugin {
   /** `<source>/<file name>` */
@@ -124,8 +129,10 @@ export const makePluginHost = (options: PluginHostOptions) =>
     const probations = yield* FiberMap.make<string>()
     /** The active sources, so `watch` can start and stop a watcher per source when trust changes. */
     const watching = yield* SubscriptionRef.make<ReadonlyArray<PluginSource>>(active)
+    // audit-justified unbounded-queue: one outcome per plugin reload, at file-save speed
     const live = yield* PubSub.unbounded<ReloadOutcome>()
     /** Replays recent outcomes to `plugins.outcomes` subscribers, which restart on every generation change. */
+    // audit-justified unbounded-queue: one event per plugin reload or revert, at file-save speed
     const recent = yield* PubSub.unbounded<PluginEvent>({ replay: 16 })
     let seq = 0
 

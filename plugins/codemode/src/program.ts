@@ -1,4 +1,14 @@
-import { type AnyOperation, type ApprovalGrant, ApprovalRequired, CurrentApproval, CurrentInvocation, Kernel, WireError, withApproval } from '@maocode/kernel'
+import {
+  type AnyOperation,
+  type ApprovalGrant,
+  type ApprovalIssuerShape,
+  ApprovalRequired,
+  CurrentApproval,
+  CurrentInvocation,
+  Kernel,
+  WireError,
+  withApproval,
+} from '@maocode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { allowedOperations } from './allowlist.ts'
 import { codeRun, type CodeRunInput, type CodeRunOutput, type ProgramCall } from './contracts.ts'
@@ -42,12 +52,9 @@ const replyFor = (operationId: string, error: WireError, encoded: Json): CallRep
   return { ok: false, error: { tag: error._tag, operationId, message, data: encoded } }
 }
 
-/** The string the kernel compares an approval grant against: `JSON.stringify` of the decoded input. */
+/** The input a grant covers: the decoded input, as the kernel's guard sees it; an undecodable one never matches. */
 const grantInputOf = (operation: AnyOperation, input: Json) =>
-  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(
-    Effect.map(decoded => JSON.stringify(decoded)),
-    Effect.orElseSucceed(() => JSON.stringify(input)),
-  )
+  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.orElseSucceed((): unknown => input))
 
 /**
  * Runs `code.run`: resolves the caller's API, replays a paused run of the same program, runs the program in the
@@ -59,6 +66,8 @@ export const makeProgramRunner = (options: {
   readonly sandbox: Sandbox
   readonly journal: Effect.Success<ReturnType<typeof makeJournal>>
   readonly limits: ResolvedLimits
+  /** The issuer the kernel trusts this plugin with; without it an approved program cannot resume its pending call. */
+  readonly approvals: ApprovalIssuerShape | undefined
 }) => {
   const run = (input: CodeRunInput) =>
     Effect.gen(function* () {
@@ -70,7 +79,8 @@ export const makeProgramRunner = (options: {
       const key: ProgramKey = { participant: invocation.participant.id, correlation: invocation.correlationId, code: input.code }
       const paused = yield* options.journal.load(key)
       const replay = makeReplay(paused)
-      const approver = grant !== undefined && grant.operationId === codeRun.id && grant.input === JSON.stringify(input) ? grant.by : undefined
+      // Only a genuine grant for this exact program counts: a hand-built one in context must not unlock its pending call.
+      const approver = options.approvals?.approverOf(grant, { operationId: codeRun.id, input })
       let approved = approver === undefined ? undefined : Option.getOrUndefined(Option.map(paused, program => program.pending))
       const completed: Array<JournalEntry> = []
       const calls: Array<ProgramCall> = []
@@ -103,9 +113,15 @@ export const makeProgramRunner = (options: {
           if (operation === undefined)
             return { ok: false, error: { tag: 'NotAllowed', operationId, message: `${operationId} is not allowed`, data: null } } satisfies CallReply
           let grantFor: ApprovalGrant | undefined
-          if (approver !== undefined && approved !== undefined && approved.operationId === operationId && approved.input === inputText) {
+          if (
+            options.approvals !== undefined &&
+            approver !== undefined &&
+            approved !== undefined &&
+            approved.operationId === operationId &&
+            approved.input === inputText
+          ) {
             approved = undefined
-            grantFor = { operationId, input: yield* grantInputOf(operation, operationInput), by: approver }
+            grantFor = options.approvals.issue({ operationId, input: yield* grantInputOf(operation, operationInput), by: approver })
           }
           const reply = yield* live(operation, operationInput, grantFor).pipe(
             Effect.catchTag('ApprovalRequired', error =>

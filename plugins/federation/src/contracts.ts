@@ -157,7 +157,8 @@ export const capabilitiesRevoke = defineOperation({
 export const capabilitiesAccept = defineOperation({
   id: 'capabilities.accept',
   kind: 'mutation',
-  description: 'Verify and store an invitation received from a resource owner, so a participant whose key lives here can use it.',
+  description:
+    'Verify and store an invitation received from a resource owner, so a participant whose key lives here can use it. Runs only when the user asked.',
   input: Invitation,
   output: Schema.Void,
   error: FederationError,
@@ -166,7 +167,8 @@ export const capabilitiesAccept = defineOperation({
 export const resourcesAnnounce = defineOperation({
   id: 'resources.announce',
   kind: 'mutation',
-  description: 'Record an owner-signed host record; an older or conflicting record is rejected and a newer one replaces it.',
+  description:
+    'Record an owner-signed host record; an older or conflicting record is rejected and a newer one replaces it. Runs only when the user asked or the owner pushes the record.',
   input: SignedHostRecord,
   output: Schema.Void,
   error: FederationError,
@@ -198,7 +200,8 @@ export const hostingExport = defineOperation({
 export const hostingImport = defineOperation({
   id: 'hosting.import',
   kind: 'mutation',
-  description: 'Become the host of a thread from an owner-signed bundle: verifies the owner and the target, then adopts the rows.',
+  description:
+    'Become the host of a thread from an owner-signed bundle: verifies the owner and the target, then adopts the rows. Runs only when the user asked.',
   input: SignedBundle,
   output: Schema.Void,
   error: FederationError,
@@ -235,7 +238,8 @@ export const capabilitiesList = defineOperation({
 export const revocationsAccept = defineOperation({
   id: 'revocations.accept',
   kind: 'mutation',
-  description: 'Apply an owner-signed revocation on this host; the owner pushes it here when it no longer hosts the thread.',
+  description:
+    'Apply an owner-signed revocation on this host; the owner pushes it here when it no longer hosts the thread. Runs only when the user asked or the owner pushes the revocation.',
   input: SignedRevocation,
   output: Schema.Void,
   error: FederationError,

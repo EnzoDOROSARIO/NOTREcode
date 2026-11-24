@@ -1,8 +1,18 @@
 import { Context, Effect } from 'effect'
 
-/** Authority order, highest first. Specificity is the reverse: `thread` is the most specific scope. */
-export const scopeLevels = ['installation', 'org', 'user', 'project', 'thread'] as const
-export type ScopeLevel = (typeof scopeLevels)[number]
+/**
+ * Type-level registries a vocabulary module fills by declaration merging (`declare module`), so the names type-check
+ * at call sites while the kernel's logic never mentions one. Empty, a level or kind is any string.
+ */
+// oxlint-disable-next-line typescript/no-empty-object-type -- filled by declaration merging
+export interface ScopeLevelRegistry {}
+// oxlint-disable-next-line typescript/no-empty-object-type -- filled by declaration merging
+export interface ParticipantKindRegistry {}
+
+type Registered<Registry> = [keyof Registry] extends [never] ? string : Extract<keyof Registry, string>
+
+/** A scope level name. The kernel ranks levels by the `ScopeModel` its composition root registers; it knows no names. */
+export type ScopeLevel = Registered<ScopeLevelRegistry>
 
 export type ScopeChain = { readonly [Level in ScopeLevel]?: string }
 
@@ -11,7 +21,8 @@ export interface ScopeRef {
   readonly id: string
 }
 
-export type ParticipantKind = 'human' | 'agent' | 'bot' | 'service' | 'webhook' | 'mcp' | 'automation' | 'worker'
+/** Opaque to the kernel: guards and `match.participant` compare it, nothing else reads it. */
+export type ParticipantKind = Registered<ParticipantKindRegistry>
 
 export interface Participant {
   readonly id: string
@@ -26,6 +37,7 @@ export interface Invocation {
   readonly correlationId: string
 }
 
+/** The caller when nobody set one: the person at the keyboard of this process. */
 export const localParticipant: Participant = { id: 'local', kind: 'human' }
 
 export const CurrentInvocation = Context.Reference<Invocation>('maocode/CurrentInvocation', {
@@ -37,4 +49,32 @@ export const withInvocation =
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.provideService(effect, CurrentInvocation, invocation)
 
-export const authorityRank = (level: ScopeLevel): number => scopeLevels.indexOf(level)
+/**
+ * Ranked scopes. `levels` lists level names in authority order, most authoritative first; specificity is the reverse,
+ * so among `normal` implementations the deepest level wins. An unscoped contribution sits at the first level.
+ * `forceFloor` is the least authoritative level an `impl` may use `strength: 'force'` at; it defaults to the first level.
+ */
+export interface ScopeModel {
+  readonly levels: ReadonlyArray<ScopeLevel>
+  readonly forceFloor?: ScopeLevel
+}
+
+/** What the plan compiler needs from a `ScopeModel`, precomputed once per kernel. */
+export interface ScopeRanking {
+  readonly levels: ReadonlyArray<ScopeLevel>
+  /** Name of the unscoped (root) level, used in explanations. */
+  readonly root: string
+  readonly forceFloor: number
+  /** Authority rank of a level, 0 = most authoritative; an unscoped contribution is 0, an unknown level is -1. */
+  readonly rank: (level: ScopeLevel | undefined) => number
+}
+
+export const scopeRanking = (model: ScopeModel): ScopeRanking => {
+  const index = new Map(model.levels.map((level, position) => [level, position]))
+  return {
+    levels: model.levels,
+    root: model.levels[0] ?? 'unscoped',
+    forceFloor: model.forceFloor === undefined ? 0 : (index.get(model.forceFloor) ?? 0),
+    rank: level => (level === undefined ? 0 : (index.get(level) ?? -1)),
+  }
+}

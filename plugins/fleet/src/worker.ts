@@ -7,7 +7,14 @@ import type { CommandResult } from './contracts.ts'
 import { type CoordinatorMessage, CoordinatorMessageJson, type FileEntry, type WorkerMessage, WorkerMessageJson } from './protocol.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 
-export class WorkerError extends Schema.TaggedError<WorkerError>()('WorkerError', { message: Schema.String }) {}
+export class WorkerError extends Schema.TaggedError<WorkerError>()('WorkerError', {
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed('Read the worker log for the failing step, fix its environment (checkout, toolchain, coordinator URL), then restart the worker.'),
+    ),
+  ),
+}) {}
 
 export interface WorkerOptions {
   readonly url: string
@@ -53,6 +60,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     Effect.mapError(error => new WorkerError({ message: `cannot reach coordinator at ${options.url}: ${error.message}` })),
   )
   const writer = yield* socket.writer
+  // audit-justified unbounded-queue: the coordinator waits for each reply (Ready, ShardDone, CommandDone), so few frames are in flight; the socket reader must not drop one
   const inbox = yield* Queue.unbounded<CoordinatorMessage>()
   const receive = pull.pipe(
     Effect.flatMap(frames =>

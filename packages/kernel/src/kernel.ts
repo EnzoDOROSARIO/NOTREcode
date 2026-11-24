@@ -1,20 +1,15 @@
-import { Context, Deferred, Effect, Exit, Layer, Schema, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
+import { Context, Deferred, Effect, Exit, Layer, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
+import { type ApprovalIssuerShape, makeApprovalIssuer } from './approval.ts'
+import { IssuerClaimRef, makeIssuerClaim } from './approval-claim.ts'
+import { EncodedBoundary } from './boundary.ts'
 import { erase } from './erase.ts'
 import type { Contribution, EachContribution } from './contribution.ts'
-import {
-  errorHints,
-  GenerationRejected,
-  InvalidInput,
-  type InvokeError,
-  OperationFailed,
-  PlanDrift,
-  ResolutionError,
-  resolutionError,
-  type WireError,
-} from './errors.ts'
-import { authorityRank, CurrentInvocation, type Invocation } from './invocation.ts'
+import { GenerationRejected, type InvokeError, PlanDrift, ResolutionError, resolutionError } from './errors.ts'
+import { errorHints } from './hints.ts'
+import { CurrentInvocation, type Invocation, type ScopeLevel, type ScopeRanking, scopeRanking } from './invocation.ts'
 import {
   type GenerationInfo,
+  type InvokeOptions,
   Kernel,
   KernelHandle,
   KernelNotReady,
@@ -30,6 +25,7 @@ import { isStreamingOperation, isUnaryOperation } from './operation-kind.ts'
 import { type CompiledPlan, compilePlan, orderContributions, type Registered } from './plan.ts'
 import { makePlanCache, type PlanCache } from './plan-cache.ts'
 import type { Plugin } from './plugin.ts'
+import { coreScopeModel } from './vocabulary.ts'
 
 interface Generation {
   readonly id: number
@@ -61,7 +57,11 @@ const identityOf = (parts: ReadonlyArray<string>): string => {
 
 const isInvariant = (items: ReadonlyArray<Registered>): boolean => items.every(item => item.spec.scope === undefined && item.spec.match === undefined)
 
-const validate = (operations: ReadonlyMap<string, AnyOperation>, contributions: ReadonlyMap<string, ReadonlyArray<Registered>>): Array<ResolutionError> => {
+const validate = (
+  operations: ReadonlyMap<string, AnyOperation>,
+  contributions: ReadonlyMap<string, ReadonlyArray<Registered>>,
+  scopes: ScopeRanking,
+): Array<ResolutionError> => {
   const errors: Array<ResolutionError> = []
   for (const [operationId, items] of contributions) {
     if (!operations.has(operationId)) {
@@ -78,8 +78,27 @@ const validate = (operations: ReadonlyMap<string, AnyOperation>, contributions: 
     const ids = new Set(items.map(item => item.id))
     for (const item of items) {
       const spec = item.spec
-      if (spec.phase === 'impl' && spec.strength === 'force' && authorityRank(spec.scope?.level ?? 'installation') > authorityRank('org')) {
-        errors.push(resolutionError({ operationId, kind: 'ForceBelowOrg', involved: [item.id], message: `${item.id} uses strength force below org scope` }))
+      const rank = scopes.rank(spec.scope?.level)
+      if (rank < 0) {
+        errors.push(
+          resolutionError({
+            operationId,
+            kind: 'UnknownScope',
+            involved: [item.id],
+            message: `${item.id} is scoped to level ${spec.scope?.level}, which the scope model does not register (${scopes.levels.join(', ')})`,
+          }),
+        )
+        continue
+      }
+      if (spec.phase === 'impl' && spec.strength === 'force' && rank > scopes.forceFloor) {
+        errors.push(
+          resolutionError({
+            operationId,
+            kind: 'ForceBelowFloor',
+            involved: [item.id],
+            message: `${item.id} uses strength force below ${scopes.levels[scopes.forceFloor] ?? scopes.root} scope`,
+          }),
+        )
       }
       if (spec.phase === 'prepare' || spec.phase === 'around' || spec.phase === 'finalize') {
         const dangling = [...(spec.before ?? []), ...(spec.after ?? [])].filter(target => !ids.has(target))
@@ -99,6 +118,7 @@ const validate = (operations: ReadonlyMap<string, AnyOperation>, contributions: 
       const ordered = orderContributions(
         operationId,
         items.filter((item): item is Parameters<typeof orderContributions>[1][number] => item.spec.phase === phase),
+        scopes,
       )
       if (ordered instanceof ResolutionError) errors.push(ordered)
     }
@@ -128,16 +148,28 @@ const validate = (operations: ReadonlyMap<string, AnyOperation>, contributions: 
   return errors
 }
 
-const buildGeneration = (
-  id: number,
-  plugins: ReadonlyArray<Plugin<unknown>>,
+interface BuildSettings {
   // oxlint-disable-next-line typescript/no-explicit-any -- services captured at makeKernel; reload's plugins are checked against them at runtime
-  services: Context.Context<any>,
-  previous: GenerationInfo | undefined,
-  planCacheCapacity: number,
-) =>
+  readonly services: Context.Context<any>
+  readonly planCache: PlanCacheFactory
+  readonly scopes: ScopeRanking
+  readonly approvals: { readonly issuer: ApprovalIssuerShape; readonly trusted: ReadonlySet<string> }
+}
+
+const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, previous: GenerationInfo | undefined, settings: BuildSettings) =>
   Effect.gen(function* () {
     const diagnostics: Array<string> = []
+    // The issuer goes only to the setups of plugins the composition root trusts; an id loaded twice gets it in neither,
+    // so a plugin cannot obtain it by claiming a trusted id.
+    const loadedIds = plugins.map(plugin => plugin.id)
+    const claimed = new Set(loadedIds.filter((pluginId, index) => settings.approvals.trusted.has(pluginId) && loadedIds.indexOf(pluginId) !== index))
+    for (const pluginId of claimed) diagnostics.push(`plugin id ${pluginId} is loaded more than once: no copy of it may issue approval grants`)
+    const runSetup = (plugin: Plugin<unknown>, scope: Scope.Closeable) => {
+      const setup = Scope.provide(plugin.setup, scope)
+      if (!settings.approvals.trusted.has(plugin.id) || claimed.has(plugin.id)) return Effect.provideContext(setup, settings.services)
+      const issuance = makeIssuerClaim(settings.approvals.issuer)
+      return Effect.provideContext(setup, Context.add(settings.services, IssuerClaimRef, issuance.claim)).pipe(Effect.ensuring(issuance.close))
+    }
     const scopes: Array<Scope.Closeable> = []
     const operations = new Map<string, AnyOperation>()
     const contributions = new Map<string, Array<Registered>>()
@@ -154,7 +186,7 @@ const buildGeneration = (
       plugin =>
         Effect.gen(function* () {
           const scope = yield* Scope.make()
-          const exit = yield* Effect.exit(Effect.provideContext(Scope.provide(plugin.setup, scope), services))
+          const exit = yield* Effect.exit(runSetup(plugin, scope))
           return { plugin, scope, exit }
         }),
       { concurrency: 'unbounded' },
@@ -192,7 +224,7 @@ const buildGeneration = (
     for (const { pluginId, each } of crossCutting) {
       for (const operation of operations.values()) if (each.select(operation)) register(pluginId, operation.id, each.build(operation))
     }
-    errors.push(...validate(operations, contributions))
+    errors.push(...validate(operations, contributions, settings.scopes))
     for (const operationId of operations.keys()) {
       if (!(contributions.get(operationId) ?? []).some(item => item.spec.phase === 'impl')) diagnostics.push(`operation ${operationId} has no implementation`)
     }
@@ -234,7 +266,7 @@ const buildGeneration = (
       operations,
       contributions,
       invariant: new Map(),
-      plans: makePlanCache(planCacheCapacity),
+      plans: settings.planCache(),
       inflight: 0,
       pins: 0,
       retired: false,
@@ -244,10 +276,14 @@ const buildGeneration = (
 
 const closeGeneration = (generation: Generation) => Effect.forEach(generation.scopes, scope => Scope.close(scope, Exit.void), { discard: true })
 
-const invocationKey = (invocation: Invocation, key: string | undefined): string => {
-  const scope = invocation.scope
-  return `${scope.installation ?? ''}|${scope.org ?? ''}|${scope.user ?? ''}|${scope.project ?? ''}|${scope.thread ?? ''}|${invocation.participant.kind}:${invocation.participant.id}|${key ?? ''}`
+/** Only registered levels key a plan: a contribution can only be scoped to those, so other entries cannot change it. */
+const invocationKey = (levels: ReadonlyArray<ScopeLevel>, invocation: Invocation, key: string | undefined): string => {
+  let text = ''
+  for (const level of levels) text += `${invocation.scope[level] ?? ''}|`
+  return `${text}${invocation.participant.kind}:${invocation.participant.id}|${key ?? ''}`
 }
+
+type PlanCacheFactory = () => PlanCache<CompiledPlan | ResolutionError>
 
 /** The union of services a list of plugins needs, so plugins with different needs can be loaded together. */
 // oxlint-disable-next-line typescript/no-explicit-any -- matches any plugin to read its requirement
@@ -260,6 +296,9 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
 ): Effect.Effect<KernelShape, GenerationRejected, Scope.Scope | ServicesOf<P[number]>> =>
   Effect.gen(function* () {
     const planCacheCapacity = Math.max(1, Math.floor(options?.planCacheCapacity ?? defaultPlanCacheCapacity))
+    const makeCache = options?.planCachePolicy ?? makePlanCache
+    const scopes = scopeRanking(options?.scopes ?? coreScopeModel)
+    const issuer = options?.approvalIssuer ?? makeApprovalIssuer()
     const ready = yield* Deferred.make<KernelShape>()
     let live: KernelShape | undefined
     // Setups capture the handle for fibers they fork; the kernel itself does not exist while generation 1 builds.
@@ -277,11 +316,16 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
       ),
       ready: Deferred.await(ready),
     }
-    const services = Context.add(yield* Effect.context<ServicesOf<P[number]>>(), KernelHandle, handle)
+    const settings: BuildSettings = {
+      services: Context.add(yield* Effect.context<ServicesOf<P[number]>>(), KernelHandle, handle),
+      planCache: () => makeCache(planCacheCapacity),
+      scopes,
+      approvals: { issuer, trusted: new Set(options?.approvalIssuers ?? []) },
+    }
     // Reloads build one at a time, so `refresh` never swaps in a set that misses a concurrent reload's plugins.
     const reloadLock = yield* Semaphore.make(1)
     let nextId = 1
-    const first = yield* buildGeneration(nextId++, plugins, services, undefined, planCacheCapacity)
+    const first = yield* buildGeneration(nextId++, plugins, undefined, settings)
     if (first.errors.length > 0) {
       yield* closeGeneration(first.generation)
       return yield* new GenerationRejected({ errors: first.errors, hint: errorHints.rejected })
@@ -308,10 +352,19 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
       const key = operation.matchKey === undefined || input === undefined ? undefined : operation.matchKey(input)
       const invariant = isInvariant(contributions) && (guards === undefined || isInvariant(guards))
       const cache = invariant ? generation.invariant : generation.plans
-      const cacheKey = `${operation.id}#${pinned ? current.id : ''}#${invariant ? '' : invocationKey(invocation, key)}`
+      const cacheKey = `${operation.id}#${pinned ? current.id : ''}#${invariant ? '' : invocationKey(scopes.levels, invocation, key)}`
       const cached = cache.get(cacheKey)
       if (cached) return cached
-      const compiled = compilePlan({ operation, generation: generation.id, contributions, invocation, key, ...(guards ? { guards } : {}) })
+      const compiled = compilePlan({
+        operation,
+        generation: generation.id,
+        contributions,
+        invocation,
+        key,
+        scopes,
+        approverOf: issuer.approverOf,
+        ...(guards ? { guards } : {}),
+      })
       cache.set(cacheKey, compiled)
       return compiled
     }
@@ -353,57 +406,37 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
 
     // Guard decisions go to the log the kernel was built with when the caller did not set one of its own, so calls
     // made outside the runtime's fiber (tests, transports, background fibers) still record them.
-    const builtLog = Context.get(services, DecisionLog)
+    const builtLog = Context.get(settings.services, DecisionLog)
     const defaultLog = Context.get(Context.empty(), DecisionLog)
     const withDecisionLog = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
       builtLog === defaultLog
         ? effect
         : Effect.flatMap(Effect.service(DecisionLog), log => (log === defaultLog ? Effect.provideService(effect, DecisionLog, builtLog) : effect))
 
-    const lookup = (operationId: string) =>
-      Effect.suspend(() => {
-        const operation = current.operations.get(operationId)
-        return operation
-          ? Effect.succeed(operation)
-          : Effect.fail(
-              resolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is not registered in this generation` }),
-            )
-      })
-
-    /** The encoded boundary speaks JSON: dates, bigints and options cross as their JSON codec forms. */
-    const decodeInput = (operation: AnyOperation, input: unknown) =>
-      Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(
-        Effect.mapError(
-          error => new InvalidInput({ operationId: operation.id, by: 'boundary', message: error.message, hint: errorHints.boundaryInput(operation.id) }),
-        ),
-      )
-
-    const encodeOutput = (operation: AnyOperation, output: unknown) =>
-      Schema.encodeUnknownEffect(Schema.toCodecJson(operation.output))(output).pipe(Effect.orDie)
-
-    const kernelErrorTags = new Set(['OperationDenied', 'ApprovalRequired', 'ResolutionError', 'InvalidInput', 'PlanDrift'])
-    const isKernelError = (error: unknown): error is InvokeError =>
-      typeof error === 'object' && error !== null && '_tag' in error && typeof error._tag === 'string' && kernelErrorTags.has(error._tag)
-
-    /** An operation's own error usually names its recovery path; the wire envelope repeats it so every reader sees one. */
-    const hintOf = (encoded: unknown): string | undefined =>
-      typeof encoded === 'object' && encoded !== null && 'hint' in encoded && typeof encoded.hint === 'string' ? encoded.hint : undefined
-
-    /** Kernel errors cross as themselves; an operation's own failure is encoded with its error Schema. */
-    const toWire = (operation: AnyOperation, error: unknown): Effect.Effect<WireError> => {
-      if (isKernelError(error)) return Effect.succeed(error)
-      const schema = operation.error
-      if (!schema) return Effect.succeed(new OperationFailed({ operationId: operation.id, error: String(error), hint: errorHints.failed(operation.id) }))
-      return Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(error).pipe(
-        Effect.map(encoded => new OperationFailed({ operationId: operation.id, error: encoded, hint: hintOf(encoded) ?? errorHints.failed(operation.id) })),
-        Effect.orDie,
-      )
+    const lookupIn = (generation: Generation, operationId: string): Effect.Effect<AnyOperation, ResolutionError> => {
+      const operation = generation.operations.get(operationId)
+      return operation
+        ? Effect.succeed(operation)
+        : Effect.fail(resolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is not registered in this generation` }))
     }
+    const lookup = (operationId: string) => Effect.suspend(() => lookupIn(current, operationId))
+
+    /**
+     * The operation an encoded call decodes with: a pinned call (explicit or ambient) uses the contract of the generation
+     * that serves its pin, so a stored input still decodes after a reload changed the operation's Schema.
+     */
+    const encodedOperation = (operationId: string, options: InvokeOptions | undefined) =>
+      Effect.flatMap(Effect.service(CurrentPin), (ambient): Effect.Effect<AnyOperation, ResolutionError | PlanDrift> => {
+        const pin = options?.pin ?? ambient
+        if (pin === undefined) return lookupIn(current, operationId)
+        const generation = generationFor(pin)
+        return generation instanceof PlanDrift ? Effect.fail(generation) : lookupIn(generation, operationId)
+      })
 
     /** Make-before-break: builds and validates the next generation, then swaps; the old one closes once drained. */
     const swap = (nextPlugins: ReadonlyArray<Plugin<unknown>>, options: ReloadOptions | undefined) =>
       Effect.gen(function* () {
-        const built = yield* buildGeneration(nextId++, nextPlugins, services, current.info, planCacheCapacity)
+        const built = yield* buildGeneration(nextId++, nextPlugins, current.info, settings)
         const failedSetups = options?.strict ? nextPlugins.filter(plugin => !built.generation.info.plugins.some(loaded => loaded.id === plugin.id)) : []
         for (const plugin of failedSetups) {
           built.errors.push(
@@ -501,7 +534,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
 
       invokeEncoded: (operationId, input, options) =>
         Effect.gen(function* () {
-          const operation = yield* lookup(operationId)
+          const operation = yield* encodedOperation(operationId, options)
           if (!isUnaryOperation(operation)) {
             return yield* resolutionError({
               operationId,
@@ -510,15 +543,17 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
               message: `${operationId} is a ${operation.kind}; use streamEncoded`,
             })
           }
-          const decoded = yield* decodeInput(operation, input)
-          const output = yield* kernel.invoke(operation, decoded, options).pipe(Effect.catch(error => Effect.flatMap(toWire(operation, error), Effect.fail)))
-          return yield* encodeOutput(operation, output)
+          const decoded = yield* EncodedBoundary.decodeInput(operation, input)
+          const output = yield* kernel
+            .invoke(operation, decoded, options)
+            .pipe(Effect.catch(error => Effect.flatMap(EncodedBoundary.toWire(operation, error), Effect.fail)))
+          return yield* EncodedBoundary.encodeOutput(operation, output)
         }),
 
       streamEncoded: (operationId, input, options) =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const operation = yield* lookup(operationId)
+            const operation = yield* encodedOperation(operationId, options)
             if (!isStreamingOperation(operation)) {
               return yield* resolutionError({
                 operationId,
@@ -527,10 +562,10 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
                 message: `${operationId} is a ${operation.kind}; use invokeEncoded`,
               })
             }
-            const decoded = yield* decodeInput(operation, input)
+            const decoded = yield* EncodedBoundary.decodeInput(operation, input)
             return kernel.stream(operation, decoded, options).pipe(
-              Stream.catch(error => Stream.fromEffect(Effect.flatMap(toWire(operation, error), Effect.fail))),
-              Stream.mapEffect(output => encodeOutput(operation, output)),
+              Stream.catch(error => Stream.fromEffect(Effect.flatMap(EncodedBoundary.toWire(operation, error), Effect.fail))),
+              Stream.mapEffect(output => EncodedBoundary.encodeOutput(operation, output)),
             )
           }),
         ),

@@ -1,10 +1,11 @@
 import { Cause, Effect, Exit, Option, Schema, Stream } from 'effect'
 import { erase } from './erase.ts'
 import { type Band, bands, type ContributionSpec, type ObserveEvent, strengths, type Verdict } from './contribution.ts'
-import { ApprovalRequired, errorHints, InvalidInput, OperationDenied, ResolutionError, resolutionError } from './errors.ts'
-import { CurrentApproval } from './approval.ts'
+import { ApprovalRequired, InvalidInput, OperationDenied, ResolutionError, resolutionError } from './errors.ts'
+import { type ApprovalIssuerShape, CurrentApproval } from './approval.ts'
+import { errorHints } from './hints.ts'
 import { DecisionLog, hashString, type PlanExplanation, type PlanStep } from './explain.ts'
-import { authorityRank, CurrentInvocation, type Invocation } from './invocation.ts'
+import { CurrentInvocation, type Invocation, type ScopeRanking } from './invocation.ts'
 import type { Kernel } from './kernel-service.ts'
 import type { AnyOperation, Kind } from './operation.ts'
 import { isStreamingOperation } from './operation-kind.ts'
@@ -25,12 +26,12 @@ export interface CompiledPlan {
   readonly explanation: PlanExplanation
 }
 
-const scopeLabel = (spec: AnySpec): string => (spec.scope ? `${spec.scope.level}:${spec.scope.id}` : 'installation')
-const levelOf = (spec: AnySpec) => spec.scope?.level ?? 'installation'
+const scopeLabel = (spec: AnySpec, scopes: ScopeRanking): string => (spec.scope ? `${spec.scope.level}:${spec.scope.id}` : scopes.root)
+const levelOf = (spec: AnySpec, scopes: ScopeRanking) => spec.scope?.level ?? scopes.root
 
 /** Why a contribution does not apply to this invocation, or undefined when it applies. */
 const skipReason = (spec: AnySpec, invocation: Invocation, key: string | undefined): string | undefined => {
-  if (spec.scope && invocation.scope[spec.scope.level] !== spec.scope.id) return `scope ${scopeLabel(spec)} not in chain`
+  if (spec.scope && invocation.scope[spec.scope.level] !== spec.scope.id) return `scope ${spec.scope.level}:${spec.scope.id} not in chain`
   const match = spec.match
   if (!match) return undefined
   if (match.keys && (key === undefined || !match.keys.includes(key))) return `match key ${key ?? '(none)'} not in [${match.keys.join(', ')}]`
@@ -44,8 +45,12 @@ type Ordered = Registered<SpecOf<'prepare'> | SpecOf<'around'> | SpecOf<'finaliz
 
 const bandIndex = (spec: Ordered['spec']): number => bands.indexOf(spec.band ?? 'default')
 
-const compareTie = (left: Ordered, right: Ordered): number =>
-  bandIndex(left.spec) - bandIndex(right.spec) || authorityRank(levelOf(left.spec)) - authorityRank(levelOf(right.spec)) || left.id.localeCompare(right.id)
+const compareTie =
+  (scopes: ScopeRanking) =>
+  (left: Ordered, right: Ordered): number =>
+    bandIndex(left.spec) - bandIndex(right.spec) ||
+    scopes.rank(left.spec.scope?.level) - scopes.rank(right.spec.scope?.level) ||
+    left.id.localeCompare(right.id)
 
 /**
  * Deterministic order: bands first, then before/after constraints (Kahn), then authority and id as tie-breaks.
@@ -55,6 +60,7 @@ const compareTie = (left: Ordered, right: Ordered): number =>
 export const orderContributions = (
   operationId: string,
   items: ReadonlyArray<Ordered>,
+  scopes: ScopeRanking,
 ): { readonly ordered: ReadonlyArray<Ordered>; readonly placedBy: Map<string, Array<string>> } | ResolutionError => {
   const byId = new Map(items.map(item => [item.id, item]))
   const successors = new Map<string, Set<string>>(items.map(item => [item.id, new Set()]))
@@ -92,8 +98,9 @@ export const orderContributions = (
   }
   const ready = items.filter(item => indegree.get(item.id) === 0)
   const ordered: Array<Ordered> = []
+  const tie = compareTie(scopes)
   while (ready.length > 0) {
-    ready.sort(compareTie)
+    ready.sort(tie)
     const head = ready.shift()
     if (!head) break
     ordered.push(head)
@@ -115,7 +122,6 @@ export const orderContributions = (
 type Impl = Registered<SpecOf<'impl'>>
 
 const strengthRank = (impl: Impl): number => strengths.indexOf(impl.spec.strength ?? 'normal')
-const specificityRank = (impl: Impl): number => authorityRank(levelOf(impl.spec))
 
 interface ImplSelection {
   readonly winner: Impl
@@ -124,7 +130,8 @@ interface ImplSelection {
 }
 
 /** Strength, then specificity, then explicit `overrides` edges. A remaining tie is an error, never last-wins. */
-const selectImpl = (operationId: string, candidates: ReadonlyArray<Impl>): ImplSelection | ResolutionError => {
+const selectImpl = (operationId: string, candidates: ReadonlyArray<Impl>, scopes: ScopeRanking): ImplSelection | ResolutionError => {
+  const specificityRank = (impl: Impl): number => scopes.rank(impl.spec.scope?.level)
   if (candidates.length === 0)
     return resolutionError({ operationId, kind: 'MissingImpl', involved: [], message: `no implementation of ${operationId} applies` })
   const overridden = new Set(candidates.flatMap(candidate => candidate.spec.overrides ?? []))
@@ -146,11 +153,11 @@ const selectImpl = (operationId: string, candidates: ReadonlyArray<Impl>): ImplS
   const [winner] = top
   if (!winner) return resolutionError({ operationId, kind: 'MissingImpl', involved: [], message: `no implementation of ${operationId} applies` })
   const rest = candidates.filter(candidate => candidate !== winner)
-  const previous = rest.length > 0 ? selectImpl(operationId, rest) : undefined
+  const previous = rest.length > 0 ? selectImpl(operationId, rest, scopes) : undefined
   const lostBecause = (candidate: Impl): string => {
     if (overridden.has(candidate.id) && winner.spec.overrides?.includes(candidate.id)) return `overridden by ${winner.id}`
     if (strengthRank(candidate) < bestStrength) return `strength ${strengths[strengthRank(candidate)]} < ${strengths[bestStrength]}`
-    if (specificityRank(candidate) < bestSpecificity) return `scope ${levelOf(candidate.spec)} less specific than ${levelOf(winner.spec)}`
+    if (specificityRank(candidate) < bestSpecificity) return `scope ${levelOf(candidate.spec, scopes)} less specific than ${levelOf(winner.spec, scopes)}`
     return `overridden by ${candidates.find(other => other.spec.overrides?.includes(candidate.id))?.id ?? winner.id}`
   }
   return {
@@ -178,10 +185,13 @@ export interface PlanInput {
   readonly guards?: ReadonlyArray<Registered>
   readonly invocation: Invocation
   readonly key: string | undefined
+  readonly scopes: ScopeRanking
+  /** Recognizes the grants the kernel's issuer minted; anything else in `CurrentApproval` is ignored. */
+  readonly approverOf: ApprovalIssuerShape['approverOf']
 }
 
 export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => {
-  const { operation, invocation, key } = plan
+  const { operation, invocation, key, scopes } = plan
   const skipped: Array<{ readonly contribution: string; readonly why: string }> = []
   const applicable = (items: ReadonlyArray<Registered>) =>
     items.filter(item => {
@@ -194,13 +204,13 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
 
   const behavior = applicable(plan.contributions.filter(item => plan.guards === undefined || item.spec.phase !== 'admit'))
   const admits = plan.guards ? pick(applicable(plan.guards), 'admit') : pick(behavior, 'admit')
-  const selection = selectImpl(operation.id, pick(behavior, 'impl'))
+  const selection = selectImpl(operation.id, pick(behavior, 'impl'), scopes)
   if (selection instanceof ResolutionError) return selection
-  const prepares = orderContributions(operation.id, pick(behavior, 'prepare'))
+  const prepares = orderContributions(operation.id, pick(behavior, 'prepare'), scopes)
   if (prepares instanceof ResolutionError) return prepares
-  const arounds = orderContributions(operation.id, pick(behavior, 'around'))
+  const arounds = orderContributions(operation.id, pick(behavior, 'around'), scopes)
   if (arounds instanceof ResolutionError) return arounds
-  const finalizes = orderContributions(operation.id, pick(behavior, 'finalize'))
+  const finalizes = orderContributions(operation.id, pick(behavior, 'finalize'), scopes)
   if (finalizes instanceof ResolutionError) return finalizes
   const observers = pick(behavior, 'observe')
 
@@ -208,7 +218,7 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
     contribution: item.id,
     plugin: item.pluginId,
     phase: item.spec.phase,
-    scope: scopeLabel(item.spec),
+    scope: scopeLabel(item.spec, scopes),
     placedBy: extra.placedBy,
     ...(extra.band ? { band: extra.band } : {}),
   })
@@ -274,14 +284,14 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
             })
           }
           if (worst?.verdict._tag === 'Ask') {
-            const grant = yield* CurrentApproval
-            if (grant && grant.operationId === operation.id && grant.input === JSON.stringify(input)) {
+            const approvedBy = plan.approverOf(yield* CurrentApproval, { operationId: operation.id, input })
+            if (approvedBy !== undefined) {
               log.record({
                 operationId: operation.id,
                 contribution: worst.item.id,
                 verdict: { _tag: 'Allow' },
                 correlationId: current.correlationId,
-                approvedBy: grant.by,
+                approvedBy,
               })
               return
             }

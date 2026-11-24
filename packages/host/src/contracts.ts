@@ -1,4 +1,4 @@
-import { Schema, type Effect, type Stream } from 'effect'
+import { Effect, Schema, type Stream } from 'effect'
 
 /** The signals maocode sends or listens to. */
 export type HostSignal = 'SIGINT' | 'SIGTERM' | 'SIGKILL' | 'SIGHUP'
@@ -7,6 +7,9 @@ export class HostSignalFailed extends Schema.TaggedError<HostSignalFailed>()('Ho
   pid: Schema.Number,
   signal: Schema.String,
   message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Check that the process still runs (it may have exited already) and that this user may signal it.')),
+  ),
 }) {}
 
 /**

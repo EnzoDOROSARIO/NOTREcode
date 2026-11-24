@@ -26,6 +26,7 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* (input: {
   })
   const syncs = syncResults.filter(Result.isSuccess).map(result => result.success)
 
+  // audit-justified unbounded-queue: holds at most the shards of this run (each retried once at a time), bounded where the list is built
   const queue = yield* Queue.unbounded<PendingShard>()
   Queue.offerAllUnsafe(
     queue,

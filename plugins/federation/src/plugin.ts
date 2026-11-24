@@ -210,7 +210,7 @@ export const federationPlugin = definePlugin({
         if (Option.isSome(wire)) {
           const error = wire.value
           if (error._tag === 'OperationDenied') {
-            return yield* new OperationDenied({ operationId: error.operationId, reason: error.reason, by: `${host}:${error.by}` })
+            return yield* new OperationDenied({ operationId: error.operationId, reason: error.reason, by: `${host}:${error.by}`, hint: error.hint })
           }
           if (error._tag === 'OperationFailed') {
             const domain = decodeFederationError(error.error)

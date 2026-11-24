@@ -2,6 +2,7 @@ import { Config, Context, Effect, Layer, Redacted, Schema } from 'effect'
 
 const prefix = 'secret:'
 
+// audit-justified error-hint: `message` says what to set so the reference resolves
 export class SecretMissing extends Schema.TaggedError<SecretMissing>()('SecretMissing', {
   reference: Schema.String,
   /** What to set so the reference resolves. Never contains a secret value. */

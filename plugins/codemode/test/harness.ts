@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node'
 import { agentLoopPlugin, type AgentLoopSettings } from '@maocode/agent-loop'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, layer, type Plugin, Verdict } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, layer, makeApprovalIssuer, type Plugin, Verdict } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { builtin, builtinPlugins, local, type Runtime } from '@maocode/runtime'
 import { node } from '@maocode/storage-sqlite/node'
@@ -116,8 +116,11 @@ export const fixtures = (ledger: Ledger) =>
   })
 
 /** A bare kernel with code mode, the fixtures and an in-memory SQLite journal. */
+/** The test is the composition root: it approves as the human, and code mode resumes with grants from the same issuer. */
+export const approvals = makeApprovalIssuer()
+
 export const kernelLayer = (options: { readonly ledger: Ledger; readonly settings?: CodemodeSettings }) =>
-  layer([codemode(options.settings), fixtures(options.ledger)]).pipe(
+  layer([codemode(options.settings), fixtures(options.ledger)], { approvalIssuer: approvals, approvalIssuers: ['codemode'] }).pipe(
     Layer.provide(Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer)),
     Layer.orDie,
   )

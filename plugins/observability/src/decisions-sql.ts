@@ -51,7 +51,8 @@ export const sqlDecisionRing = (options: { readonly capacity?: number } = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'observability-decisions', migrations })
       const memory = yield* makeRing(capacity)
-      const pending = yield* Queue.unbounded<DecisionEntry>()
+      // Decisions waiting for their SQL write: 4096 survive a stalled database; beyond that the oldest are only in `memory`.
+      const pending = yield* Queue.sliding<DecisionEntry>(4_096)
       const write = (entries: ReadonlyArray<DecisionEntry>) =>
         entries.length === 0
           ? Effect.void

@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
@@ -67,12 +67,17 @@ export type UsageReport = typeof UsageReport.Type
 
 export class UsageStoreError extends Schema.TaggedError<UsageStoreError>()('UsageStoreError', {
   reason: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed('Check that the SQLite database under MAOCODE_HOME is writable and not locked by another process, then retry.'),
+    ),
+  ),
 }) {}
 
 export const usageRecord = defineOperation({
   id: 'usage.record',
   kind: 'mutation',
-  description: 'Record the tokens and cost one model call consumed. Runs when a model call finished, or when the user asked to record usage.',
+  description: 'Record the tokens and cost one model call consumed. Runs only when a model call finished or the user asked to record usage.',
   input: UsageRecordInput,
   output: UsageEntry,
   error: UsageStoreError,

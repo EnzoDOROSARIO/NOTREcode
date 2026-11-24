@@ -1,5 +1,5 @@
-import { contribute, definePlugin, type Kernel } from '@maocode/kernel'
-import { Effect, type Option } from 'effect'
+import { claimApprovalIssuer, contribute, definePlugin, type Kernel } from '@maocode/kernel'
+import { Effect, Option } from 'effect'
 import { allowedOperations } from './allowlist.ts'
 import { codeApi, codemodeOperations, codeRun, type CodemodeSettings, type ToolMode } from './contracts.ts'
 import { declarationsFor } from './declarations.ts'
@@ -27,7 +27,9 @@ export const codemodePlugin = (settings: CodemodeSettings = {}, options: Codemod
       const limits = { ...defaultLimits, ...settings.limits }
       const sandbox = yield* makeSandbox({ ...options, wrapper: settings.wrapper ?? [] })
       const journal = yield* makeJournal({ retentionMs: settings.journalRetentionMs ?? 7 * 24 * 60 * 60 * 1000 })
-      const runner = makeProgramRunner({ sandbox, journal, limits })
+      // Resuming a parked program issues the grant for its pending call; without the issuer it stays parked.
+      const approvals = Option.getOrUndefined(yield* claimApprovalIssuer)
+      const runner = makeProgramRunner({ sandbox, journal, limits, approvals })
 
       const run = contribute(codeRun).impl({ name: 'sandbox', strength: 'default', run: runner.run })
       const api = contribute(codeApi).impl({
