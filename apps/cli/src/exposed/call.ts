@@ -126,6 +126,16 @@ export const generatedInput = (options: {
   })
 
 /**
+ * A one-shot `mao` exits once the call returns, and work a mutation forked into the process dies with it: `mao backlog
+ * start` answered a run id that was never recorded. A mutation with a boolean `wait` field therefore waits unless the
+ * caller passes `--no-wait`.
+ */
+const waitByDefault = (command: GeneratedCommand, input: InputObject): InputObject =>
+  !command.exposed.readOnly && input['wait'] === undefined && command.fields.some(field => field.type === 'boolean' && field.key.join('.') === 'wait')
+    ? { ...input, wait: true }
+    : input
+
+/**
  * One generated command: the input from `--input`, the positional id and the flags; required fields checked with the
  * flag that sets them; destructive calls confirmed (`--yes`, or a y/n on a terminal); then one `invokeEncoded`, so the
  * kernel validates the input against the operation's Schema exactly as for MCP and agents.
@@ -142,7 +152,7 @@ export const callGenerated = (options: {
     const command = options.command
     const operationId = command.exposed.operation
     const usage = `mao ${command.path.join(' ')}`
-    const input = yield* generatedInput(options)
+    const input = waitByDefault(command, yield* generatedInput(options))
     const missing = command.fields.filter(field => field.required && getAt(input, field.key) === undefined)
     if (missing.length > 0) {
       const argumentOf = (field: FieldSpec) => command.positionals.find(each => each.field.flag === field.flag)

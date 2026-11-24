@@ -21,6 +21,29 @@ const node = (args: ReadonlyArray<string>, options: { readonly cwd: string; read
     )
   })
 
+/** Matches `import{…}from"./x.mjs"`, `import"./x.mjs"` and `export{…}from"./x.mjs"`, not `import(`./x.mjs`)`. */
+const staticImport = /(?:import|export)\s*(?:[\w$*{},\s]*?from\s*)?["'`](\.\/[^"'`]+)["'`]/g
+
+/** The chunk files `entry` loads eagerly (its static import closure), by name; dynamic imports stay out. */
+const eagerChunks = (options: { readonly chunks: string; readonly entry: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const names = yield* fs.readDirectory(options.chunks)
+    const sources = yield* Effect.forEach(names, name => Effect.map(fs.readFileString(path.join(options.chunks, name)), text => [name, text] as const), {
+      concurrency: 'unbounded',
+    })
+    const importsOf = new Map(sources.map(([name, text]) => [name, [...text.matchAll(staticImport)].map(match => path.basename(match[1] ?? ''))]))
+    const seen = new Set<string>()
+    const queue = [options.entry]
+    for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
+      if (seen.has(name)) continue
+      seen.add(name)
+      queue.push(...(importsOf.get(name) ?? []))
+    }
+    return [...seen]
+  })
+
 describe('mao bundle', () => {
   it.live(
     'builds dist/mao.mjs, runs `ops --json` from it, and keeps plugin-load warnings on stderr',
@@ -38,6 +61,17 @@ describe('mao bundle', () => {
           assert.strictEqual(built.exitCode, 0, built.stderr)
           assert.isTrue(yield* fs.exists(path.join(dist, 'mao.mjs')))
           assert.isTrue(yield* fs.exists(path.join(dist, 'chunks')), 'dynamic imports are separate chunks, so lazy commands stay lazy')
+
+          // Every kernel command loads the profile chunk: the runs engine's state machine (XState) and the fetch client load
+          // only with the built-in or provider that needs them.
+          const profile = (yield* fs.readDirectory(path.join(dist, 'chunks'))).find(name => name.startsWith('profile-'))
+          assert.isDefined(profile, 'the profile is its own chunk')
+          const eager = yield* eagerChunks({ chunks: path.join(dist, 'chunks'), entry: profile ?? '' })
+          assert.deepStrictEqual(
+            eager.filter(name => name.startsWith('xstate') || name.startsWith('FetchHttpClient')),
+            [],
+            'the profile chunk loads XState or FetchHttpClient eagerly',
+          )
 
           const ran = yield* node([path.join(dist, 'mao.mjs'), 'ops', '--json'], {
             cwd: project,
@@ -71,9 +105,28 @@ describe('mao bundle', () => {
           assert.notInclude(listed.stdout, 'plugin files were not loaded')
           assert.include(listed.stderr, 'plugin files were not loaded')
           assert.include(listed.stderr, 'Fix the plugin file')
+
+          // Dogfooding (plans/21-dogfood.md): `mao backlog start` answered a run id, exited, and `mao runs show` then said
+          // "no run": without `wait` the turn is forked into the one-shot process, which ends before the run is recorded.
+          const backlogHome = path.join(home, 'with-backlog')
+          yield* fs.makeDirectory(backlogHome)
+          yield* fs.writeFileString(path.join(backlogHome, 'config.json'), JSON.stringify({ plugins: { builtin: { backlog: { enabled: true } } } }))
+          yield* fs.writeFileString(path.join(backlogHome, 'turns.json'), JSON.stringify([{ text: ['Done.'] }]))
+          const backlogEnv = { MAOCODE_HOME: backlogHome, MAOCODE_PROJECT: backlogHome, MAOCODE_SCRIPTED_MODEL: path.join(backlogHome, 'turns.json') }
+          const created = yield* node([path.join(dist, 'mao.mjs'), 'backlog', 'create', '--title', 'Dogfood a start', '--json'], {
+            cwd: backlogHome,
+            env: backlogEnv,
+          })
+          assert.strictEqual(created.exitCode, 0, created.stderr)
+          const item = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))(created.stdout)
+          const started = yield* node([path.join(dist, 'mao.mjs'), 'backlog', 'start', item.id, '--json'], { cwd: backlogHome, env: backlogEnv })
+          assert.strictEqual(started.exitCode, 0, started.stderr)
+          const start = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ runId: Schema.String })))(started.stdout)
+          const shown = yield* node([path.join(dist, 'mao.mjs'), 'runs', 'show', start.runId, '--json'], { cwd: backlogHome, env: backlogEnv })
+          assert.strictEqual(shown.exitCode, 0, shown.stderr)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
-    // Bundles every plugin with rolldown, then starts four Node processes.
+    // Bundles every plugin with rolldown, then starts seven Node processes.
     120_000,
   )
 })

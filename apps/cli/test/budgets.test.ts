@@ -86,4 +86,22 @@ describe('mao budgets', () => {
     // Each of the ~14 commands boots a runtime (config, SQLite, scripted model) on a temp home.
     30_000,
   )
+
+  live(
+    'a turn a budget pauses says where to look and how to continue (dogfooding: it printed only "paused")',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const scriptFile = dirs.file('turns.json')
+        yield* dirs.writeFile(scriptFile, script)
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: { MAOCODE_SCRIPTED_MODEL: scriptFile } })
+        assert.isTrue((yield* mao(['budgets', 'set', 'calls', '--scope', 'thread', '--metric', 'calls', '--window', 'total', '--limit', '1'])).success)
+        const chat = yield* mao(['chat', 'new', 'count the files'])
+        assert.isTrue(chat.success, chat.output)
+        assert.match(chat.stderr, /run [\w-]+: paused\n/u)
+        assert.match(chat.stderr, /`mao budgets status` shows a budget that paused it; `mao runs resume [\w-]+` continues it/u)
+      }),
+    // Two in-process boots of the full CLI profile plus one scripted turn.
+    10_000,
+  )
 })

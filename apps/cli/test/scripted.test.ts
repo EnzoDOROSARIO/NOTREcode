@@ -37,6 +37,26 @@ describe('MAOCODE_SCRIPTED_MODEL', () => {
     }),
   )
 
+  it.effect('a conversation another process already answered resumes at its next `match` turn, not its first', () =>
+    Effect.gen(function* () {
+      // A fresh process (`mao runs approve` resuming a parked turn) reads the script again: without the skip it replayed
+      // the tool call that parked the run, which parked it again, forever.
+      const steps = yield* load([
+        { match: 'record', toolCalls: [{ name: 'fs_write', params: { path: 'a.md', content: 'a' } }] },
+        { match: 'record', text: ['Done.'] },
+      ])
+      const resumed: ModelRequest = {
+        model: 'scripted/default',
+        messages: [
+          { role: 'user', content: 'record the note' },
+          { role: 'assistant', content: [{ _tag: 'ToolCall', id: 'call-1', name: 'fs_write', params: { path: 'a.md', content: 'a' } }] },
+          { role: 'tool', content: [{ _tag: 'ToolResult', id: 'call-1', name: 'fs_write', result: 'ok', isError: false }] },
+        ],
+      }
+      assert.deepStrictEqual(play(steps, 0, resumed)?.text, ['Done.'])
+    }),
+  )
+
   it.effect('without `match` the script stays a flat queue; a bad pattern is refused with a hint', () =>
     Effect.gen(function* () {
       const flat = yield* load([{ text: ['one'] }, { text: ['two'] }])

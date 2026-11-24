@@ -88,6 +88,11 @@ export const runChat = (options: ChatOptions) => {
         })
         const run = outcome.run
         yield* out.status(`run ${run.runId}: ${run.state}${run.reason === null ? '' : ` — ${run.reason}`}`)
+        // `runs.pause` records no reason, and a budget at its pause threshold is the usual cause.
+        if (run.state === 'paused')
+          yield* out.status(
+            `held: \`mao budgets status\` shows a budget that paused it; \`mao runs resume ${run.runId}\` continues it once the hold is lifted.`,
+          )
         if (run.state === 'failed')
           return yield* cliErrors.failure(
             `the turn failed: ${run.reason ?? 'no reason recorded'}`,

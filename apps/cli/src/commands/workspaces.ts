@@ -2,7 +2,6 @@ import { workspacesCreate, workspacesIntegrate, workspacesRecipe, workspacesRemo
 import { Config, Effect, Option } from 'effect'
 import { confirm } from '../confirm.ts'
 import { cliErrors } from '../errors.ts'
-import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 
@@ -13,10 +12,23 @@ const integrate = (thread: string) =>
       Effect.gen(function* () {
         const out = yield* Output
         const result = yield* kernel.invoke(workspacesIntegrate, { thread }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* out.line(yield* formats.prettyJson(result))
-        if (result.note !== null) yield* out.status(result.note)
-        if (result.conflicts.length > 0)
-          yield* out.status(`${result.conflicts.length} conflicted revision(s); resolve them in the workspace, then run this again.`)
+        const count = result.revisions.length
+        const headline = result.baseAdvanced
+          ? `integrated ${count} revision(s) of thread ${thread}: ${result.base} → ${result.revisions[0]?.changeId.slice(0, 12) ?? '?'}`
+          : result.upToDate
+            ? `thread ${thread}: nothing to integrate into ${result.base}`
+            : `rebased ${count} revision(s) of thread ${thread} onto ${result.base}; ${result.base} was not moved`
+        yield* render(
+          result,
+          Effect.gen(function* () {
+            yield* out.line(headline)
+            // The caller's own working copy stays where it was: say how to build on the result.
+            if (result.baseAdvanced) yield* out.status(`\`jj new ${result.base}\` starts on it; \`mao workspaces remove ${thread}\` drops the workspace.`)
+            if (result.note !== null) yield* out.status(result.note)
+            if (result.conflicts.length > 0)
+              yield* out.status(`${result.conflicts.length} conflicted revision(s); resolve them in the workspace, then run this again.`)
+          }),
+        )
       }),
     { capabilities: ['tools', 'workspace'] },
   )
