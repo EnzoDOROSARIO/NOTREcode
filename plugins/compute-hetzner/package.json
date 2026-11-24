@@ -1,0 +1,27 @@
+{
+  "name": "@maocode/compute-hetzner",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./options": "./src/options.ts"
+  },
+  "dependencies": {
+    "@maocode/compute": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/fleet": "workspace:*",
+    "@maocode/observability": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
+    "@maocode/transport": "workspace:*",
+    "rolldown": "catalog:"
+  }
+}
