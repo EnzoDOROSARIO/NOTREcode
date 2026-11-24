@@ -76,9 +76,11 @@ const resolveToolset = (
   messages: ReadonlyArray<Message>,
   /** Which loaded operations the call may offer (plan mode keeps queries, an edit format drops one edit tool). */
   keep: (operation: AnyOperation) => boolean = () => true,
+  /** Operation ids this thread always loads on top of the agent's own (an active goal's tools). */
+  extra: ReadonlyArray<string> = [],
 ) =>
   Effect.gen(function* () {
-    const always = yield* toolsFor(agent)
+    const always = [...new Set([...(yield* toolsFor(agent)), ...extra])]
     const catalog = yield* catalogOf(agent, always)
     const searchable = yield* registered(toolsSearch.id)
     const ids = [...new Set([...always, ...(catalog.length > 0 && searchable ? [toolsSearch.id] : []), ...catalog])]

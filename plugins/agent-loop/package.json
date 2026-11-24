@@ -8,10 +8,13 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./context": "./src/context-contracts.ts",
-    "./modes": "./src/mode-contracts.ts"
+    "./modes": "./src/mode-contracts.ts",
+    "./seams": "./src/seams.ts",
+    "./turns": "./src/turn-summary-contracts.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/docklayout": "workspace:*",
     "@maocode/events-bus": "workspace:*",
     "@maocode/instructions": "workspace:*",
     "@maocode/kernel": "workspace:*",
@@ -20,15 +23,11 @@
     "@maocode/models": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/runs": "workspace:*",
-    "@maocode/runtime": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
-  },
-  "devDependencies": {
-    "@maocode/config": "workspace:*",
-    "@maocode/inbox": "workspace:*"
   }
 }

@@ -93,7 +93,7 @@ export const artifactsPut = defineOperation({
   id: 'artifacts.put',
   kind: 'mutation',
   description:
-    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. Runs only when the user asked, or to keep a file a tool produced (a screenshot).',
+    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. To show the user a page or a diagram in the conversation, store `text` with `mediaType: "text/html"` (self-contained, no network) or `"text/vnd.mermaid"` and `thread`: the web timeline draws it as a sandboxed card. Runs only when the user asked, to show the user a page or diagram that explains the work, or to keep a file a tool produced (a screenshot).',
   input: ArtifactPutInput,
   output: Artifact,
   error: Schema.Union([ArtifactRejected, ArtifactStorageFailure]),

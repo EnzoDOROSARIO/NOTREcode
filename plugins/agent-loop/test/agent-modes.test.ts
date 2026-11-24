@@ -2,6 +2,7 @@ import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, withInvocation } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
+import { goalsCreate } from '@maocode/goals/contracts'
 import { runsApprove } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, type Scope } from 'effect'
@@ -234,6 +235,52 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
             assert.notInclude(patchModel, 'fs_edit')
             const editor = (yield* kernel.invoke(agentContext, { threadId, agent: 'editor' })).tools.map(tool => tool.name)
             assert.deepStrictEqual(editor, ['fs_read', 'fs_edit'])
+          }),
+        )
+      }),
+    // Boots the local runtime profile on a temp home (SQLite, every built-in): about 1 s alone, more under a loaded machine.
+    10_000,
+  )
+
+  live(
+    'a profile without the MCP plugin boots: the exposure marks apply only when tools.exposed exists',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, without: ['mcp'], agentLoop: { defaultModel: model }, turns: [] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('hi')
+            assert.strictEqual((yield* kernel.invoke(agentMode, { threadId })).mode, 'build')
+            assert.isFalse((yield* kernel.operations).some(operation => operation.id === 'tools.exposed'))
+          }),
+        )
+      }),
+    // Boots the local runtime profile on a temp home (SQLite, every built-in): about 1 s alone, more under a loaded machine.
+    10_000,
+  )
+
+  live(
+    'goal tools stay deferred, except goals.complete and goals.block on a thread whose goal is active',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model, agents: [{ id: 'default', tools: ['fs.read'], deferredTools: ['goals.*'], deferred: 'always' }] },
+            turns: [],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const plain = yield* startThread('no goal here')
+            const working = yield* startThread('ship the feature')
+            yield* kernel.invoke(goalsCreate, { threadId: working, objective: 'Ship the feature with tests.', start: false }).pipe(human(working))
+            const names = (threadId: string) => Effect.map(kernel.invoke(agentContext, { threadId }), context => context.tools.map(tool => tool.name))
+            assert.deepStrictEqual(yield* names(plain), ['fs_read', 'tools_search'])
+            assert.deepStrictEqual(yield* names(working), ['fs_read', 'goals_complete', 'goals_block', 'tools_search'])
           }),
         )
       }),

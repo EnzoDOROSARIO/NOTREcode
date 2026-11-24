@@ -1,0 +1,4 @@
+$ mao checks list
+after turn: off
+typecheck	/bin/sh -c echo "0 errors"	required
+test	/bin/sh -c printf "%s\n" "$1"; exit 1 sh  FAIL  |unit| src/math.test	required

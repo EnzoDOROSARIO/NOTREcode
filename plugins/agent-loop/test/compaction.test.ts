@@ -119,4 +119,52 @@ describe('context compaction', () => {
       )
     }),
   )
+
+  live('keeps a five-kilobyte old tool result: the default pruning floor is 8 KB, so it is summarized, never pruned', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      const summaryRequests: Array<ModelRequest> = []
+      const answered: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          // No `pruneMinChars`: the defaults decide, and a 2 KB floor would prune the 5 000-character result instead.
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.big'] }], compaction: { contextWindow: 1_000, threshold: 0.5, keepRecentTurns: 1 } },
+          plugins: [fixtureTools(gates)],
+          turns: [
+            { toolCalls: [{ id: 'big-1', name: 'fixture_big', params: { size: 5_000 } }] },
+            { text: ['got it'] },
+            request => {
+              summaryRequests.push(request)
+              return { text: ['SUMMARY-KEEP'] }
+            },
+            request => {
+              answered.push(request)
+              return { text: ['next done'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'floor' })
+          yield* say(thread.id, 'fetch the big thing')
+          yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+          yield* say(thread.id, 'next')
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+
+          assert.strictEqual(summaryRequests.length, 1, 'pruning alone was not enough, so the older turn was summarized')
+          const transcript = summaryRequests[0]?.messages[0]
+          const text = transcript?.role === 'user' ? transcript.content : ''
+          assert.include(text, 'x'.repeat(1_000), 'the tool result reached the summarizer instead of being replaced by the pruned marker')
+          assert.notInclude(text, 'Output removed to save context; call the tool again if you need it.')
+          assert.isAtLeast(text.length, 4_000)
+          assert.deepStrictEqual(answered[0]?.messages, [
+            { role: 'user', content: 'Summary of the earlier conversation (older messages were compacted):\n\nSUMMARY-KEEP\n\nnext' },
+          ])
+        }),
+      )
+    }),
+  )
 })

@@ -103,12 +103,20 @@ goal-stall-guard's `stallThreshold`), `roundsPerHour` (120, the trigger's rate l
 6. **Persons resume and edit; agents complete, block (by rule), extend (last round) and pause.** DSH's
    `requireDirectHuman` for create is not ported: maocode's write ops say "runs only when the user asked", and the
    round budget bounds what an over-eager agent can start.
-7. **Side effects before watchers.** A transition persists, disables or enables the trigger and notifies the inbox,
+7. **Stall guard, the rest of `@dshfiles/goal-stall-guard` (2026-11-25).** Its `complete_blocked_goal` rule: an agent
+   completes (with evidence) its active goal or one stopped only by the round limit, never one a person paused or
+   blocked, nor one paused by a stall, a budget or an interrupt (`GoalRules.agentMayComplete`); a person still can. Its
+   "do not re-poll" rule, enforced: an agent cannot `goals.extend` while the last round produced nothing new
+   (`idleRounds > 0`); a person can. A stall whose last round failed (an empty provider answer retried into a failure)
+   names the failure and says to check the model route. Not ported: its two separate tools (here they are the
+   existing `goals.complete` / `goals.extend` with these rules) and its session-event listener (the trigger already
+   sees every turn end).
+8. **Side effects before watchers.** A transition persists, disables or enables the trigger and notifies the inbox,
    then publishes; whoever sees `paused` also finds the notification.
 
 ## Tests
 
-`pnpm exec vitest run plugins/goals` — 14 tests on the local runtime with the scripted model, real SQLite:
+`pnpm exec vitest run plugins/goals` — 16 tests on the local runtime with the scripted model, real SQLite:
 
 1. Rounds continue on each turn end until the agent calls `goals_complete` with evidence (round 3); history, round
    prompts posted by the trigger, trigger disabled after.
@@ -124,7 +132,11 @@ goal-stall-guard's `stallThreshold`), `roundsPerHour` (120, the trigger's rate l
    create one.
 8. A deferred-tools agent loads the goal tools with `tools_search` and completes.
 9. Extension rules and the 256 ceiling; `goals.get` on an unknown id or an empty thread.
-10. `rules.test.ts`: idle counting, block-report counting, the round prompt, the render specs, JSON-Schema inputs.
+10. Stall guard: a round-limited goal whose last round repeated the one before refuses an agent's extension, accepts
+    its evidence; a goal a person paused refuses an agent's completion and accepts a person's (fails with the two rules
+    removed).
+11. `rules.test.ts`: idle counting, block-report counting, who may complete, the stall message, the round prompt, the
+    render specs, JSON-Schema inputs.
 
 Also `apps/cli/test/goals.test.ts` (recorded session), `apps/web/test/goals.system.test.ts` (desktop and phone
 screenshots `apps/web/artifacts/{desktop,phone}-goal-*.png`) and the TUI screen `thread-goal`.

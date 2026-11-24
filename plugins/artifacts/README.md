@@ -28,6 +28,10 @@ Contributions to other plugins' operations (each one only when that operation is
 
 Channels: `mao artifacts put|get|list|remove|prune` are generated from the exposures (table and text renders declared there); `mao chat --attach <file>` and `@image.png` in the REPL and `-p` send images as attachments ([apps/cli](../../apps/cli/README.md)); the web composer takes paste, drop and the attach button and the timeline shows thumbnails ([apps/web](../../apps/web/README.md)); the TUI draws a file chip.
 
+### Page and diagram cards
+
+An agent shows the user a page or a diagram by storing it: `artifacts.put { text, mediaType: "text/html" | "text/vnd.mermaid", thread }` (or a `.html` / `.mmd` name). The web timeline draws it under that tool row (`timeline.card:artifacts.put`, Module `ui/render-card.js`): the card reads the call's tool result from `messages.list`, then the text with `artifacts.get`, and renders it in an `<iframe sandbox="allow-scripts">`, an opaque origin that cannot reach the page, the kernel or the cookies. HTML runs under a CSP with no network (`default-src 'none'`, inline styles and scripts, `data:` images); a diagram may load only the pinned Mermaid 11.4.1 ESM build from jsDelivr and shows its source until that loads (offline, the source stays). Any other artifact draws nothing. `cards: false` removes the card. Ported from `@dshfiles/html-render` and `@dshfiles/mermaid-diagrams` 0.1.0 (MIT): no new operation, the existing `artifacts.put` is the "show" call. Tests: `test/render-card.test.ts` (HTML, Mermaid, plain text and an unknown call through the real docklayout registry; `cards: false`). Unproven in a real browser: [plans/17](../../plans/17-verification-debt.md) AD3.
+
 ## Configuration
 
 `plugins.builtin.artifacts.config` (on by default; the plugin spends nothing on its own: one migration and an expiry sweep at start):

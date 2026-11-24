@@ -25,7 +25,12 @@ const stepInputs = (prompt: Prompt, toolset: Toolset, calls: ReadonlyArray<{ rea
 
 const ArtifactId = Schema.Struct({ uri: Schema.String })
 const decodeArtifact = Schema.decodeUnknownEffect(ArtifactId)
-const Revision = Schema.Struct({ changeId: Schema.String, commitId: Schema.String })
+/**
+ * One repository's revision inside a thread workspace. A single-repo project records the top-level pair; a project that
+ * spans repositories records every member under `repos`, so a run record never hides one repository's work.
+ */
+const RepoRevision = Schema.Struct({ name: Schema.String, vcs: Schema.String, changeId: Schema.String, commitId: Schema.String })
+const Revision = Schema.Struct({ changeId: Schema.String, commitId: Schema.String, repos: Schema.optionalKey(Schema.Array(RepoRevision)) })
 const decodeRevision = Schema.decodeUnknownEffect(Revision)
 
 /** Who stores a run record's prompt text: a service, so the agent's approval guards never ask for bookkeeping. */
@@ -56,7 +61,7 @@ export const makeStepRecorder = () => {
       return ref
     })
 
-  /** The thread workspace's JJ revision, when a workspace plugin provides one for this thread. */
+  /** The thread workspace's revision, per repository, when a workspace plugin provides one for this thread. */
   const workspaceRevision = (threadId: string, as: Invocation) =>
     Effect.gen(function* () {
       if (!(yield* registered('workspaces.revision'))) return null

@@ -41,6 +41,10 @@ import { makeSteering } from './steering.ts'
 import { agentStopCheck } from './seams.ts'
 import { hasPending, turnBody, TurnInput, TurnOutput } from './turn.ts'
 import { forkTurn } from './turn-fork.ts'
+import { questionOperations } from './question-contracts.ts'
+import { questionContributions } from './questions.ts'
+import { turnOperations } from './turn-summary-contracts.ts'
+import { turnSummaryContributions } from './turn-summary.ts'
 
 /** How an approved plan reaches the agent: the user's instruction, so the build turn treats it as the task. */
 const planApprovedPreface = 'The plan below is approved. Switch to building: implement it now, step by step, and verify it.'
@@ -71,9 +75,18 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
   definePlugin({
     id: 'agent-loop',
     version: '0.2.0',
-    operations: [...operations, agentContext, agentMode, agentPlanApprove, agentStopCheck],
+    operations: [
+      ...operations,
+      agentContext,
+      agentMode,
+      agentPlanApprove,
+      agentStopCheck,
+      ...turnOperations,
+      ...(options.questions?.enabled === false ? [] : questionOperations),
+    ],
     setup: Effect.gen(function* () {
-      const settings = resolveSettings(yield* Schema.decodeUnknownEffect(AgentLoopSettings)(options))
+      const decoded = yield* Schema.decodeUnknownEffect(AgentLoopSettings)(options)
+      const settings = resolveSettings(decoded)
       const bus = yield* EventBuses.resolve()
       const forkScope = yield* Effect.scope
       const aborts = new Map<string, Deferred.Deferred<void>>()
@@ -282,7 +295,12 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       const dependencyFailure = (what: string) => (error: { readonly _tag: string; readonly message: string }) =>
         new AgentLoopFailure({ message: `${what} failed: ${error._tag}: ${error.message}`, hint: `Check the plugin that provides ${what}, then retry.` })
 
+      const turnSummary = yield* turnSummaryContributions(decoded.turnSummary ?? {})
+      const questions = decoded.questions?.enabled === false ? [] : yield* questionContributions(decoded.questions ?? {})
+
       return [
+        ...turnSummary,
+        ...questions,
         ...runKind({
           kind: turnRunKind,
           description: 'One native agent turn: model calls and tool calls on a thread until the model stops.',

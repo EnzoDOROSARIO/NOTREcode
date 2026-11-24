@@ -41,3 +41,6 @@ export { agentMode, agentPlanApprove, PlanNotFound, TurnActive } from './mode-co
 export { agentEventsTopic, agentLoopPlugin } from './plugin.ts'
 export { ThreadSettings } from './thread-settings.ts'
 export { toolNameOf } from './tools.ts'
+export { agentStopCheck, StopCheckInput, StopCheckOutput, ToolFeedback, type ToolFeedbackNote, type ToolFeedbackShape } from './seams.ts'
+export { turnOperations, turnsSummary, turnsTiming, TurnSummaryOptions } from './turn-summary-contracts.ts'
+export { questionOperations, questionsAnswer, questionsAsk, questionsGet, questionsList, QuestionsOptions } from './question-contracts.ts'

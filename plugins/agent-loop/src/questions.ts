@@ -1,0 +1,343 @@
+import { contributeUi } from '@maocode/docklayout/contracts'
+import { serveUiFolder } from '@maocode/docklayout/serve-ui'
+import { contribute, CurrentInvocation, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { messagesList } from '@maocode/threads/contracts'
+import { Clock, Deferred, Duration, Effect, Option, Path, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import {
+  type AskOutcome,
+  Question,
+  QuestionNotFound,
+  QuestionRefused,
+  questionsAnswer,
+  questionsAsk,
+  questionsGet,
+  questionsList,
+  QuestionsOptions,
+  QuestionStorageFailure,
+} from './question-contracts.ts'
+
+const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-questions',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`CREATE TABLE inbox_questions (
+          id TEXT PRIMARY KEY,
+          call_key TEXT NOT NULL,
+          recipient TEXT NOT NULL,
+          thread_id TEXT,
+          status TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          question TEXT NOT NULL
+        )`,
+        sql`CREATE INDEX inbox_questions_key ON inbox_questions (call_key, created_at DESC)`,
+      ).pipe(Effect.asVoid),
+    ),
+  },
+]
+
+const QuestionJson = Schema.fromJsonString(Question)
+const decodeQuestion = Schema.decodeUnknownEffect(QuestionJson)
+const encodeQuestion = Schema.encodeEffect(QuestionJson)
+const AskedInput = Schema.Struct({ question: Schema.String })
+const decodeAskedInput = Schema.decodeUnknownOption(AskedInput)
+/** The agent loop stamps each step's messages with its run (`agent.step`); the call's run is the asking call's correlation. */
+const decodeStepStamp = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))
+
+const fnv1a = (text: string) => {
+  let hash = 0x811c9dc5
+  for (const char of text) hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0
+  return hash.toString(16)
+}
+
+/**
+ * The same tool call asked again (a turn resumed after a restart re-runs its unfinished call) finds its question by this
+ * key instead of asking twice: the call's run, its thread and the question text.
+ */
+const callKey = (input: { readonly runId: string; readonly threadId: string | null; readonly question: string }) =>
+  `${input.runId}:${input.threadId ?? '-'}:${fnv1a(input.question.trim())}`
+
+const humanBehind = (participant: Participant): string =>
+  participant.kind === 'human' ? participant.id : participant.onBehalfOf === undefined ? 'local' : humanBehind(participant.onBehalfOf)
+
+/** Wakes a waiting `questions.ask` in this process at once; another process's answer is found by the poll. */
+const waiters = new WeakMap<SqlClient.SqlClient, Map<string, Deferred.Deferred<void>>>()
+
+const exposures = exposeTools({
+  name: 'questions',
+  entries: [
+    {
+      _tag: 'Tool',
+      operation: questionsAsk.id,
+      cli: { positional: ['question'], flags: { threadId: 'thread' } },
+      render: { _tag: 'Text', lines: ['{status}[[: {selected|join:, }]][[ “{custom}”]]', '{note}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: questionsAnswer.id,
+      cli: { positional: ['id'] },
+      render: { _tag: 'Text', lines: ['{status}: {question|firstLine|head:80}[[ → {answer.selected|join:, }]][[ “{answer.custom}”]]'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: questionsList.id,
+      cli: { flags: { threadId: 'thread' } },
+      render: {
+        _tag: 'Text',
+        lines: [
+          {
+            each: '',
+            lines: ['{id|head:8}\t{status}\t{question|firstLine|head:80}', { each: 'options', lines: ['    - {label}[[: {description}]]'] }],
+            empty: 'no pending questions.',
+          },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: questionsGet.id,
+      cli: { positional: ['id'], flags: { threadId: 'thread' } },
+      render: { _tag: 'Text', lines: ['{status} · asked by {askedBy}', '{question}', { each: 'options', lines: ['  - {label}[[: {description}]]'] }] },
+    },
+  ],
+})
+
+const uiRoot = Effect.gen(function* () {
+  const path = yield* Path.Path
+  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
+})
+
+/**
+ * Questions with choices that wait for the user's answer, stored in SQLite and shown as an inbox row (when the inbox is
+ * loaded), a timeline card under the `questions.ask` tool row (`ui/question-card.js`), `mao questions …` and MCP tools.
+ * Part of the agent loop (`questions` in its config). Needs the `SqlClient` and `Path`.
+ */
+export const questionContributions = (options: QuestionsOptions = {}) =>
+  Effect.gen(function* () {
+    const settings = yield* Schema.decodeUnknownEffect(QuestionsOptions)(options)
+    const sql = yield* SqlClient.SqlClient
+    yield* migrate({ plugin: 'agent-loop-questions', migrations })
+    const defaultTimeout = settings.defaultTimeoutSeconds ?? 1_800
+    const poll = Duration.millis(settings.pollMillis ?? 1_000)
+    const pending = waiters.get(sql) ?? new Map<string, Deferred.Deferred<void>>()
+    waiters.set(sql, pending)
+
+    const storageFailure = (cause: { readonly message: string }) =>
+      new QuestionStorageFailure({
+        message: `questions could not be read or written: ${cause.message}`,
+        hint: 'Check that the SQLite database file is writable and not locked by another process, then retry.',
+      })
+    const rows = (query: Effect.Effect<ReadonlyArray<{ readonly question: string }>, { readonly message: string }>) =>
+      query.pipe(
+        Effect.flatMap(found => Effect.forEach(found, row => decodeQuestion(row.question))),
+        Effect.mapError(storageFailure),
+      )
+    const byId = (id: string) =>
+      Effect.map(rows(sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE id = ${id}`), found => Option.fromUndefinedOr(found[0]))
+    const byKey = (key: string) =>
+      Effect.map(
+        rows(sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE call_key = ${key} ORDER BY created_at DESC LIMIT 1`),
+        found => Option.fromUndefinedOr(found[0]),
+      )
+    const insert = (question: Question, key: string) =>
+      Effect.flatMap(
+        encodeQuestion(question),
+        json =>
+          sql`INSERT INTO inbox_questions (id, call_key, recipient, thread_id, status, created_at, question)
+              VALUES (${question.id}, ${key}, ${question.recipient}, ${question.threadId}, ${question.status}, ${question.createdAt}, ${json})`,
+      ).pipe(Effect.asVoid, Effect.mapError(storageFailure))
+    /** Moves a pending question on; false when another answer (or the expiry) got there first. */
+    const settle = (question: Question) =>
+      Effect.flatMap(
+        encodeQuestion(question),
+        json =>
+          sql<{ readonly id: string }>`UPDATE inbox_questions SET status = ${question.status}, question = ${json}
+            WHERE id = ${question.id} AND status = 'pending' RETURNING id`,
+      ).pipe(
+        Effect.map(updated => updated.length > 0),
+        Effect.mapError(storageFailure),
+      )
+
+    const notFound = (what: string) => new QuestionNotFound({ message: `no question ${what}`, hint: 'List pending questions with `mao questions list`.' })
+
+    const outcomeOf = (question: Question): AskOutcome => {
+      const selected = question.answer?.selected ?? []
+      const custom = question.answer?.custom ?? null
+      const notes: Record<Question['status'], string> = {
+        answered: `The user answered${selected.length === 0 ? '' : `: ${selected.join(', ')}`}${custom === null ? '' : ` (“${custom}”)`}.`,
+        skipped: 'The user skipped the question: continue without it and do not ask it again.',
+        expired: 'No answer before the question expired: continue with what the answer does not block, and say what still needs the user’s decision.',
+        pending: 'Still waiting for the answer.',
+      }
+      const note = notes[question.status]
+      return { questionId: question.id, status: question.status, selected, custom, note }
+    }
+
+    const wait = (question: Question): Effect.Effect<AskOutcome, QuestionStorageFailure> =>
+      Effect.gen(function* () {
+        const deferred = pending.get(question.id) ?? (yield* Deferred.make<void>())
+        pending.set(question.id, deferred)
+        let current = question
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each wake re-reads the row the previous one changed
+        while (current.status === 'pending') {
+          const now = yield* Clock.currentTimeMillis
+          if (now >= current.expiresAt) {
+            const expired: Question = { ...current, status: 'expired' }
+            if (yield* settle(expired)) return outcomeOf(expired)
+          } else yield* Effect.raceFirst(Deferred.await(deferred), Effect.sleep(Duration.min(poll, Duration.millis(current.expiresAt - now))))
+          current = Option.getOrElse(yield* byId(current.id), () => current)
+        }
+        return outcomeOf(current)
+      }).pipe(Effect.ensuring(Effect.sync(() => pending.delete(question.id))))
+
+    const notify = (question: Question) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const choices = question.options.map(option => `- ${option.label}${option.description === undefined ? '' : `: ${option.description}`}`)
+        yield* kernel.invokeEncoded('notifications.send', {
+          participant: { id: question.recipient, kind: 'human', installation: null },
+          title: `Question: ${question.question.split('\n')[0] ?? ''}`.slice(0, 200),
+          body: [question.question, ...choices, `Answer in the thread, or: mao questions answer ${question.id} --selected '["…"]'`].join('\n').slice(0, 2_000),
+          ...(question.threadId === null ? {} : { thread: question.threadId }),
+          source: { kind: 'question', id: question.id },
+        })
+      }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${question.id}: no inbox row (the inbox plugin is not loaded)`, cause)))
+
+    const ask = (input: typeof questionsAsk.input.Type) =>
+      Effect.gen(function* () {
+        const invocation = yield* CurrentInvocation
+        const threadId = input.threadId ?? invocation.scope.thread ?? null
+        const key = callKey({ runId: invocation.correlationId, threadId, question: input.question })
+        const known = yield* byKey(key)
+        if (Option.isSome(known)) return yield* wait(known.value)
+        const now = yield* Clock.currentTimeMillis
+        const question: Question = {
+          id: crypto.randomUUID(),
+          askedBy: invocation.participant.id,
+          recipient: humanBehind(invocation.participant),
+          threadId,
+          question: input.question,
+          options: input.options ?? [],
+          multiSelect: input.multiSelect ?? false,
+          allowCustom: input.allowCustom ?? true,
+          preview: input.preview ?? null,
+          status: 'pending',
+          answer: null,
+          createdAt: now,
+          expiresAt: now + (input.timeoutSeconds ?? defaultTimeout) * 1_000,
+        }
+        yield* insert(question, key)
+        yield* notify(question)
+        return yield* wait(question)
+      }).pipe(Effect.withSpan('question ask', { attributes: { options: input.options?.length ?? 0 } }))
+
+    const answer = (input: typeof questionsAnswer.input.Type) =>
+      Effect.gen(function* () {
+        const invocation = yield* CurrentInvocation
+        if (invocation.participant.kind === 'agent')
+          return yield* new QuestionRefused({ message: 'an agent cannot answer a question meant for the user', hint: 'Wait for the user’s answer.' })
+        const found = yield* byId(input.id)
+        if (Option.isNone(found)) return yield* notFound(input.id)
+        const question = found.value
+        if (question.status !== 'pending')
+          return yield* new QuestionRefused({
+            message: `question ${question.id} is already ${question.status}`,
+            hint: 'Nothing to answer; ask the agent again in the thread if needed.',
+          })
+        const selected = input.selected ?? []
+        const unknown = selected.filter(label => !question.options.some(option => option.label === label))
+        if (unknown.length > 0)
+          return yield* new QuestionRefused({
+            message: `not an option: ${unknown.join(', ')}`,
+            hint: `Choose among: ${question.options.map(option => option.label).join(', ') || '(no options: answer with custom)'}.`,
+          })
+        if (!question.multiSelect && selected.length > 1)
+          return yield* new QuestionRefused({ message: 'this question takes one choice', hint: 'Pass a single label in selected.' })
+        const custom = input.custom === undefined || input.custom === '' ? null : input.custom
+        if (custom !== null && !question.allowCustom)
+          return yield* new QuestionRefused({ message: 'this question takes one of its options only', hint: 'Pass selected instead of custom.' })
+        const answered: Question = {
+          ...question,
+          status: selected.length === 0 && custom === null ? 'skipped' : 'answered',
+          answer: { selected, custom, by: invocation.participant.id, at: yield* Clock.currentTimeMillis },
+        }
+        if (!(yield* settle(answered)))
+          return yield* new QuestionRefused({ message: `question ${question.id} was answered or expired meanwhile`, hint: 'Read it with `mao questions get`.' })
+        const waiter = pending.get(question.id)
+        if (waiter !== undefined) yield* Deferred.succeed(waiter, undefined)
+        return answered
+      })
+
+    /** The question a `questions.ask` tool call asked: its run and question text are in the thread's model message. */
+    const byCall = (threadId: string, callId: string) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const page = yield* kernel
+          .invoke(messagesList, { thread: threadId, order: 'desc', limit: 200 })
+          .pipe(Effect.orElseSucceed(() => ({ messages: [], next: null })))
+        for (const message of page.messages)
+          for (const part of message.parts)
+            if (part._tag === 'ToolCall' && part.callId === callId) {
+              const asked = decodeAskedInput(part.input)
+              const stamp = message.parts.flatMap(each =>
+                each._tag === 'Extension' && each.kind === 'agent.step' ? Option.toArray(decodeStepStamp(each.data)) : [],
+              )
+              const runId = stamp[0]?.runId ?? message.correlationId.split('/')[0] ?? ''
+              if (Option.isSome(asked)) return yield* byKey(callKey({ runId, threadId, question: asked.value.question }))
+            }
+        return Option.none<Question>()
+      })
+
+    const get = (input: typeof questionsGet.input.Type) =>
+      Effect.gen(function* () {
+        if (input.id !== undefined) {
+          const found = yield* byId(input.id)
+          if (Option.isSome(found)) return found.value
+          return yield* notFound(input.id)
+        }
+        if (input.threadId === undefined || input.callId === undefined)
+          return yield* new QuestionRefused({ message: 'name a question', hint: 'Pass id, or threadId and callId.' })
+        const found = yield* byCall(input.threadId, input.callId)
+        if (Option.isSome(found)) return found.value
+        return yield* notFound(`for call ${input.callId}`)
+      })
+
+    const list = (input: typeof questionsList.input.Type) =>
+      Effect.gen(function* () {
+        const invocation = yield* CurrentInvocation
+        const recipient = humanBehind(invocation.participant)
+        const status = input.status ?? 'pending'
+        const limit = input.limit ?? 50
+        const threadId = input.threadId ?? null
+        return yield* rows(
+          sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE recipient = ${recipient}
+              AND (${status} = 'all' OR status = 'pending') AND (${threadId} IS NULL OR thread_id = ${threadId})
+              ORDER BY created_at DESC LIMIT ${limit}`,
+        )
+      })
+
+    return [
+      contribute(questionsAsk).impl({ name: 'sqlite', strength: 'default', run: ask }),
+      contribute(questionsAnswer).impl({ name: 'sqlite', strength: 'default', run: answer }),
+      contribute(questionsGet).impl({ name: 'sqlite', strength: 'default', run: get }),
+      contribute(questionsList).impl({ name: 'sqlite', strength: 'default', run: list }),
+      whenLoaded(exposures),
+      yield* serveUiFolder({ plugin: 'agent-loop', root: yield* uiRoot }),
+      contributeUi({
+        plugin: 'agent-loop',
+        entries: [
+          {
+            _tag: 'SlotItem',
+            plugin: 'agent-loop',
+            slot: `timeline.card:${questionsAsk.id}`,
+            id: 'questions.card',
+            title: 'Question',
+            source: { _tag: 'Module', path: 'ui/question-card.js' },
+          },
+        ],
+      }),
+    ]
+  })

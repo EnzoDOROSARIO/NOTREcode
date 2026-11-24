@@ -1,4 +1,6 @@
 import { contribute, CurrentInvocation, definePlugin, invoke, localParticipant, type Participant, whenLoaded } from '@maocode/kernel'
+import { contributeUi } from '@maocode/docklayout/contracts'
+import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsFork, runsPrune, runsStorage } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage-sqlite'
@@ -315,7 +317,28 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           return { token, path: `/artifacts/${encodeURIComponent(artifact.id)}?token=${encodeURIComponent(token)}`, expiresAt }
         })
 
+      const cards =
+        options.cards === false
+          ? []
+          : [
+              yield* serveUiFolder({ plugin: 'artifacts', root: path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url))) }),
+              contributeUi({
+                plugin: 'artifacts',
+                entries: [
+                  {
+                    _tag: 'SlotItem',
+                    plugin: 'artifacts',
+                    slot: `timeline.card:${artifactsPut.id}`,
+                    id: 'artifacts.render-card',
+                    title: 'Page or diagram',
+                    source: { _tag: 'Module', path: 'ui/render-card.js' },
+                  },
+                ],
+              }),
+            ]
+
       return [
+        ...cards,
         contribute(artifactsPut).impl({ name: 'store', strength: 'default', run: put }),
         contribute(artifactsGet).impl({
           name: 'store',

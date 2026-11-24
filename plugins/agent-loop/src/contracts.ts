@@ -72,6 +72,8 @@ export const agentRun = defineOperation({
     model: Schema.optionalKey(ModelId),
     agent: Schema.optionalKey(Schema.String),
     wait: Schema.optionalKey(Schema.Boolean),
+    /** The id a new turn gets, so a caller can watch it before it starts (delegation's wake trigger); ignored when the call joins an active turn. */
+    runId: Schema.optionalKey(Schema.NonEmptyString),
   }),
   output: Schema.Struct({ runId: Schema.String, started: Schema.Boolean, state: RunState }),
   error: Schema.Union([AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),

@@ -74,6 +74,21 @@ describe('goal rules', () => {
     assert.deepStrictEqual(reportBlock({ round: 5, lastReportRound: 3, reports: 2, needed: 3 }), { reports: 1, blocked: false }, 'a gap starts over')
   })
 
+  it('lets an agent complete only an active or round-limited goal, and names a failed round in the stall reason', () => {
+    assert.deepStrictEqual(
+      [
+        GoalRules.agentMayComplete({ phase: 'active', reason: null }),
+        GoalRules.agentMayComplete({ phase: 'blocked', reason: { code: 'round-limit' } }),
+        GoalRules.agentMayComplete({ phase: 'blocked', reason: { code: 'user' } }),
+        GoalRules.agentMayComplete({ phase: 'blocked', reason: { code: 'reported' } }),
+        GoalRules.agentMayComplete({ phase: 'paused', reason: { code: 'stalled' } }),
+      ],
+      [true, true, false, false, false],
+    )
+    assert.strictEqual(GoalRules.stallMessage({ idleRounds: 3, failure: null }), '3 rounds in a row produced no new messages, evidence or diff')
+    assert.include(GoalRules.stallMessage({ idleRounds: 3, failure: 'EMPTY_RESPONSE' }), 'the last one failed: EMPTY_RESPONSE')
+  })
+
   it('tells the agent the round, the objective and the tools', () => {
     const prompt = roundPrompt({ objective: 'Ship it.', round: 2, maxRounds: 5, blockedAfterRounds: 3 })
     assert.match(prompt, /^<goal_round>\nGoal: Ship it\.\nRound: 2\/5\n/)

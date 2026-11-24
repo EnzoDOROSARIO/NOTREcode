@@ -30,6 +30,9 @@ export const optionalDefaultTools = [
   'agent.delegate',
   'agent.children',
   'wake.me',
+  // Messages between agents (`@maocode/agent-mail`): send one, answer one (`replyTo`), read your mailbox.
+  'agents.send',
+  'agents.read',
 ] as const
 
 /**
@@ -112,7 +115,7 @@ const compactionOf = (compactionSettings: CompactionSettings = {}): ResolvedComp
     enabled: compactionSettings.enabled ?? true,
     threshold: compactionSettings.threshold ?? 0.8,
     keepRecentTurns: compactionSettings.keepRecentTurns ?? 2,
-    pruneMinChars: compactionSettings.pruneMinChars ?? 2_000,
+    pruneMinChars: compactionSettings.pruneMinChars ?? 8_192,
     model: compactionSettings.model,
     windowOf: model => compactionSettings.contextWindows?.[model] ?? contextWindow,
   }
@@ -182,7 +185,8 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
   const droppedTools = (agent: ResolvedAgent, model: string) => droppedByFormat[editFormatFor(agent, model)]
   const promptCache: ResolvedPromptCache = { enabled: settings.promptCache?.enabled ?? true, ttl: settings.promptCache?.ttl }
 
-  return { agents, agent, modelFor, compaction, compactionOf, memory, steering, mode, editFormatFor, droppedTools, promptCache }
+  const maxStopContinues = settings.maxStopContinues ?? 3
+  return { agents, agent, modelFor, compaction, compactionOf, memory, steering, mode, editFormatFor, droppedTools, promptCache, maxStopContinues }
 }
 
 export type Settings = ReturnType<typeof resolveSettings>

@@ -66,8 +66,24 @@ const reportBlock = (input: { readonly round: number; readonly lastReportRound: 
   return { reports, blocked: reports >= input.needed }
 }
 
+/**
+ * An agent completes its own active goal, or one that stopped only because its rounds ran out (goal-stall-guard's
+ * `complete_blocked_goal`). A goal a person paused or blocked, or one paused by a stall, a budget or an interrupt, waits
+ * for a person: the agent's evidence does not excuse the decision that stopped it.
+ */
+const agentMayComplete = (goal: { readonly phase: string; readonly reason: { readonly code: string } | null }) =>
+  goal.phase === 'active' || (goal.phase === 'blocked' && goal.reason?.code === 'round-limit')
+
+/** Why a goal stalled; a run of failed rounds (an empty provider answer retried into a failure) names the last failure. */
+const stallMessage = (input: { readonly idleRounds: number; readonly failure: string | null }) =>
+  input.failure === null
+    ? `${input.idleRounds} rounds in a row produced no new messages, evidence or diff`
+    : `${input.idleRounds} rounds in a row produced nothing new; the last one failed: ${input.failure.slice(0, 300)}. Check the model route (mao models list) before resuming`
+
 /** The goal state machine's pure decisions, in one place: the round prompt, what a round produced, the stall and block rules. */
 export class GoalRules {
+  static readonly agentMayComplete = agentMayComplete
+  static readonly stallMessage = stallMessage
   static readonly roundPartKind = roundPartKind
   static readonly roundPrompt = roundPrompt
   static readonly roundOutput = roundOutput

@@ -1,4 +1,4 @@
-import { resolveSetting } from '@maocode/runtime/config-resolve'
+import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
 import { AgentMode } from './contracts.ts'
 import { CompactionSettings, DeferredMode } from './settings-contracts.ts'

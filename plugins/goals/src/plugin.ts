@@ -257,9 +257,13 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                     goal: { ...stored.goal, idleRounds: account.idleRounds, blockReports: reportedThisRound ? stored.goal.blockReports : 0 },
                   }
                   if (account.stalled) {
+                    const failure =
+                      input.state === 'failed'
+                        ? Option.getOrNull(Option.flatMap(yield* Effect.option(kernel.invoke(runsGet, { runId })), run => Option.fromNullishOr(run.reason)))
+                        : null
                     yield* settle(stored, {
                       phase: 'paused',
-                      reason: { code: 'stalled', message: `${account.idleRounds} rounds in a row produced no new messages, evidence or diff` },
+                      reason: { code: 'stalled', message: GoalRules.stallMessage({ idleRounds: account.idleRounds, failure }) },
                       by,
                     })
                     return outcome('paused', `stalled after ${account.idleRounds} idle rounds`, runId)
@@ -528,6 +532,11 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
             const invocation = yield* CurrentInvocation
             const stored = yield* resolve(input)
             if (stored.goal.phase === 'complete') return yield* refused(`goal ${stored.goal.id} is already complete`, 'Nothing to do.')
+            if (!isPerson(invocation.participant) && !GoalRules.agentMayComplete(stored.goal))
+              return yield* refused(
+                `goal ${stored.goal.id} is ${stored.goal.phase} (${stored.goal.reason?.code ?? 'user'}): a person decides what happens to it`,
+                'Tell the user what you verified and ask them to complete or resume the goal (mao goals complete / resume).',
+              )
             const next = yield* commit(
               { ...stored, goal: { ...stored.goal, phase: 'complete', reason: null, evidence: input.evidence } },
               { kind: 'completed', by: invocation.participant.id, detail: input.evidence.slice(0, 500) },
@@ -591,6 +600,11 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 return yield* refused(
                   `round ${goal.rounds} of ${goal.maxRounds}: an agent extends only on its last round`,
                   'Keep working; extend on the last round if real work remains.',
+                )
+              if (!isPerson(invocation.participant) && goal.idleRounds > 0)
+                return yield* refused(
+                  `goal ${goal.id}'s last ${goal.idleRounds === 1 ? 'round' : `${goal.idleRounds} rounds`} produced nothing new: more rounds would re-poll unchanged work`,
+                  'Report what you are waiting for to the user; a person can extend the goal (mao goals extend) once something changed.',
                 )
               const maxRounds = goal.maxRounds + input.rounds
               if (maxRounds > maxRoundsCap)

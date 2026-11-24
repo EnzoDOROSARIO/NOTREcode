@@ -1,5 +1,7 @@
 import { ModelId } from '@maocode/models/contracts'
 import { Schema } from 'effect'
+import { QuestionsOptions } from './question-contracts.ts'
+import { TurnSummaryOptions } from './turn-summary-contracts.ts'
 import { AgentApprovalMode, AgentMode } from './contracts.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -121,5 +123,11 @@ export const AgentLoopSettings = Schema.Struct({
    */
   editFormats: Schema.optionalKey(Schema.Record(Schema.String, EditFormat)),
   promptCache: Schema.optionalKey(PromptCacheSettings),
+  /** How many times per turn a stop check (`agent.stopCheck`, e.g. a Stop hook) may keep a turn going. Default 3; 0 turns it off. */
+  maxStopContinues: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** The line under each turn and the time of each tool call (`turns.summary`, `turns.timing`); a summary model is off until set. */
+  turnSummary: Schema.optionalKey(TurnSummaryOptions),
+  /** Questions agents ask the user and wait for (`questions.ask`). On by default; `{ enabled: false }` removes them. */
+  questions: Schema.optionalKey(QuestionsOptions),
 })
 export type AgentLoopSettings = typeof AgentLoopSettings.Type

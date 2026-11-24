@@ -119,6 +119,9 @@ describe.concurrent('agent loop', () => {
                 'agent_delegate',
                 'agent_children',
                 'wake_me',
+                // Agent messages (agent-mail) are on by default too.
+                'agents_send',
+                'agents_read',
                 'tools_search',
               ],
               'the exposed tools are deferred behind tools_search',
@@ -222,6 +225,8 @@ describe.concurrent('agent loop', () => {
               'agent_delegate',
               'agent_children',
               'wake_me',
+              'agents_send',
+              'agents_read',
               'tools_search',
             ],
             'the default allowlist gains the memory tools only because the plugin is loaded',

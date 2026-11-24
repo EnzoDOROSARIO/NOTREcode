@@ -9,7 +9,7 @@ import type { ModelRequest } from '@maocode/models/contracts'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { triggersGet, triggersHistory } from '@maocode/triggers'
 import { Effect, FileSystem, Queue, type Scope } from 'effect'
-import { GoalRules, goalsBlock, goalsCreate, goalsExtend, goalsGet, goalsPause, goalsResume } from '../src/index.ts'
+import { GoalRules, goalsBlock, goalsComplete, goalsCreate, goalsExtend, goalsGet, goalsPause, goalsResume } from '../src/index.ts'
 import { afterTool, agentIn, goalWhere, roundOf, runEnded, session, supervise } from './harness.ts'
 
 const tempHome = Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'maocode-goals-' }))
@@ -220,6 +220,54 @@ describe('goals', () => {
               const resumed = yield* kernel.invoke(goalsResume, { threadId: thread.id })
               assert.deepStrictEqual([resumed.phase, resumed.idleRounds, resumed.rounds], ['active', 0, 5], 'resuming starts round 5 at once')
               yield* kernel.invoke(goalsPause, { threadId: thread.id, reason: 'enough for today' })
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'stall guard: an agent completes a round-limited goal with evidence, cannot extend after an idle round, and cannot complete a goal a person paused',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            script: () => ({ text: ['waiting on the review'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'idle at the limit' })
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Land once the review passes.', maxRounds: 2 })
+              const blocked = yield* goalWhere(kernel, thread.id, goal => goal.phase === 'blocked')
+              assert.deepStrictEqual([blocked.rounds, blocked.idleRounds, blocked.reason?.code], [2, 1, 'round-limit'], 'round 2 repeated round 1')
+
+              const idleExtend = yield* Effect.flip(
+                kernel
+                  .invoke(goalsExtend, { threadId: thread.id, rounds: 2, justification: 'two more rounds to wait for the review' })
+                  .pipe(withInvocation(agentIn(thread.id))),
+              )
+              assert.strictEqual(idleExtend._tag, 'GoalsRefused')
+              assert.include(idleExtend.message, 'produced nothing new')
+
+              const completed = yield* kernel
+                .invoke(goalsComplete, { threadId: thread.id, evidence: 'the review passed and the change landed, see the land log' })
+                .pipe(withInvocation(agentIn(thread.id)))
+              assert.strictEqual(completed.phase, 'complete', 'a goal stopped only by its round limit is completed by evidence')
+
+              const other = yield* kernel.invoke(threadsCreate, { title: 'person paused' })
+              yield* kernel.invoke(goalsCreate, { threadId: other.id, objective: 'Wait for the person.', start: false })
+              yield* kernel.invoke(goalsPause, { threadId: other.id, reason: 'I want to look first' })
+              const byAgent = yield* Effect.flip(
+                kernel
+                  .invoke(goalsComplete, { threadId: other.id, evidence: 'everything looks finished from where I stand' })
+                  .pipe(withInvocation(agentIn(other.id))),
+              )
+              assert.strictEqual(byAgent._tag, 'GoalsRefused')
+              const byPerson = yield* kernel.invoke(goalsComplete, { threadId: other.id, evidence: 'I checked it myself and it is done' })
+              assert.strictEqual(byPerson.phase, 'complete')
             }),
           })
         }),

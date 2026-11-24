@@ -1,0 +1,4 @@
+$ mao checks run --thread t1
+failed · 1/2 passed · Unit tests failed (exit 1) · receipt 7633b89a
+  ✓ typecheck 570ms
+  ✗ Unit tests (exit 1) 533ms · tests 1/2 passed

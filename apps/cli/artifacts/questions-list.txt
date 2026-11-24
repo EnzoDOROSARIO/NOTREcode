@@ -1,0 +1,2 @@
+$ mao questions list
+no pending questions.

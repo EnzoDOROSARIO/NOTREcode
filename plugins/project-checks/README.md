@@ -1,0 +1,54 @@
+# @maocode/project-checks
+
+Declared project checks (typecheck, lint, test…) run on demand or when an agent turn is about to stop; each run is a receipt, so "done" means the checks passed on the workspace as it is now. Ported from [`@dshfiles/project-checks`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/project-checks) 0.1.0 (trusted actions, completion receipts, verify-before-complete) and the results card of [`@dshfiles/test-runs`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/test-runs) 0.1.0, MIT, astahmer/dshfiles ([plans/23-dshfiles-review.md](../../plans/23-dshfiles-review.md) top-10 #4, [plans/22-dsh-ports.md](../../plans/22-dsh-ports.md) #5 and #9).
+
+Off by default (`mao plugins enable project-checks`): it runs the project's own commands.
+
+## Operations
+
+All exposed: agent tool (`checks_run`, …), MCP tool, generated `mao checks …` command, web palette action.
+
+| Operation     | Kind     | What                                                                                                                                                              |
+| ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checks.list` | query    | The declared checks, each one's last result in the thread, and `afterTurn`.                                                                                       |
+| `checks.run`  | mutation | Runs all (or `checks: [ids]`) one after the other in the thread's workspace, without a shell; stores and returns the receipt.                                     |
+| `checks.runs` | query    | A thread's receipts, newest first.                                                                                                                                |
+| `checks.get`  | query    | One receipt by `runId`, or the receipt a `checks.run` tool call produced (`threadId` + `callId`, what the card asks).                                             |
+| `checks.done` | query    | "Done means checks passed": the newest receipt covered every required check, all passed, and the workspace revision did not move since; else why and what to run. |
+
+A receipt holds, per check: status (`passed`, `failed`, `timed-out`, `error`), exit code, start and duration, the tail of its output (`outputTail` bytes) and, when the output is a Vitest report, the tallies and each failing test with its message and location. The run records the thread, the workspace root, the revision (`workspaces.revision` when workspace-jj is loaded), who ran it and why (`manual`, `after-turn`).
+
+Recorded CLI output: [checks-list](../../apps/cli/artifacts/checks-list.txt), [checks-run](../../apps/cli/artifacts/checks-run.txt), [checks-done](../../apps/cli/artifacts/checks-done.txt), [checks-runs](../../apps/cli/artifacts/checks-runs.txt), [checks-none](../../apps/cli/artifacts/checks-none.txt) (`apps/cli/test/dshfiles-adopt.test.ts`).
+
+## Configuration (`project-checks.*`, `plugins.builtin.project-checks.config`)
+
+| Key            | Default | Meaning                                                                                                                                                 |
+| -------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checks`       | `[]`    | `[{ id, label?, command, args?, cwd?, timeoutMs? (120 000), required? (true) }]`, unique ids, at most 32.                                               |
+| `afterTurn`    | `off`   | `report`: run the checks when an agent turn is about to stop and store the receipt. `verify`: also keep a turn whose required checks failed going once. |
+| `outputTail`   | `4000`  | Output bytes kept per check (0 keeps none; the test report is still parsed).                                                                            |
+| `historyLimit` | `200`   | Receipts kept per thread.                                                                                                                               |
+| `requireFor`   | `[]`    | Operations an agent or automation may call only with a passing, current receipt for its thread (`backlog.done`, `reviews.accept`, `goals.complete`…).   |
+
+Checks are declared per project: a trusted project's `.maocode/config.json` replaces the installation's plugin config (`mao trust grant` first), so a cloned repository cannot run commands before the user trusts it. `mao config set project-checks.checks '[…]'` declares them for the installation.
+
+## UI: the results card
+
+`timeline.card:checks.run` (`contributeUi`, Module `ui/results-card.js`, served by `serveUiFolder`): under each `checks.run` tool row, the summary, one 44 px row per check (status, exit code, tests, duration) that opens the failing tests and the output tail, and **Run again** (a person's click calls `checks.run`). Not drawn in a browser yet: [plans/17-verification-debt.md](../../plans/17-verification-debt.md) AD2.
+
+## Design decisions and deltas from upstream
+
+1. **Checks are config, not a new store.** Upstream read profile-trusted actions from `cordis.patch.yml`; here they are the plugin's config Schema, so `config.*` edits, exports and diffs them on every channel, and project trust gates a repository's own declarations.
+2. **After a turn = a `finalize` on `agent.stopCheck`.** Upstream awaited DSH's `agent/turn-stopping`; maocode's agent loop already asks `agent.stopCheck` before a turn stops, so `verify` keeps the turn going once (`stopHookActive` stops a second time) with what failed and the receipt id. No agent-loop change.
+3. **"Done" is a query and a guard.** `checks.done` is what reviews, backlog and goals read; `requireFor` adds an `admit` on the listed operations that refuses an agent or automation without a passing, current receipt. A person is not held to it (they decide for themselves).
+4. **Freshness from the workspace revision.** A receipt is `current` while `workspaces.revision` is unchanged, `stale` after, `unknown` without a VCS plugin (then the receipt alone decides).
+5. **Output is kept, bounded.** Upstream never showed command output; an agent fixing a failure needs it, so the tail (default 4000 bytes) is stored with the receipt. The checks run in the user's environment like `shell.run`; declare only commands whose output may be stored.
+6. **Not ported:** remote execution on a peer, the durable task queue (dispatch, retry, idempotency keys), run-on-workspace-create and on-settle actions, the Activity Timeline projection and hook result records. Each needs a workflow nobody has asked maocode for yet; `checks.run` is one bounded call.
+
+## Tests
+
+`pnpm exec vitest run plugins/project-checks` (6): the Vitest report parser on a real failure block; run, receipt, `done` through every reason (no receipt, failed, skipped required, stale revision, passed) with `/bin/sh` checks in a temp workspace; timeout, missing binary and a `cwd` leaving the workspace recorded as results, not thrown; `afterTurn: verify` keeps a failing turn going once and `requireFor` refuses an agent until the checks pass (mutation check: with the verify branch disabled the test fails); the card loaded through the real docklayout registry; JSON-Schema tool inputs and the unique-id rule.
+
+## Provenance
+
+`src/model.ts` ports `ProjectChecksModel` (`verificationPrompt`, `receiptFreshness`) from `src/core.ts`; `src/report.ts` adapts `src/vitest-report.ts` of test-runs (line patterns kept, diffs and code frames dropped); `ui/results-card.js` reimplements `src/test-run-card.tsx` as a Foldkit module. MIT, astahmer/dshfiles at `c1d7c1701e`.

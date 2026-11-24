@@ -24,7 +24,8 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
     }),
   )
 
-const Revision = Schema.Struct({ changeId: Schema.String, commitId: Schema.String })
+const RepoRevision = Schema.Struct({ name: Schema.String, vcs: Schema.String, changeId: Schema.String, commitId: Schema.String })
+const Revision = Schema.Struct({ changeId: Schema.String, commitId: Schema.String, repos: Schema.optionalKey(Schema.Array(RepoRevision)) })
 const StepData = Schema.Struct({ workspace: Schema.NullOr(Revision) })
 
 /** `jj log -r @` without `--ignore-working-copy`: JJ snapshots the working copy first, as a user running it would. */
@@ -84,12 +85,77 @@ describe('run records in a real JJ thread workspace (RP2)', () => {
         const recorded = yield* Effect.forEach(['step:1:model', 'step:2:model'], name =>
           Schema.decodeUnknownEffect(StepData)(result.record.entries.find(entry => entry.name === name)?.data),
         )
-        assert.deepStrictEqual(recorded[0]?.workspace, result.before, 'step 1 saw the workspace before the write')
-        assert.deepStrictEqual(recorded[1]?.workspace, after, 'step 2 saw the commit holding notes.txt')
+        assert.deepStrictEqual(recorded[0]?.workspace, { ...result.before, repos: [] }, 'step 1 saw the workspace before the write')
+        assert.deepStrictEqual(recorded[1]?.workspace, { ...after, repos: [] }, 'step 2 saw the commit holding notes.txt')
         assert.notStrictEqual(after.commitId, result.before.commitId, 'the write changed the working-copy commit')
         assert.strictEqual(after.changeId, result.before.changeId, 'the change id stays the same across the snapshot')
       }),
     // Real `jj` processes and one full-runtime boot: ~3 s alone, far more on a loaded machine.
+    60_000,
+  )
+})
+
+describe('run records in a multi-repo thread workspace', () => {
+  live(
+    'a step records every repository of a multi-repo workspace, so a run record covers all of them',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const project = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-rp2-multi-' }), 'workspace')
+        yield* fs.makeDirectory(project, { recursive: true })
+        for (const name of ['api', 'web']) {
+          const repo = path.join(project, name)
+          yield* fs.makeDirectory(repo, { recursive: true })
+          yield* jj(['git', 'init'], repo)
+          yield* fs.writeFileString(path.join(repo, 'README.md'), 'base\n')
+          yield* jj(['describe', '-m', 'base'], repo)
+          yield* jj(['bookmark', 'create', 'main', '-r', '@'], repo)
+          yield* jj(['new'], repo)
+        }
+
+        const turns = [
+          {
+            text: ['Writing in both.'],
+            toolCalls: [
+              { name: 'fs_write', params: { path: 'api/a.txt', content: 'api from the turn\n' } },
+              { name: 'fs_write', params: { path: 'web/w.txt', content: 'web from the turn\n' } },
+            ],
+          },
+          { text: ['Done.'] },
+        ]
+        const result = yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: ['fs.write'] }] },
+            turns,
+            plugins: [workspaceJjPlugin({ environment: jjEnvironment })],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'two repos' })
+            const asThread = withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { thread: thread.id }, correlationId: 'rp2-multi' })
+            const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project }).pipe(asThread)
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'write in both repositories' }] })
+            const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+            assert.strictEqual(run.state, 'completed')
+            const record = yield* kernel.invoke(runsRecord, { runId: run.runId })
+            return { workspace, record }
+          }),
+        )
+        assert.strictEqual(yield* fs.readFileString(path.join(result.workspace.path, 'api', 'a.txt')), 'api from the turn\n')
+        assert.strictEqual(yield* fs.readFileString(path.join(result.workspace.path, 'web', 'w.txt')), 'web from the turn\n')
+
+        const recorded = yield* Schema.decodeUnknownEffect(StepData)(result.record.entries.find(entry => entry.name === 'step:2:model')?.data)
+        assert.strictEqual(recorded.workspace?.repos?.length, 2, 'both repositories are in the step record')
+        for (const repo of recorded.workspace?.repos ?? []) {
+          const after = yield* currentRevision(path.join(result.workspace.path, repo.name))
+          assert.strictEqual(repo.changeId, after.changeId, `${repo.name}: the record holds the change id after the turn`)
+          assert.strictEqual(repo.commitId, after.commitId, `${repo.name}: the record holds the commit the turn wrote`)
+        }
+      }),
     60_000,
   )
 })

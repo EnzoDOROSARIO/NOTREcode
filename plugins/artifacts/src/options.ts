@@ -31,6 +31,11 @@ export const ArtifactsOptions = Schema.Struct({
   allowRemotePaths: Schema.optionalKey(Schema.Boolean),
   /** Seconds a `url` source may take to download. Default 15. */
   fetchTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))),
+  /**
+   * Draw a stored `text/html` page or `text/vnd.mermaid` diagram as a sandboxed card under its `artifacts.put` tool row in
+   * the web timeline. Default true. A diagram loads the pinned Mermaid build from jsDelivr inside the sandbox.
+   */
+  cards: Schema.optionalKey(Schema.Boolean),
 })
 export type ArtifactsOptions = typeof ArtifactsOptions.Type
 
