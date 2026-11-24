@@ -1,0 +1,121 @@
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { NodeServices } from '@effect/platform-node'
+import { connect } from '@maocode/transport/client'
+import { Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
+import { type LongRunning, repoRoot, run, spawnLongRunning, succeeded } from './processes.ts'
+
+/** Node platform services plus the WebSocket constructor the transport client needs; provided once per test file. */
+export const platform = Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)
+
+export interface Installation {
+  readonly root: string
+  /** `MAOCODE_HOME`: config.json, data/, plugins/. */
+  readonly home: string
+  /** `MAOCODE_PROJECT`: the directory commands act on. */
+  readonly project: string
+  readonly pluginsDirectory: string
+  readonly writeConfig: (config: Schema.Json) => Effect.Effect<void, unknown>
+  readonly writePlugin: (name: string, source: string) => Effect.Effect<void, unknown>
+  readonly writeText: (file: string, text: string) => Effect.Effect<void, unknown>
+  readonly readText: (file: string) => Effect.Effect<string, unknown>
+  /** The environment a user's shell would have for this installation. */
+  readonly env: Readonly<Record<string, string>>
+}
+
+/**
+ * A fresh installation home, inside the acceptance package so plugin files dropped into `<home>/plugins` resolve
+ * `@maocode/*` and `effect` from its node_modules (as an installation with those packages installed would). The project
+ * directory is beside it unless the test passes one (a JJ repository). Removed when the scope closes.
+ */
+export const installation = (
+  options: { readonly project?: string } = {},
+): Effect.Effect<Installation, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = path.join(yield* repoRoot, 'acceptance', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+    const home = path.join(root, 'home')
+    const project = options.project ?? path.join(root, 'project')
+    const pluginsDirectory = path.join(home, 'plugins')
+    yield* fs.makeDirectory(pluginsDirectory, { recursive: true })
+    yield* fs.makeDirectory(project, { recursive: true })
+    const writeText = (file: string, text: string) => Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, text))
+    return {
+      root,
+      home,
+      project,
+      pluginsDirectory,
+      writeConfig: config => writeText(path.join(home, 'config.json'), JSON.stringify(config)),
+      writePlugin: (name, source) => writeText(path.join(pluginsDirectory, name), source),
+      writeText,
+      readText: file => fs.readFileString(file),
+      env: { MAOCODE_HOME: home, MAOCODE_PROJECT: project },
+    }
+  })
+
+/**
+ * Builds the `mao` Node bundle with the real build script into a directory this test owns. `apps/cli/dist` is rebuilt by
+ * the CLI's own system test in parallel, so sharing it would race; the bundle is the same artifact (`--no-binaries`
+ * only skips the Bun executables).
+ */
+export const buildCli: Effect.Effect<string, unknown, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope> = Effect.gen(
+  function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* repoRoot
+    const out = path.join(root, 'acceptance', '.runtime', `cli-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(out, { recursive: true })))
+    yield* succeeded(yield* run('node', [path.join(root, 'apps/cli/build.ts'), '--out-dir', out, '--no-binaries'], { cwd: root }), 'apps/cli/build.ts')
+    return path.join(out, 'mao.mjs')
+  },
+)
+
+/** One `mao` command, as a user runs it in a shell: a new Node process on the installation's home and project. */
+export const mao = (cli: string, where: Installation, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
+  run('node', [cli, ...args], { cwd: where.project, env: { ...where.env, ...env } })
+
+/** `mao` that must succeed; the failure carries the transcript. */
+export const maoOk = (cli: string, where: Installation, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
+  Effect.flatMap(mao(cli, where, args, env), ran => succeeded(ran, `mao ${args.join(' ').slice(0, 80)}`))
+
+/** Parses JSON a command printed on stdout. */
+export const json = (text: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text.trim())
+
+export interface Served {
+  readonly url: string
+  readonly wsUrl: string
+  readonly process: LongRunning
+}
+
+/** `mao serve --port 0`: waits for the two address lines it prints when the transport is bound. */
+export const serve = (cli: string, where: Installation, env: Readonly<Record<string, string>> = {}) =>
+  Effect.gen(function* () {
+    const server = yield* spawnLongRunning('node', [cli, 'serve', '--port', '0'], { cwd: where.project, env: { ...where.env, ...env } })
+    const url = yield* server.waitFor(/^http:\/\//)
+    const wsUrl = yield* server.waitFor(/^ws:\/\//)
+    return { url, wsUrl, process: server } satisfies Served
+  })
+
+/** A transport client authenticated with `token`, as the web UI or another machine connects. */
+export const client = (wsUrl: string, token: string) => connect(wsUrl, { token })
+
+/** JJ needs an author; commands that run `jj` (workspace provisioning) get the same one. */
+export const jjEnvironment = { JJ_USER: 'Maocode Acceptance', JJ_EMAIL: 'acceptance@maocode.local' }
+
+/** A JJ repository with a `main` bookmark on a base revision holding `files`, and an empty working copy on top. */
+export const jjRepository = (directory: string, files: Readonly<Record<string, string>>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const jj = (args: ReadonlyArray<string>) =>
+      Effect.flatMap(run('jj', args, { cwd: directory, env: jjEnvironment }), ran => succeeded(ran, `jj ${args.join(' ')}`))
+    yield* fs.makeDirectory(directory, { recursive: true })
+    yield* jj(['git', 'init'])
+    yield* Effect.forEach(Object.entries(files), ([name, text]) => fs.writeFileString(path.join(directory, name), text), { discard: true })
+    yield* jj(['describe', '-m', 'base'])
+    yield* jj(['bookmark', 'create', 'main', '-r', '@'])
+    yield* jj(['new'])
+    return { jj }
+  })
