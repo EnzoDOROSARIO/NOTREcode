@@ -66,7 +66,7 @@ describe.concurrent('attachments in the CLI', () => {
         yield* recordOutput({ name: 'artifacts-list', command: 'mao artifacts list', text: listed.output, replace: placeholders(dirs, listed.output) })
 
         const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['artifacts', 'list', '--json'], env })
-        const artifact = decodeListed(json.stdout).artifacts[0]
+        const artifact = decodeListed(json.stdout).artifacts.find(each => each.name === 'dot.png')
         assert.deepInclude(artifact, { pinned: true, size: 70 })
         assert.isString(artifact?.thread)
       }),
@@ -88,7 +88,8 @@ describe.concurrent('attachments in the CLI', () => {
           replace: placeholders(dirs, printed.output),
         })
         const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['artifacts', 'list', '--json'], env })
-        const names = decodeListed(json.stdout).artifacts
+        // The run record keeps the system prompt as an artifact too (agent-loop step-record); only attachments count here.
+        const names = decodeListed(json.stdout).artifacts.filter(each => each.name !== 'system-prompt.md')
         assert.deepStrictEqual(
           names.map(each => [each.name, each.mediaType]),
           [['dot.png', 'image/png']],

@@ -25,10 +25,11 @@ $ mao runs show
     "seenThrough": 5
   },
   "pin": {
-    "identity": "f30c1bbf6a3f2ce3",
+    "identity": "4f33bc72f1d7dbfe",
     "plugins": [
       "agent-loop@0.2.0",
       "agent-mail@0.1.0",
+      "agent-plan@0.1.0",
       "ai-accounts@0.1.0",
       "approvals@1.0.0",
       "artifacts@0.1.0",
@@ -72,6 +73,7 @@ $ mao runs show
       "watchtower-weekly@0.1.0",
       "watchtower@0.1.0",
       "web-tools@0.1.0",
+      "webmcp@0.1.0",
       "workspace-jj@0.1.0"
     ]
   },
@@ -118,10 +120,6 @@ $ mao runs show
     },
     {
       "name": "step:3:review",
-      "committedAt": <ms>
-    },
-    {
-      "name": "step:3:stop-check",
       "committedAt": <ms>
     },
     {
