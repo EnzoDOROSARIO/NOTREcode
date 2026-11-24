@@ -4,7 +4,7 @@ Goal (user, 2026-11-24): validate every PoC, fix what is left, combine them so t
 
 ## Resume here
 
-Phase 2 in progress (phase 1 done). Read the progress table, then the phase section. Each step lands as its own jj revision with tests; `pnpm run check` must stay green and fast (`test:unit` < 3 s, whole suite < 10 s).
+Phases 1–3 done. Phase 4: acceptance suite in `acceptance/` (one test per criterion); remaining work is listed in acceptance/README.md. Read the progress table, then the phase section. Each step lands as its own jj revision with tests; `pnpm run check` must stay green and fast (`test:unit` < 3 s, whole suite < 10 s).
 
 ## Progress
 
@@ -25,11 +25,11 @@ Phase 2 in progress (phase 1 done). Read the progress table, then the phase sect
 | 2     | `plugins/instructions`: AGENTS.md/CLAUDE.md discovery (`instructions.resolve`)                                                                      | done        |          |
 | 2     | `plugins/memory`: OptMem port                                                                                                                       | done        |          |
 | 2     | `plugins/agent-runtimes`: Claude Code and Codex behind `agent.run`                                                                                  | done        |          |
-| 2     | `apps/cli`: `mao` CLI (threads, run, ops, plugins, worker join), bundled + bun binary                                                               | in progress |          |
-| 2     | `apps/web`: Foldkit UI plugin (threads, chat, run control, plugin history) over the transport                                                       | in progress |          |
-| 3     | `plugins/federation`: identities, capabilities, remote resources (from poc/federation)                                                              | in progress |          |
-| 3     | `plugins/fleet`: workers, placement planner, snapshot sync, `tests.run` (from poc/distributed)                                                      | in progress |          |
-| 3     | `deploy/`: Alchemy stacks for Cloudflare and VPS (from poc/deploy-cloudflare)                                                                       | in progress |          |
+| 2     | `apps/cli`: `mao` CLI (threads, run, ops, plugins, worker join), bundled + bun binary                                                               | done |          |
+| 2     | `apps/web`: Foldkit UI plugin (threads, chat, run control, plugin history) over the transport                                                       | done |          |
+| 3     | `plugins/federation`: identities, capabilities, remote resources (from poc/federation)                                                              | done |          |
+| 3     | `plugins/fleet`: workers, placement planner, snapshot sync, `tests.run` (from poc/distributed)                                                      | done |          |
+| 3     | `deploy/`: Alchemy stacks for Cloudflare and VPS (from poc/deploy-cloudflare)                                                                       | done |          |
 | 4     | Milestone acceptance 1–11 demonstrated end to end; docs; PoCs retired into packages                                                                 | todo        |          |
 
 ## Rules for this build
