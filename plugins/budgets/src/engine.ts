@@ -1,0 +1,577 @@
+import { CurrentInvocation, type Invocation, Kernel, type Participant, Verdict } from '@maocode/kernel'
+import { ModelRequest, modelsList } from '@maocode/models/contracts'
+import { notificationsSend } from '@maocode/inbox/contracts'
+import { runsGet, runsPause, runsResume, runsRetry } from '@maocode/runs'
+import type { UsageEntry } from '@maocode/observability'
+import { threadsGet } from '@maocode/threads/contracts'
+import { Clock, Effect, Option, Schema, type Scope } from 'effect'
+import type { Budget, BudgetEntry, BudgetStatus } from './contracts.ts'
+import { type RunLink, scopeColumn, type SpendColumn, type Store, type Totals } from './store.ts'
+import { BudgetWindows, type WindowSpan } from './windows.ts'
+
+export interface EngineOptions {
+  readonly store: Store
+  /** Budgets from `plugins.builtin.budgets.config.budgets`; stored ones with the same id shadow them. */
+  readonly configured: ReadonlyArray<Budget>
+  /** Bound on output tokens a model call is estimated at when the request sets no `maxOutputTokens`. */
+  readonly maxOutputTokens: number
+  /** How long cached totals, definitions and prices are trusted before they are read again (another process may write). */
+  readonly cacheMillis: number
+  /** Where resumed runs are driven. */
+  readonly scope: Scope.Scope
+}
+
+/** Who and what a call or a recorded spend is attributed to. */
+export interface Attribution {
+  readonly participant: string
+  readonly agent: string | null
+  readonly thread: string | null
+  readonly project: string | null
+  readonly runId: string | null
+  readonly rootRun: string | null
+  readonly triggerId: string | null
+}
+
+const installationKey = '*'
+const maxSubjects = 20
+const pausable = new Set(['running', 'queued'])
+
+const QuotaWindowLite = Schema.Struct({ id: Schema.String, kind: Schema.String, usedPercent: Schema.NullOr(Schema.Number) })
+const QuotaLite = Schema.Struct({ account: Schema.String, windows: Schema.Array(QuotaWindowLite) })
+const AccountViewLite = Schema.Struct({ account: Schema.Struct({ id: Schema.String }), quota: Schema.NullOr(QuotaLite) })
+export const decodeQuota = Schema.decodeUnknownOption(QuotaLite)
+export const decodeAccountViews = Schema.decodeUnknownOption(Schema.Array(AccountViewLite))
+const decodeRequest = Schema.decodeUnknownOption(ModelRequest)
+type QuotaWindowLite = typeof QuotaWindowLite.Type
+
+const planKinds = new Set(['session', 'weekly', 'monthly'])
+
+/** The person a call is made for: the caller when it is one, else whoever it acts on behalf of. */
+const humanBehind = (participant: Participant | undefined): string | undefined =>
+  participant === undefined ? undefined : participant.kind === 'human' ? participant.id : humanBehind(participant.onBehalfOf)
+
+const triggerIn = (participant: Participant | undefined): string | undefined =>
+  participant === undefined ? undefined : participant.id.startsWith('trigger:') ? participant.id.slice('trigger:'.length) : triggerIn(participant.onBehalfOf)
+
+/** A trigger fire's calls carry `trigger:<id>:<fire>` as their correlation id; its runs act as `trigger:<id>`. */
+const triggerOf = (invocation: Invocation): string | null => {
+  const correlated = /^trigger:([^:]+):/.exec(invocation.correlationId)?.[1]
+  return correlated ?? triggerIn(invocation.participant) ?? null
+}
+
+/** A run error's tag, its text (`message`, or a kernel refusal's `reason`) and its recovery hint. */
+const describeFailure = (error: { readonly _tag: string }): string => {
+  const text =
+    'message' in error && typeof error.message === 'string' && error.message !== ''
+      ? error.message
+      : 'reason' in error && typeof error.reason === 'string'
+        ? error.reason
+        : ''
+  const hint = 'hint' in error && typeof error.hint === 'string' ? ` ${error.hint}` : ''
+  return `${error._tag}: ${text}${hint}`
+}
+
+/** Characters per token for estimates, the same rule the models plugin uses when a provider reports none. */
+const charactersPerToken = 4
+
+export const makeEngine = (options: EngineOptions) => {
+  const store = options.store
+  const links = new Map<string, RunLink | null>()
+  /** Running totals per subject and window, valid while the ledger's newest sequence number is `seq`. */
+  const totalsCache = new Map<string, { seq: number; totals: Totals }>()
+  const quotas = new Map<string, ReadonlyArray<QuotaWindowLite>>()
+  let quotasSeeded = false
+  let definitions: { loadedAt: number; entries: ReadonlyArray<BudgetEntry> } = { loadedAt: -Infinity, entries: [] }
+  let prices: { loadedAt: number; byModel: ReadonlyMap<string, { readonly input: number; readonly output: number }> } = {
+    loadedAt: -Infinity,
+    byModel: new Map(),
+  }
+
+  const entries = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    if (now - definitions.loadedAt < options.cacheMillis) return definitions.entries
+    const stored = yield* store.definitions
+    const storedIds = new Set(stored.map(budget => budget.id))
+    const merged: ReadonlyArray<BudgetEntry> = [
+      ...options.configured.filter(budget => !storedIds.has(budget.id)).map(budget => ({ budget, source: 'config' as const })),
+      ...stored.map(budget => ({ budget, source: 'stored' as const })),
+    ].toSorted((left, right) => left.budget.id.localeCompare(right.budget.id))
+    definitions = { loadedAt: now, entries: merged }
+    return merged
+  })
+  const invalidateDefinitions = Effect.sync(() => {
+    definitions = { loadedAt: -Infinity, entries: [] }
+  })
+  const active = Effect.map(entries, all => all.filter(entry => entry.budget.enabled !== false).map(entry => entry.budget))
+
+  /** A run's place in its tree, or `null` when the id is not a run (a CLI call's correlation id). Cached. */
+  const linkOf = (id: string): Effect.Effect<RunLink | null, never, Kernel> =>
+    Effect.gen(function* () {
+      const cached = links.get(id)
+      if (cached !== undefined) return cached
+      const stored = yield* Effect.orElseSucceed(store.link(id), () => Option.none<RunLink>())
+      if (Option.isSome(stored)) {
+        links.set(id, stored.value)
+        return stored.value
+      }
+      const kernel = yield* Kernel
+      const run = yield* Effect.option(kernel.invoke(runsGet, { runId: id }))
+      if (links.size > 10_000) links.clear()
+      if (Option.isNone(run)) {
+        links.set(id, null)
+        return null
+      }
+      const link: RunLink = { runId: id, rootRun: id, parentRun: null, triggerId: null, createdAt: run.value.createdAt }
+      yield* Effect.ignore(store.putLink(link))
+      links.set(id, link)
+      return link
+    })
+
+  /** Called before a run starts: its parent is the run (or trigger fire) whose call started it. */
+  const registerRun = (runId: string) =>
+    Effect.gen(function* () {
+      if ((links.get(runId) ?? null) !== null) return
+      const caller = yield* CurrentInvocation
+      const parent = caller.correlationId === runId ? null : yield* linkOf(caller.correlationId)
+      const link: RunLink = {
+        runId,
+        rootRun: parent?.rootRun ?? runId,
+        parentRun: parent === null ? null : caller.correlationId,
+        triggerId: parent?.triggerId ?? triggerOf(caller),
+        createdAt: yield* Clock.currentTimeMillis,
+      }
+      yield* store.putLink(link)
+      links.set(runId, link)
+      // Spend recorded under this run before the link moved to its root: re-read the affected totals.
+      for (const key of totalsCache.keys()) if (key.startsWith('root_run|') || key.startsWith('trigger_id|')) totalsCache.delete(key)
+    }).pipe(Effect.catchCause(cause => Effect.logWarning('budgets could not link a run to its tree; it counts as its own root', cause)))
+
+  const attribute = (input: { readonly invocation: Invocation; readonly thread?: string | undefined; readonly participant?: string | undefined }) =>
+    Effect.gen(function* () {
+      const invocation = input.invocation
+      const link = yield* linkOf(invocation.correlationId)
+      return {
+        participant: input.participant ?? invocation.participant.id,
+        agent: invocation.participant.kind === 'agent' ? invocation.participant.id : null,
+        thread: input.thread ?? invocation.scope.thread ?? null,
+        project: invocation.scope.project ?? null,
+        runId: link === null ? null : link.runId,
+        rootRun: link === null ? null : link.rootRun,
+        triggerId: link?.triggerId ?? triggerOf(invocation),
+      } satisfies Attribution
+    })
+
+  /** The subject a budget counts this attribution under, or undefined when the budget does not cover it. */
+  const keyFor = (budget: Budget, attribution: Attribution): string | undefined => {
+    const keys: Record<Budget['scope'], string | null> = {
+      installation: installationKey,
+      project: attribution.project,
+      thread: attribution.thread,
+      agent: attribution.agent,
+      participant: attribution.participant,
+      trigger: attribution.triggerId,
+      run: attribution.rootRun,
+    }
+    const key = keys[budget.scope]
+    if (key === null) return undefined
+    if (budget.subject === undefined) return key
+    return key === budget.subject || key === `agent:${budget.subject}` ? key : undefined
+  }
+
+  const columnOf = (budget: Budget): SpendColumn | null => scopeColumn[budget.scope]
+
+  /** Calendar windows key on their start; a rolling window moves every call, so it is summed again each time. */
+  const cacheKeyOf = (budget: Budget, key: string, span: WindowSpan) => `${columnOf(budget) ?? '*'}|${key}|${span.start}`
+
+  const totalsFor = (input: { readonly column: SpendColumn | null; readonly key: string; readonly span: WindowSpan; readonly budget: Budget }) =>
+    Effect.gen(function* () {
+      // One primary-key lookup validates the cache against every writer (another process, a run pinned to an older
+      // generation of this plugin); the sum is read again only when spend landed that this copy did not count.
+      const seq = yield* store.lastSeq
+      const cacheKey = cacheKeyOf(input.budget, input.key, input.span)
+      const cached = totalsCache.get(cacheKey)
+      if (cached !== undefined && cached.seq === seq && input.budget.window !== 'rolling') return cached.totals
+      const totals = yield* store.totals({ column: input.column, key: input.column === null ? null : input.key, from: input.span.start })
+      if (totalsCache.size > 5_000) totalsCache.clear()
+      totalsCache.set(cacheKey, { seq, totals })
+      return totals
+    })
+
+  const seedQuotas = Effect.gen(function* () {
+    if (quotasSeeded) return
+    quotasSeeded = true
+    const kernel = yield* Kernel
+    const views = yield* Effect.option(kernel.invokeEncoded('accounts.list', {}))
+    Option.flatMap(views, decodeAccountViews).pipe(
+      Option.map(found => {
+        for (const view of found) if (view.quota !== null && !quotas.has(view.account.id)) quotas.set(view.account.id, view.quota.windows)
+      }),
+    )
+  })
+
+  const quotaPercent = (budget: Budget) =>
+    Effect.gen(function* () {
+      yield* seedQuotas
+      const windows = quotas.get(budget.account ?? '') ?? []
+      const counted = windows.filter(window =>
+        budget.quotaWindow === undefined ? planKinds.has(window.kind) : window.id === budget.quotaWindow || window.kind === budget.quotaWindow,
+      )
+      return Math.round(Math.max(0, ...counted.map(window => window.usedPercent ?? 0)))
+    })
+
+  /** Spend in the budget's current window for one subject, from cached running totals. */
+  const spentFor = (budget: Budget, key: string) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const span = BudgetWindows.at(budget, now)
+      switch (budget.metric) {
+        case 'quotaPercent':
+          return { spent: yield* quotaPercent(budget), span }
+        case 'wallMillis': {
+          const root = yield* linkOf(key)
+          return { spent: root === null ? 0 : Math.max(0, now - root.createdAt), span }
+        }
+        case 'costMicros':
+        case 'tokens':
+        case 'calls': {
+          const totals = yield* totalsFor({ column: columnOf(budget), key, span, budget })
+          return { spent: totals[budget.metric], span }
+        }
+      }
+    })
+
+  const priceOf = (model: string) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      if (now - prices.loadedAt >= options.cacheMillis * 12) {
+        const kernel = yield* Kernel
+        const listed = yield* kernel.invoke(modelsList, {}).pipe(Effect.orElseSucceed(() => []))
+        prices = {
+          loadedAt: now,
+          byModel: new Map(
+            listed.flatMap(info =>
+              info.price === null ? [] : [[info.id, { input: info.price.inputPerMillion, output: info.price.outputPerMillion }] as const],
+            ),
+          ),
+        }
+      }
+      return prices.byModel.get(model)
+    })
+
+  /**
+   * What the next call would add, before it runs. A model call: its prompt at four characters per token plus its
+   * bounded output, at the model's price. Anything else (starting a turn, a code program, a trigger fire) adds nothing
+   * itself and is refused only once the budget is spent.
+   */
+  const estimate = (budget: Budget, operationId: string, input: unknown) =>
+    Effect.gen(function* () {
+      if (operationId !== 'models.invoke') return 0
+      const request = decodeRequest(input)
+      if (Option.isNone(request)) return 0
+      if (budget.metric === 'calls') return 1
+      if (budget.metric !== 'costMicros' && budget.metric !== 'tokens') return 0
+      const characters = (request.value.system?.length ?? 0) + JSON.stringify(request.value.messages).length + JSON.stringify(request.value.tools ?? []).length
+      const inputTokens = Math.ceil(characters / charactersPerToken)
+      const outputTokens = request.value.maxOutputTokens ?? options.maxOutputTokens
+      if (budget.metric === 'tokens') return inputTokens + outputTokens
+      const price = yield* priceOf(request.value.model)
+      return price === undefined ? 0 : Math.ceil((inputTokens * price.input + outputTokens * price.output) / 1_000_000)
+    })
+
+  const describeSpend = (budget: Budget, key: string, spent: number) =>
+    `budget ${budget.id} (${budget.scope}${budget.scope === 'installation' ? '' : ` ${key}`}): ${spent}${BudgetWindows.unit(budget)} of ${budget.limit}${BudgetWindows.unit(budget)} spent in ${BudgetWindows.words(budget)}`
+
+  const recovery = (budget: Budget) =>
+    `Raise it with \`mao budgets set ${budget.id} --limit <n>\` or allow one call with \`mao budgets override ${budget.id}\`; held runs continue with \`mao budgets resume ${budget.id}\`.`
+
+  const notify = (input: { readonly budget: Budget; readonly key: string; readonly title: string; readonly body: string; readonly invocation?: Invocation }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const recipient = input.budget.notify ?? humanBehind(input.invocation?.participant) ?? 'local'
+      yield* kernel.invoke(notificationsSend, {
+        participant: { id: recipient, kind: 'human', installation: null },
+        title: input.title.slice(0, 200),
+        body: input.body.slice(0, 2_000),
+        ...(input.budget.scope === 'thread' && input.key !== installationKey ? { thread: input.key } : {}),
+        source: { kind: 'budget', id: `${input.budget.id}:${input.key}`.slice(0, 200) },
+      })
+    }).pipe(Effect.catchCause(cause => Effect.logDebug('budget notification not delivered (is the inbox plugin enabled?)', cause)))
+
+  /** Running runs the budget covers: the run tree, or the runs that spent under this subject in the window. */
+  const runsInScope = (budget: Budget, key: string, span: WindowSpan, current: string | null) =>
+    Effect.gen(function* () {
+      const column = columnOf(budget)
+      const candidates =
+        budget.scope === 'run'
+          ? [key, ...(yield* store.treeRuns(key))]
+          : yield* store.runsIn({ column, key: column === null ? null : key, from: budget.window === 'run' ? 0 : span.start })
+      return [...new Set(current === null ? candidates : [...candidates, current])]
+    })
+
+  const pauseRuns = (input: {
+    readonly budget: Budget
+    readonly key: string
+    readonly span: WindowSpan
+    readonly current: string | null
+    readonly reason: string
+  }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const now = yield* Clock.currentTimeMillis
+      const candidates = yield* runsInScope(input.budget, input.key, input.span, input.current)
+      const paused = yield* Effect.forEach(candidates, runId =>
+        Effect.gen(function* () {
+          const run = yield* Effect.option(kernel.invoke(runsGet, { runId }))
+          if (Option.isNone(run) || !pausable.has(run.value.state)) return []
+          const result = yield* Effect.option(kernel.invoke(runsPause, { runId }))
+          if (Option.isNone(result)) return []
+          yield* store.hold({ runId, budgetId: input.budget.id, subject: input.key, mode: 'paused', reason: input.reason, at: now })
+          return [runId]
+        }),
+      )
+      return paused.flat()
+    })
+
+  /** After spend landed: one alert per window at `alertPercent`, and at `pausePercent` the runs in scope pause once. */
+  const thresholds = (input: { readonly budget: Budget; readonly key: string; readonly current: string | null; readonly invocation?: Invocation }) =>
+    Effect.gen(function* () {
+      const { budget, key } = input
+      const { spent, span } = yield* spentFor(budget, key)
+      const percent = budget.limit === 0 ? (spent > 0 ? 100 : 0) : Math.floor((spent * 100) / budget.limit)
+      const now = yield* Clock.currentTimeMillis
+      const claim = (level: string) => store.claimAlert({ budgetId: budget.id, subject: key, windowStart: span.bucket, level, at: now })
+      const pauseAt = budget.pausePercent ?? 100
+      const alertAt = budget.alertPercent ?? 80
+      if (percent >= pauseAt) {
+        if (!(yield* claim('pause'))) return
+        yield* claim('alert')
+        const reason = `${describeSpend(budget, key, spent)} (${percent}%)`
+        const paused = yield* pauseRuns({ budget, key, span, current: input.current, reason })
+        yield* notify({
+          budget,
+          key,
+          title: `Budget ${budget.id} reached ${percent}%`,
+          body: `${reason}. ${paused.length === 0 ? 'No run was running.' : `Paused ${paused.length} run${paused.length === 1 ? '' : 's'} at the next step: ${paused.join(', ')}.`} ${recovery(budget)}`,
+          ...(input.invocation === undefined ? {} : { invocation: input.invocation }),
+        })
+        return
+      }
+      if (percent >= alertAt && (yield* claim('alert')))
+        yield* notify({
+          budget,
+          key,
+          title: `Budget ${budget.id} at ${percent}%`,
+          body: `${describeSpend(budget, key, spent)}. Work continues; at ${pauseAt}% running runs pause. ${recovery(budget)}`,
+          ...(input.invocation === undefined ? {} : { invocation: input.invocation }),
+        })
+    })
+
+  /** `usage.record` finalize: append the attributed spend, bump the cached totals, then check thresholds. */
+  const recordSpend = (entry: UsageEntry) =>
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      const attribution = yield* attribute({ invocation, thread: entry.thread, participant: entry.participant })
+      const tokens = entry.inputTokens + entry.outputTokens
+      const seq = yield* store.record({
+        at: entry.at,
+        runId: attribution.runId,
+        rootRun: attribution.rootRun,
+        triggerId: attribution.triggerId,
+        project: attribution.project,
+        thread: attribution.thread,
+        participant: attribution.participant,
+        agent: attribution.agent,
+        model: entry.model,
+        costMicros: entry.costMicros,
+        tokens,
+      })
+      const budgets = yield* active
+      const bumped = new Set<string>()
+      for (const budget of budgets) {
+        const key = keyFor(budget, attribution)
+        if (key === undefined || budget.metric === 'quotaPercent' || budget.metric === 'wallMillis') continue
+        const cacheKey = cacheKeyOf(budget, key, BudgetWindows.at(budget, entry.at))
+        const cached = totalsCache.get(cacheKey)
+        // Only a total that was current just before this row can absorb it; any other is re-read on its next use.
+        if (cached === undefined || bumped.has(cacheKey) || cached.seq !== seq - 1) continue
+        bumped.add(cacheKey)
+        cached.seq = seq
+        cached.totals = { costMicros: cached.totals.costMicros + entry.costMicros, tokens: cached.totals.tokens + tokens, calls: cached.totals.calls + 1 }
+      }
+      yield* Effect.forEach(
+        budgets.flatMap(budget => {
+          const key = keyFor(budget, attribution)
+          return key === undefined || budget.metric === 'quotaPercent' ? [] : [{ budget, key }]
+        }),
+        ({ budget, key }) => thresholds({ budget, key, current: attribution.runId, invocation }),
+        { discard: true },
+      )
+    }).pipe(Effect.withSpan('budgets record'))
+
+  /** A fresh quota reading from ai-accounts: cache it and check the quota budgets on that account. */
+  const recordQuota = (quota: typeof QuotaLite.Type) =>
+    Effect.gen(function* () {
+      quotas.set(quota.account, quota.windows)
+      const budgets = (yield* active).filter(budget => budget.metric === 'quotaPercent' && budget.account === quota.account)
+      yield* Effect.forEach(budgets, budget => thresholds({ budget, key: budget.subject ?? installationKey, current: null }), { discard: true })
+    })
+
+  /** The admit guard: refuses (or asks) before a call that would take a covered subject over its limit. */
+  const admit = (operationId: string, input: unknown) =>
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      const thread = operationId === 'triggers.admit' ? threadOfAdmit(input) : undefined
+      const attribution = yield* attribute({ invocation, thread })
+      const budgets = yield* active
+      let verdict: Verdict = Verdict.allow
+      for (const budget of budgets) {
+        const key = keyFor(budget, attribution)
+        if (key === undefined) continue
+        const { spent, span } = yield* spentFor(budget, key)
+        const next = yield* estimate(budget, operationId, input)
+        const over = next > 0 ? spent + next > budget.limit : spent >= budget.limit
+        if (!over) continue
+        // Starting a turn or a program spends nothing itself: an override is used by the model call it leads to.
+        if (next === 0 ? yield* hasOverride(budget.id, key) : yield* store.consumeOverride({ budgetId: budget.id, subject: key })) continue
+        const reason = `${describeSpend(budget, key, spent)}${next > 0 ? `; this call needs about ${next}${BudgetWindows.unit(budget)}` : ''}. ${recovery(budget)}`
+        const now = yield* Clock.currentTimeMillis
+        if (attribution.runId !== null && operationId !== 'triggers.admit')
+          yield* store.hold({ runId: attribution.runId, budgetId: budget.id, subject: key, mode: 'refused', reason, at: now })
+        if (yield* store.claimAlert({ budgetId: budget.id, subject: key, windowStart: span.bucket, level: 'refused', at: now }))
+          yield* notify({ budget, key, title: `Budget ${budget.id} refused a call`, body: `${operationId}: ${reason}`, invocation })
+        verdict = budget.onExceed === 'ask' ? Verdict.ask(reason) : Verdict.deny(reason)
+        if (verdict._tag === 'Deny') return verdict
+      }
+      return verdict
+    }).pipe(
+      Effect.withSpan('budgets admit', { attributes: { operation: operationId } }),
+      // Fail closed: an unknown spend must not let a paid call through.
+      Effect.catchCause(cause =>
+        Effect.as(
+          Effect.logWarning('budget check failed', cause),
+          Verdict.deny('the budget check failed; check the installation database, or disable the budgets plugin (mao plugins disable budgets).'),
+        ),
+      ),
+    )
+
+  const hasOverride = (budgetId: string, key: string) =>
+    Effect.map(store.overrides(budgetId), granted => (granted.get(key) ?? 0) + (granted.get(installationKey) ?? 0) > 0)
+
+  const statusOf = (budget: Budget, key: string) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const { spent, span } = yield* spentFor(budget, key)
+      const overrides = yield* store.overrides(budget.id)
+      const held = yield* store.holds({ budgetId: budget.id, subject: key })
+      const percent = budget.limit === 0 ? (spent > 0 ? 100 : 0) : Math.floor((spent * 100) / budget.limit)
+      const status: BudgetStatus = {
+        id: budget.id,
+        scope: budget.scope,
+        metric: budget.metric,
+        window: budget.window,
+        subject: budget.scope === 'installation' ? null : key,
+        spent,
+        limit: budget.limit,
+        remaining: Math.max(0, budget.limit - spent),
+        percent,
+        state: percent >= 100 ? 'exhausted' : percent >= (budget.alertPercent ?? 80) ? 'alert' : 'ok',
+        windowStart: span.start,
+        windowEnd: span.end,
+        forecast: budget.metric === 'quotaPercent' ? null : BudgetWindows.forecast({ spent, span, now }),
+        overrides: (overrides.get(key) ?? 0) + (overrides.get(installationKey) ?? 0),
+        held: held.map(row => row.held),
+      }
+      return status
+    })
+
+  const subjectsOf = (budget: Budget, thread: string | undefined) =>
+    Effect.gen(function* () {
+      if (budget.scope === 'installation' || budget.metric === 'quotaPercent') return [budget.subject ?? installationKey]
+      if (budget.subject !== undefined) return [budget.subject]
+      const column = columnOf(budget)
+      if (column === null) return [installationKey]
+      const span = BudgetWindows.at(budget, yield* Clock.currentTimeMillis)
+      const seen = yield* store.subjects({ column, from: budget.window === 'run' ? 0 : span.start, limit: maxSubjects, thread })
+      const held = (yield* store.holds({ budgetId: budget.id })).map(row => row.subject)
+      return [...new Set([...seen, ...(thread === undefined ? held : [])])]
+    })
+
+  const status = (input: { readonly id?: string | undefined; readonly thread?: string | undefined }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const project =
+        input.thread === undefined
+          ? null
+          : Option.match(yield* Effect.option(kernel.invoke(threadsGet, { thread: input.thread })), { onNone: () => null, onSome: thread => thread.project })
+      const budgets = (yield* active).filter(budget => input.id === undefined || budget.id === input.id)
+      const statuses = yield* Effect.forEach(budgets, budget =>
+        Effect.gen(function* () {
+          if (input.thread !== undefined) {
+            if (budget.scope === 'thread' && budget.subject !== undefined && budget.subject !== input.thread) return []
+            if (budget.scope === 'project' && (project === null || (budget.subject !== undefined && budget.subject !== project))) return []
+          }
+          const subjects =
+            input.thread !== undefined && budget.scope === 'thread'
+              ? [input.thread]
+              : input.thread !== undefined && budget.scope === 'project' && project !== null
+                ? [project]
+                : yield* subjectsOf(budget, input.thread)
+          return yield* Effect.forEach(subjects, key => statusOf(budget, key))
+        }),
+      )
+      return statuses.flat().toSorted((left, right) => right.percent - left.percent || left.id.localeCompare(right.id))
+    })
+
+  /** Resumes what a budget held: paused runs continue, refused (failed) ones retry. Driven in the background. */
+  const resume = (input: {
+    readonly budgetId: string
+    readonly subject?: string | undefined
+    readonly onlyUnder?: Budget
+    readonly wait?: boolean | undefined
+  }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const now = yield* Clock.currentTimeMillis
+      const holds = yield* store.holds({ budgetId: input.budgetId, subject: input.subject })
+      const resumed: Array<string> = []
+      const released: Array<string> = []
+      const failed: Array<{ readonly runId: string; readonly error: string }> = []
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each run is read, then released, once
+      for (const { subject, held } of holds) {
+        if (input.onlyUnder !== undefined) {
+          const { spent } = yield* spentFor(input.onlyUnder, subject)
+          if (spent >= input.onlyUnder.limit) continue
+        }
+        const run = yield* Effect.option(kernel.invoke(runsGet, { runId: held.runId }))
+        yield* store.release({ runId: held.runId, budgetId: input.budgetId, at: now })
+        const state = Option.match(run, { onNone: () => 'missing', onSome: found => found.state })
+        if (state !== 'paused' && state !== 'failed') {
+          released.push(held.runId)
+          continue
+        }
+        const restart = state === 'paused' ? kernel.invoke(runsResume, { runId: held.runId }) : kernel.invoke(runsRetry, { runId: held.runId })
+        if (input.wait === true) {
+          const outcome = yield* Effect.result(restart)
+          if (outcome._tag === 'Failure') {
+            const error = outcome.failure
+            failed.push({ runId: held.runId, error: describeFailure(error) })
+            continue
+          }
+        } else
+          yield* Effect.forkIn(
+            restart.pipe(Effect.catchCause(cause => Effect.logWarning(`budgets could not resume run ${held.runId}; resume it with runs.resume`, cause))),
+            options.scope,
+          )
+        resumed.push(held.runId)
+      }
+      return { resumed, released, failed }
+    })
+
+  return { entries, invalidateDefinitions, registerRun, recordSpend, recordQuota, admit, status, statusOf, subjectsOf, resume, spentFor }
+}
+
+const AdmitInput = Schema.Struct({ threadId: Schema.optionalKey(Schema.String) })
+const decodeAdmit = Schema.decodeUnknownOption(AdmitInput)
+const threadOfAdmit = (input: unknown) => Option.getOrUndefined(Option.flatMap(decodeAdmit(input), value => Option.fromUndefinedOr(value.threadId)))
+
+export type Engine = ReturnType<typeof makeEngine>

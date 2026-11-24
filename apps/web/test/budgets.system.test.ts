@@ -1,0 +1,68 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { click, fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844 },
+]
+
+const phone = (viewport: Viewport) => viewport.width < 640
+
+/** Each turn spends 42000 tokens of the 100000 budget: 42 % after the desktop turn, 84 % (alert) after the phone one. */
+const script = JSON.stringify([
+  { text: ['Spent.'], usage: { inputTokens: 40_000, outputTokens: 2_000 } },
+  { text: ['Spent.'], usage: { inputTokens: 40_000, outputTokens: 2_000 } },
+])
+
+describe('web: budgets', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'Settings › Budgets turns budgets on and sets one; the thread header shows how full it is',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(script)
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `budgets-${viewport.name}-${name}.png`)
+            const openBudgets = Effect.gen(function* () {
+              if (phone(viewport)) yield* click(page, 'button', 'Threads')
+              yield* click(page, 'button', 'Settings')
+              yield* click(page, 'tab', 'Budgets')
+              yield* seeAttached(page, '#budgets')
+            })
+
+            if (!phone(viewport)) {
+              yield* openBudgets
+              yield* seeText(page, '#budgets', 'Budgets are off.')
+              yield* Effect.promise(() => page.locator('#budgets-turn-on').click())
+              yield* seeAttached(page, '#budget-form')
+              yield* fill(page, '#budget-id', 'web-tokens')
+              yield* Effect.promise(() => page.selectOption('#budget-scope', 'installation'))
+              yield* Effect.promise(() => page.selectOption('#budget-metric', 'tokens'))
+              yield* fill(page, '#budget-limit', '100000')
+              yield* Effect.promise(() => page.locator('#budget-save').click())
+              yield* seeText(page, '#budgets-list', '0 tokens of 100000 tokens · 0% · day')
+              yield* press(page, '#budgets', 'Escape')
+            }
+
+            yield* fill(page, '#message-draft', `Spend some tokens (${viewport.name})`)
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages', 'Spent.')
+            const expected = phone(viewport) ? '84%' : '42%'
+            yield* seeText(page, '#budget-indicator', expected)
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#budget-indicator').getAttribute('data-state')), phone(viewport) ? 'alert' : 'ok')
+            yield* shoot('01-header')
+
+            yield* openBudgets
+            yield* seeText(page, '#budgets-list', `${phone(viewport) ? 84000 : 42000} tokens of 100000 tokens · ${expected.replace('%', '')}%`)
+            yield* shoot('02-settings')
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Boots the dev server (Vite + runtime) and Chromium, then two viewports with a turn each.
+      60_000,
+    )
+  })
+})

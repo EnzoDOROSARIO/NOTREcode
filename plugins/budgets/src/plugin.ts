@@ -1,0 +1,193 @@
+import { contribute, contributeEach, CurrentInvocation, definePlugin } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { usageRecord } from '@maocode/observability'
+import { runsStart } from '@maocode/runs'
+import { Clock, Effect, Option } from 'effect'
+import {
+  type Budget,
+  BudgetNotFound,
+  BudgetsRefused,
+  budgetsGet,
+  budgetsList,
+  budgetsOverride,
+  budgetsRemove,
+  budgetsResume,
+  budgetsSet,
+  budgetsStatus,
+  operations,
+} from './contracts.ts'
+import { decodeAccountViews, decodeQuota, makeEngine } from './engine.ts'
+import { makeStore } from './store.ts'
+
+export interface BudgetsOptions {
+  /** Budgets as config; `budgets.set` stores more (a stored budget shadows a config one with the same id). */
+  readonly budgets?: ReadonlyArray<Budget>
+  /** Operations the admit guard checks. Default: model calls, agent turns (native and external), code-mode programs and trigger fires. */
+  readonly operations?: ReadonlyArray<string>
+  /** Output tokens a model call is estimated at when its request sets no `maxOutputTokens`. Default 4096. */
+  readonly maxOutputTokens?: number
+  /** How long cached totals, definitions and prices are trusted before they are read again. Default 5000 ms. */
+  readonly cacheMillis?: number
+}
+
+export const defaultGuardedOperations = ['models.invoke', 'agent.run', 'code.run', 'triggers.admit'] as const
+
+/** The operations whose results carry an ai-accounts quota reading: observed, never called for it. */
+const quotaReadings = new Set(['accounts.quota', 'accounts.observeRateLimits'])
+const quotaLists = new Set(['accounts.list', 'accounts.refresh'])
+
+const humansOnly = (what: string) =>
+  Effect.gen(function* () {
+    const invocation = yield* CurrentInvocation
+    if (invocation.participant.kind === 'human') return
+    return yield* new BudgetsRefused({
+      message: `only a person can ${what}; ${invocation.participant.id} is a ${invocation.participant.kind}`,
+      hint: 'Ask the user to run `mao budgets …` or change it in Settings › Budgets.',
+    })
+  })
+
+const notFound = (id: string) => new BudgetNotFound({ id, hint: 'List budgets with `mao budgets list` (budgets.list), or create it with budgets.set.' })
+
+/**
+ * Budgets: definitions as config and data, a projection of `usage.record` facts with run-tree and trigger attribution,
+ * cached running totals, an admit guard that refuses before spending, one alert per window, and a pause of the runs in
+ * scope once a budget is spent. Thresholds and actions are fields of each budget; the policy is replaceable as a plugin.
+ */
+export const budgetsPlugin = (options: BudgetsOptions = {}) =>
+  definePlugin({
+    id: 'budgets',
+    version: '1.0.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const store = yield* makeStore
+      const engine = makeEngine({
+        store,
+        configured: options.budgets ?? [],
+        maxOutputTokens: options.maxOutputTokens ?? 4_096,
+        cacheMillis: options.cacheMillis ?? 5_000,
+        scope: yield* Effect.scope,
+      })
+      const guarded = new Set(options.operations ?? defaultGuardedOperations)
+
+      const entryOf = (id: string) =>
+        Effect.flatMap(engine.entries, all =>
+          Option.match(Option.fromUndefinedOr(all.find(entry => entry.budget.id === id)), { onNone: () => Effect.fail(notFound(id)), onSome: Effect.succeed }),
+        )
+
+      return [
+        contributeEach({
+          select: operation => guarded.has(operation.id),
+          build: operation => ({ phase: 'admit', name: 'spend', guard: (input: unknown) => engine.admit(operation.id, input) }),
+        }),
+        // Contributions to other plugins' operations apply only while those plugins are loaded (contributeEach), so
+        // budgets without runs or usage still boot. The run link lands before a run is driven, so its first call counts.
+        ...[
+          contribute(runsStart).prepare({
+            name: 'link-run',
+            map: input => Effect.as(input.runId === undefined ? Effect.void : engine.registerRun(input.runId), input),
+          }),
+          contribute(usageRecord).finalize({
+            name: 'spend',
+            map: entry =>
+              Effect.as(engine.recordSpend(entry).pipe(Effect.catchCause(cause => Effect.logWarning('budgets did not count a usage entry', cause))), entry),
+          }),
+        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+        contributeEach({
+          select: operation => quotaReadings.has(operation.id) || quotaLists.has(operation.id),
+          build: operation => ({
+            phase: 'finalize',
+            name: 'quota',
+            map: (output: unknown) => {
+              const readings = quotaReadings.has(operation.id)
+                ? Option.toArray(decodeQuota(output))
+                : Option.getOrElse(decodeAccountViews(output), () => []).flatMap(view => (view.quota === null ? [] : [view.quota]))
+              return Effect.as(
+                Effect.forEach(readings, engine.recordQuota, { discard: true }).pipe(
+                  Effect.catchCause(cause => Effect.logWarning('budgets did not read a quota', cause)),
+                ),
+                output,
+              )
+            },
+          }),
+        }),
+        contribute(budgetsList).impl({ name: 'store', run: () => engine.entries }),
+        contribute(budgetsGet).impl({
+          name: 'store',
+          run: input =>
+            Effect.gen(function* () {
+              const entry = yield* entryOf(input.id)
+              const subjects = yield* engine.subjectsOf(entry.budget, undefined)
+              return { entry, statuses: yield* Effect.forEach(subjects, key => engine.statusOf(entry.budget, key)) }
+            }),
+        }),
+        contribute(budgetsStatus).impl({ name: 'store', run: input => engine.status(input) }),
+        contribute(budgetsSet).impl({
+          name: 'store',
+          run: input =>
+            Effect.gen(function* () {
+              yield* humansOnly('change a budget')
+              const previous = Option.getOrNull(Option.fromUndefinedOr((yield* engine.entries).find(entry => entry.budget.id === input.budget.id)))
+              yield* store.putDefinition(input.budget, yield* Clock.currentTimeMillis)
+              yield* engine.invalidateDefinitions
+              const outcome =
+                input.resume === false || input.budget.enabled === false
+                  ? { resumed: [], failed: [] }
+                  : yield* engine.resume({ budgetId: input.budget.id, onlyUnder: input.budget, wait: input.wait })
+              return { entry: { budget: input.budget, source: 'stored' as const }, previous, resumed: outcome.resumed, failed: outcome.failed }
+            }),
+        }),
+        contribute(budgetsRemove).impl({
+          name: 'store',
+          run: input =>
+            Effect.gen(function* () {
+              yield* humansOnly('remove a budget')
+              const entry = yield* entryOf(input.id)
+              if (entry.source === 'config')
+                return yield* new BudgetsRefused({
+                  message: `budget ${input.id} comes from config`,
+                  hint: 'Remove it from plugins.builtin.budgets.config.budgets (mao config edit), or disable it with budgets.set { enabled: false }.',
+                })
+              yield* store.removeDefinition(input.id)
+              yield* engine.invalidateDefinitions
+              return { removed: entry }
+            }),
+        }),
+        contribute(budgetsOverride).impl({
+          name: 'store',
+          run: input =>
+            Effect.gen(function* () {
+              yield* humansOnly('override a budget')
+              yield* entryOf(input.id)
+              const calls = input.calls ?? 1
+              yield* store.grant({ budgetId: input.id, subject: input.subject ?? '*', calls })
+              const outcome =
+                input.resume === false ? { resumed: [], failed: [] } : yield* engine.resume({ budgetId: input.id, subject: input.subject, wait: input.wait })
+              return { granted: calls, resumed: outcome.resumed, failed: outcome.failed }
+            }),
+        }),
+        contribute(budgetsResume).impl({
+          name: 'store',
+          run: input =>
+            Effect.gen(function* () {
+              yield* humansOnly('resume held runs')
+              yield* entryOf(input.id)
+              return yield* engine.resume({ budgetId: input.id, subject: input.subject, wait: input.wait })
+            }),
+        }),
+        ...[
+          exposeTools({
+            name: 'budgets',
+            entries: [
+              { _tag: 'Tool', operation: budgetsList.id },
+              { _tag: 'Tool', operation: budgetsGet.id },
+              { _tag: 'Tool', operation: budgetsStatus.id },
+              { _tag: 'Tool', operation: budgetsSet.id },
+              { _tag: 'Tool', operation: budgetsRemove.id, destructive: true },
+              { _tag: 'Tool', operation: budgetsOverride.id },
+              { _tag: 'Tool', operation: budgetsResume.id },
+            ],
+          }),
+        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+      ]
+    }),
+  })

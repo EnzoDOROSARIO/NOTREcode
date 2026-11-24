@@ -25,6 +25,7 @@ import {
   triggersSource,
   triggersSources,
   triggersUpdate,
+  triggersAdmit,
   triggersWebhook,
   type WebhookResult,
   wakeMe,
@@ -554,6 +555,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             }),
         }),
         contribute(triggersHistory).impl({ name: 'store', run: input => store.history({ id: input.id, outcomes: input.outcomes, limit: input.limit ?? 50 }) }),
+        contribute(triggersAdmit).impl({ name: 'pipeline', strength: 'default', run: () => Effect.succeed({}) }),
         contribute(triggersRun).impl({
           name: 'supervisor',
           run: () => Stream.merge(Stream.fromPubSub(fires), Stream.fromEffect(supervisorLock.withPermit(supervise)).pipe(Stream.drain)),

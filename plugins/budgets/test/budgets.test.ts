@@ -1,0 +1,263 @@
+import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@maocode/agent-loop'
+import { inboxList } from '@maocode/inbox/contracts'
+import { CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
+import { type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
+import { usageReport } from '@maocode/observability'
+import { runsGet, runsWatch } from '@maocode/runs'
+import { messagesList, messagesSend, messagesWatch, type Message, threadsCreate } from '@maocode/threads/contracts'
+import { type Fire, triggersFire, triggersHistory, triggersRun, wakeMe } from '@maocode/triggers/contracts'
+import { Effect, Option, Queue, Stream } from 'effect'
+import { budgetsGet, budgetsOverride, budgetsSet, budgetsStatus } from '../src/index.ts'
+import { alice, session } from './harness.ts'
+
+const ask = (prompt: string, maxOutputTokens?: number): ModelRequest => ({
+  model: 'scripted/default',
+  messages: [{ role: 'user', content: prompt }],
+  ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
+})
+
+const usage = (inputTokens: number, outputTokens: number) => ({ inputTokens, outputTokens })
+
+const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+
+const notificationTitles = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const page = yield* kernel.invoke(inboxList, { status: 'all' })
+  return page.items
+    .filter(item => item.kind === 'notification')
+    .map(item => item.title)
+    .toReversed()
+})
+
+describe('budgets', () => {
+  it.live(
+    'refuses the call whose estimate would exceed before it spends; alerts once at 80 %; an override lets one call through',
+    () =>
+      session(
+        {
+          // Spends 500, 800 (81 %), 100 (87 %), then 300 once overridden.
+          turns: [
+            { text: ['one'], usage: usage(400, 100) },
+            { text: ['two'], usage: usage(700, 100) },
+            { text: ['three'], usage: usage(50, 50) },
+            { text: ['four'], usage: usage(200, 100) },
+          ],
+          budgets: {
+            maxOutputTokens: 16,
+            budgets: [{ id: 'thread-cost', scope: 'thread', metric: 'costMicros', window: 'day', limit: 1_600 }],
+          },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const onThread = withInvocation({ ...alice, scope: { thread: 'th-1' } })
+          const call = (request: ModelRequest) =>
+            kernel.stream(modelsInvoke, request).pipe(
+              Stream.flatMap(part => (part._tag === 'TextDelta' ? Stream.make(part.delta) : Stream.empty)),
+              Stream.mkString,
+              onThread,
+            )
+          assert.strictEqual(yield* call(ask('first')), 'one')
+          assert.strictEqual(yield* call(ask('second')), 'two')
+          assert.strictEqual(yield* call(ask('third')), 'three')
+
+          // 1400 spent; a call bounded at 500 output tokens is estimated over 1600 and refused before the provider runs.
+          const refused = yield* Effect.flip(call(ask('fourth', 500)))
+          assert.strictEqual(refused._tag, 'OperationDenied')
+          const reason = refused._tag === 'OperationDenied' ? refused.reason : ''
+          assert.include(reason, 'budget thread-cost (thread th-1): 1400µ$ of 1600µ$ spent in this day; this call needs about 5')
+          assert.include(reason, 'mao budgets override thread-cost')
+          const recorded = yield* kernel.invoke(usageReport, { groupBy: 'thread', thread: 'th-1' })
+          assert.strictEqual(recorded.groups[0]?.calls, 3, 'the refused call recorded no usage')
+
+          const [status] = yield* kernel.invoke(budgetsStatus, { id: 'thread-cost' })
+          assert.deepInclude(status, { subject: 'th-1', spent: 1_400, remaining: 200, percent: 87, state: 'alert' })
+
+          // An override is a one-shot approval: the next call runs and gets the script's fourth answer, nothing was skipped.
+          const granted = yield* kernel.invoke(budgetsOverride, { id: 'thread-cost', subject: 'th-1' }).pipe(withInvocation(alice))
+          assert.strictEqual(granted.granted, 1)
+          assert.strictEqual(yield* call(ask('fourth', 500)), 'four')
+          assert.isTrue((yield* Effect.flip(call(ask('fifth'))))._tag === 'OperationDenied', 'the override was used up')
+
+          assert.deepStrictEqual(
+            yield* notificationTitles,
+            ['Budget thread-cost at 81%', 'Budget thread-cost refused a call', 'Budget thread-cost reached 106%'],
+            'one alert per window, even though spend stayed above 80 % for another call',
+          )
+        }).pipe(Effect.provideService(CurrentInvocation, alice)),
+      ),
+    // Boots the local runtime (SQLite, every built-in).
+    15_000,
+  )
+
+  it.live(
+    'a run pauses at its next step once its thread budget is spent, and resumes when a person raises the limit',
+    () =>
+      session(
+        {
+          turns: [
+            { toolCalls: [{ name: 'budgets_list', params: {} }], usage: usage(1_500, 500) },
+            { text: ['done'], usage: usage(10, 10) },
+          ],
+          budgets: { maxOutputTokens: 16, budgets: [{ id: 'thread-cap', scope: 'thread', metric: 'costMicros', window: 'day', limit: 2_000 }] },
+          agents: [{ id: 'worker', systemPrompt: 'WORKER', tools: ['budgets.list'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'capped' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'list the budgets' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'worker', wait: true })
+          assert.strictEqual(run.state, 'paused', 'the model step that reached 100 % committed; the tool step did not start')
+
+          const [held] = yield* kernel.invoke(budgetsStatus, { thread: thread.id })
+          assert.deepInclude(held, { id: 'thread-cap', spent: 2_000, percent: 100, state: 'exhausted' })
+          assert.deepStrictEqual(
+            held?.held.map(entry => [entry.runId, entry.mode]),
+            [[run.runId, 'paused']],
+          )
+          const notifications = (yield* kernel.invoke(inboxList, { status: 'all' })).items.filter(item => item.kind === 'notification')
+          assert.strictEqual(notifications[0]?.title, 'Budget thread-cap reached 100%')
+          assert.include(notifications[0]?.body ?? '', `Paused 1 run at the next step: ${run.runId}`)
+          assert.include(notifications[0]?.body ?? '', 'mao budgets set thread-cap')
+
+          const raised = yield* kernel.invoke(budgetsSet, {
+            budget: { id: 'thread-cap', scope: 'thread', metric: 'costMicros', window: 'day', limit: 5_000 },
+          })
+          assert.deepStrictEqual(raised.resumed, [run.runId])
+          assert.strictEqual(raised.previous?.source, 'config')
+
+          yield* kernel.stream(runsWatch, { runId: run.runId }).pipe(
+            Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+            Stream.runHead,
+          )
+          const last = (yield* kernel.invoke(messagesList, { thread: thread.id, order: 'desc', limit: 1 })).messages[0]
+          assert.strictEqual(last === undefined ? '' : textOf(last), 'done')
+          const view = yield* kernel.invoke(budgetsGet, { id: 'thread-cap' })
+          assert.deepStrictEqual(
+            view.statuses.map(entry => [entry.subject, entry.spent, entry.held.length]),
+            [[thread.id, 2_020, 0]],
+          )
+        }).pipe(Effect.provideService(CurrentInvocation, alice)),
+      ),
+    15_000,
+  )
+
+  it.live(
+    'a refused model call fails its run with the reason; an override retries it and the turn completes',
+    () =>
+      session(
+        {
+          turns: [
+            // 985 spent: the next call's estimate (prompt + 16 output tokens) does not fit; the allowed retry spends 10 and stays under.
+            { text: ['first'], usage: usage(980, 5) },
+            { text: ['second'], usage: usage(5, 5) },
+          ],
+          budgets: { maxOutputTokens: 16, budgets: [{ id: 'tight', scope: 'installation', metric: 'tokens', window: 'day', limit: 1_000 }] },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'tight' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'one' }] })
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'worker', wait: true })).state, 'completed')
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'two' }] })
+          const refused = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'worker', wait: true })
+          assert.strictEqual(refused.state, 'failed')
+          const detail = yield* kernel.invoke(runsGet, { runId: refused.runId })
+          assert.include(detail.reason ?? '', 'OperationDenied: budget tight (installation): 985 tokens of 1000 tokens spent in this day')
+
+          const override = yield* kernel.invoke(budgetsOverride, { id: 'tight' })
+          assert.deepStrictEqual(override.resumed, [refused.runId])
+          yield* kernel.stream(runsWatch, { runId: refused.runId }).pipe(
+            Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+            Stream.runHead,
+          )
+          const last = (yield* kernel.invoke(messagesList, { thread: thread.id, order: 'desc', limit: 1 })).messages[0]
+          assert.strictEqual(last === undefined ? '' : textOf(last), 'second')
+        }).pipe(Effect.provideService(CurrentInvocation, alice)),
+      ),
+    15_000,
+  )
+
+  it.live(
+    "a delegated child's calls count against the coordinator's run tree; the trigger-started wake counts against its trigger",
+    () => {
+      const router = (request: ModelRequest) => {
+        const text = request.messages.map(message => (message.role === 'user' ? message.content : JSON.stringify(message))).join('\n')
+        if (request.system?.includes('WORKER') === true) return { text: ['apples: 3'], usage: usage(10, 5) }
+        if (text.includes('Subagent result')) return { text: ['Summary: apples: 3'], usage: usage(10, 5) }
+        if (request.messages.at(-1)?.role === 'tool') return { text: ['Delegated.'], usage: usage(10, 5) }
+        return { toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'count apples', agent: 'worker', title: 'apples' }] } }], usage: usage(10, 5) }
+      }
+      return session(
+        {
+          turns: Array.from({ length: 10 }, () => router),
+          budgets: {
+            maxOutputTokens: 16,
+            budgets: [
+              { id: 'tree', scope: 'run', metric: 'calls', window: 'run', limit: 100 },
+              { id: 'per-trigger', scope: 'trigger', metric: 'calls', window: 'day', limit: 100 },
+            ],
+          },
+          agents: [
+            { id: 'coordinator', systemPrompt: 'COORDINATOR', tools: ['agent.delegate'] },
+            { id: 'worker', systemPrompt: 'WORKER', tools: [] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const fires = yield* Queue.unbounded<Fire>()
+          yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'apples' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'count the apples' }] })
+          const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+          assert.strictEqual(first.state, 'completed')
+          const fire = yield* Queue.take(fires).pipe(Effect.repeat({ until: each => each.outcome === 'fired' }))
+          yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+            Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+            Stream.filter(message => textOf(message).startsWith('Summary:')),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          )
+
+          const tree = yield* kernel.invoke(budgetsGet, { id: 'tree' })
+          const root = tree.statuses.find(status => status.subject === first.runId)
+          assert.strictEqual(root?.spent, 3, "the coordinator's two model calls and the child's one")
+          const perTrigger = yield* kernel.invoke(budgetsGet, { id: 'per-trigger' })
+          assert.deepStrictEqual(
+            perTrigger.statuses.map(status => [status.subject, status.spent]),
+            [[fire.triggerId, 1]],
+            "the coordinator's wake was started by the report trigger",
+          )
+        }).pipe(Effect.provideService(CurrentInvocation, alice)),
+      )
+    },
+    15_000,
+  )
+
+  it.live(
+    'a trigger over its budget is skipped with the reason recorded, and its action never runs',
+    () =>
+      session(
+        {
+          turns: [{ text: ['should not run'] }],
+          budgets: { budgets: [{ id: 'no-triggers', scope: 'trigger', metric: 'calls', window: 'day', limit: 0 }] },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'quiet' })
+          const wake = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'event', target: 'deploy' })
+          const fire = yield* kernel.invoke(triggersFire, { id: wake.trigger.id, summary: 'deploy finished' })
+          assert.strictEqual(fire.outcome, 'skipped')
+          assert.include(fire.reason, `skipped: budget no-triggers (trigger ${wake.trigger.id}): 0 calls of 0 calls spent in this day`)
+          const history = yield* kernel.invoke(triggersHistory, { id: wake.trigger.id })
+          assert.deepStrictEqual(
+            history.map(entry => entry.outcome),
+            ['skipped'],
+          )
+          const messages = yield* kernel.invoke(messagesList, { thread: thread.id })
+          assert.deepStrictEqual(messages.messages, [], 'the wake message was never posted')
+        }).pipe(Effect.provideService(CurrentInvocation, alice)),
+      ),
+    15_000,
+  )
+})

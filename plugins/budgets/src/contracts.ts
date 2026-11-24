@@ -1,0 +1,216 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const Percent = Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))
+
+export const BudgetId = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/, { message: 'a budget id is lowercase letters, digits, ".", "_" or "-", at most 64 characters' }),
+)
+
+/**
+ * What a budget counts and guards. `run` is a run tree: a run, the runs it delegated and theirs. `agent` matches agent
+ * participants only; `participant` any caller; `trigger` the calls a trigger made and every run it started.
+ */
+export const budgetScopes = ['installation', 'project', 'thread', 'agent', 'participant', 'trigger', 'run'] as const
+export const BudgetScope = Schema.Literals(budgetScopes)
+export type BudgetScope = typeof BudgetScope.Type
+
+/**
+ * `costMicros` (micro-dollars), `tokens` (input + output), `calls` (recorded model calls), `wallMillis` (elapsed time of
+ * a run tree; window `run` only) and `quotaPercent` (a subscription account's used percent, as ai-accounts last saw it).
+ */
+export const budgetMetrics = ['costMicros', 'tokens', 'calls', 'wallMillis', 'quotaPercent'] as const
+export const BudgetMetric = Schema.Literals(budgetMetrics)
+export type BudgetMetric = typeof BudgetMetric.Type
+
+/** Calendar windows are UTC (weeks start on Monday). `rolling` needs `rollingMinutes`; `run` counts per run tree. */
+export const budgetWindows = ['run', 'day', 'week', 'month', 'rolling', 'total'] as const
+export const BudgetWindow = Schema.Literals(budgetWindows)
+export type BudgetWindow = typeof BudgetWindow.Type
+
+export const BudgetFields = Schema.Struct({
+  id: BudgetId,
+  scope: BudgetScope,
+  /** The one project, thread, agent, participant, trigger or root run id this budget covers. Omitted: each gets its own limit. */
+  subject: Schema.optionalKey(Schema.NonEmptyString),
+  metric: BudgetMetric,
+  window: BudgetWindow,
+  rollingMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 525_600 }))),
+  /** In the metric's unit: micro-dollars, tokens, calls, milliseconds or percent. */
+  limit: Count,
+  /** Percent of the limit at which the recipient gets one inbox notification per window. Default 80. */
+  alertPercent: Schema.optionalKey(Percent),
+  /** Percent of the limit at which running runs in scope pause at their next activity boundary. Default 100. */
+  pausePercent: Schema.optionalKey(Percent),
+  /** What a call that would go over the limit gets: refused (`deny`, default) or held for a person's approval (`ask`). */
+  onExceed: Schema.optionalKey(Schema.Literals(['deny', 'ask'])),
+  /** `quotaPercent` only: the ai-accounts account whose windows count. */
+  account: Schema.optionalKey(Schema.NonEmptyString),
+  /** `quotaPercent` only: one window id (`five_hour`) or kind (`session`, `weekly`). Omitted: the fullest plan window. */
+  quotaWindow: Schema.optionalKey(Schema.NonEmptyString),
+  /** Who gets the alert and pause notifications. Omitted: the person behind the call, else `local`. */
+  notify: Schema.optionalKey(Schema.NonEmptyString),
+  enabled: Schema.optionalKey(Schema.Boolean),
+})
+
+/** Rejects the combinations that cannot mean anything, with what to change. */
+const coherent = (budget: typeof BudgetFields.Type): true | string => {
+  if (budget.window === 'rolling' && budget.rollingMinutes === undefined) return 'a rolling window needs rollingMinutes'
+  if (budget.window !== 'rolling' && budget.rollingMinutes !== undefined) return 'rollingMinutes only applies to window "rolling"'
+  if (budget.metric === 'wallMillis' && budget.window !== 'run') return 'wallMillis counts the elapsed time of a run tree: use window "run"'
+  if (budget.window === 'run' && budget.scope !== 'run' && budget.metric !== 'quotaPercent')
+    return 'window "run" counts per run tree: use scope "run" (or a day/week/month/rolling/total window)'
+  if (budget.metric === 'quotaPercent' && budget.account === undefined) return 'quotaPercent needs the account whose quota counts'
+  if (budget.metric !== 'quotaPercent' && (budget.account !== undefined || budget.quotaWindow !== undefined))
+    return 'account and quotaWindow only apply to metric "quotaPercent"'
+  if (budget.scope === 'installation' && budget.subject !== undefined) return 'an installation budget has no subject'
+  return true
+}
+
+export const Budget = BudgetFields.check(Schema.makeFilter(coherent))
+export type Budget = typeof Budget.Type
+
+export const BudgetSource = Schema.Literals(['config', 'stored'])
+export type BudgetSource = typeof BudgetSource.Type
+
+export const BudgetEntry = Schema.Struct({
+  budget: Budget,
+  /** `config`: `plugins.builtin.budgets.config.budgets`; `stored`: set with budgets.set (shadows a config budget with the same id). */
+  source: BudgetSource,
+})
+export type BudgetEntry = typeof BudgetEntry.Type
+
+export const HeldRun = Schema.Struct({
+  runId: Schema.String,
+  /** `paused`: paused at a boundary, resumed with runs.resume. `refused`: a call was refused and the run failed, resumed with runs.retry. */
+  mode: Schema.Literals(['paused', 'refused']),
+  reason: Schema.String,
+  at: Count,
+})
+export type HeldRun = typeof HeldRun.Type
+
+export const BudgetState = Schema.Literals(['ok', 'alert', 'exhausted'])
+export type BudgetState = typeof BudgetState.Type
+
+export const BudgetStatus = Schema.Struct({
+  id: BudgetId,
+  scope: BudgetScope,
+  metric: BudgetMetric,
+  window: BudgetWindow,
+  /** The project, thread, agent, participant, trigger or root run id; `null` for installation budgets. */
+  subject: Schema.NullOr(Schema.String),
+  spent: Count,
+  limit: Count,
+  remaining: Count,
+  /** Spent as a percent of the limit, rounded down; 100+ means exhausted. */
+  percent: Count,
+  state: BudgetState,
+  windowStart: Count,
+  /** `null` for run, rolling and total windows. */
+  windowEnd: Schema.NullOr(Count),
+  /** Spend at `windowEnd` if the rate so far continues; `null` when the window has no end. */
+  forecast: Schema.NullOr(Count),
+  /** One-shot allowances granted with budgets.override and not used yet. */
+  overrides: Count,
+  held: Schema.Array(HeldRun),
+})
+export type BudgetStatus = typeof BudgetStatus.Type
+
+export class BudgetNotFound extends Schema.TaggedError<BudgetNotFound>()('BudgetNotFound', { id: Schema.String, hint: Schema.String }) {}
+
+export class BudgetsRefused extends Schema.TaggedError<BudgetsRefused>()('BudgetsRefused', { message: Schema.String, hint: Schema.String }) {}
+
+export class BudgetsStorageFailure extends Schema.TaggedError<BudgetsStorageFailure>()('BudgetsStorageFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const BudgetsError = Schema.Union([BudgetNotFound, BudgetsRefused, BudgetsStorageFailure])
+
+const wait = Schema.optionalKey(Schema.Boolean).annotate({
+  description:
+    'Drive the resumed runs before answering (until they finish or park) and report the ones that could not resume. Default: resume in the background.',
+})
+const ResumeFailure = Schema.Struct({ runId: Schema.String, error: Schema.String })
+
+export const budgetsList = defineOperation({
+  id: 'budgets.list',
+  kind: 'query',
+  description: 'Every budget definition (config and stored), with its scope, metric, window, limit and thresholds.',
+  input: Schema.Struct({}),
+  output: Schema.Array(BudgetEntry),
+  error: BudgetsError,
+})
+
+export const budgetsGet = defineOperation({
+  id: 'budgets.get',
+  kind: 'query',
+  description: 'One budget with its current status per subject: spent, remaining, forecast, held runs and unused overrides.',
+  input: Schema.Struct({ id: BudgetId }),
+  output: Schema.Struct({ entry: BudgetEntry, statuses: Schema.Array(BudgetStatus) }),
+  error: BudgetsError,
+})
+
+export const budgetsStatus = defineOperation({
+  id: 'budgets.status',
+  kind: 'query',
+  description:
+    'Spent, remaining and forecast for every enabled budget and subject, fullest first. `thread` keeps the budgets a call on that thread counts against (installation, its project, the thread, its runs).',
+  input: Schema.Struct({ id: Schema.optionalKey(BudgetId), thread: Schema.optionalKey(Schema.String) }),
+  output: Schema.Array(BudgetStatus),
+  error: BudgetsError,
+})
+
+export const budgetsSet = defineOperation({
+  id: 'budgets.set',
+  kind: 'mutation',
+  description:
+    'Creates or replaces a stored budget (it shadows a config budget with the same id). Raising a limit resumes the runs the budget held unless `resume: false`. Only a person can change a budget. Runs only when the user asked.',
+  input: Schema.Struct({ budget: Budget, resume: Schema.optionalKey(Schema.Boolean), wait }),
+  output: Schema.Struct({
+    entry: BudgetEntry,
+    previous: Schema.NullOr(BudgetEntry),
+    resumed: Schema.Array(Schema.String),
+    failed: Schema.Array(ResumeFailure),
+  }),
+  error: BudgetsError,
+})
+
+export const budgetsRemove = defineOperation({
+  id: 'budgets.remove',
+  kind: 'mutation',
+  description:
+    'Deletes a stored budget (config budgets are removed from config). Its spend history stays. Needs `confirm: true`. Only a person can remove a budget. Runs only when the user asked.',
+  input: Schema.Struct({ id: BudgetId, confirm: Schema.Literal(true) }),
+  output: Schema.Struct({ removed: BudgetEntry }),
+  error: BudgetsError,
+})
+
+export const budgetsOverride = defineOperation({
+  id: 'budgets.override',
+  kind: 'mutation',
+  description:
+    'Lets `calls` (default 1) more calls through a budget that would refuse them, for one subject (default: every subject), then resumes the runs it held. An approval, not a limit change. Only a person can grant it. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: BudgetId,
+    subject: Schema.optionalKey(Schema.String),
+    calls: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))),
+    resume: Schema.optionalKey(Schema.Boolean),
+    wait,
+  }),
+  output: Schema.Struct({ granted: Count, resumed: Schema.Array(Schema.String), failed: Schema.Array(ResumeFailure) }),
+  error: BudgetsError,
+})
+
+export const budgetsResume = defineOperation({
+  id: 'budgets.resume',
+  kind: 'mutation',
+  description:
+    'Resumes the runs a budget held: paused ones with runs.resume, refused (failed) ones with runs.retry. Their next call is checked again, so raise the limit or override first. Only a person can resume. Runs only when the user asked.',
+  input: Schema.Struct({ id: BudgetId, subject: Schema.optionalKey(Schema.String), wait }),
+  output: Schema.Struct({ resumed: Schema.Array(Schema.String), released: Schema.Array(Schema.String), failed: Schema.Array(ResumeFailure) }),
+  error: BudgetsError,
+})
+
+export const operations = [budgetsList, budgetsGet, budgetsStatus, budgetsSet, budgetsRemove, budgetsOverride, budgetsResume] as const

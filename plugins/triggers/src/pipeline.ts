@@ -2,7 +2,7 @@ import { CurrentInvocation, type Invocation, Kernel, type Participant, withInvoc
 import { runsGet, runsList, runsSignal, runsStart } from '@maocode/runs'
 import { messagesSend } from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Schema, type Scope } from 'effect'
-import type { Fire, SourceEvent, Trigger, TriggerAction } from './contracts.ts'
+import { type Fire, type SourceEvent, type Trigger, type TriggerAction, triggersAdmit } from './contracts.ts'
 import type { Store } from './store.ts'
 import { type Json, Template } from './template.ts'
 
@@ -198,14 +198,27 @@ export const makePipeline = (options: {
 
       const why = `${trigger.source.type}: ${event.summary}${where.ok ? '' : ` (test fire; where would skip it: ${where.failed})`}`
       if (mode === 'dryRun') return yield* settle({ ...base, outcome: 'dryRun', reason: `would fire on ${why}`, dedupKey: null, depth })
-      const claimed = yield* store.begin({ ...base, outcome: 'firing', reason: why, dedupKey, depth })
-      if (!claimed) return yield* settle({ ...base, outcome: 'deduped', reason: `dedup key ${dedupKey} already fired`, dedupKey: null, depth })
 
       const invocation: Invocation = {
         participant: triggerParticipant(trigger),
         scope: trigger.action._tag === 'Wake' ? { thread: trigger.action.threadId } : {},
         correlationId: `trigger:${trigger.id}:${fireId}`,
       }
+      // Guards (budgets) refuse a fire before it spends anything; the refusal is history, not a failure.
+      const kernel = yield* Kernel
+      const admitted = yield* kernel
+        .invoke(triggersAdmit, {
+          triggerId: trigger.id,
+          action: trigger.action._tag,
+          ...(trigger.action._tag === 'Wake' ? { threadId: trigger.action.threadId } : {}),
+        })
+        .pipe(withInvocation(invocation), Effect.result)
+      if (admitted._tag === 'Failure' && (admitted.failure._tag === 'OperationDenied' || admitted.failure._tag === 'ApprovalRequired'))
+        return yield* settle({ ...base, outcome: 'skipped', reason: `${why}; skipped: ${admitted.failure.reason}`, dedupKey: null, depth })
+
+      const claimed = yield* store.begin({ ...base, outcome: 'firing', reason: why, dedupKey, depth })
+      if (!claimed) return yield* settle({ ...base, outcome: 'deduped', reason: `dedup key ${dedupKey} already fired`, dedupKey: null, depth })
+
       const produced = (subject: string) => Effect.orDie(Effect.asVoid(store.recordProduced({ subject, triggerId: trigger.id, fireId, depth })))
       const outcome = yield* act(trigger, trigger.action, context, produced).pipe(withInvocation(invocation), Effect.result)
       const fire: Fire =

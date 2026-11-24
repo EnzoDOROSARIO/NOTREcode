@@ -1,0 +1,90 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, type Scope } from 'effect'
+import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
+
+/** Every `mao` process gets its own scripted provider; each turn answers once with one model call. */
+const script = JSON.stringify([{ text: ['Counted.'], usage: { inputTokens: 40, outputTokens: 10 } }])
+
+describe('mao budgets', () => {
+  live(
+    'set a budget, get an alert, a turn refused before it spends, a one-call override, and a raise: one recorded session',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const scriptFile = dirs.file('turns.json')
+        yield* dirs.writeFile(scriptFile, script)
+        const transcript: Array<string> = []
+        const mao = (args: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env: { MAOCODE_SCRIPTED_MODEL: scriptFile } })
+            const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
+            transcript.push(`$ mao ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
+            return result
+          })
+
+        const off = yield* mao(['budgets'])
+        assert.include(off.failure?.hint, 'mao plugins enable budgets')
+        assert.isTrue((yield* mao(['config', 'set', 'budgets.enabled', 'true'])).success)
+
+        // One model call a day; never pause (the demo shows the refusal before a call instead).
+        const created = yield* mao([
+          'budgets',
+          'set',
+          'daily-calls',
+          '--scope',
+          'installation',
+          '--metric',
+          'calls',
+          '--window',
+          'day',
+          '--limit',
+          '1',
+          '--pause',
+          '1000',
+        ])
+        assert.include(created.stdout, 'created\tdaily-calls\ton\tinstallation\tcalls\tday\t1 calls\talert 80% pause 1000% deny\tstored')
+        const invalid = yield* mao(['budgets', 'set', 'hourly', '--scope', 'installation', '--metric', 'tokens', '--window', 'rolling', '--limit', '10'])
+        assert.include(invalid.failure?.message, 'a rolling window needs rollingMinutes')
+
+        const counted = yield* mao(['chat', 'new', 'count the files'])
+        assert.isTrue(counted.success, counted.output)
+        const spent = yield* mao(['budgets'])
+        assert.include(spent.stdout, 'daily-calls\tinstallation\t1 calls / 1 calls\t100%\texhausted')
+
+        // Starting the turn is refused before a run exists: nothing was spent and nothing is held.
+        const refused = yield* mao(['chat', 'new', 'and now the lines'])
+        assert.isFalse(refused.success)
+        assert.include(refused.failure?.message, 'budget daily-calls (installation): 1 calls of 1 calls spent in this day')
+        assert.include(refused.failure?.message, 'mao budgets override daily-calls')
+
+        const overridden = yield* mao(['budgets', 'override', 'daily-calls'])
+        assert.include(overridden.stdout, 'allowed 1 more call through daily-calls')
+        const allowed = yield* mao(['chat', 'new', 'and now the lines'])
+        assert.isTrue(allowed.success, allowed.output)
+        const again = yield* mao(['chat', 'new', 'one more'])
+        assert.isFalse(again.success, 'the override was one call')
+        const after = yield* mao(['budgets'])
+        assert.include(after.stdout, '2 calls / 1 calls\t200%\texhausted')
+        const inbox = yield* mao(['inbox'])
+        assert.include(inbox.stdout, 'Budget daily-calls at 100%')
+        assert.include(inbox.stdout, 'Budget daily-calls refused a call')
+
+        const raised = yield* mao(['budgets', 'set', 'daily-calls', '--limit', '10'])
+        assert.include(raised.stdout, 'updated\tdaily-calls\ton\tinstallation\tcalls\tday\t10 calls')
+        yield* mao(['budgets', 'list'])
+
+        yield* recordOutput({
+          name: 'budgets-session',
+          command: 'mao budgets … (one session: enable, set, alert, refusal before the call, override, raise)',
+          text: transcript.join('\n'),
+          replace: [[dirs.root, '<tmp>']],
+        })
+      }),
+    // Each of the ~14 commands boots a runtime (config, SQLite, scripted model) on a temp home.
+    30_000,
+  )
+})

@@ -108,8 +108,8 @@ export const SourceEvent = Schema.Struct({
 })
 export type SourceEvent = typeof SourceEvent.Type
 
-/** `firing`: the action is running (it holds the dedup key until it settles). */
-export const fireOutcomes = ['firing', 'fired', 'failed', 'deduped', 'rateLimited', 'loop', 'rejected', 'dryRun'] as const
+/** `firing`: the action is running (it holds the dedup key until it settles). `skipped`: a guard on `triggers.admit` refused the fire (a budget). */
+export const fireOutcomes = ['firing', 'fired', 'failed', 'deduped', 'rateLimited', 'loop', 'rejected', 'dryRun', 'skipped'] as const
 export const FireOutcome = Schema.Literals(fireOutcomes)
 export type FireOutcome = typeof FireOutcome.Type
 
@@ -241,7 +241,8 @@ export const triggersFire = defineOperation({
 export const triggersHistory = defineOperation({
   id: 'triggers.history',
   kind: 'query',
-  description: 'Fires, newest first, with the event, the outcome and why: fired, failed, deduped, rateLimited, loop, rejected (webhook signature) or dryRun.',
+  description:
+    'Fires, newest first, with the event, the outcome and why: fired, failed, deduped, rateLimited, loop, rejected (webhook signature), skipped (a guard such as a budget refused it) or dryRun.',
   input: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
     outcomes: Schema.optionalKey(Schema.Array(FireOutcome)),
@@ -314,6 +315,18 @@ export const triggersWebhook = defineOperation({
   error: TriggerError,
 })
 
+/**
+ * Internal seam: asked once per live fire, as the trigger's participant, before the action runs. The default admits
+ * every fire; a guard on it (a budget) refuses, and the fire is recorded as `skipped` with the guard's reason.
+ */
+export const triggersAdmit = defineOperation({
+  id: 'triggers.admit',
+  kind: 'query',
+  description: 'Internal: whether a trigger may run its action now. Guards (budgets) refuse it; the fire is then recorded as skipped with their reason.',
+  input: Schema.Struct({ triggerId: Schema.String, action: Schema.String, threadId: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({}),
+})
+
 export const wakeSources = ['timer', 'cron', 'run', 'thread', 'process', 'tests', 'event', 'poll', 'script', 'pr', 'webhook'] as const
 export const WakeSource = Schema.Literals(wakeSources)
 export type WakeSource = typeof WakeSource.Type
@@ -362,5 +375,6 @@ export const operations = [
   triggersCheck,
   triggersRun,
   triggersWebhook,
+  triggersAdmit,
   wakeMe,
 ]

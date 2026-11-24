@@ -1,0 +1,135 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { accountsAdd, accountsObserveRateLimits, aiAccountsPlugin } from '@maocode/ai-accounts'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { envSecrets } from '@maocode/models'
+import { memoryUsageStore, usagePlugin } from '@maocode/observability'
+import { node } from '@maocode/storage-sqlite/node'
+import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { Budget, budgetsList, budgetsPlugin, budgetsRemove, budgetsSet, budgetsStatus } from '../src/index.ts'
+import { BudgetWindows } from '../src/windows.ts'
+
+const echo = defineOperation({
+  id: 'echo.run',
+  kind: 'mutation',
+  description: 'Echoes its text. Runs only when the user asked.',
+  input: Schema.Struct({ text: Schema.String }),
+  output: Schema.String,
+})
+const echoPlugin = definePlugin({
+  id: 'echo',
+  version: '1.0.0',
+  operations: [echo],
+  setup: Effect.succeed([contribute(echo).impl({ name: 'echo', run: input => Effect.succeed(input.text) })]),
+})
+
+const asAgent = withInvocation({ participant: { id: 'agent:builder', kind: 'agent' }, scope: { thread: 'th-1' }, correlationId: 'turn-1' })
+
+const missingCli = {
+  claude: { binary: '/nonexistent/claude' },
+  codex: { binary: '/nonexistent/codex' },
+  opencode: { binary: '/nonexistent/opencode' },
+  copilot: { binary: '/nonexistent/copilot' },
+}
+
+/** A kernel over a fresh SQLite file, with ai-accounts (no CLI ever runs) and the budgets guard on `echo.run`. */
+const kernelWith = (budgets: ReadonlyArray<Budget>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-unit-' })
+    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: path.join(root, 'budgets.db') }), envSecrets, memoryUsageStore))
+    return yield* makeKernel([
+      aiAccountsPlugin({ profilesRoot: path.join(root, 'profiles'), cli: missingCli }),
+      usagePlugin,
+      echoPlugin,
+      budgetsPlugin({ operations: ['echo.run'], budgets }),
+    ]).pipe(Effect.provideContext(services))
+  }).pipe(Effect.provide(NodeServices.layer))
+
+const decode = Schema.decodeUnknownResult(Budget)
+
+describe('budget definitions', () => {
+  it('rejects combinations that cannot mean anything, saying what to change', () => {
+    const base = { id: 'b', scope: 'thread', metric: 'costMicros', window: 'day', limit: 10 }
+    const problems = [
+      [{ ...base, window: 'rolling' }, 'a rolling window needs rollingMinutes'],
+      [{ ...base, metric: 'wallMillis' }, 'wallMillis counts the elapsed time of a run tree'],
+      [{ ...base, window: 'run' }, 'window "run" counts per run tree'],
+      [{ ...base, metric: 'quotaPercent' }, 'quotaPercent needs the account'],
+      [{ ...base, scope: 'installation', subject: 'x' }, 'an installation budget has no subject'],
+      [{ ...base, id: 'Has Spaces' }, 'a budget id is lowercase'],
+    ] as const
+    for (const [input, message] of problems) {
+      const result = decode(input)
+      assert.isTrue(result._tag === 'Failure', JSON.stringify(input))
+      assert.include(result._tag === 'Failure' ? result.failure.message : '', message)
+    }
+    assert.strictEqual(decode({ ...base, window: 'rolling', rollingMinutes: 30 })._tag, 'Success')
+    assert.strictEqual(decode({ id: 'w', scope: 'run', metric: 'wallMillis', window: 'run', limit: 60_000 })._tag, 'Success')
+  })
+
+  it('calendar windows are UTC; weeks start on Monday', () => {
+    const wednesday = Date.UTC(2026, 10, 25, 15, 30)
+    const budget = (window: 'day' | 'week' | 'month') => ({ id: 'b', scope: 'installation' as const, metric: 'calls' as const, window, limit: 1 })
+    assert.deepStrictEqual(BudgetWindows.at(budget('day'), wednesday), {
+      start: Date.UTC(2026, 10, 25),
+      end: Date.UTC(2026, 10, 26),
+      bucket: Date.UTC(2026, 10, 25),
+    })
+    assert.strictEqual(BudgetWindows.at(budget('week'), wednesday).start, Date.UTC(2026, 10, 23))
+    assert.strictEqual(BudgetWindows.at(budget('month'), wednesday).end, Date.UTC(2026, 11, 1))
+  })
+
+  it.live(
+    'only a person changes budgets; a config budget is listed, shadowed by a stored one, and not removable',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* kernelWith([{ id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 10 }])
+        const raise = kernel.invoke(budgetsSet, { budget: { id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 20 } })
+        const refused = yield* Effect.flip(raise.pipe(asAgent))
+        assert.strictEqual(refused._tag, 'BudgetsRefused')
+        assert.include(refused._tag === 'BudgetsRefused' ? refused.hint : '', 'Ask the user')
+
+        const set = yield* raise
+        assert.strictEqual(set.previous?.source, 'config')
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(budgetsList, {})).map(entry => [entry.budget.id, entry.source, entry.budget.limit]),
+          [['daily', 'stored', 20]],
+        )
+        yield* kernel.invoke(budgetsRemove, { id: 'daily', confirm: true })
+        const back = yield* kernel.invoke(budgetsList, {})
+        assert.deepStrictEqual(
+          back.map(entry => [entry.source, entry.budget.limit]),
+          [['config', 10]],
+        )
+        const configOnly = yield* Effect.flip(kernel.invoke(budgetsRemove, { id: 'daily', confirm: true }))
+        assert.strictEqual(configOnly._tag, 'BudgetsRefused')
+      }).pipe(Effect.scoped),
+    // Opens a SQLite file and migrates two plugins.
+    5_000,
+  )
+
+  it.live(
+    'a subscription quota budget reads the windows ai-accounts observed and refuses once the plan window passes its limit',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* kernelWith([
+          { id: 'claude-plan', scope: 'installation', metric: 'quotaPercent', window: 'total', account: 'cc-a', quotaWindow: 'session', limit: 90 },
+        ])
+        yield* kernel.invoke(accountsAdd, { id: 'cc-a', kind: 'claude' })
+        assert.strictEqual(yield* kernel.invoke(echo, { text: 'fresh' }), 'fresh')
+
+        yield* kernel.invoke(accountsObserveRateLimits, { account: 'cc-a', windows: [{ id: 'five_hour', usedPercent: 85, resetsAt: null, status: 'warning' }] })
+        const [warning] = yield* kernel.invoke(budgetsStatus, {})
+        assert.deepInclude(warning, { id: 'claude-plan', spent: 85, limit: 90, percent: 94, state: 'alert', subject: null })
+        assert.strictEqual(yield* kernel.invoke(echo, { text: 'still under' }), 'still under')
+
+        yield* kernel.invoke(accountsObserveRateLimits, { account: 'cc-a', windows: [{ id: 'five_hour', usedPercent: 92, resetsAt: null, status: 'warning' }] })
+        const refused = yield* Effect.flip(kernel.invoke(echo, { text: 'over' }))
+        assert.strictEqual(refused._tag, 'OperationDenied')
+        assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'budget claude-plan (installation): 92% of 90% spent')
+      }).pipe(Effect.scoped),
+    5_000,
+  )
+})
