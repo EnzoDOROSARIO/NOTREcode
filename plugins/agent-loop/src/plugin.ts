@@ -1,11 +1,12 @@
 import { claimApprovalIssuer, contribute, CurrentInvocation, definePlugin, isUnaryOperation, Kernel, Verdict } from '@maocode/kernel'
 import { runKind, runsApprove, runsCancel, runsGet, runsList, runsStart, type RunSummary } from '@maocode/runs'
 import { messagesSend, threadsGet } from '@maocode/threads/contracts'
-import { Deferred, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { EventBuses, EventTopic } from '@maocode/events-bus'
+import { Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import { compactThread } from './compaction.ts'
 import { assemblePrompt, threadMessages } from './context.ts'
 import {
-  type AgentEvent,
+  AgentEvent,
   agentContext,
   agentEvents,
   type AgentInfo,
@@ -33,6 +34,9 @@ import { toolNameOf } from './tools.ts'
 import { makeSteering } from './steering.ts'
 import { hasPending, turnBody, TurnInput, TurnOutput } from './turn.ts'
 
+/** Partial turn updates on the event bus: every process sharing the bus backend sees them. */
+export const agentEventsTopic = EventTopic.make({ name: 'agent.events', schema: AgentEvent })
+
 const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
 const decodeTurnInput = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnInput))
 const decodeTurnOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnOutput))
@@ -54,8 +58,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
     operations,
     setup: Effect.gen(function* () {
       const settings = resolveSettings(yield* Schema.decodeUnknownEffect(AgentLoopSettings)(options))
-      // audit-justified unbounded-queue: watchers rebuild a live turn from every delta, so none may be dropped; each subscription ends with its client
-      const events = yield* PubSub.unbounded<AgentEvent>()
+      const bus = yield* EventBuses.resolve()
       const forkScope = yield* Effect.scope
       const aborts = new Map<string, Deferred.Deferred<void>>()
       /** Turns this process started and whose follow-up check has not finished, by thread. */
@@ -67,7 +70,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         return lock
       }
 
-      const publish = (event: AgentEvent) => Effect.asVoid(PubSub.publish(events, event))
+      const publish = (event: AgentEvent) => bus.publish(agentEventsTopic, event)
       const steering = makeSteering(publish)
       const approvals = Option.getOrUndefined(yield* claimApprovalIssuer)
       const body = turnBody({
@@ -338,9 +341,17 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         contribute(agentEvents).impl({
           name: 'live',
           run: input =>
-            Stream.fromPubSub(events).pipe(
-              Stream.filter(
-                event => (input.runId === undefined || event.runId === input.runId) && (input.threadId === undefined || event.threadId === input.threadId),
+            Stream.unwrap(
+              Effect.map(bus.subscribe(agentEventsTopic), deliveries =>
+                deliveries.pipe(
+                  Stream.filter(
+                    delivery =>
+                      delivery._tag === 'Lagged' ||
+                      ((input.runId === undefined || delivery.value.runId === input.runId) &&
+                        (input.threadId === undefined || delivery.value.threadId === input.threadId)),
+                  ),
+                  Stream.map(delivery => (delivery._tag === 'Lagged' ? delivery : delivery.value)),
+                ),
               ),
             ),
         }),

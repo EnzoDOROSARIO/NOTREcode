@@ -1,4 +1,5 @@
 import { Context, Effect, Option, Schema, type Stream } from 'effect'
+import { PendingRestart } from './schemas.ts'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import type { BuiltinPlugin } from './builtins.ts'
 import type { MaocodeConfig } from './config.ts'
@@ -7,9 +8,7 @@ import type { ConfigStoreShape, JsonObject } from './config-store.ts'
 import type { PluginApplyFailed } from './plugin-control.ts'
 import { runtimeSettingOf, runtimeSettings, type SettingApply } from './settings.ts'
 
-/** A changed setting the running process keeps until it restarts, with why and what to do. */
-export const PendingRestart = Schema.Struct({ key: Schema.String, reason: Schema.String, hint: Schema.String })
-export type PendingRestart = typeof PendingRestart.Type
+export { PendingRestart }
 
 /** What one apply did: the keys whose effective value changed, the generation it swapped in, what waits for a restart. */
 export interface ConfigApplied {
@@ -176,6 +175,7 @@ const holdRestartKeys = (options: {
       ...next.plugins,
       load: running.plugins.load,
       probation: keep.has('plugins.probation') ? running.plugins.probation : next.plugins.probation,
+      isolationNetwork: keep.has('plugins.isolationNetwork') ? running.plugins.isolationNetwork : next.plugins.isolationNetwork,
       historyDirectory: running.plugins.historyDirectory,
     },
   }

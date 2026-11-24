@@ -1,6 +1,7 @@
+import { BusLagged } from '@maocode/events-bus'
 import { defineOperation } from '@maocode/kernel'
 import { ModelId, ModelMessage, ToolSpec } from '@maocode/models/contracts'
-import { RunState } from '@maocode/runs'
+import { RunState } from '@maocode/runs/contracts'
 import { ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
 
@@ -299,13 +300,23 @@ export const AgentEvent = Schema.Union([
 ])
 export type AgentEvent = typeof AgentEvent.Type
 
+/**
+ * What `agent.events` sends: an `AgentEvent`, or `Lagged` when this watcher fell further behind than the bus retains.
+ * The partial updates in the lagged range are gone; the completed steps are in the thread (`messages.watch`).
+ */
+export const AgentEventsOutput = Schema.Union([AgentEvent, BusLagged])
+export type AgentEventsOutput = typeof AgentEventsOutput.Type
+
+/** For watchers that only render progress: keeps the `AgentEvent`s, drops `Lagged` (the thread has the completed steps). */
+export const isAgentProgress = (output: AgentEventsOutput): output is AgentEvent => output._tag !== 'Lagged'
+
 export const agentEvents = defineOperation({
   id: 'agent.events',
   kind: 'subscription',
   description:
-    'Live progress of agent turns running in this process (text and reasoning deltas, tool calls, approvals, compaction), filtered by run or thread. Completed steps are messages in the thread; read them with messages.watch.',
+    'Live progress of agent turns (text and reasoning deltas, tool calls, approvals, compaction), filtered by run or thread: turns of this process, and of every process on the same home when the event bus backend is `sqlite`. A `Lagged` event says partial updates were dropped for a slow watcher. Completed steps are messages in the thread; read them with messages.watch.',
   input: Schema.Struct({ runId: Schema.optionalKey(Schema.String), threadId: Schema.optionalKey(Schema.String) }),
-  output: AgentEvent,
+  output: AgentEventsOutput,
 })
 
 const ToolRef = Schema.Struct({ operationId: Schema.String, toolName: Schema.String })

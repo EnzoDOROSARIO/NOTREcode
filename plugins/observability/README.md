@@ -51,6 +51,7 @@ A model plugin calls `invoke(usageRecord, { … })` after each provider call, wi
 4. **Budgets left this package** for [`@maocode/budgets`](../budgets/README.md): its guard reads running totals projected from `usage.record` facts instead of one `usage.report` per call (4.2–4.7 ms per call at 20 000 entries against 17–23 µs, its bench).
 5. **Exporter seam is Effect's `Tracer`.** `exportingTracer` subclasses `NativeSpan` and hands each ended span to `SpanExporter.export` as a `FinishedSpan` (ids, timing, attributes, status). An OpenTelemetry plugin implements `SpanExporter`, or replaces the `Tracer` layer entirely.
 6. **The SQL store migrates itself** with a local helper that writes the same `_migrations (plugin, id)` ledger as the storage plugin's `migrate`, so switching to the shared helper later keeps applied migrations applied.
+7. **`@maocode/observability/contracts`** exports the usage and decisions contracts without the SQLite store; the web's Usage panel imports it.
 
 ## Open
 

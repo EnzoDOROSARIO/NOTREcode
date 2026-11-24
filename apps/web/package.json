@@ -18,6 +18,7 @@
     "@effect/platform-node": "catalog:",
     "@foldkit/ui": "catalog:",
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/backlog": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/config": "workspace:*",
     "@maocode/inbox": "workspace:*",

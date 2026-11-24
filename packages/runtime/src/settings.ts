@@ -36,6 +36,13 @@ export const runtimeSettings: Readonly<Record<string, RuntimeSetting>> = {
     apply: 'restart',
     restart: { reason: 'the plugin host fixes its probation window when it starts', hint: 'Restart the process to change the window or turn probation off.' },
   },
+  'plugins.isolationNetwork': {
+    apply: 'restart',
+    restart: {
+      reason: 'the plugin host resolves the network-deny wrapper once, when it starts its first isolated plugin',
+      hint: 'Restart `mao serve` or the web app; one-shot `mao` commands read it every time.',
+    },
+  },
   'approvals.mode': { apply: 'live', thread: true },
   participant: {
     apply: 'restart',

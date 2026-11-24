@@ -19,6 +19,7 @@ import type { TrustStore } from './trust.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { reviewsBuiltin } from './reviews-builtin.ts'
 import { relayBuiltin } from './relay-builtin.ts'
+import { backlogBuiltin } from './backlog-builtin.ts'
 import { ContentRuntime } from './content-builtins.ts'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 
@@ -228,6 +229,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   ...TriggersRuntime.builtins(),
   reviewsBuiltin(),
   relayBuiltin(),
+  // After threads, runs and reviews: the backlog observes messages.send and the review decisions.
+  backlogBuiltin(),
   ...ContentRuntime.builtins(),
 ]
 

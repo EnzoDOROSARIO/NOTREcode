@@ -1,4 +1,4 @@
-import { PendingApproval, RunEvent, runsApprove, runsReject, runsWatch } from '@maocode/runs'
+import { PendingApproval, RunEvent, runsApprove, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { Command, Subscription, type Update } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'

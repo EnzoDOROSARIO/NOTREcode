@@ -42,8 +42,10 @@ describe('maocode web app', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${viewport.name}-${name}.png`)
 
-            // No thread selected: the page is the composer alone.
+            // No thread selected: the composer, with the first-run checklist above it until setup is done. The checklist
+            // arrives with its own read after the page connects, so the shot waits for it instead of racing it.
             yield* seeAttached(page, '#thread-view[data-empty="true"]')
+            yield* seeAttached(page, 'section#onboarding')
             yield* shoot('01-empty')
 
             // The first message creates the thread (`threads.create`), then sends and runs it; Enter sends.

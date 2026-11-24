@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { ConfigStoreFailure, PendingRestart, SettingApply } from '@maocode/runtime'
+import { ConfigStoreFailure, PendingRestart, SettingApply } from '@maocode/runtime/schemas'
 import { Schema } from 'effect'
 
 export { ConfigStoreFailure }

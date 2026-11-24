@@ -1,6 +1,6 @@
 import { defineOperation, PlanDrift } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-import { PendingApproval, PendingWait, runMachine, RunState } from './run-machine.ts'
+import { PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState } from './run-schemas.ts'
 
 export { PendingApproval, PendingWait, RunState }
 
@@ -275,7 +275,7 @@ export const runsRecover = defineOperation({
 export const runsDrive = defineOperation({
   id: 'runs.drive',
   kind: 'mutation',
-  version: `${runMachine.id}@${runMachine.version ?? 'unversioned'}`,
+  version: `${runMachineId}@${runMachineVersion}`,
   description: 'Internal to the runs plugin: runs.start, runs.resume and runs.retry call it on the run pin. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, epoch: Schema.Number }),
   output: Schema.Struct({}),

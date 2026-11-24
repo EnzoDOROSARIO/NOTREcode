@@ -3,7 +3,7 @@ import { type Migration, transaction } from '@maocode/storage-sqlite'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { JournalError, RunEventBody, StaleEpoch } from './contracts.ts'
-import { RunState } from './run-machine.ts'
+import { RunState } from './run-schemas.ts'
 
 const statements = (...texts: ReadonlyArray<string>): Migration['run'] =>
   Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.forEach(texts, text => sql.unsafe(text), { discard: true }))

@@ -44,12 +44,25 @@ export const isPluginFile = (name: string) => name.endsWith('.plugin.ts') && !na
 
 type NewEntry = Omit<HistoryEntry, 'id' | 'at'>
 
+/** Entries `history.json` keeps by default; older ones are dropped with the blobs only they referenced. */
+const defaultHistoryLimit = 200
+
+/**
+ * Which entries survive a commit: the newest `limit`, plus the active one and every entry that refuses content (a
+ * condemned version must stay refused however old). Pure, so the rule is testable on its own.
+ */
+const retainedEntries = (entries: ReadonlyArray<HistoryEntry>, limit: number): ReadonlyArray<HistoryEntry> => {
+  const newest = new Set(entries.slice(-limit).map(entry => entry.id))
+  return entries.filter(entry => newest.has(entry.id) || entry.status === 'active' || Object.keys(entry.refused ?? {}).length > 0)
+}
+
 /**
  * Content-addressed plugin history on disk: every distinct file content is kept once under `blobs/<sha256>`, and every
  * load attempt is an entry in `history.json`. It survives restarts, so a version that worked yesterday can be restored today.
+ * `limit` bounds it (default 200 entries): a commit past it drops the oldest entries and the blobs no kept entry uses.
  * Callers serialize writes (the plugin host holds its reload lock).
  */
-export const makePluginHistory = (options: { readonly root: string; readonly sources: ReadonlyArray<PluginSource> }) =>
+export const makePluginHistory = (options: { readonly root: string; readonly sources: ReadonlyArray<PluginSource>; readonly limit?: number | undefined }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -136,14 +149,27 @@ export const makePluginHistory = (options: { readonly root: string; readonly sou
         )
       })
 
-    /** Appends `entry`, optionally settling the entry it supersedes, in one write. */
+    /** Removes the blobs no kept entry references; runs only after a commit dropped entries. */
+    const collectBlobs = (kept: ReadonlyArray<HistoryEntry>) =>
+      Effect.gen(function* () {
+        const referenced = new Set(kept.flatMap(entry => Object.values(entry.files)))
+        const stored = yield* fs.readDirectory(blobs)
+        const orphans = stored.filter(name => !referenced.has(name))
+        yield* Effect.forEach(orphans, name => fs.remove(path.join(blobs, name)), { discard: true })
+        return orphans.length
+      }).pipe(Effect.withSpan('plugin-history prune'))
+
+    /** Appends `entry`, optionally settling the entry it supersedes, in one write, then applies the retention limit. */
     const commit = (change: { readonly append: NewEntry; readonly settle?: { readonly id: number; readonly patch: Partial<NewEntry> } }) =>
       Effect.gen(function* () {
         const entries = yield* read
         const created: HistoryEntry = { ...change.append, id: (entries.at(-1)?.id ?? 0) + 1, at: yield* Clock.currentTimeMillis }
         const settle = change.settle
         const settled = settle === undefined ? entries : entries.map(entry => (entry.id === settle.id ? { ...entry, ...settle.patch } : entry))
-        yield* write([...settled, created])
+        const all = [...settled, created]
+        const kept = retainedEntries(all, options.limit ?? defaultHistoryLimit)
+        yield* write(kept)
+        if (kept.length < all.length) yield* collectBlobs(kept)
         return created
       })
 

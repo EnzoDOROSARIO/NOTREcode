@@ -205,7 +205,15 @@ describe('live configuration', () => {
 
   it('every runtime setting declares how it applies; restart-only ones say why', () => {
     const restart = Object.entries(runtimeSettings).filter(([, setting]) => setting.apply === 'restart')
-    assert.deepStrictEqual(restart.map(([key]) => key).sort(), ['dataDir', 'participant', 'planCacheCapacity', 'plugins.load', 'plugins.probation', 'sqlite'])
+    assert.deepStrictEqual(restart.map(([key]) => key).sort(), [
+      'dataDir',
+      'participant',
+      'planCacheCapacity',
+      'plugins.isolationNetwork',
+      'plugins.load',
+      'plugins.probation',
+      'sqlite',
+    ])
     for (const [key, setting] of restart) assert.isDefined(setting.restart, `${key} needs a reason and a hint`)
   })
 })

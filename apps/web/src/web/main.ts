@@ -2,7 +2,7 @@ import { AgentInfo, agentInterrupt, agentsList } from '@maocode/agent-loop/contr
 import { ModelInfo, modelsList } from '@maocode/models/contracts'
 import { budgetsResume } from '@maocode/budgets/contracts'
 import { reviewsAccept, reviewsReject } from '@maocode/reviews/contracts'
-import { runsApprove, runsReject } from '@maocode/runs'
+import { runsApprove, runsReject } from '@maocode/runs/contracts'
 import { ThreadSearchHit, threadsSearch } from '@maocode/threads/contracts'
 import * as UiDialog from '@foldkit/ui/dialog'
 import { Duration, Effect, Match, Option, Schema, Stream } from 'effect'
@@ -30,6 +30,7 @@ import { ThreadList } from './views/thread-list.ts'
 import { openThread, pendingCall, ThreadView } from './views/thread-view.ts'
 import { Usage } from './views/usage.ts'
 import { budgetIndicator, Budgets } from './views/budgets.ts'
+import { Backlog, boardLauncher, Message as BacklogMessage } from './views/backlog.ts'
 
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
@@ -112,6 +113,7 @@ const Shell = Bundle.compose({
   Bundle.withChild('onboarding', Onboarding),
   Bundle.withChild('usage', Usage),
   Bundle.withChild('budgets', Budgets),
+  Bundle.withChild('backlog', Backlog),
   Bundle.withChild('settings', Bundles.Dialog, { args: { id: 'settings' }, onOut: Bundle.ignore }),
   Bundle.withChild('settingsTabs', Bundles.Tabs, {
     args: { id: 'settings-tabs' },
@@ -198,6 +200,10 @@ const BudgetsSurface = App.surface('Budgets', {
   model: ({ model }) => ({ budgets: model.budgets }),
   messages: [Shell.Message.GotBudgetsMessage],
 })
+const BacklogSurface = App.surface('Backlog', {
+  model: ({ model }) => ({ backlog: model.backlog }),
+  messages: [Shell.Message.GotBacklogMessage],
+})
 const UsageSurface = App.surface('Usage', {
   model: ({ model }) => ({ usage: model.usage }),
   messages: [Shell.Message.GotUsageMessage],
@@ -221,6 +227,7 @@ export const uiModule = Module.make(App, [
   PluginsSurface,
   UsageSurface,
   BudgetsSurface,
+  BacklogSurface,
   SettingsSurface,
 ])
 
@@ -542,6 +549,7 @@ const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html => {
       h.div(
         [h.Class(styles.sidebarFoot)],
         [
+          boardLauncher(Surface.read(BacklogSurface, model).backlog, h, Shell.Message.GotBacklogMessage({ message: BacklogMessage.Opened() })),
           Button.view(
             {
               label: 'Settings',
@@ -732,6 +740,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
           ],
         ),
         settingsView(model, h),
+        children.backlog.view(model, h),
         pickerView(
           {
             model: model.picker,

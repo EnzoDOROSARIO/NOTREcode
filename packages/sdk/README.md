@@ -48,6 +48,8 @@ const maocode = await connect('wss://maocode.example.com', { token })
 const { threads } = await maocode.threads.list({})
 ```
 
+The browser bundle is 188 522 B minified, 60 424 B gzip (rolldown, `platform: 'browser'`, 2026-11-24; it was 288 949 B / 91 092 B while the contracts reached the runs machine and XState). `test/browser-bundle-size.test.ts` keeps it under 70 000 B gzip and free of XState.
+
 Effect programs use `client.effect` (or `localConnection` / `remoteConnection`): the same calls as `Effect` and `Stream` with the operation's typed error, plus `chatEffect`.
 
 ## API
@@ -107,7 +109,8 @@ The `--augment` file adds the operations to `OperationRegistry` (`declare module
 2. `test/remote.system.test.ts` (loopback sockets): a server-profile runtime with a configured token; a refused token is `Unauthenticated` with its hint; the remote client's participant and thread provenance come from the token; a scripted chat over the socket; a `messages.watch` loop exits cleanly; `ThreadNotFound` decodes to the same class; an unexposed operation is `OperationDenied` with the `server.expose` hint.
 3. `test/codegen.test.ts`: sorting, hoisting, optional keys and quoting; augment mode and the skipped-ids header note; the checked-in registry equals the generator's output from a fresh installation, twice in a row.
 4. `test/augment-compile.system.test.ts`: an `--augment` file generated **without `--only`** compiles in a temp consumer project with tsrs and types `client.call('notes.list', …)` while the ids the SDK already exposes are skipped (a re-declaration would be `TS2430`); a wrong input fails the compile.
-5. `test/browser-entry.test.ts`: the `/client` entry's import graph (walked with `oxc-parser`) has no `node:` specifier, no Node-only package and no Node global, and every bare import is on the reviewed browser-safe list. `pnpm run verify:periodic --only sdk/browser-bundle` bundles the same entry with rolldown for the browser.
+5. `test/browser-entry.test.ts`: the `/client` entry's import graph (walked with `oxc-parser`) has no `node:` specifier, no Node-only package and no Node global, and every bare import is on the reviewed browser-safe list. XState is not on it: a contract that reaches a state machine fails here. `pnpm run verify:periodic --only sdk/browser-bundle` bundles the same entry with rolldown for the browser.
+6. `test/browser-bundle-size.test.ts`: the `/client` entry bundled and minified by rolldown for the browser is one chunk under 70 000 B gzip, with no `xstate` module and no `run-machine.ts`.
 
 ## Open
 

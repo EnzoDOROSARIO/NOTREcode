@@ -1,3 +1,4 @@
+import { EventBusSettings } from '@maocode/events-bus/settings'
 import { localParticipant, type Participant } from '@maocode/kernel'
 import { Config, Context, Effect, Option, Path, Schema } from 'effect'
 import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
@@ -48,6 +49,14 @@ export type BuiltinSettings = typeof BuiltinSettings.Type
 const Probation = Schema.Struct({
   windowSeconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 86_400 })),
   maxDefects: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })),
+})
+
+/** `plugins.isolationNetwork` (installation only): how isolated plugins not granted `net` lose the network. */
+const IsolationNetworkFile = Schema.Struct({
+  /** A command prefix that denies the network to the command after it. Default: `sandbox-exec` on macOS, `unshare` on Linux. */
+  denyWrapper: Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString)),
+  /** With no wrapper available, run them with the network anyway. Default false: they are refused. */
+  allowUnenforced: Schema.optionalKey(Schema.Boolean),
 })
 
 const ProjectPlugins = Schema.Struct({
@@ -105,7 +114,15 @@ export const InstallationConfigFile = Schema.Struct({
   trust: Schema.optionalKey(TrustSettings),
   fleet: Schema.optionalKey(FleetSettings),
   federation: Schema.optionalKey(FederationSettings),
-  plugins: Schema.optionalKey(Schema.Struct({ ...ProjectPlugins.fields, probation: Schema.optionalKey(Schema.NullOr(Probation)) })),
+  plugins: Schema.optionalKey(
+    Schema.Struct({
+      ...ProjectPlugins.fields,
+      probation: Schema.optionalKey(Schema.NullOr(Probation)),
+      isolationNetwork: Schema.optionalKey(IsolationNetworkFile),
+      /** Plugin history entries kept (default 200); older ones are dropped with the blobs only they used. */
+      historyLimit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
+    }),
+  ),
   dataDir: Schema.optionalKey(Schema.NonEmptyString),
   sqlite: Schema.optionalKey(Schema.NonEmptyString),
   /** Keyed plans (scoped or matched contributions) each kernel generation keeps before the least recently used is dropped. Default 1024. */
@@ -119,11 +136,13 @@ export const InstallationConfigFile = Schema.Struct({
     }),
   ),
   secrets: Schema.optionalKey(Schema.Record(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/)), Schema.NonEmptyString)),
+  /** Live-update fan-out (`@maocode/events-bus`): `backend: sqlite` lets every process on this home see every change. */
+  events: Schema.optionalKey(EventBusSettings),
 })
 export type InstallationConfigFile = typeof InstallationConfigFile.Type
 
 /** Keys a project file may not set: they decide who the installation is, where data lives, who may connect, and where credentials come from. */
-const installationOnly = ['participant', 'dataDir', 'sqlite', 'planCacheCapacity', 'server', 'secrets', 'fleet', 'federation', 'trust'] as const
+const installationOnly = ['participant', 'dataDir', 'sqlite', 'planCacheCapacity', 'server', 'secrets', 'fleet', 'federation', 'trust', 'events'] as const
 
 export const PluginSourceConfig = Schema.Struct({ name: Schema.String, directory: Schema.String })
 
@@ -140,7 +159,9 @@ export const MaocodeConfig = Schema.Struct({
     load: PluginLoad,
     sources: Schema.Array(PluginSourceConfig),
     historyDirectory: Schema.String,
+    historyLimit: Schema.optional(Schema.Int),
     probation: Schema.NullOr(Probation),
+    isolationNetwork: Schema.Struct({ denyWrapper: Schema.NullOr(Schema.Array(Schema.String)), allowUnenforced: Schema.Boolean }),
     builtin: Schema.Record(Schema.String, BuiltinSettings),
     installed: Schema.Record(Schema.String, BuiltinSettings),
   }),
@@ -155,6 +176,8 @@ export const MaocodeConfig = Schema.Struct({
   trust: Schema.Struct({ default: Schema.Literals(['ask', 'trusted']), reaskOnChange: Schema.Boolean }),
   approvals: Schema.Struct({ mode: ApprovalMode }),
   secrets: Schema.Record(Schema.String, Schema.String),
+  /** Absent: the in-process bus with its defaults. */
+  events: Schema.optional(EventBusSettings),
 })
 export type MaocodeConfig = typeof MaocodeConfig.Type
 
@@ -239,7 +262,12 @@ export const mergeConfig = (options: {
       load: project.plugins?.load ?? installation.plugins?.load ?? 'watch',
       sources,
       historyDirectory: options.join(dataDir, 'plugin-history'),
+      historyLimit: installation.plugins?.historyLimit,
       probation: installation.plugins?.probation === undefined ? defaultProbation : installation.plugins.probation,
+      isolationNetwork: {
+        denyWrapper: installation.plugins?.isolationNetwork?.denyWrapper ?? null,
+        allowUnenforced: installation.plugins?.isolationNetwork?.allowUnenforced ?? false,
+      },
       builtin,
       installed,
     },
@@ -259,6 +287,7 @@ export const mergeConfig = (options: {
     trust: { default: installation.trust?.default ?? 'ask', reaskOnChange: installation.trust?.reaskOnChange ?? true },
     approvals: { mode: strictness(projectMode) < strictness(installationMode) ? projectMode : installationMode },
     secrets: { ...installation.secrets },
+    events: installation.events,
   }
 }
 

@@ -22,9 +22,6 @@ const browserSafe = new Set([
   'effect/socket',
   // `SqlClient` interfaces only; the drivers (`@effect/sql-sqlite-node`, …) are separate packages and never imported here.
   'effect/sql',
-  // XState is a browser library (the client-side state-machine guidance in AGENTS.md depends on it being one).
-  'xstate',
-  'xstate/persist',
   '@maocode/kernel',
   '@maocode/transport/client',
 ])

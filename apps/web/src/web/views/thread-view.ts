@@ -1,4 +1,4 @@
-import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList } from '@maocode/agent-loop/contracts'
+import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, isAgentProgress } from '@maocode/agent-loop/contracts'
 import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
@@ -278,6 +278,7 @@ const subscriptions = () =>
           threadId === ''
             ? Stream.empty
             : Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+                Stream.filter(isAgentProgress),
                 Stream.map(event => Message.ReceivedAgentEvent({ event })),
                 Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
               ),

@@ -77,6 +77,20 @@ export const clientOperations: ReadonlyArray<string> = [
   'envelopes.get',
   'envelopes.list',
   'envelopes.revoke',
+  // The board: reads, moves, comments, claims and starting an item; removal and tracker internals stay local.
+  'backlog.list',
+  'backlog.get',
+  'backlog.watch',
+  'backlog.create',
+  'backlog.update',
+  'backlog.move',
+  'backlog.comment',
+  'backlog.claim',
+  'backlog.release',
+  'backlog.start',
+  'backlog.reconcile',
+  'backlog.sync',
+  'backlog.sources',
   // A paired phone sees itself and can revoke itself; listing or revoking other devices stays @admin.
   'devices.self',
 ]

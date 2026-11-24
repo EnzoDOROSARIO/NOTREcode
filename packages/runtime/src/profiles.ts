@@ -1,3 +1,4 @@
+import { layerFromSettings } from '@maocode/events-bus'
 import { definePlugin, Kernel, type KernelShape, layer as kernelLayer, type Plugin } from '@maocode/kernel'
 import { sqlDecisionRing, sqlUsageStore } from '@maocode/observability'
 import { recoverRuns, type RecoveryReport, runsRecover } from '@maocode/runs'
@@ -370,6 +371,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(PluginControl, pluginControl),
         Layer.succeed(ConfigStore, store),
         Layer.succeed(LiveConfig, liveConfig),
+        // Built once per runtime, so watchers keep their feeds across generations; `events.backend: sqlite` reaches
+        // every process on this home (a CLI sees what `mao serve` publishes).
+        layerFromSettings(config.events),
       ).pipe(Layer.provideMerge(storage))
       const kernel = kernelLayer(base, { planCacheCapacity: config.planCacheCapacity, scopes: coreScopeModel, approvalIssuers }).pipe(
         Layer.provideMerge(services),
@@ -393,10 +397,12 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             sources: candidates,
             sourceTrust,
             historyDirectory: config.plugins.historyDirectory,
+            historyLimit: config.plugins.historyLimit,
             // Isolated plugins reach secrets and their own config only through the host, which checks their grant first.
             isolation: {
               resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value),
               settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
+              network: config.plugins.isolationNetwork,
             },
           }
           const probation = config.plugins.probation

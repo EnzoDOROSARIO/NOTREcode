@@ -5,6 +5,7 @@ export {
   AgentDefinition,
   AgentEvent,
   agentEvents,
+  AgentEventsOutput,
   AgentInfo,
   agentInterrupt,
   AgentLoopFailure,
@@ -23,6 +24,7 @@ export {
   contextCompact,
   DeferredMode,
   DeferThreshold,
+  isAgentProgress,
   MemorySettings,
   NothingToRun,
   SteeringSettings,
@@ -31,6 +33,6 @@ export {
   SteerUnsupported,
   turnRunKind,
 } from './contracts.ts'
-export { agentLoopPlugin } from './plugin.ts'
+export { agentEventsTopic, agentLoopPlugin } from './plugin.ts'
 export { ThreadSettings } from './thread-settings.ts'
 export { toolNameOf } from './tools.ts'

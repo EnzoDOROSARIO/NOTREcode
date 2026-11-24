@@ -25,5 +25,8 @@
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "rolldown": "catalog:"
   }
 }

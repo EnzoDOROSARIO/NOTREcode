@@ -1,4 +1,5 @@
 import { Context, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Stream } from 'effect'
+import { ConfigStoreFailure } from './schemas.ts'
 
 export type JsonObject = { readonly [key: string]: Schema.Json }
 
@@ -8,13 +9,7 @@ export type ConfigTarget =
   | { readonly scope: 'project'; readonly project: string }
   | { readonly scope: 'thread'; readonly thread: string }
 
-/** A store could not read or write a document. `malformed`: it holds something that is not one JSON object. */
-export class ConfigStoreFailure extends Schema.TaggedError<ConfigStoreFailure>()('ConfigStoreFailure', {
-  location: Schema.String,
-  message: Schema.String,
-  hint: Schema.String,
-  reason: Schema.optionalKey(Schema.Literals(['unreadable', 'malformed', 'unwritable'])),
-}) {}
+export { ConfigStoreFailure }
 
 /**
  * Where configuration documents live (golden rule 6). The runtime boots and reloads from it, and `@maocode/config`

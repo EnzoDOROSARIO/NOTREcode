@@ -6,12 +6,15 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./config-resolve": "./src/config-resolve.ts"
+    "./config-resolve": "./src/config-resolve.ts",
+    "./schemas": "./src/schemas.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/backlog": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/delegation": "workspace:*",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/fleet": "workspace:*",
     "@maocode/inbox": "workspace:*",

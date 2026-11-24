@@ -30,6 +30,8 @@ export interface PluginHostOptions {
   readonly sources: ReadonlyArray<PluginSource>
   /** Where file contents (blobs) and the load history are kept. */
   readonly historyDirectory: string
+  /** Entries the history keeps (default 200); older ones go with the blobs only they used. */
+  readonly historyLimit?: number | undefined
   /** Plugins that never reload (contracts, defaults). */
   readonly base: ReadonlyArray<Plugin<unknown>>
   /** A changed plugin version that throws `maxDefects` defects within `window` is reverted to its previous version. Off when omitted. */
@@ -149,7 +151,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
       return all.filter((_, index) => flags[index] === true)
     })
     const active = yield* evaluate
-    const history = yield* makePluginHistory({ root: options.historyDirectory, sources: active })
+    const history = yield* makePluginHistory({ root: options.historyDirectory, sources: active, limit: options.historyLimit })
     const kernel = options.kernel
     /** The plugins that never reload; `reconfigure` replaces them (a built-in enabled, disabled or configured). */
     let base = options.base

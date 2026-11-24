@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/events-bus": "workspace:*",
     "@maocode/instructions": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -23,5 +24,8 @@
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/inbox": "workspace:*"
   }
 }
