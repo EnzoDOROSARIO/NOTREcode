@@ -5,7 +5,14 @@ import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { runsGet } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Ref, type Scope } from 'effect'
-import { agentExternalAccount, agentExternalAccountFailed, ExternalAccountUnavailable, sessionMarkerKind } from '../src/index.ts'
+import {
+  agentExternalAccount,
+  agentExternalAccountFailed,
+  agentExternalRateLimits,
+  ExternalAccountUnavailable,
+  type ExternalRateLimitWindow,
+  sessionMarkerKind,
+} from '../src/index.ts'
 import { scratch, session } from './harness.ts'
 
 /** Two to three fake CLI starts per test, plus the real SQLite boot. */
@@ -19,6 +26,21 @@ interface Refused {
   readonly reason: string
 }
 
+interface Reported {
+  readonly account: string
+  readonly windows: ReadonlyArray<ExternalRateLimitWindow>
+}
+
+const rateLimitsRecorder = (reported: Ref.Ref<ReadonlyArray<Reported>>) =>
+  contribute(agentExternalRateLimits).impl({
+    name: 'reported',
+    run: request =>
+      Effect.as(
+        Ref.update(reported, entries => [...entries, { account: request.account, windows: request.windows }]),
+        {},
+      ),
+  })
+
 /**
  * A stand-in for `@maocode/ai-accounts` behind the seam this package defines: it leases the first account in
  * `preference` that is neither excluded nor refused, as a `CLAUDE_CONFIG_DIR`, and records refusals.
@@ -27,12 +49,15 @@ const accountRouter = (input: {
   readonly profiles: string
   readonly preference: Ref.Ref<ReadonlyArray<string>>
   readonly refused: Ref.Ref<ReadonlyArray<Refused>>
+  /** Set: also fills the rate-limit seam and records what each turn reported. */
+  readonly reported?: Ref.Ref<ReadonlyArray<Reported>>
 }) =>
   definePlugin({
     id: 'fixture-accounts',
     version: '1.0.0',
-    operations: [agentExternalAccount, agentExternalAccountFailed],
+    operations: [agentExternalAccount, agentExternalAccountFailed, ...(input.reported === undefined ? [] : [agentExternalRateLimits])],
     setup: Effect.succeed([
+      ...(input.reported === undefined ? [] : [rateLimitsRecorder(input.reported)]),
       contribute(agentExternalAccount).impl({
         name: 'lease',
         run: request =>
@@ -78,8 +103,9 @@ describe.concurrent('external turns run as an account', () => {
       const profiles = `${dirs.home}/profiles`
       const preference = yield* Ref.make<ReadonlyArray<string>>(['exhausted', 'ok', 'spare'])
       const refused = yield* Ref.make<ReadonlyArray<Refused>>([])
+      const reported = yield* Ref.make<ReadonlyArray<Reported>>([])
       yield* session(
-        { ...dirs, mode: 'claude', plugins: [accountRouter({ profiles, preference, refused })] },
+        { ...dirs, mode: 'claude', plugins: [accountRouter({ profiles, preference, refused, reported })] },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'accounts' })
@@ -87,6 +113,11 @@ describe.concurrent('external turns run as an account', () => {
           const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
           assert.strictEqual(first.state, 'completed')
           assert.deepStrictEqual(yield* Ref.get(refused), [{ account: 'exhausted', reason: 'quota' }])
+          // Each attempt's rate_limit_event reached the seam for the account that attempt ran as: no probe process.
+          assert.deepStrictEqual(yield* Ref.get(reported), [
+            { account: 'exhausted', windows: [{ id: 'five_hour', usedPercent: null, resetsAt: 1_764_000_000_000, status: 'rejected' }] },
+            { account: 'ok', windows: [{ id: 'five_hour', usedPercent: 42, resetsAt: 1_792_833_000_000, status: 'allowed' }] },
+          ])
           const run = yield* kernel.invoke(runsGet, { runId: first.runId })
           assert.deepInclude(run.output, { account: 'ok' })
           const afterFirst = yield* messagesOf(thread.id)

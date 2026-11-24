@@ -274,6 +274,39 @@ export const accountsMarkRefused = defineOperation({
   error: AccountsError,
 })
 
+/**
+ * A window as a CLI names it on its turn stream (`five_hour`, `seven_day`, …): percent used when it said, the reset, and
+ * whether it still admits work. The same shape as agent-runtimes' `ExternalRateLimitWindow`, so contracts stay importable
+ * without the runtime.
+ */
+export const ObservedWindow = Schema.Struct({
+  id: Schema.String,
+  usedPercent: Schema.NullOr(Percent),
+  resetsAt: Schema.NullOr(Millis),
+  status: Schema.Literals(['allowed', 'warning', 'rejected']),
+})
+export type ObservedWindow = typeof ObservedWindow.Type
+
+export const accountsObserveRateLimits = defineOperation({
+  id: 'accounts.observeRateLimits',
+  kind: 'mutation',
+  description:
+    "Records rate-limit windows an account's CLI reported on its own during a turn (Claude Code's rate_limit_event) as a fresh quota reading: merged into the last one, a rejected plan window exhausts the account until its reset, an admitted turn lifts a runtime exhaustion. Starts no process, spends no tokens. Called by runtimes, or when the user asked.",
+  input: Schema.Struct({ account: AccountId, windows: Schema.Array(ObservedWindow) }),
+  output: Quota,
+  error: AccountsError,
+})
+
+export const accountsRefresh = defineOperation({
+  id: 'accounts.refresh',
+  kind: 'query',
+  description:
+    'Re-reads auth status and quota through the official CLIs for enabled accounts whose reading is stale (older than the TTL, or a plan window has reset since), concurrently and at most one read per account at a time; fresh and exhausted ones run nothing. Spends no tokens. Returns the accounts with their readings.',
+  input: Schema.Struct({ kind: Schema.optionalKey(AccountKind), host: Schema.optionalKey(AccountHost) }),
+  output: Schema.Array(AccountView),
+  error: AccountsError,
+})
+
 export const Candidate = Schema.Struct({
   account: Account,
   remainingPercent: Schema.NullOr(Percent),
@@ -330,7 +363,7 @@ export const accountsSelect = defineOperation({
   id: 'accounts.select',
   kind: 'query',
   description:
-    'Picks the account a turn or model call runs as: skips disabled, signed-out and exhausted accounts, then orders the rest with a strategy. Uses recorded status and quota (refreshed when older than the configured TTL).',
+    'Picks the account a turn or model call runs as: skips disabled, signed-out and exhausted accounts, then orders the rest with a strategy. Uses recorded status and quota; with probeOnSelect (default), stale readings are re-read through the CLIs first, waiting at most the configured deadline before falling back to the recorded ones.',
   input: SelectInput,
   output: Selection,
   error: AccountsError,
@@ -346,6 +379,8 @@ export const accountsOperations = [
   accountsDisable,
   accountsRemove,
   accountsMarkRefused,
+  accountsObserveRateLimits,
+  accountsRefresh,
   accountsRank,
   accountsSelect,
 ] as const

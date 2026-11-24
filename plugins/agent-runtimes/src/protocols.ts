@@ -1,5 +1,12 @@
 import { Option, Schema } from 'effect'
-import { claudeCodeProtocolId, codexProtocolId, type ExternalProtocolId, type ExternalEvent, type ExternalProtocol } from './contracts.ts'
+import {
+  claudeCodeProtocolId,
+  codexProtocolId,
+  type ExternalProtocolId,
+  type ExternalEvent,
+  type ExternalProtocol,
+  type ExternalRateLimitWindow,
+} from './contracts.ts'
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
@@ -21,7 +28,19 @@ const claudeToolResultBlock = Schema.Struct({
 })
 const ClaudeBlock = Schema.Union([claudeTextBlock, claudeThinkingBlock, claudeToolUseBlock, claudeToolResultBlock])
 
+const ClaudeUnifiedWindow = Schema.Struct({ utilization: Schema.optionalKey(Schema.Number), resetsAt: Schema.optionalKey(Schema.Number) })
+
+/** Utilization is a 0–1 fraction and `resetsAt` epoch seconds; `rateLimitType` names the window that binds now. */
+const ClaudeRateLimitInfo = Schema.Struct({
+  status: Schema.String,
+  rateLimitType: Schema.optionalKey(Schema.String),
+  utilization: Schema.optionalKey(Schema.Number),
+  resetsAt: Schema.optionalKey(Schema.Number),
+  unifiedWindows: Schema.optionalKey(Schema.Record(Schema.String, ClaudeUnifiedWindow)),
+})
+
 const ClaudeLine = Schema.Union([
+  Schema.Struct({ type: Schema.Literal('rate_limit_event'), rate_limit_info: ClaudeRateLimitInfo }),
   Schema.Struct({
     type: Schema.Literal('system'),
     subtype: Schema.String,
@@ -65,12 +84,36 @@ const claudeToolOutput = (content: string | ReadonlyArray<Schema.Json> | undefin
   return { content: [...content] }
 }
 
+const percentOf = (fraction: number | undefined) =>
+  fraction === undefined || !Number.isFinite(fraction) ? null : Math.min(100, Math.max(0, Math.round(fraction * 10_000) / 100))
+const millisOf = (seconds: number | undefined) => (seconds === undefined || !Number.isFinite(seconds) || seconds <= 0 ? null : Math.round(seconds * 1000))
+const rateLimitStatus = (status: string): ExternalRateLimitWindow['status'] =>
+  status === 'rejected' ? 'rejected' : status.startsWith('allowed_warning') ? 'warning' : 'allowed'
+
+/** Every window the event names: the unified ones it lists, and the binding one with the event's own status. */
+const claudeRateLimitWindows = (info: typeof ClaudeRateLimitInfo.Type) => {
+  const binding = info.rateLimitType
+  const windows: Array<ExternalRateLimitWindow> = Object.entries(info.unifiedWindows ?? {}).map(([id, window]) => ({
+    id,
+    usedPercent: percentOf(window.utilization),
+    resetsAt: millisOf(window.resetsAt),
+    status: id === binding ? rateLimitStatus(info.status) : 'allowed',
+  }))
+  if (binding !== undefined && !windows.some(window => window.id === binding))
+    windows.push({ id: binding, usedPercent: percentOf(info.utilization), resetsAt: millisOf(info.resetsAt), status: rateLimitStatus(info.status) })
+  return windows
+}
+
 const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> => {
   const parsed = jsonOf(line)
   if (Option.isNone(parsed)) return Option.none()
   const decoded = decodeClaudeLine(parsed.value)
   if (Option.isNone(decoded)) return Option.none()
   const value = decoded.value
+  if (value.type === 'rate_limit_event') {
+    const windows = claudeRateLimitWindows(value.rate_limit_info)
+    return Option.some(windows.length === 0 ? [] : [{ _tag: 'RateLimits', windows }])
+  }
   if (value.type === 'system') {
     const events: Array<ExternalEvent> = [{ _tag: 'Session', sessionId: value.session_id }]
     if (value.model !== undefined) events.push({ _tag: 'Model', model: value.model })

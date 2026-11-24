@@ -1,6 +1,6 @@
 import { Kernel } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
-import { Clock, Effect, FileSystem, Option, Path, type Duration } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Option, Path, type Duration, type Scope, Semaphore } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type CliRunner, CliRunners } from './cli-runner.ts'
 import {
@@ -17,6 +17,7 @@ import {
   localHost,
   type LoginInstructions,
   NoAccountAvailable,
+  type ObservedWindow,
   type Quota,
   type QuotaWindow,
   accountsRank,
@@ -24,7 +25,7 @@ import {
   type Selection,
   type Skipped,
 } from './contracts.ts'
-import { type Driver, drivers, type ProfileEnvironment, shellLine } from './drivers.ts'
+import { type Driver, drivers, type ProfileEnvironment, shellLine, TurnWindows } from './drivers.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
 
 export interface CliOverride {
@@ -40,6 +41,8 @@ export interface AccountsSettings {
   readonly quotaTtlMs: number
   readonly exhaustedCooldownMs: number
   readonly probeOnSelect: boolean
+  /** How long `accounts.select` waits for its stale readings; past it, routing uses the recorded ones and the reads land later. */
+  readonly probeDeadline: Duration.Input
   readonly cliTimeout: Duration.Input
   readonly loginTimeout: Duration.Input
   readonly cli: Partial<Record<Exclude<AccountKind, 'api'>, CliOverride>>
@@ -70,7 +73,12 @@ export interface AccountsDeps {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly secrets: Option.Option<Secrets['Service']>
+  /** The plugin's scope: refreshes that outlive a select's deadline finish in it and stop with the plugin. */
+  readonly scope: Scope.Scope
 }
+
+/** CLI reads running at once across accounts: each is a process start. */
+const refreshConcurrency = 4
 
 /** The account use cases behind the `accounts.*` operations. Each one is called through the kernel by the plugin. */
 export const makeAccounts = (deps: AccountsDeps) => {
@@ -411,7 +419,146 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return { ...base, status: checked }
   })
 
+  /**
+   * Records what a turn's CLI said about its windows: merged into the last reading by window id, so windows the event did
+   * not name keep their last value. The event names the window that binds now, so the merged reading counts as fresh.
+   */
+  const observeRateLimits = Effect.fn('accounts observe rate limits')(function* (input: {
+    readonly account: string
+    readonly windows: ReadonlyArray<ObservedWindow>
+  }) {
+    const stored = yield* require(input.account)
+    const account = stored.account
+    const now = yield* Clock.currentTimeMillis
+    const state = yield* deps.store.state(account.id)
+    const driver = driverOf(account)
+    // A window whose reset passed since it was read says nothing about the new period.
+    const known = (state.quota?.windows ?? []).filter(window => window.resetsAt === null || window.resetsAt > now)
+    const byId = new Map(known.map(window => [window.id, window]))
+    for (const observed of input.windows) {
+      const id = TurnWindows.id(observed.id, known)
+      const previous = byId.get(id)
+      const usedPercent = observed.usedPercent ?? (observed.status === 'rejected' ? 100 : (previous?.usedPercent ?? null))
+      if (usedPercent === null) continue
+      const shape = previous ?? TurnWindows.shape(driver, observed.id)
+      byId.set(id, {
+        id,
+        label: shape.label,
+        kind: shape.kind,
+        windowMinutes: shape.windowMinutes,
+        usedPercent,
+        resetsAt: observed.resetsAt ?? previous?.resetsAt ?? null,
+      })
+    }
+    const value = quotaFrom(account, { windows: [...byId.values()], extraUsage: state.quota?.extraUsage ?? null }, now, deps.settings.exhaustedCooldownMs)
+    const admitted = !input.windows.some(window => window.status === 'rejected')
+    if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
+    // The CLI just admitted a turn: a cool-down a runtime refusal set no longer holds.
+    else if (admitted && state.exhaustedUntil !== null) yield* deps.store.markExhausted(account.id, null, null)
+    yield* deps.store.saveQuota(value)
+    // Only a signed-in subscription session reports plan windows.
+    yield* deps.store.saveAuth({
+      account: account.id,
+      state: 'authenticated',
+      method: state.auth?.method ?? null,
+      detail: state.auth?.state === 'authenticated' ? state.auth.detail : 'signed in (its CLI reported rate limits during a turn)',
+      checkedAt: now,
+    })
+    yield* Effect.annotateCurrentSpan({ 'account.id': account.id, 'windows.count': input.windows.length, exhausted: value.exhausted })
+    return effectiveQuota({ ...(yield* deps.store.state(account.id)), quota: value }, now) ?? value
+  })
+
   const stale = (checkedAt: number | undefined, ttl: number, now: number) => checkedAt === undefined || now - checkedAt >= ttl
+
+  /** Older than the TTL, or a plan window reset since it was read: the reading describes a period that is over. */
+  const quotaStale = (quota: Quota | null, now: number) =>
+    quota === null ||
+    stale(quota.checkedAt, deps.settings.quotaTtlMs, now) ||
+    quota.windows.some(window => planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > quota.checkedAt && window.resetsAt <= now)
+
+  /** Which CLI reads would bring an account up to date; none for an account that stays exhausted anyway. */
+  const readsDue = (stored: StoredAccount, state: AccountState, now: number) => {
+    const effective = effectiveQuota(state, now)
+    const exhausted = effective?.exhausted === true || (state.exhaustedUntil !== null && state.exhaustedUntil > now)
+    const statusDue = stale(state.auth?.checkedAt, deps.settings.statusTtlMs, now)
+    const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
+    const driver = driverOf(stored.account)
+    // Remote quota reads and kinds without a quota source run no process: there is nothing to refresh.
+    const readable = stored.account.host === localHost && driver !== null && driver.quota !== null
+    const quotaDue = readable && !exhausted && !signedOut && quotaStale(state.quota, now)
+    return { status: statusDue && !exhausted, quota: quotaDue }
+  }
+
+  const permits = Semaphore.makeUnsafe(refreshConcurrency)
+  const inFlight = new Map<string, Deferred.Deferred<void>>()
+
+  /** A known quota proves the profile is signed in, so the status read is skipped: one process instead of two. */
+  const readAccount = (id: string, due: { readonly status: boolean; readonly quota: boolean }) =>
+    Effect.gen(function* () {
+      if (due.quota) {
+        const read = yield* Effect.result(quota(id))
+        if (read._tag === 'Success' && read.success.state === 'known') {
+          if (!due.status) return
+          const state = yield* deps.store.state(id)
+          yield* deps.store.saveAuth({
+            account: id,
+            state: 'authenticated',
+            method: state.auth?.method ?? null,
+            detail: state.auth?.state === 'authenticated' ? state.auth.detail : 'signed in (its CLI answered a usage read)',
+            checkedAt: read.success.checkedAt,
+          })
+          return
+        }
+      }
+      if (due.status) yield* Effect.ignore(status(id))
+    })
+
+  /**
+   * Starts the reads an account needs, unless they already run: concurrent selects share one read per account. The read
+   * runs in the plugin scope, so a caller that stops waiting (a select past its deadline) does not cancel it.
+   */
+  const refreshing = (stored: StoredAccount, due: { readonly status: boolean; readonly quota: boolean }) =>
+    Effect.gen(function* () {
+      const id = stored.account.id
+      const running = inFlight.get(id)
+      if (running !== undefined) return running
+      const done = Deferred.makeUnsafe<void>()
+      inFlight.set(id, done)
+      yield* readAccount(id, due).pipe(
+        permits.withPermit,
+        Effect.catchCause(cause => Effect.logWarning('could not refresh the account readings; routing keeps the recorded ones', { account: id, cause })),
+        Effect.ensuring(
+          Effect.andThen(
+            Effect.sync(() => inFlight.delete(id)),
+            Deferred.succeed(done, undefined),
+          ),
+        ),
+        Effect.withSpan('accounts refresh account', { attributes: { 'account.id': id, status: due.status, quota: due.quota } }),
+        Effect.forkIn(deps.scope),
+      )
+      return done
+    })
+
+  const startDueReads = (accounts: ReadonlyArray<StoredAccount>, now: number) =>
+    Effect.gen(function* () {
+      const states = yield* deps.store.states(accounts.map(stored => stored.account.id))
+      const stale = accounts.flatMap(stored => {
+        const state = states.get(stored.account.id)
+        const due = state === undefined ? null : readsDue(stored, state, now)
+        return due !== null && (due.status || due.quota) ? [{ stored, due }] : []
+      })
+      return yield* Effect.forEach(stale, entry => refreshing(entry.stored, entry.due))
+    })
+
+  const awaitAll = (pending: ReadonlyArray<Deferred.Deferred<void>>) => Effect.forEach(pending, Deferred.await, { concurrency: 'unbounded', discard: true })
+
+  const refresh = Effect.fn('accounts refresh')(function* (filter: { readonly kind?: AccountKind; readonly host?: string }) {
+    const accounts = yield* deps.store.list({ ...filter, enabled: true })
+    const pending = yield* startDueReads(accounts, yield* Clock.currentTimeMillis)
+    yield* awaitAll(pending)
+    yield* Effect.annotateCurrentSpan({ 'accounts.count': accounts.length, 'reads.count': pending.length })
+    return yield* list(filter)
+  })
 
   const select = Effect.fn('accounts select')(function* (input: SelectInput) {
     const kernel = yield* Kernel
@@ -429,21 +576,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
       else if (!account.enabled) skipped.push({ account: account.id, reason: 'disabled; enable it with accounts.enable' })
       else considered.push(stored)
     }
-    const now = yield* Clock.currentTimeMillis
+    const started = yield* Clock.currentTimeMillis
     if (deps.settings.probeOnSelect) {
-      yield* Effect.forEach(
-        considered,
-        stored =>
-          Effect.gen(function* () {
-            const state = yield* deps.store.state(stored.account.id)
-            if (stale(state.auth?.checkedAt, deps.settings.statusTtlMs, now)) yield* Effect.ignore(status(stored.account.id))
-            const driver = driverOf(stored.account)
-            if (driver?.quota !== null && driver !== null && stale(state.quota?.checkedAt, deps.settings.quotaTtlMs, now))
-              yield* Effect.ignore(quota(stored.account.id))
-          }),
-        { concurrency: 4, discard: true },
-      )
+      const pending = yield* startDueReads(considered, started)
+      const settled = pending.length === 0 ? true : Option.isSome(yield* awaitAll(pending).pipe(Effect.timeoutOption(deps.settings.probeDeadline)))
+      yield* Effect.annotateCurrentSpan({ 'reads.count': pending.length, 'reads.settled': settled })
     }
+    const now = yield* Clock.currentTimeMillis
     const states = yield* deps.store.states(considered.map(stored => stored.account.id))
     const candidates: Array<Candidate> = []
     for (const stored of considered) {
@@ -496,7 +635,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return selection
   })
 
-  return { list, add, status, quota, setEnabled, remove, markRefused, login, select, environmentOf }
+  return { list, add, status, quota, setEnabled, remove, markRefused, observeRateLimits, refresh, login, select, environmentOf }
 }
 
 export type Accounts = ReturnType<typeof makeAccounts>

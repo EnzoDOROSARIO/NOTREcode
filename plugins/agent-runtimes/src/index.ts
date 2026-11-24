@@ -4,6 +4,7 @@ import { externalAgentPlugin } from './plugin.ts'
 export {
   agentExternalAccount,
   agentExternalAccountFailed,
+  agentExternalRateLimits,
   claudeCodeAgentId,
   claudeCodeProtocolId,
   codexAgentId,
@@ -14,6 +15,7 @@ export {
   ExternalAgentFailure,
   ExternalEvent,
   ExternalProcessResult,
+  ExternalRateLimitWindow,
   ExternalRuntimeOptions,
   ExternalTurnInput,
   ExternalTurnOutput,

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalAccount, agentExternalAccountFailed } from '@maocode/agent-runtimes'
+import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits } from '@maocode/agent-runtimes'
 import type { KernelShape } from '@maocode/kernel'
 import { Effect, FileSystem, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -11,6 +11,8 @@ import {
   accountsList,
   accountsLogin,
   accountsMarkRefused,
+  accountsObserveRateLimits,
+  accountsRefresh,
   accountsRemove,
   accountsSelect,
   accountsStatus,
@@ -227,6 +229,154 @@ describe('external agent turns', () => {
       const exhausted = yield* Effect.flip(kernel.invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: ['cc-b'] }))
       assert(exhausted._tag === 'ExternalAccountUnavailable')
       assert.match(exhausted.message, /cc-a \(quota exhausted/)
+    }),
+  )
+})
+
+/** Accounts whose readings a call re-read through a CLI, one entry per read (the harness points every CLI nowhere). */
+const readAccounts = (spans: ReadonlyArray<Tracer.NativeSpan>) =>
+  spans.filter(span => span.name === 'accounts refresh account').map(span => String(span.attributes.get('account.id')))
+
+describe('fresh readings without probe processes', () => {
+  const reset = 30 * minute
+
+  it.effect("a turn's rate-limit report becomes the quota reading; a select then reads no CLI", () =>
+    Effect.gen(function* () {
+      const { spans, tracer } = recordingTracer()
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'cc-a', kind: 'claude' })
+      yield* kernel.invoke(agentExternalRateLimits, {
+        agent: 'claude-code',
+        threadId: 't1',
+        account: 'cc-a',
+        windows: [
+          { id: 'five_hour', usedPercent: 42, resetsAt: reset, status: 'allowed' },
+          { id: 'seven_day', usedPercent: 10, resetsAt: 7 * 24 * 60 * minute, status: 'allowed' },
+        ],
+      })
+      const [view] = yield* kernel.invoke(accountsList, {})
+      assert.deepInclude(view?.quota, { state: 'known', remainingPercent: 58, exhausted: false })
+      assert.deepStrictEqual(
+        view?.quota?.windows.map(window => [window.id, window.label, window.kind, window.usedPercent]),
+        [
+          ['five_hour', 'Session', 'session', 42],
+          ['seven_day', 'Weekly', 'weekly', 10],
+        ],
+      )
+      assert.strictEqual(view?.auth?.state, 'authenticated', 'only a signed-in session reports plan windows')
+      const selection = yield* kernel.invoke(accountsSelect, { kind: 'claude' }).pipe(Effect.provideService(Tracer.Tracer, tracer))
+      assert.strictEqual(selection.account.id, 'cc-a')
+      assert.deepStrictEqual(readAccounts(spans), [], 'fresh readings start no process')
+      assert.isFalse(spans.some(span => span.name === 'account cli run'))
+
+      // The next report names one window: it is merged, the other keeps its value.
+      const merged = yield* kernel.invoke(accountsObserveRateLimits, {
+        account: 'cc-a',
+        windows: [{ id: 'seven_day', usedPercent: 30, resetsAt: null, status: 'warning' }],
+      })
+      assert.deepStrictEqual(
+        merged.windows.map(window => [window.id, window.usedPercent, window.resetsAt]),
+        [
+          ['five_hour', 42, reset],
+          ['seven_day', 30, 7 * 24 * 60 * minute],
+        ],
+      )
+    }),
+  )
+
+  it.effect('a rejected plan window exhausts the account until its reset; an admitted turn lifts a runtime cool-down', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ accounts: { exhaustedCooldownMs: 60 * minute } })
+      yield* kernel.invoke(accountsAdd, { id: 'cc-a', kind: 'claude' })
+      yield* kernel.invoke(accountsAdd, { id: 'cc-b', kind: 'claude', priority: 1 })
+      const rejected = yield* kernel.invoke(accountsObserveRateLimits, {
+        account: 'cc-a',
+        windows: [{ id: 'five_hour', usedPercent: null, resetsAt: reset, status: 'rejected' }],
+      })
+      assert.deepInclude(rejected, { exhausted: true, exhaustedUntil: reset, reason: 'plan spent: Session' })
+      // The runtime's refusal that follows takes the reset the event reported, not the cool-down.
+      const refused = yield* kernel.invoke(accountsMarkRefused, { account: 'cc-a', refusal: 'quota', message: 'usage limit reached' })
+      assert.strictEqual(refused.quota?.exhaustedUntil, reset)
+      const fallback = yield* kernel.invoke(accountsSelect, { kind: 'claude' })
+      assert.strictEqual(fallback.account.id, 'cc-b')
+      assert.match(fallback.skipped[0]?.reason ?? '', /quota exhausted until 1970-01-01T00:30:00/)
+
+      // A model-scoped window at its limit never exhausts the account.
+      const scoped = yield* kernel.invoke(accountsObserveRateLimits, {
+        account: 'cc-b',
+        windows: [{ id: 'seven_day_opus', usedPercent: null, resetsAt: reset, status: 'rejected' }],
+      })
+      assert.deepInclude(scoped, { exhausted: false, remainingPercent: null })
+
+      yield* kernel.invoke(accountsMarkRefused, { account: 'cc-b', refusal: 'quota', message: 'rate limit' })
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsSelect, { kind: 'claude' })))._tag, 'NoAccountAvailable')
+      const admitted = yield* kernel.invoke(accountsObserveRateLimits, {
+        account: 'cc-b',
+        windows: [{ id: 'five_hour', usedPercent: 20, resetsAt: reset, status: 'allowed' }],
+      })
+      assert.isFalse(admitted.exhausted)
+      assert.strictEqual((yield* kernel.invoke(accountsSelect, { kind: 'claude' })).account.id, 'cc-b')
+    }),
+  )
+
+  it.effect('select re-reads only stale accounts: never read, past the TTL, or past a window reset; never an exhausted one', () =>
+    Effect.gen(function* () {
+      const { spans, tracer } = recordingTracer()
+      const { kernel } = yield* accountsKernel({ accounts: { quotaTtlMs: 10 * minute, statusTtlMs: 10 * minute } })
+      const select = kernel.invoke(accountsSelect, { kind: 'claude' }).pipe(Effect.provideService(Tracer.Tracer, tracer))
+      const observe = (account: string, usedPercent: number) =>
+        kernel.invoke(accountsObserveRateLimits, { account, windows: [{ id: 'five_hour', usedPercent, resetsAt: reset, status: 'allowed' }] })
+      for (const id of ['fresh', 'never', 'spent']) yield* kernel.invoke(accountsAdd, { id, kind: 'claude' })
+      yield* observe('fresh', 10)
+      yield* kernel.invoke(accountsMarkRefused, { account: 'spent', refusal: 'quota', message: 'usage limit reached', until: 60 * minute })
+      yield* select
+      assert.deepStrictEqual(readAccounts(spans), ['never'], 'one read for the account with no reading; none for the fresh or the exhausted one')
+
+      spans.length = 0
+      yield* observe('never', 20)
+      yield* select
+      assert.deepStrictEqual(readAccounts(spans), [], 'every reading is fresh now')
+
+      // The session window resets at 30 minutes: the reading describes a period that is over, before the 10-minute TTL ends.
+      yield* TestClock.adjust(25 * minute)
+      yield* observe('fresh', 15)
+      yield* observe('never', 25)
+      yield* TestClock.adjust(5 * minute)
+      yield* select
+      assert.sameMembers(readAccounts(spans), ['fresh', 'never'])
+    }),
+  )
+
+  it.effect('probeOnSelect: false never reads; accounts.refresh reads the stale ones and returns them', () =>
+    Effect.gen(function* () {
+      const { spans, tracer } = recordingTracer()
+      const { kernel } = yield* accountsKernel({ accounts: { probeOnSelect: false } })
+      yield* kernel.invoke(accountsAdd, { id: 'cc-a', kind: 'claude' })
+      yield* kernel.invoke(accountsSelect, { kind: 'claude' }).pipe(Effect.provideService(Tracer.Tracer, tracer))
+      assert.deepStrictEqual(readAccounts(spans), [])
+      const views = yield* kernel.invoke(accountsRefresh, {}).pipe(Effect.provideService(Tracer.Tracer, tracer))
+      assert.deepStrictEqual(readAccounts(spans), ['cc-a'])
+      assert.deepStrictEqual(
+        views.map(view => view.account.id),
+        ['cc-a'],
+      )
+    }),
+  )
+
+  it.effect('the background refresher is off by default; with refreshIntervalMs it re-reads stale accounts on its own', () =>
+    Effect.gen(function* () {
+      const quiet = yield* accountsKernel()
+      yield* quiet.kernel.invoke(accountsAdd, { id: 'ds', kind: 'api', provider: 'deepseek', secret: 'secret:BACKGROUND_KEY_UNSET' })
+      yield* TestClock.adjust(60 * minute)
+      assert.isNull((yield* quiet.kernel.invoke(accountsList, {}))[0]?.auth)
+
+      const { kernel } = yield* accountsKernel({ accounts: { refreshIntervalMs: minute } })
+      yield* kernel.invoke(accountsAdd, { id: 'ds', kind: 'api', provider: 'deepseek', secret: 'secret:BACKGROUND_KEY_UNSET' })
+      assert.isNull((yield* kernel.invoke(accountsList, {}))[0]?.auth, 'a boot reads nothing')
+      yield* TestClock.adjust(minute)
+      const [view] = yield* kernel.invoke(accountsList, {})
+      assert.strictEqual(view?.auth?.state, 'unauthenticated')
+      assert.match(view?.auth?.detail ?? '', /BACKGROUND_KEY_UNSET/)
     }),
   )
 })

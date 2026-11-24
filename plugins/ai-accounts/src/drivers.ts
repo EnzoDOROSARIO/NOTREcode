@@ -38,6 +38,9 @@ export interface QuotaProbe {
   readonly parse: (lines: ReadonlyArray<string>) => Option.Option<QuotaReading>
 }
 
+/** How a window a CLI names during a turn (`five_hour`, …) is shown and counted. */
+export type WindowShape = Pick<QuotaWindow, 'label' | 'kind' | 'windowMinutes'>
+
 export interface Driver {
   readonly kind: Exclude<AccountKind, 'api'>
   readonly binary: string
@@ -49,6 +52,8 @@ export interface Driver {
   readonly loginNote: string
   readonly quota: QuotaProbe | null
   readonly quotaUnknown: string
+  /** Windows the CLI reports on its own turn stream, by the id it uses there. Unlisted ids count as `other`. */
+  readonly turnWindows: Readonly<Record<string, WindowShape>>
 }
 
 const sessionMinutes = 5 * 60
@@ -215,6 +220,31 @@ const claudeDriver: Driver = {
     parse: claudeQuota,
   },
   quotaUnknown: '',
+  // The ids of Claude Code's `rate_limit_event` match get_usage's, so a turn's reading lands on the probe's windows.
+  turnWindows: {
+    five_hour: { label: 'Session', kind: 'session', windowMinutes: sessionMinutes },
+    seven_day: { label: 'Weekly', kind: 'weekly', windowMinutes: weekMinutes },
+    seven_day_opus: { label: 'Weekly · Opus', kind: 'model', windowMinutes: weekMinutes },
+    seven_day_sonnet: { label: 'Weekly · Sonnet', kind: 'model', windowMinutes: weekMinutes },
+    seven_day_overage_included: { label: 'Weekly · model', kind: 'model', windowMinutes: weekMinutes },
+    overage: { label: 'Extra usage', kind: 'other', windowMinutes: null },
+  },
+}
+
+/** How a window a CLI names on its turn stream maps onto the windows a quota read recorded. */
+export class TurnWindows {
+  /** A window the driver does not list is shown under its own id and is never a plan window. */
+  static readonly shape = (driver: Driver | null, id: string): WindowShape => driver?.turnWindows[id] ?? { label: id, kind: 'other', windowMinutes: null }
+
+  /**
+   * Claude's turn event calls the model-scoped weekly window `seven_day_overage_included`; get_usage names it by model
+   * (`model:<name>`). With one such window already read, the event updates it instead of adding a twin (as t3code does).
+   */
+  static readonly id = (id: string, known: ReadonlyArray<QuotaWindow>) => {
+    if (id !== 'seven_day_overage_included') return id
+    const scoped = known.filter(window => window.id.startsWith('model:'))
+    return scoped.length === 1 && scoped[0] !== undefined ? scoped[0].id : id
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -300,6 +330,8 @@ const codexDriver: Driver = {
     parse: codexQuota,
   },
   quotaUnknown: '',
+  // `codex exec --json` reports no rate limits on its stream; only the app-server probe reads them.
+  turnWindows: {},
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -335,6 +367,7 @@ const opencodeDriver: Driver = {
   loginNote: 'Pick OpenCode Go (or another integration) in the wizard.',
   quota: null,
   quotaUnknown: 'OpenCode exposes no plan quota through its CLI; usage windows stay unknown.',
+  turnWindows: {},
 }
 
 const copilotDriver: Driver = {
@@ -353,6 +386,7 @@ const copilotDriver: Driver = {
   loginNote: 'Uses the browser flow on a desktop and a device code on a headless machine (force one with --device-code).',
   quota: null,
   quotaUnknown: 'The GitHub Copilot CLI shows premium-request usage only interactively; usage windows stay unknown.',
+  turnWindows: {},
 }
 
 export const drivers = {

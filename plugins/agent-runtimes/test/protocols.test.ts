@@ -45,6 +45,39 @@ describe('claude code stream-json', () => {
     assert.deepStrictEqual(events, [{ _tag: 'ToolResult', callId: 't1', output: { text: 'boom' }, isError: true }])
   })
 
+  it('turns a rate_limit_event into the windows it names (recorded shape, claude 2.1.x)', () => {
+    const events = eventsOf(claudeCodeProtocol, {
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'allowed_warning',
+        resetsAt: 1792833000,
+        rateLimitType: 'seven_day',
+        utilization: 0.85,
+        overageStatus: 'rejected',
+        isUsingOverage: false,
+        unifiedWindows: { five_hour: { utilization: 0.05, resetsAt: 1792195800 } },
+      },
+      uuid: 'u1',
+      session_id: 's1',
+    })
+    assert.deepStrictEqual(events, [
+      {
+        _tag: 'RateLimits',
+        windows: [
+          { id: 'five_hour', usedPercent: 5, resetsAt: 1_792_195_800_000, status: 'allowed' },
+          { id: 'seven_day', usedPercent: 85, resetsAt: 1_792_833_000_000, status: 'warning' },
+        ],
+      },
+    ])
+    const rejected = eventsOf(claudeCodeProtocol, {
+      type: 'rate_limit_event',
+      rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1792195800 },
+    })
+    assert.deepStrictEqual(rejected, [
+      { _tag: 'RateLimits', windows: [{ id: 'five_hour', usedPercent: null, resetsAt: 1_792_195_800_000, status: 'rejected' }] },
+    ])
+  })
+
   it('reports the result usage and cost, and the result text is not posted twice', () => {
     const events = eventsOf(claudeCodeProtocol, {
       type: 'result',

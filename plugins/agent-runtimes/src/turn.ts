@@ -8,6 +8,7 @@ import { Effect, Option, Ref, Schema } from 'effect'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
+  agentExternalRateLimits,
   type ExternalAccountLease,
   ExternalAgentFailure,
   type ExternalEvent,
@@ -89,6 +90,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const produced = yield* Ref.make(0)
     const currentAccount = yield* Ref.make<string | null>(null)
     const accountsLoaded = Option.isSome(yield* Effect.option(kernel.operation(agentExternalAccount.id)))
+    const rateLimitsLoaded = Option.isSome(yield* Effect.option(kernel.operation(agentExternalRateLimits.id)))
     const lease = (exclude: ReadonlyArray<string>) =>
       accountsLoaded
         ? kernel.invoke(agentExternalAccount, { agent: input.agent, threadId: input.threadId, exclude: [...exclude] }).pipe(
@@ -131,6 +133,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           }
           if (event._tag === 'Failure') {
             yield* Ref.set(failure, event.message)
+            continue
+          }
+          if (event._tag === 'RateLimits') {
+            const account = yield* Ref.get(currentAccount)
+            if (account === null || !rateLimitsLoaded) continue
+            yield* kernel.invoke(agentExternalRateLimits, { agent: input.agent, threadId: input.threadId, account, windows: event.windows }).pipe(
+              withInvocation(as),
+              // A quota reading is a routing hint: losing one must not fail the turn.
+              Effect.catch(error => Effect.logDebug('agent.external.rateLimits was not recorded', { agent: input.agent, account, error: String(error) })),
+            )
             continue
           }
           if (event._tag === 'Usage') {

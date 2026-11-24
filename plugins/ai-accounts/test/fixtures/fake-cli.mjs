@@ -57,30 +57,33 @@ const claude = () => {
         write({ type: 'control_response', response: { subtype: 'error', request_id: message.request_id, error: 'Not logged in · Please run /login' } })
         return
       }
-      write({
-        type: 'control_response',
-        response: {
-          subtype: 'success',
-          request_id: message.request_id,
-          response: {
-            subscription_type: 'max',
-            rate_limits_available: true,
-            rate_limits: {
-              five_hour: { utilization: profile.fiveHour ?? 0, resets_at: profile.resetsAt ?? null },
-              seven_day: { utilization: profile.sevenDay ?? 0, resets_at: profile.resetsAt ?? null },
-              seven_day_opus: null,
-              extra_usage: profile.extra ?? null,
-              model_scoped: [{ display_name: 'Fable', utilization: 100, resets_at: profile.resetsAt ?? null }],
-            },
-          },
-        },
-      })
+      setTimeout(() => answerUsage(message), profile.usageDelayMs ?? 0)
     })
     return
   }
   process.stderr.write(`fake claude: unexpected args ${rest.join(' ')}\n`)
   process.exitCode = 2
 }
+
+const answerUsage = message =>
+  write({
+    type: 'control_response',
+    response: {
+      subtype: 'success',
+      request_id: message.request_id,
+      response: {
+        subscription_type: 'max',
+        rate_limits_available: true,
+        rate_limits: {
+          five_hour: { utilization: profile.fiveHour ?? 0, resets_at: profile.resetsAt ?? null },
+          seven_day: { utilization: profile.sevenDay ?? 0, resets_at: profile.resetsAt ?? null },
+          seven_day_opus: null,
+          extra_usage: profile.extra ?? null,
+          model_scoped: [{ display_name: 'Fable', utilization: 100, resets_at: profile.resetsAt ?? null }],
+        },
+      },
+    },
+  })
 
 const codex = () => {
   if (rest[0] === 'login' && rest[1] === 'status') {

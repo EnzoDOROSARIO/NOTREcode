@@ -12,13 +12,13 @@ reference, resolved server-side.
 
 ## What it provides
 
-| Export                                                                     | What                                                                                                                                                                                                                                                             |
-| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `aiAccountsPlugin(options?)`                                               | The accounts plugin: SQLite tables, the `accounts.*` operations, the built-in strategies, and the `agent.external.account` seam that agent-runtimes calls. Setup needs `SqlClient`, `FileSystem`, `Path`, `ChildProcessSpawner`; `Secrets` (models) is optional. |
-| `aiAccountsModelsPlugin()`                                                 | Routes `models.invoke` through API-key accounts: `models.account` selects among them, a quota/credential refusal falls back to the next key, `models.list` marks those providers available. Load next to `modelsPlugin`.                                         |
-| `AiAccountsOptions`                                                        | Plugin options (Schema): `profilesRoot`, `strategy`, `probeOnSelect`, `statusTtlMs`, `quotaTtlMs`, `exhaustedCooldownMs`, `cliTimeoutMs`, `loginTimeoutMs`, `cli` (binary override per kind), `agents` (agent id → kind).                                        |
-| `accounts*` operations, `Account`, `AuthStatus`, `Quota`, `QuotaWindow`, … | Contracts (also at `@maocode/ai-accounts/contracts`).                                                                                                                                                                                                            |
-| `profileEnvironment(kind, dir)`                                            | The variables that select a CLI profile (paths only; `null` removes an inherited credential variable).                                                                                                                                                           |
+| Export                                                                     | What                                                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aiAccountsPlugin(options?)`                                               | The accounts plugin: SQLite tables, the `accounts.*` operations, the built-in strategies, and the `agent.external.account` seam that agent-runtimes calls. Setup needs `SqlClient`, `FileSystem`, `Path`, `ChildProcessSpawner`; `Secrets` (models) is optional.  |
+| `aiAccountsModelsPlugin()`                                                 | Routes `models.invoke` through API-key accounts: `models.account` selects among them, a quota/credential refusal falls back to the next key, `models.list` marks those providers available. Load next to `modelsPlugin`.                                          |
+| `AiAccountsOptions`                                                        | Plugin options (Schema): `profilesRoot`, `strategy`, `probeOnSelect`, `probeDeadlineMs`, `statusTtlMs`, `quotaTtlMs`, `refreshIntervalMs`, `exhaustedCooldownMs`, `cliTimeoutMs`, `loginTimeoutMs`, `cli` (binary override per kind), `agents` (agent id → kind). |
+| `accounts*` operations, `Account`, `AuthStatus`, `Quota`, `QuotaWindow`, … | Contracts (also at `@maocode/ai-accounts/contracts`).                                                                                                                                                                                                             |
+| `profileEnvironment(kind, dir)`                                            | The variables that select a CLI profile (paths only; `null` removes an inherited credential variable).                                                                                                                                                            |
 
 ### Operations
 
@@ -33,9 +33,12 @@ reference, resolved server-side.
 | `accounts.disable`                                       | mutation         | Routing skips the account; profile, login and history stay.                                                                                                                                                                                     |
 | `accounts.remove`                                        | mutation         | Requires `confirm: true`. `deleteProfile: true` deletes a profile maocode created (never an adopted one).                                                                                                                                       |
 | `accounts.markRefused`                                   | mutation         | A provider refused the account: `quota` (skipped until the fullest window resets, else the cool-down) or `auth` (skipped until a status check sees it signed in).                                                                               |
+| `accounts.observeRateLimits`                             | mutation         | Windows a CLI reported during a turn, merged into the last reading as a fresh one: a rejected plan window exhausts the account until its reset, an admitted turn lifts a runtime cool-down. No process.                                         |
+| `accounts.refresh`                                       | query            | Re-reads stale accounts (status, quota) through their CLIs, concurrently, one read per account at a time; returns the accounts with their readings.                                                                                             |
 | `accounts.select`                                        | query            | Filters (kind, provider, host, labels, exclude), skips disabled/signed-out/exhausted accounts, ranks the rest, records the choice (round-robin, sticky).                                                                                        |
 | `accounts.rank`                                          | query            | One `impl` per strategy, matched by name: `priority`, `most-remaining`, `round-robin`, `sticky`. Plugins add strategies with another matched impl.                                                                                              |
 | `agent.external.account`, `agent.external.accountFailed` | query / mutation | Registered here, defined by agent-runtimes: the account (and profile environment) a Claude Code / Codex turn runs as, and the refusal report that moves the next attempt to another account.                                                    |
+| `agent.external.rateLimits`                              | mutation         | Registered here, defined by agent-runtimes: a turn's rate-limit report, recorded through `accounts.observeRateLimits`.                                                                                                                          |
 
 ## Use
 
@@ -57,9 +60,8 @@ yield * kernel.invoke(accountsAdd, { kind: 'api', provider: 'deepseek', secret: 
    profile), drops disabled, excluded, signed-out (`auth.state === 'unauthenticated'`) and exhausted ones, and asks
    `accounts.rank` with the configured strategy. `unknown` auth and quota are usable: Copilot has no status command and
    OpenCode/Copilot expose no quota.
-2. Status and quota are what `accounts.status`/`accounts.quota` and runtime refusals recorded. `probeOnSelect: true`
-   refreshes stale readings (older than `statusTtlMs`/`quotaTtlMs`) on select; it spends CLI process starts, so it is off
-   by default.
+2. Status and quota are what `accounts.status`/`accounts.quota`, turn reports and runtime refusals recorded; see
+   [Keeping quota fresh](#keeping-quota-fresh).
 3. An account is exhausted when a plan window (session, weekly, monthly; never a model-scoped one) is at 100% and the
    user did not allow billed extra usage (`allowExtraUsage`, default false), until that window's reset; or when a runtime
    reported a quota refusal, until the fullest window's reset, else `exhaustedCooldownMs` (15 minutes). It lifts by itself.
@@ -71,6 +73,34 @@ yield * kernel.invoke(accountsAdd, { kind: 'api', provider: 'deepseek', secret: 
 5. Model calls: `aiAccountsModelsPlugin` pins `request.account`; a `quota`/`auth` `ModelError` before the first part
    records the refusal and tries the next key, inside the models fallback chain (every key of a model before another
    model).
+
+## Keeping quota fresh
+
+Cheapest source first ([plans/09-decisions.md](../../plans/09-decisions.md), "Account quota freshness"):
+
+1. **Turn reports, free.** Claude Code prints a `rate_limit_event` on every turn (the binding window, its
+   `unifiedWindows`, `allowed` / `allowed_warning` / `rejected`). agent-runtimes forwards it to
+   `agent.external.rateLimits`; `accounts.observeRateLimits` merges it into the reading by window id, marks the account
+   signed in, exhausts it on a rejected plan window until that reset, and lifts a runtime cool-down once a turn is
+   admitted again. An account in active use never needs a probe. `codex exec --json` reports no rate limits, so Codex
+   readings come only from the probe and refusals.
+2. **Staleness.** A quota reading is stale after `quotaTtlMs` (5 minutes) or as soon as one of its plan windows resets;
+   a status after `statusTtlMs` (5 minutes). An exhausted account is never re-read before its reset, and a signed-out
+   one gets no quota read.
+3. **Probe on select, bounded (`probeOnSelect`, default on).** `accounts.select` starts the reads its stale candidates
+   need, concurrently (at most 4 processes), and waits at most `probeDeadlineMs` (2 s). Past it, routing uses the
+   recorded readings (an unread account stays usable) and the reads finish in the plugin's scope, so the next select has
+   them. Concurrent selects and `accounts.refresh` join the read already running instead of starting another. A usage
+   read that answers proves the sign-in: one process per stale account, not two. Measured on macOS arm64 with claude
+   2.1.314: `get_usage` answered in 1.5–1.75 s (three runs), `claude auth status` in 0.7 s.
+4. **Background refresh (`refreshIntervalMs`, off).** Calls `accounts.refresh` for local accounts every interval, after
+   a first full interval (a boot starts no process), so selects rarely wait. Off by default: it spends process starts
+   while nobody routes.
+
+Why probing on select is now on by default: it costs at most one CLI start per stale account per TTL and no tokens,
+never more than the deadline in latency, and an account used for turns stays fresh for free. Without it, routing after
+an idle period or a restart is blind: a spent account is found only by a refused turn, which costs a full CLI start too
+and delays the answer. Set `probeOnSelect: false` to route only on recorded readings.
 
 ## Design decisions
 
@@ -105,16 +135,23 @@ it receives through the environment, so a correct answer proves the isolation.
 2. `test/accounts.test.ts`: 0700 profile creation, API-key validation (a pasted key is rejected and never echoed),
    duplicates, enable/disable, `confirm`-gated removal that deletes only owned profiles, every strategy, quota refusal
    lifting with `TestClock`, sign-in refusal, labels/hosts, the agent-runtimes lease and refusal, and no API key in any
-   output, error or span.
+   output, error or span. Freshness: a turn report becomes the reading and the next select reads no CLI; merge by
+   window; a rejected plan window exhausts until its reset (a model window never does) and an admitted turn lifts a
+   cool-down; select re-reads only never-read, past-TTL or past-reset accounts, never exhausted ones;
+   `probeOnSelect: false` and `accounts.refresh`; the background refresher is off by default and reads on its interval.
+   The harness points every CLI at a missing binary, so no test can start a real one.
 3. `test/models-routing.test.ts`: a provider refusing one key for quota falls back to the next and records the
    exhaustion; all keys refused gives one `ModelError` with the way out; `models.list` availability; a pinned account.
 4. `test/cli.system.test.ts` (real processes): per-profile status for claude, codex, opencode and copilot; quota for
-   Claude and Codex; spent windows and `allowExtraUsage`; `probeOnSelect`; login instructions and interactive login;
-   a missing binary; a remote account through a stand-in `fleet.run`.
+   Claude and Codex; spent windows and `allowExtraUsage`; `probeOnSelect`; one process per stale signed-in account and
+   none within the TTL; a usage read slower than the deadline (the select routes on the recorded reading, the read lands
+   later and a concurrent `accounts.refresh` joins it); login instructions and interactive login; a missing binary; a
+   remote account through a stand-in `fleet.run`.
 
 The other half of the seam is covered in `plugins/agent-runtimes/test/accounts.system.test.ts` (a real turn falls back
-from an exhausted profile to the next, resumes only within the same account) and `plugins/models/test/models.test.ts`
-(`models.account`).
+from an exhausted profile to the next, resumes only within the same account, and each attempt's `rate_limit_event`
+reaches `agent.external.rateLimits` for its account), `plugins/agent-runtimes/test/protocols.test.ts` (the recorded
+event shape) and `plugins/models/test/models.test.ts` (`models.account`).
 
 Opt-in smoke against the real CLIs (no prompt is sent, no tokens spent), recorded in [evidence/smoke.txt](evidence/smoke.txt):
 
@@ -135,13 +172,15 @@ MAOCODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts
 3. **OpenCode quota.** No CLI command exposes OpenCode Go windows; `unknown`.
 4. **Device-code login in the background.** `accounts.login` returns the command or runs it on this terminal; capturing
    `codex login --device-auth` / `copilot login --device-code` URLs for a phone UI needs a long-lived login job.
-5. **Codex quota against a real login is unverified here.** The app-server framing is verified against codex 0.159.2
+5. **Codex readings are probe-only.** `codex exec --json` carries no rate limits (its `ThreadEvent`s have none); the
+   app-server's `account/rateLimits/updated` notification would, if turns ran through `codex app-server`.
+6. **Codex quota against a real login is unverified here.** The app-server framing is verified against codex 0.159.2
    on a fresh profile (it answers `authentication required`); on the signed-in `~/.codex` of the development machine the
    app-server failed to open its state database, independent of maocode.
-6. **No `accounts.update`.** Priority, labels, display name and `allowExtraUsage` are set at `accounts.add`; change them
+7. **No `accounts.update`.** Priority, labels, display name and `allowExtraUsage` are set at `accounts.add`; change them
    by removing and re-adding (the profile can be adopted back with `profileDir`).
-7. **Process-local leases.** Selection is a read-then-record per call; two processes on one database can pick the same
+8. **Process-local leases and reads.** In-flight reads are shared per process only. Selection is a read-then-record per call; two processes on one database can pick the same
    account concurrently (no semaphore yet, plans/06 capacity pools).
-8. **Refusal classification is textual.** agent-runtimes recognizes quota/sign-in refusals by message patterns
+9. **Refusal classification is textual.** agent-runtimes recognizes quota/sign-in refusals by message patterns
    (`usage limit`, `rate limit`, `not logged in`, …); a CLI that words them differently fails the turn instead of
    falling back.

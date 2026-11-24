@@ -36,8 +36,21 @@ export type FakeProfiles = Record<
     readonly secondary?: number
     readonly resetsAtSeconds?: number
     readonly plan?: string
+    /** Claude's get_usage answers after this long: a read slower than a select's deadline. */
+    readonly usageDelayMs?: number
   }
 >
+
+/**
+ * No test may start a real subscription CLI (it would touch the user's subscriptions): unless a test passes the fake
+ * CLIs, every kind points at a binary that does not exist, so a read fails at once and leaves its span.
+ */
+const missingCli: NonNullable<AiAccountsOptions['cli']> = {
+  claude: { binary: '/nonexistent/claude' },
+  codex: { binary: '/nonexistent/codex' },
+  opencode: { binary: '/nonexistent/opencode' },
+  copilot: { binary: '/nonexistent/copilot' },
+}
 
 export const fakeCli = (fakeCliPath: string, profiles: FakeProfiles): NonNullable<AiAccountsOptions['cli']> => {
   const as = (kind: string) => ({ binary: process.execPath, args: [fakeCliPath, '--as', kind, '--fixture', JSON.stringify(profiles)] })
@@ -73,8 +86,9 @@ export const accountsKernel = (options: KernelOptions = {}) =>
     const where = yield* scratch
     // Built in the test scope: the SQLite connection must outlive makeKernel, for every later call.
     const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: where.database }), envSecrets))
-    const kernel = yield* makeKernel([aiAccountsPlugin({ profilesRoot: where.profilesRoot, ...options.accounts }), ...(options.plugins ?? [])]).pipe(
-      Effect.provideContext(services),
-    )
+    const kernel = yield* makeKernel([
+      aiAccountsPlugin({ profilesRoot: where.profilesRoot, cli: missingCli, ...options.accounts }),
+      ...(options.plugins ?? []),
+    ]).pipe(Effect.provideContext(services))
     return { kernel, ...where }
   })

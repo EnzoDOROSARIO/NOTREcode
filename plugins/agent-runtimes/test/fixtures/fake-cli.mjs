@@ -18,6 +18,11 @@ const claude = prompt => {
   if (profile.endsWith('/exhausted')) {
     write({ type: 'system', subtype: 'init', session_id: 'sess-exhausted', model: 'claude-sonnet-4-5' })
     write({
+      type: 'rate_limit_event',
+      rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1764000000, overageStatus: 'rejected', isUsingOverage: false },
+      session_id: 'sess-exhausted',
+    })
+    write({
       type: 'result',
       subtype: 'error_during_execution',
       is_error: true,
@@ -28,6 +33,19 @@ const claude = prompt => {
     return
   }
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+  // Claude Code reports the account's binding rate-limit window on every turn (recorded shape, claude 2.1.x).
+  write({
+    type: 'rate_limit_event',
+    rate_limit_info: {
+      status: 'allowed',
+      resetsAt: 1792833000,
+      rateLimitType: 'five_hour',
+      overageStatus: 'rejected',
+      isUsingOverage: false,
+      unifiedWindows: { five_hour: { utilization: 0.42, resetsAt: 1792833000 } },
+    },
+    session_id: session,
+  })
   write({
     type: 'assistant',
     session_id: session,

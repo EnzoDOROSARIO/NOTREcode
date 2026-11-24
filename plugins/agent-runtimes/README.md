@@ -32,6 +32,7 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 | `usage.record`                 | call                                                 | Each usage line the CLI reports is recorded as the external agent, in the thread, `measured: true`.                                     |
 | `agent.external.account`       | call (defined here, registered by an account plugin) | Before each CLI process: which account and profile environment the turn runs as. Skipped while no plugin registers it.                  |
 | `agent.external.accountFailed` | call                                                 | After a quota or sign-in refusal with no output yet: records it; `retry: true` runs the turn again on the next account.                 |
+| `agent.external.rateLimits`    | call (defined here, registered by an account plugin) | Each Claude Code `rate_limit_event` of a leased turn: its windows, for the account. Dropped while no plugin registers it.               |
 
 ## Use
 
@@ -83,6 +84,9 @@ CLI session).
      so the next turn can `--resume` / `resume`;
    - `result.usage` / `turn.completed.usage` (and Claude's `total_cost_usd`) → `usage.record`, attributed to the agent,
      with `measured: true`. Codex reports no cost, so its micro-dollar cost is 0.
+   - Claude's `rate_limit_event` (the binding window and its `unifiedWindows`: 0–1 utilization, epoch-second resets,
+     `allowed` / `allowed_warning` / `rejected`) → `agent.external.rateLimits` for the leased account. `codex exec --json`
+     reports no rate limits.
 5. The process activity commits its outcome (exit code, signal, bounded stderr, unhandled-line count). A following
    `settle` activity is the cancellation boundary: a cancel that arrived while the CLI ran applies here, so the run ends
    `cancelled` instead of `failed`. A CLI failure (non-zero exit, `is_error`, `turn.failed`, `error`) fails the run with
@@ -100,7 +104,9 @@ inherited one such as `ANTHROPIC_API_KEY`). `@maocode/ai-accounts` registers it 
 quota (`usage limit`, `rate limit`, `quota`, …) or sign-in refusal, the turn reports `agent.external.accountFailed` and
 runs again on the next account, up to `accountAttempts` (default 3) processes, inside the same journaled activity. The
 session marker records the account, and a turn leased to another account starts a fresh CLI session (the old one lives
-in the other profile). Without an account plugin nothing changes: the CLI uses its own login.
+in the other profile). Without an account plugin nothing changes: the CLI uses its own login. The rate-limit windows a
+leased turn reports go to `agent.external.rateLimits`, so the account plugin keeps its quota current without a probe
+process; a failed report is logged and never fails the turn.
 
 ## Design decisions
 

@@ -1,8 +1,8 @@
-import { agentExternalAccount, agentExternalAccountFailed, ExternalAccountUnavailable } from '@maocode/agent-runtimes'
-import { contribute, definePlugin } from '@maocode/kernel'
+import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits, ExternalAccountUnavailable } from '@maocode/agent-runtimes'
+import { contribute, definePlugin, KernelHandle } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
 import { migrate } from '@maocode/storage-sqlite'
-import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Schema, Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
@@ -14,9 +14,11 @@ import {
   accountsList,
   accountsLogin,
   accountsMarkRefused,
+  accountsObserveRateLimits,
   accountsOperations,
   accountsQuota,
   accountsRank,
+  accountsRefresh,
   accountsRemove,
   accountsSelect,
   accountsStatus,
@@ -34,12 +36,22 @@ export const AiAccountsOptions = Schema.Struct({
   /** The default `accounts.select` strategy: priority (default), most-remaining, round-robin, sticky, or a contributed one. */
   strategy: Schema.optionalKey(Schema.String),
   /**
-   * Refresh stale auth status and quota on `accounts.select` by running the CLIs (machine time, no tokens). Off by
-   * default: routing then uses what `accounts.status`/`accounts.quota` and runtime refusals recorded.
+   * Re-read stale auth status and quota on `accounts.select` through the CLIs (at most one process per stale account and
+   * TTL, no tokens), waiting at most `probeDeadlineMs`. Default true. False: routing uses only what `accounts.status`,
+   * `accounts.quota`, turn reports and runtime refusals recorded.
    */
   probeOnSelect: Schema.optionalKey(Schema.Boolean),
+  /** How long a select waits for its stale reads before routing on the recorded readings; the reads still land. Default 2 s. */
+  probeDeadlineMs: Schema.optionalKey(Millis),
+  /** A recorded auth status is re-read after this. Default 5 minutes. */
   statusTtlMs: Schema.optionalKey(Millis),
+  /** A recorded quota is re-read after this, or as soon as one of its plan windows resets. Default 5 minutes. */
   quotaTtlMs: Schema.optionalKey(Millis),
+  /**
+   * Also refresh stale local accounts in the background every this many milliseconds (`accounts.refresh`), so selects
+   * rarely wait. Off by default: it spends process starts while nobody routes.
+   */
+  refreshIntervalMs: Schema.optionalKey(Millis),
   /** How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes. */
   exhaustedCooldownMs: Schema.optionalKey(Millis),
   /** Per CLI call (status, quota). Default 20 s. */
@@ -81,7 +93,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
   definePlugin({
     id: 'ai-accounts',
     version: '0.1.0',
-    operations: [...accountsOperations, agentExternalAccount, agentExternalAccountFailed],
+    operations: [...accountsOperations, agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits],
     setup: Effect.gen(function* () {
       const decoded = yield* Schema.decodeUnknownEffect(AiAccountsOptions)(options)
       const sql = yield* SqlClient.SqlClient
@@ -93,7 +105,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         statusTtlMs: decoded.statusTtlMs ?? 5 * minute,
         quotaTtlMs: decoded.quotaTtlMs ?? 5 * minute,
         exhaustedCooldownMs: decoded.exhaustedCooldownMs ?? 15 * minute,
-        probeOnSelect: decoded.probeOnSelect ?? false,
+        probeOnSelect: decoded.probeOnSelect ?? true,
+        probeDeadline: decoded.probeDeadlineMs ?? 2_000,
         cliTimeout: decoded.cliTimeoutMs ?? 20_000,
         loginTimeout: decoded.loginTimeoutMs ?? 15 * minute,
         cli: decoded.cli ?? {},
@@ -105,7 +118,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         fs: yield* FileSystem.FileSystem,
         path: yield* Path.Path,
         secrets: yield* Effect.serviceOption(Secrets),
+        scope: yield* Scope.Scope,
       })
+      if (decoded.refreshIntervalMs !== undefined) {
+        const every = decoded.refreshIntervalMs
+        const handle = yield* KernelHandle
+        const sweep = Effect.flatMap(handle.ready, kernel => kernel.invoke(accountsRefresh, { host: localHost })).pipe(
+          Effect.catchCause(cause => Effect.logWarning('background account refresh failed; the next one retries', { cause })),
+        )
+        // Sleep first: a boot never pays for process starts.
+        yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep(every), sweep)))
+      }
       const agents = decoded.agents ?? defaultAgents
 
       const strategies = [
@@ -156,6 +179,23 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               }),
             ),
         }),
+        contribute(agentExternalRateLimits).impl({
+          name: `account-rate-limits-${agent}`,
+          match: { keys: [agent] },
+          run: input =>
+            accounts.observeRateLimits({ account: input.account, windows: input.windows }).pipe(
+              Effect.as({}),
+              Effect.catch(error =>
+                Effect.as(
+                  Effect.logWarning('could not record the rate limits a turn reported; routing keeps the last reading', {
+                    account: input.account,
+                    error: error._tag,
+                  }),
+                  {},
+                ),
+              ),
+            ),
+        }),
         contribute(agentExternalAccountFailed).impl({
           name: `account-failed-${agent}`,
           match: { keys: [agent] },
@@ -181,6 +221,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsDisable).impl({ name: 'sqlite', run: input => accounts.setEnabled(false)(input.account) }),
         contribute(accountsRemove).impl({ name: 'sqlite', run: input => accounts.remove(input) }),
         contribute(accountsMarkRefused).impl({ name: 'sqlite', run: input => accounts.markRefused(input) }),
+        contribute(accountsObserveRateLimits).impl({ name: 'sqlite', run: input => accounts.observeRateLimits(input) }),
+        contribute(accountsRefresh).impl({ name: 'cli', run: input => accounts.refresh(input) }),
         contribute(accountsSelect).impl({ name: 'strategies', run: input => accounts.select(input) }),
         ...strategies,
         ...agentIntegration,

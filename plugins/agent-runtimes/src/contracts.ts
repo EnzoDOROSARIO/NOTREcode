@@ -52,6 +52,18 @@ export const ExternalAgentDefinition = Schema.Struct({
 })
 export type ExternalAgentDefinition = typeof ExternalAgentDefinition.Type
 
+/**
+ * One rate-limit window a CLI reported during a turn, in the provider's own terms: `id` is its window name (`five_hour`,
+ * `seven_day`, …), `usedPercent` 0–100 when it said, `resetsAt` epoch milliseconds, `status` whether it still admits work.
+ */
+export const ExternalRateLimitWindow = Schema.Struct({
+  id: Schema.String,
+  usedPercent: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  resetsAt: Schema.NullOr(Count),
+  status: Schema.Literals(['allowed', 'warning', 'rejected']),
+})
+export type ExternalRateLimitWindow = typeof ExternalRateLimitWindow.Type
+
 const UsageFields = {
   provider: Schema.String,
   model: Schema.NullOr(Schema.String),
@@ -74,6 +86,7 @@ export const ExternalEvent = Schema.Union([
   Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean }),
   Schema.TaggedStruct('Usage', UsageFields),
   Schema.TaggedStruct('Failure', { message: Schema.String }),
+  Schema.TaggedStruct('RateLimits', { windows: Schema.Array(ExternalRateLimitWindow) }),
 ])
 export type ExternalEvent = typeof ExternalEvent.Type
 
@@ -164,6 +177,26 @@ export const agentExternalAccount = defineOperation({
   input: Schema.Struct({ agent: Schema.String, threadId: Schema.String, exclude: Schema.Array(Schema.String) }),
   output: ExternalAccountLease,
   error: ExternalAccountUnavailable,
+  matchKey: input => input.agent,
+})
+
+/**
+ * The rate-limit windows a turn's CLI reported on its own stream (Claude Code's `rate_limit_event`), for the account it
+ * ran as. An account plugin records them as a fresh quota reading, so routing stays current without a probe process.
+ * Optional: while nobody registers it for the agent, the runtime drops the report.
+ */
+export const agentExternalRateLimits = defineOperation({
+  id: 'agent.external.rateLimits',
+  kind: 'mutation',
+  description:
+    'Records the rate-limit windows an external agent CLI reported during a turn, for the account it ran as; called by the runtime, not by users. Starts no process and spends no tokens.',
+  input: Schema.Struct({
+    agent: Schema.String,
+    threadId: Schema.String,
+    account: Schema.String,
+    windows: Schema.Array(ExternalRateLimitWindow),
+  }),
+  output: Schema.Struct({}),
   matchKey: input => input.agent,
 })
 

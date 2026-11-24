@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, defineOperation } from '@maocode/kernel'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Schema, Stream, Tracer } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { accountsAdd, accountsList, accountsLogin, accountsQuota, accountsSelect, accountsStatus } from '../src/contracts.ts'
-import { accountsKernel, fakeCli, type FakeProfiles, type KernelOptions, scratch } from './harness.ts'
+import { accountsAdd, accountsList, accountsLogin, accountsQuota, accountsRefresh, accountsSelect, accountsStatus } from '../src/contracts.ts'
+import { accountsKernel, fakeCli, type FakeProfiles, type KernelOptions, recordingTracer, scratch } from './harness.ts'
 
 // Each test spawns several Node processes (the fake CLIs, one per status or quota read); on a loaded machine a cold
 // `node` start alone can take a few hundred milliseconds.
@@ -30,16 +30,25 @@ const profiles: FakeProfiles = {
   'codex-2': { loggedIn: false },
   'opencode-1': { loggedIn: true },
   'claude-r': { loggedIn: true },
+  // Answers get_usage well after a select's deadline in these tests.
+  'claude-slow': { loggedIn: true, fiveHour: 20, sevenDay: 20, resetsAt, usageDelayMs: 1_500 },
 }
 
-const kernelWithFakes = (options: { readonly probeOnSelect?: boolean; readonly plugins?: KernelOptions['plugins'] } = {}) =>
+const kernelWithFakes = (options: { readonly probeOnSelect?: boolean; readonly probeDeadlineMs?: number; readonly plugins?: KernelOptions['plugins'] } = {}) =>
   Effect.gen(function* () {
     const where = yield* scratch
     return yield* accountsKernel({
-      accounts: { cli: fakeCli(where.fakeCli, profiles), cliTimeoutMs: 10_000, probeOnSelect: options.probeOnSelect ?? false },
+      accounts: {
+        cli: fakeCli(where.fakeCli, profiles),
+        cliTimeoutMs: 10_000,
+        probeOnSelect: options.probeOnSelect ?? false,
+        probeDeadlineMs: options.probeDeadlineMs ?? 2_000,
+      },
       plugins: options.plugins ?? [],
     })
   })
+
+const cliRuns = (spans: ReadonlyArray<Tracer.NativeSpan>) => spans.filter(span => span.name === 'account cli run').length
 
 describe('status through the official CLIs, one profile per account', () => {
   it.live(
@@ -158,6 +167,46 @@ describe('selection with fresh CLI readings', () => {
         assert.match(byPriority.skipped[1]?.reason ?? '', /quota exhausted until 2030-01-01/)
         const emptiest = yield* kernel.invoke(accountsSelect, { kind: 'claude', strategy: 'most-remaining' })
         assert.strictEqual(emptiest.account.id, 'claude-fresh')
+      }),
+    spawns,
+  )
+
+  it.live(
+    'a signed-in account costs one process per stale reading: the usage read proves the sign-in, a fresh one reads nothing',
+    () =>
+      Effect.gen(function* () {
+        const { spans, tracer } = recordingTracer()
+        const { kernel } = yield* kernelWithFakes({ probeOnSelect: true })
+        yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
+        const select = kernel.invoke(accountsSelect, { kind: 'claude' }).pipe(Effect.provideService(Tracer.Tracer, tracer))
+        yield* select
+        assert.strictEqual(cliRuns(spans), 1, 'get_usage only; no separate auth status process')
+        const [view] = yield* kernel.invoke(accountsList, {})
+        assert.deepInclude(view?.quota, { state: 'known', remainingPercent: 50 })
+        assert.strictEqual(view?.auth?.state, 'authenticated')
+        yield* select
+        assert.strictEqual(cliRuns(spans), 1, 'within the TTL the second select starts no process')
+      }),
+    spawns,
+  )
+
+  it.live(
+    'a read slower than the deadline: the select routes on the recorded reading, the read lands later and is shared',
+    () =>
+      Effect.gen(function* () {
+        const { spans, tracer } = recordingTracer()
+        const { kernel } = yield* kernelWithFakes({ probeOnSelect: true, probeDeadlineMs: 100 })
+        yield* kernel.invoke(accountsAdd, { id: 'claude-slow', kind: 'claude' })
+        const traced = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, Tracer.Tracer, tracer)
+        const selection = yield* traced(kernel.invoke(accountsSelect, { kind: 'claude' }))
+        assert.strictEqual(selection.account.id, 'claude-slow', 'an unread account stays usable')
+        assert.isNull((yield* kernel.invoke(accountsList, {}))[0]?.quota, 'the select returned before the read answered')
+        const selectSpan = spans.find(span => span.name === 'accounts select')
+        assert.strictEqual(selectSpan?.attributes.get('reads.settled'), false)
+        // A refresh while the read runs joins it instead of starting a second process.
+        const [view] = yield* traced(kernel.invoke(accountsRefresh, {}))
+        assert.deepInclude(view?.quota, { state: 'known', remainingPercent: 80 })
+        assert.strictEqual(cliRuns(spans), 1)
       }),
     spawns,
   )
