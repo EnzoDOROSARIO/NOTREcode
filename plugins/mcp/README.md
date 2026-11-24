@@ -18,6 +18,9 @@ revisions `2025-11-25` (stateful: stdio, sessions, `resources/subscribe`) and `2
 | `tools.exposed`       | query        | The exposure marks plugins contribute (`exposeTools`, a `finalize` on this operation).                                                                                       |
 | `tools.list`          | query        | Marked (plus `include` ids or `prefix.*`) unary operations as tools with input/output JSON Schema, and resources.                                                            |
 | `tools.search`        | query        | `tools.list` ranked by `query` (BM25 over ids and descriptions, `/regex/`, `select:id,id`): ids and short descriptions.                                                      |
+| `tools.describe`      | query        | The calling contract (description, input JSON Schema) of exposed tools by id; unknown ids in `missing`.                                                                      |
+| `tools.call`          | mutation     | Run one exposed tool by id with its input, as the caller, under that tool's own guards; `ToolNotExposed` / `ToolCallFailed`.                                                 |
+| `tools.surface`       | query        | What a channel (`mcp`, `webmcp`) lists now: flat, or a core plus search/describe/call past `maxTools`/`maxTokens`, with token estimates (`mao tools surface mcp`).           |
 | `mcp.servers.add`     | mutation     | Register a stdio command or HTTP URL server; header/env values may be `secret:ALIAS`; `replace: true` to change.                                                             |
 | `mcp.servers.list`    | query        | State (`connected` / `failed` / `disconnected`), registered operations, server info, last error with a hint.                                                                 |
 | `mcp.servers.remove`  | mutation     | `{ name, confirm: true }`: disconnect and unregister its tools (add again to undo).                                                                                          |
@@ -113,6 +116,23 @@ Runtime built-in `mcp` (on by default), configured under `plugins.builtin.mcp.co
 leaves it to the other guards), `http: { enabled, path }` (off; `/mcp`): the Streamable HTTP endpoint
 `mao serve` mounts beside the transport, authenticated by the same `server.tokens` bearer tokens.
 
+## Tool surface: what a client's context pays
+
+Measured in [plans/26](../../plans/26-tool-context.md): the flat `tools/list` of the `full` profile is 305 tools, ~60k
+tokens. `tools.surface` ([src/surface.ts](src/surface.ts)) cuts it per channel, from the same exposure marks:
+
+1. `surface.mode`: `auto` (default) lists every tool while they fit `maxTools` (40) and `maxTokens` (10 000, 4
+   characters per token), past that the **progressive** surface: `tools.search`, `tools.describe`, `tools.call`, then
+   `core` (ids or `prefix.*`; default `runtime.info`, `threads.list/get/create`, `messages.list/send`, `inbox.list`,
+   `runs.get`), then the tools of the caller's `view` (WebMCP's open panels). `flat` and `progressive` force a mode.
+   Without the three meta-tools exposed (`defaultExposures: false`) it stays flat, so no tool becomes unreachable.
+2. The MCP server registers every tool and hides the deferred ones in `tools/list` per client: `flatClients` (default
+   `claude-code`, which defers MCP tools with its own tool search, and `maocode`, whose agents search `mcp.*`) see all.
+   `tools.call` is served by the named tool's own handler (same caller, guards and elicited approval).
+3. Configure under `plugins.builtin.mcp.config.surface` (`mao config set plugins.builtin.mcp.config.surface.mode flat`);
+   WebMCP has its own `webmcp.surface`. With the `full` profile a client without tool search now gets 11 tools, ~1.9k
+   tokens ([apps/cli/artifacts/tool-context-mcp.txt](../../apps/cli/artifacts/tool-context-mcp.txt)).
+
 ## Design
 
 1. **Exposure is a contribution, not a kernel field.** `exposeTools` returns a `finalize` on `tools.exposed`, so marks follow
@@ -163,13 +183,17 @@ with the process, so that source is live-only.
    tokens get 401.
 4. [test/render.test.ts](test/render.test.ts): placeholders and formats, optional groups, dropped empty lines, status
    lines, `empty` with the input, tables, and every built-in entry decodes with no operation both a tool and internal.
-5. CLI: `apps/cli/test/mcp.test.ts` (`mao tools`, `mao tool`, `mao mcp add/list/refresh/remove`) and
+5. [test/surface.test.ts](test/surface.test.ts): the surface selection, and through an MCP client on a 120-tool catalog
+   a small `tools/list`, search → describe → `tools.call` of a hidden tool, guards kept, `claude-code` flat.
+   `apps/cli/test/tool-context.system.test.ts` proves the same with the real catalog over `mao mcp serve` and in a browser.
+6. CLI: `apps/cli/test/mcp.test.ts` (`mao tools`, `mao tool`, `mao mcp add/list/refresh/remove`) and
    `apps/cli/test/mcp.system.test.ts` (an MCP client spawns `mao mcp serve`, creates and lists a thread).
 
 ## Open
 
 1. **Agents read `tools.list` through a deferred catalog**: agent-loop's `deferredTools` (`@exposed`, `mcp.*`) behind
-   `tools.search` (see the agent-loop README, "Tool discovery").
+   `tools.search` (see the agent-loop README, "Tool discovery"); MCP and WebMCP clients through `tools.surface`. Codex's
+   MCP client name is not in `flatClients` yet (unverified).
 2. **Phones through the relay** get `@default` only: `@tools` (every exposed operation, resolved per generation by the
    runtime server) is not expanded by the relay's static `expandExposure`, so a paired phone's palette lists tools it
    cannot call.

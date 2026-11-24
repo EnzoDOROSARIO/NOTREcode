@@ -1,4 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
+import { ToolSurface } from '@maocode/mcp/contracts'
 import { Result, Schema } from 'effect'
 
 /**
@@ -33,6 +34,17 @@ export const WebMcpOptions = Schema.Struct({
   pageActions: Schema.optionalKey(
     Schema.Boolean.annotate({
       description: 'Register the page actions (panels, threads, settings, palette, theme) and the read-only `page.state` as tools. Default true.',
+    }),
+  ),
+  /**
+   * Which exposed operations the page registers (`tools.surface`, channel `webmcp`): `auto` (default) registers every one
+   * while they fit 40 tools and ~10k tokens, past that a core, the tools of the panels open now, and tools.search,
+   * tools.describe and tools.call, which reach every other one. Page actions are always registered.
+   */
+  surface: Schema.optionalKey(
+    ToolSurface.annotate({
+      description:
+        'Which exposed operations the page registers as WebMCP tools: `mode` auto (default: all while they fit maxTools 40 and maxTokens 10000, else a core plus the open panels’ tools and tools.search/describe/call), flat or progressive; `core` lists ids or prefix.* always registered.',
     }),
   ),
   /**
@@ -95,6 +107,8 @@ export const PageAccess = Schema.Struct({
   reason: Schema.String,
   operations: Schema.Boolean,
   pageActions: Schema.Boolean,
+  /** `webmcp.surface`: the page passes it to `tools.surface` with the panels it shows. */
+  surface: ToolSurface,
   /** The origin patterns in effect: loopback, the origins this installation serves, and `webmcp.origins` when set. */
   origins: Schema.Array(Schema.String),
 })

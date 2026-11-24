@@ -18,6 +18,21 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'inbox.counts' },
   { _tag: 'Tool', operation: 'tools.list' },
   { _tag: 'Tool', operation: 'tools.search' },
+  { _tag: 'Tool', operation: 'tools.describe', cli: { positional: ['operations'] } },
+  { _tag: 'Tool', operation: 'tools.call', cli: { positional: ['operation'] } },
+  {
+    _tag: 'Tool',
+    operation: 'tools.surface',
+    cli: { positional: ['channel'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{channel}: {mode} ({reason})',
+        'lists {tools|count} tools (~{estimatedTokens} tokens), {deferred} through tools.search/describe/call; flat: ~{flatEstimatedTokens} tokens',
+        { each: 'tools', lines: ['  {operation}'] },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'mcp.servers.list' },
   { _tag: 'Tool', operation: 'events.recent' },
   { _tag: 'Tool', operation: 'threads.create' },

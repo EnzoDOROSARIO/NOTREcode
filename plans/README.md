@@ -42,8 +42,10 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 22. [21-dogfood.md](21-dogfood.md) — dogfooding (X-1): the daily flow run on maocode itself, every friction ranked, fixed or assigned.
 23. [22-dsh-ports.md](22-dsh-ports.md) — native ports of the DSH plugins: every dshfiles package ranked by value × cost (ported, port next, covered, compat, drop).
 24. [24-user-preferences.md](24-user-preferences.md) — the user's own software preferences (DSH web profile, Zed/Ghostty configuration, agent instructions), each with its evidence and verdict: default, alex profile, web-shell/TUI handoff, VISION or skip.
-25. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
-26. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
+25. [25-dshfiles-dx-review.md](25-dshfiles-dx-review.md) — dshfiles' developer experience (lint ratchet, skills index, scripts, CI, hooks, test harness) against maocode's: adopt / adapt / reject per item, what landed.
+26. [26-tool-context.md](26-tool-context.md) — what each channel (agent loop, MCP, WebMCP, code mode) puts in a model's context, measured; the progressive surface (core + tools.search/describe/call) that keeps every tool reachable.
+26. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
+27. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
 
 ## Sources
 

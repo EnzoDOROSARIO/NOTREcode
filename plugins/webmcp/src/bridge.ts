@@ -88,6 +88,21 @@ export interface KernelCall {
 let calls = 0
 const nextCorrelation = (tool: string) => `${correlationPrefix}${tool}:${++calls}`
 
+const MetaCall = Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Json) })
+const decodeMetaCall = Schema.decodeUnknownOption(MetaCall)
+
+/**
+ * The call a tool sends to the kernel. `tools.call` (the way to an operation the progressive surface did not register)
+ * sends the named operation itself, so the server checks its exposure, guards and approvals as for a registered tool.
+ */
+const kernelCallOf = (operation: string, input: Schema.Json): { readonly operation: string; readonly input: Schema.Json } | string => {
+  if (operation !== 'tools.call') return { operation, input }
+  return Option.match(decodeMetaCall(input), {
+    onNone: () => 'tools.call needs { operation, input }',
+    onSome: call => (call.operation === 'tools.call' ? 'tools.call cannot call itself' : { operation: call.operation, input: call.input ?? {} }),
+  })
+}
+
 /** One exposed operation as a WebMCP tool. Its outputs can carry text other participants and models wrote: untrusted. */
 const operationTool = (options: { readonly tool: ToolDescriptor; readonly kernel: KernelCall }): ModelContextTool => {
   const tool = options.tool
@@ -104,11 +119,15 @@ const operationTool = (options: { readonly tool: ToolDescriptor; readonly kernel
       Effect.runPromise(
         Option.match(toJson(input), {
           onNone: () => Effect.succeed(refusal('the input is not JSON')),
-          onSome: json =>
-            options.kernel.invoke({ operation: tool.operation, input: json, correlationId: nextCorrelation(tool.operation) }).pipe(
-              Effect.map(answer),
-              Effect.catch(error => Effect.succeed(refusal(describeFailure(error)))),
-            ),
+          onSome: json => {
+            const call = kernelCallOf(tool.operation, json)
+            return typeof call === 'string'
+              ? Effect.succeed(refusal(call))
+              : options.kernel.invoke({ ...call, correlationId: nextCorrelation(call.operation) }).pipe(
+                  Effect.map(answer),
+                  Effect.catch(error => Effect.succeed(refusal(describeFailure(error)))),
+                )
+          },
         }),
       ),
   }

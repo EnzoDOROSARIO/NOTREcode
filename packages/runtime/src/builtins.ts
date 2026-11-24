@@ -268,6 +268,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
           ...(config.retainEvents === undefined ? {} : { retainEvents: config.retainEvents }),
           ...(config.defaultExposures === undefined ? {} : { defaultExposures: config.defaultExposures }),
           ...(config.callerWrites === undefined ? {} : { callerWrites: config.callerWrites }),
+          ...(config.surface === undefined ? {} : { surfaces: { mcp: config.surface } }),
         }),
       ]
     },

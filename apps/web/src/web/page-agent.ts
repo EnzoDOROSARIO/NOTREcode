@@ -1,4 +1,4 @@
-import { toolsList } from '@maocode/mcp/contracts'
+import { toolsSurface } from '@maocode/mcp/contracts'
 import { type ModelContext, WebMcpBridge } from '@maocode/webmcp/bridge'
 import { polyfillKey, webmcpPage } from '@maocode/webmcp/contracts'
 import { Duration, Effect, Queue, Stream } from 'effect'
@@ -80,11 +80,13 @@ export const pageAgent = (options: { readonly messages: ShellMessages; readonly 
         return Stream.empty
       }
       const dispatched = yield* Queue.unbounded<ShellMessage>()
+      // A page action can open panels whose tools join the registered set (`tools.surface` with `view`).
+      const viewMoved = yield* Queue.sliding<void>(1)
       const page = {
         dispatch: (messages: ReadonlyArray<ShellMessage>) =>
           Effect.suspend(() => {
             const before = options.model()
-            return Queue.offerAll(dispatched, messages).pipe(Effect.andThen(settled(options.model, before)))
+            return Queue.offerAll(dispatched, messages).pipe(Effect.andThen(settled(options.model, before)), Effect.andThen(Queue.offer(viewMoved, undefined)))
           }),
         state: () => stateOf(options.model()),
       }
@@ -97,10 +99,14 @@ export const pageAgent = (options: { readonly messages: ShellMessages; readonly 
       }
       const tools = WebMcpBridge.makeRegistry(modelContext)
       yield* Effect.addFinalizer(() => tools.clear)
-      // Every generation can expose or withdraw operations: the registered set follows `tools.list`.
-      const sync = client.generations.pipe(
+      const view = () => [...new Set(Object.values(options.model().panels.layout.panels).map(panel => panel.kind))]
+      // Every generation can expose or withdraw operations: the registered set follows `tools.surface`.
+      const sync = Stream.merge(client.generations, Stream.fromQueue(viewMoved)).pipe(
         Stream.mapEffect(() =>
-          (access.operations ? client.invoke(toolsList, {}).pipe(Effect.map(listed => listed.tools)) : Effect.succeed([])).pipe(
+          (access.operations
+            ? client.invoke(toolsSurface, { channel: 'webmcp', surface: access.surface, view: view() }).pipe(Effect.map(listed => listed.tools))
+            : Effect.succeed([])
+          ).pipe(
             Effect.flatMap(listed => tools.sync([...listed.map(tool => WebMcpBridge.operationTool({ tool, kernel })), ...pageTools])),
             Effect.catch(error => Effect.sync(() => console.info(`maocode: WebMCP could not list the exposed operations: ${String(error)}`))),
           ),

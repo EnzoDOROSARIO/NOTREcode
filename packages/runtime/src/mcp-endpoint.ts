@@ -1,3 +1,4 @@
+import { ToolSurface } from '@maocode/mcp/contracts'
 import { Schema } from 'effect'
 import type { MaocodeConfig } from './config.ts'
 
@@ -8,6 +9,8 @@ export const McpConfig = Schema.Struct({
   defaultExposures: Schema.optionalKey(Schema.Boolean),
   /** MCP callers' writes: `ask` (default) asks before every mutation unless `approvals.mode` is `full-access`; `guards` leaves it to the other guards. */
   callerWrites: Schema.optionalKey(Schema.Literals(['ask', 'guards'])),
+  /** How MCP clients see the tools: `auto` (default) lists a core plus tools.search/describe/call past 40 tools or ~10k tokens; `flatClients` (default `claude-code`, `maocode`) always get every tool. */
+  surface: Schema.optionalKey(ToolSurface),
   /** The Streamable HTTP MCP endpoint on the server profile, authenticated by `server.tokens`. Off by default. */
   http: Schema.optionalKey(Schema.Struct({ enabled: Schema.Boolean, path: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\/[\w/-]*$/))) })),
 })

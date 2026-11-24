@@ -220,7 +220,8 @@ export const AgentToolset = Schema.Struct({
   alwaysLoaded: Schema.Array(ToolRef),
   /** Catalog tools a search in this thread found, offered in full from then on (deferred mode, with `threadId`). */
   loaded: Schema.Array(ToolRef),
-  catalog: Schema.Struct({ size: Count, estimatedTokens: Count }),
+  /** `operations` (the catalog's ids) only when the input asks with `catalog: true`. */
+  catalog: Schema.Struct({ size: Count, estimatedTokens: Count, operations: Schema.optionalKey(Schema.Array(Schema.String)) }),
   /** What the next model call offers: tool count and estimated schema tokens. */
   offered: Schema.Struct({ tools: Count, estimatedTokens: Count }),
 })
@@ -231,7 +232,12 @@ export const agentTools = defineOperation({
   kind: 'query',
   description:
     "An agent's resolved tool set: the always-loaded tools, the deferred catalog's size and token cost, and with `threadId` the catalog tools a search in that thread loaded.",
-  input: Schema.Struct({ agent: Schema.optionalKey(Schema.String), threadId: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({
+    agent: Schema.optionalKey(Schema.String),
+    threadId: Schema.optionalKey(Schema.String),
+    /** Also list the catalog's operation ids (code mode lets a program call any of them). */
+    catalog: Schema.optionalKey(Schema.Boolean),
+  }),
   output: AgentToolset,
   error: Schema.Union([AgentNotFound, AgentLoopFailure, ...ThreadErrors]),
 })

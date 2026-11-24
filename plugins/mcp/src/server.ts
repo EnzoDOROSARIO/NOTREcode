@@ -13,7 +13,7 @@ import { Cause, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { approvalIssuerFor } from './approval-issuer.ts'
-import { type ResourceDescriptor, type ToolDescriptor, toolsList } from './contracts.ts'
+import { type ResourceDescriptor, type ToolDescriptor, toolsCall, toolsList, toolsSurface } from './contracts.ts'
 
 export interface McpServeOptions {
   readonly kernel: KernelShape
@@ -131,6 +131,29 @@ const readResource = (options: McpServeOptions, resource: ResourceDescriptor) =>
     })
   })
 
+const MetaCall = Schema.Struct({ operation: Schema.String, input: Schema.optionalKey(Schema.Json) })
+const decodeMetaCall = Schema.decodeUnknownOption(MetaCall)
+
+/**
+ * `tools.call` on MCP runs the named tool exactly as a direct `tools/call` would (same caller, elicited approval for that
+ * tool and input), so a tool the progressive surface does not list behaves like one it does.
+ */
+const metaCall = (options: McpServeOptions, tools: ReadonlyMap<string, ToolDescriptor>, payload: unknown) =>
+  Option.match(decodeMetaCall(payload), {
+    onNone: () => Effect.succeed(new McpSchema.CallToolResult({ content: [text('tools.call needs { operation, input }.')], isError: true })),
+    onSome: call => {
+      const target = tools.get(call.operation)
+      return target === undefined || target.operation === toolsCall.id
+        ? Effect.succeed(
+            new McpSchema.CallToolResult({
+              content: [text(`${call.operation} is not an exposed tool here. Find one with tools.search, read its input with tools.describe.`)],
+              isError: true,
+            }),
+          )
+        : callTool(options, target, call.input ?? {})
+    },
+  })
+
 const isObjectSchema = Schema.is(Schema.Struct({ type: Schema.Literal('object') }))
 
 /**
@@ -166,6 +189,18 @@ export const registrations = (options: McpServeOptions) =>
       }
 
       const visible = (live: Map<string, unknown>, key: string) => Context.make(McpSchema.EnabledWhen, () => live.has(key))
+      /** The progressive surface (`tools.surface`): what clients outside `flatClients` see in `tools/list`. */
+      let listed: { readonly all: boolean; readonly ids: ReadonlySet<string>; readonly flatClients: ReadonlyArray<string> } = {
+        all: true,
+        ids: new Set(),
+        flatClients: [],
+      }
+      const listedTo = (key: string) =>
+        Context.make(
+          McpSchema.EnabledWhen,
+          client =>
+            tools.has(key) && (listed.all || listed.ids.has(key) || (client.clientInfo !== undefined && listed.flatClients.includes(client.clientInfo.name))),
+        )
 
       const watch = (resource: ResourceDescriptor) =>
         resource.watch === null || watching.has(resource.uri)
@@ -195,12 +230,31 @@ export const registrations = (options: McpServeOptions) =>
           ),
         )
         const next = new Map(servable.flatMap(Option.toArray).map(tool => [tool.operation, tool]))
+        const surface = yield* options.kernel
+          .invoke(toolsSurface, {
+            channel: 'mcp',
+            ...(options.include === undefined ? {} : { include: options.include }),
+            ...(options.exclude === undefined ? {} : { exclude: options.exclude }),
+          })
+          .pipe(withInvocation(serverInvocation), Effect.option)
+        const nextListed: typeof listed = Option.match(surface, {
+          // Without `tools.surface` (an older mcp plugin generation) every client gets the flat list.
+          onNone: () => ({ all: true, ids: new Set<string>(), flatClients: [] }),
+          onSome: chosen => ({
+            all: chosen.mode === 'flat',
+            ids: new Set(chosen.tools.map(tool => tool.operation)),
+            flatClients: chosen.flatClients,
+          }),
+        })
         for (const key of tools.keys()) if (!next.has(key)) tools.delete(key)
         const changedTools = [...next.values()].filter(tool => {
           const known = tools.get(tool.operation)
           tools.set(tool.operation, tool)
           return known === undefined || JSON.stringify(known) !== JSON.stringify(tool)
         })
+        const surfaceMoved = nextListed.all !== listed.all || nextListed.ids.size !== listed.ids.size || [...nextListed.ids].some(id => !listed.ids.has(id))
+        listed = nextListed
+        if (surfaceMoved && changedTools.length === 0) yield* server.notifications['notifications/tools/list_changed']({}).pipe(Effect.ignore)
         yield* Effect.forEach(changedTools, tool =>
           server.addTool({
             tool: new McpSchema.Tool({
@@ -210,13 +264,12 @@ export const registrations = (options: McpServeOptions) =>
               inputSchema: Schema.decodeUnknownSync(McpSchema.ToolJson)(tool.inputSchema),
               annotations: McpSchema.ToolAnnotations.make({ readOnlyHint: tool.readOnly, destructiveHint: tool.destructive }),
             }),
-            annotations: visible(tools, tool.operation),
+            annotations: listedTo(tool.operation),
             handle: payload =>
               Effect.suspend(() => {
                 const current = tools.get(tool.operation)
-                return current === undefined
-                  ? Effect.fail(new McpSchema.InvalidParams({ message: `Tool '${tool.operation}' not found` }))
-                  : callTool(options, current, payload)
+                if (current === undefined) return Effect.fail(new McpSchema.InvalidParams({ message: `Tool '${tool.operation}' not found` }))
+                return current.operation === toolsCall.id ? metaCall(options, tools, payload) : callTool(options, current, payload)
               }),
           }),
         )

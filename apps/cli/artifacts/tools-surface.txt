@@ -1,0 +1,14 @@
+$ MAOCODE_PROFILE=full mao tools surface mcp
+mcp: progressive (305 tools, ~54840 tokens exceed maxTools 40 or maxTokens 10000)
+lists 11 tools (~1678 tokens), 294 through tools.search/describe/call; flat: ~54840 tokens
+  inbox.list
+  messages.list
+  messages.send
+  runs.get
+  runtime.info
+  threads.create
+  threads.get
+  threads.list
+  tools.call
+  tools.describe
+  tools.search

@@ -92,6 +92,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
                   : `${input.origin} is not allowed: it is neither loopback nor an origin this installation serves, and webmcp.origins does not list it. Add it (\`mao config set webmcp.origins '[…, "${input.origin}"]'\`, the list replaces the defaults, or Settings → General → webmcp) to let agents drive this page.`,
                 operations: settings.operations ?? true,
                 pageActions: settings.pageActions ?? true,
+                surface: settings.surface ?? {},
                 origins: patterns,
               }
             }),

@@ -100,7 +100,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 3. ✓ Files are formatted on write (oxfmt, prettier, biome, gofmt, rustfmt, ruff).
 4. ○ Rename and code actions through the language server.
 5. ✓ Web fetch returns readable markdown and is guarded against requests to internal addresses. Web search works over pluggable providers.
-6. ✓ Tool search: a small toolset is always loaded and the rest is found on demand.
+6. ✓ Tool search: a small toolset is always loaded and the rest is found on demand, on every channel. Agents defer their catalog; an MCP client without its own tool search and the web page's WebMCP list a core plus `tools.search`, `tools.describe` and `tools.call` (11 tools, ~1.7k tokens instead of 305 tools, ~55k with the `full` profile), and `tools.call` runs any tool they do not list. Claude Code still gets every tool and defers them itself. `mao tools surface mcp` shows what each channel lists.
 7. ✓ Tools from MCP servers become operations any agent or plugin can call.
 8. ✓ Skills cost no context until a task needs them.
 9. ✓ Dev servers and watchers keep running across harness restarts and reloads.
@@ -204,7 +204,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 8. ✓ Phone access through an end-to-end encrypted relay, paired by QR code.
 9. ◐ An installable web app (offline shell without secrets, install button), never Electron. An optional system WebView shell is not built.
 10. ✓ A TypeScript SDK, in-process or remote, with the same typed client.
-11. ✓ A built-in MCP server (stdio and HTTP).
+11. ✓ A built-in MCP server (stdio and HTTP). Past 40 tools or ~10k tokens it lists a small core and finds the rest through search; `mcp.surface` configures it per installation.
 12. ○ Editors (Zed, Cursor, Goose) drive maocode through the Agent Client Protocol.
 13. ◐ Switching to a cached thread takes under 50 ms. This is not measured, and long timelines are not virtualized yet.
 14. ◐ Agents can drive the whole web UI through WebMCP. It costs nothing for those who don't use it. Every exposed operation and the declared page actions (layout, threads, settings, palette, theme) are tools; a browser without WebMCP pays one feature check (+259 B gz). A page this installation itself serves needs no opt-in (loopback, `mao serve`'s address, the LAN addresses a wildcard bind reaches, `federation.publicUrl`), and `mao page` / the `page.*` tools drive an open page from a CLI, an agent or an MCP client over the Chrome DevTools protocol. The composer, attachments and the review card's buttons are not declared as page actions yet.
@@ -319,6 +319,10 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 7. ◐ Startup budgets: a cold start under 200 ms holds. A warm start under 50 ms and idle memory under 50 MB hold only with the compiled binary. Hot reload under 500 ms is not measured.
 8. ○ Crash-schedule property tests and fault injection for runs.
 9. ○ Real two-machine measurements and remote acceptance runs.
-10. ○ While iterating, tests and lint run only on what changed. The full set runs before landing.
+10. ◐ While iterating, tests and lint run only on what changed. The full set runs before landing. Tests can already be picked by what imports the changed files; lint still runs on everything.
 11. ○ User-facing text follows one vocabulary and never names internal plugins or ids. Styling uses only design tokens. Both are checked automatically.
 12. ○ Every UI feature has a screenshot, checked automatically.
+13. ◐ Unused code, exports and dependencies are found automatically and cannot grow. Unused dependencies between the project's own packages already fail the checks.
+14. ✓ Lint warnings cannot grow: each rule keeps a ceiling that only goes down.
+15. ○ A verification run that spends tokens or money never starts everything by accident: a full run is asked for explicitly.
+16. ○ Agents verify the running product through one scripted scratch instance: start it, drive it, capture evidence, clean it up.

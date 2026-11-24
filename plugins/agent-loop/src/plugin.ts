@@ -392,7 +392,11 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 mode: resolved.mode,
                 alwaysLoaded: DeferredTools.refsOf(resolved.alwaysLoaded),
                 loaded: DeferredTools.refsOf(resolved.loaded),
-                catalog: { size: resolved.catalogSize, estimatedTokens: resolved.catalogTokens },
+                catalog: {
+                  size: resolved.catalogSize,
+                  estimatedTokens: resolved.catalogTokens,
+                  ...(input.catalog === true ? { operations: resolved.catalogIds } : {}),
+                },
                 offered: { tools: resolved.toolset.specs.length, estimatedTokens: DeferredTools.estimateTokens(resolved.toolset.specs) },
               }
               return toolset

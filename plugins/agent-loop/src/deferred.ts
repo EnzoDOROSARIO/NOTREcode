@@ -62,6 +62,8 @@ export interface ResolvedToolset {
   readonly loaded: ReadonlyArray<string>
   readonly catalogSize: number
   readonly catalogTokens: number
+  /** The catalog's operation ids: callable by name before a search loads them. */
+  readonly catalogIds: ReadonlyArray<string>
 }
 
 const toolRefsOf = (ids: ReadonlyArray<string>) => ids.map(operationId => ({ operationId, toolName: toolNameOf(operationId) }))
@@ -116,6 +118,7 @@ const resolveToolset = (
       loaded,
       catalogSize: catalogIds.length,
       catalogTokens,
+      catalogIds,
     }
     return resolved
   })

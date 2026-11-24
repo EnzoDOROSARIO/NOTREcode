@@ -4,6 +4,7 @@ import { Host } from '@maocode/host'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { toolsExposed } from '@maocode/mcp/contracts'
+import { ToolSurfaces } from '@maocode/mcp'
 import { configResolve } from '@maocode/runtime-contracts/config-resolve'
 import { Effect, Schema } from 'effect'
 import { WebMcpBridge } from '../src/bridge.ts'
@@ -100,7 +101,7 @@ describe('webmcp.page', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeWebMcpPlugin()])
       const local = yield* kernel.invoke(webmcpPage, { origin: 'http://127.0.0.1:5173' })
-      assert.deepStrictEqual(local, { allowed: true, reason: '', operations: true, pageActions: true, origins: defaultOrigins })
+      assert.deepStrictEqual(local, { allowed: true, reason: '', operations: true, pageActions: true, surface: {}, origins: defaultOrigins })
       const lan = yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.44:3080' })
       assert.isFalse(lan.allowed)
       assert.include(lan.reason, 'webmcp.origins')
@@ -110,10 +111,17 @@ describe('webmcp.page', () => {
 
   it.effect('follows its configuration', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeWebMcpPlugin({ origins: ['https://mao.example.com'], operations: false })])
+      const kernel = yield* makeKernel([makeWebMcpPlugin({ origins: ['https://mao.example.com'], operations: false, surface: { mode: 'progressive' } })])
       assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://127.0.0.1:5173' })).allowed, 'the list replaces the loopback default')
       const hosted = yield* kernel.invoke(webmcpPage, { origin: 'https://mao.example.com' })
-      assert.deepStrictEqual(hosted, { allowed: true, reason: '', operations: false, pageActions: true, origins: ['https://mao.example.com'] })
+      assert.deepStrictEqual(hosted, {
+        allowed: true,
+        reason: '',
+        operations: false,
+        pageActions: true,
+        surface: { mode: 'progressive' },
+        origins: ['https://mao.example.com'],
+      })
     }).pipe(Effect.scoped),
   )
 
@@ -227,6 +235,59 @@ describe('operation tools', () => {
       const failed = yield* Effect.promise(() => operationTool({ tool: descriptor({ operation: 'threads.unarchive' }), kernel }).execute({ threadId: 't9' }))
       assert.deepStrictEqual(failed, { content: [{ type: 'text', text: 'ThreadNotFound: no thread t9: list threads first' }], isError: true })
       assert.match(seen[0] ?? '', /^webmcp:threads\.archive:\d+$/u)
+    }).pipe(Effect.runPromise))
+
+  it('tools.call sends the named operation itself, so the server checks its exposure and guards as for a registered tool', () =>
+    Effect.gen(function* () {
+      const seen: Array<{ readonly operation: string; readonly input: unknown; readonly correlationId: string }> = []
+      const kernel = {
+        invoke: (call: { readonly operation: string; readonly input: unknown; readonly correlationId: string }) =>
+          Effect.sync(() => (seen.push(call), { ran: call.operation })),
+      }
+      const call = operationTool({ tool: descriptor({ operation: 'tools.call' }), kernel })
+      const ran = yield* Effect.promise(() => call.execute({ operation: 'backlog.list', input: { status: 'todo' } }))
+      assert.deepStrictEqual(ran.structuredContent, { ran: 'backlog.list' })
+      assert.strictEqual(seen[0]?.operation, 'backlog.list')
+      assert.deepStrictEqual(seen[0]?.input, { status: 'todo' })
+      assert.match(seen[0]?.correlationId ?? '', /^webmcp:backlog\.list:\d+$/u)
+      const itself = yield* Effect.promise(() => call.execute({ operation: 'tools.call', input: {} }))
+      assert.isTrue(itself.isError)
+      const malformed = yield* Effect.promise(() => call.execute({ tool: 'backlog.list' }))
+      assert.isTrue(malformed.isError)
+      assert.strictEqual(seen.length, 1)
+    }).pipe(Effect.runPromise))
+
+  it('the registered set follows the surface: opening another view registers its tools and aborts the signals of the old ones', () =>
+    Effect.gen(function* () {
+      const registered = new Map<string, AbortSignal>()
+      const modelContext = {
+        registerTool: (tool: { readonly name: string }, options?: { readonly signal?: AbortSignal }) => {
+          const signal = options?.signal ?? new AbortController().signal
+          registered.set(tool.name, signal)
+          signal.addEventListener('abort', () => registered.delete(tool.name))
+          return Promise.resolve()
+        },
+      }
+      const catalog = [
+        'tools.search',
+        'tools.describe',
+        'tools.call',
+        'threads.list',
+        ...['backlog', 'reviews', 'usage', 'goals'].flatMap(area => ['list', 'get', 'create', 'update', 'search', 'report'].map(verb => `${area}.${verb}`)),
+        ...Array.from({ length: 30 }, (_, index) => `extra${index}.run`),
+      ].map(operation => descriptor({ operation, description: `${operation}: a capability described at the length real ones are.`.repeat(8) }))
+      const registry = WebMcpBridge.makeRegistry(modelContext)
+      const toolsFor = (view: ReadonlyArray<string>) =>
+        ToolSurfaces.select({ channel: 'webmcp', tools: catalog, view }).tools.map(tool => operationTool({ tool, kernel: noKernel }))
+      yield* registry.sync(toolsFor(['backlog']))
+      assert.includeMembers([...registered.keys()], ['tools.search', 'tools.call', 'threads.list', 'backlog.update'])
+      assert.notInclude([...registered.keys()], 'reviews.list')
+      const backlog = registered.get('backlog.list')
+      yield* registry.sync(toolsFor(['reviews']))
+      assert.isTrue(backlog?.aborted, 'the tool of the closed view was unregistered through its AbortSignal')
+      assert.include([...registered.keys()], 'reviews.list')
+      assert.notInclude([...registered.keys()], 'backlog.list')
+      assert.isBelow(registered.size, catalog.length / 3)
     }).pipe(Effect.runPromise))
 })
 
