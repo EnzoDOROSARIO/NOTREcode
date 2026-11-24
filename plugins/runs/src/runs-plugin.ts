@@ -42,6 +42,9 @@ import {
   runsCompensate,
   runsSkip,
   runsTimeline,
+  runsDiffRecords,
+  runsRecord,
+  runsReplay,
   type RunTreeEntry,
   type SignalDelivery,
   SkipRejected,
@@ -50,6 +53,8 @@ import {
 } from './contracts.ts'
 import { describe } from './run-control.ts'
 import { buildTimeline } from './timeline.ts'
+import { RunRecords } from './records.ts'
+import { replayRun } from './replay.ts'
 import { type Journal, makeJournal, migrations, type RunRow, type SignalRow } from './journal.ts'
 import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machine.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
@@ -87,7 +92,8 @@ const isSettled = (state: RunSummary['state']) => state === 'completed' || state
 /** The event a parent's child wait listens for. */
 const childEvent = (childRunId: string) => `run.child:${childRunId}`
 
-const defaultCompensateOn: ReadonlyArray<'failed' | 'cancelled'> = ['failed', 'cancelled']
+/** A failed run keeps its committed work so `runs.retry` can finish it; a kind opts in to compensating failures on its own. */
+const defaultCompensateOn: ReadonlyArray<'failed' | 'cancelled'> = ['cancelled']
 
 /** A saga step that undid an activity: journaled under this name, so a repeat or a restart skips it. */
 const compensationName = (name: string) => `compensate:${name}`
@@ -163,6 +169,8 @@ const makeEngine = (options: {
   readonly drivers: ProcessDrivers
   readonly leaseMillis: number
   readonly heartbeatMillis: number
+  /** Run records (`runs.record`): the plugin set at start and what each step recorded. */
+  readonly records: boolean
 }) => {
   const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis } = options
   const { locks, owner } = options.drivers
@@ -174,6 +182,16 @@ const makeEngine = (options: {
     })
   /** Keeps a parked run's pin; a run that moved on (completed, failed, cancelled, running elsewhere) lets its generation close. */
   const settlePin = (row: RunRow) => (isParked(RunLifecycle.read(row.snapshot).state) ? Effect.void : releasePin(row.run_id))
+
+  /** The plugin set a run starts on, with each plugin's kernel hash: what `runs.diffRecords` compares first. */
+  const recordStart = (runId: string): Effect.Effect<void, never, Kernel> =>
+    options.records
+      ? Effect.gen(function* () {
+          const generation = yield* (yield* Kernel).generation
+          const plugins = generation.plugins.map(plugin => ({ id: plugin.id, version: plugin.version, hash: plugin.hash ?? '' }))
+          yield* journal.putRecord({ runId, name: RunRecords.startEntry, data: { plugins } })
+        }).pipe(Effect.catch(error => Effect.logWarning(`run ${runId} could not record its plugins; runs.record will miss them`, error)))
+      : Effect.void
 
   const load = (runId: string) =>
     Effect.flatMap(
@@ -293,6 +311,13 @@ const makeEngine = (options: {
       return {
         runId,
         mode,
+        recording: options.records,
+        // A record is evidence, not state: failing to store one is logged and the run goes on.
+        record: (name, data) =>
+          Effect.catch(journal.putRecord({ runId, name, data }), error =>
+            Effect.logWarning(`run ${runId} could not record ${name}; runs.record will miss it`, error),
+          ),
+        verify: () => Effect.void,
         lookup: name => journal.findActivity(runId, name),
         boundary,
         started: (name, idempotencyKey, attempt) => activityEvent(name, idempotencyKey, 'started', null, attempt),
@@ -515,6 +540,7 @@ const makeEngine = (options: {
               parentRunId: spec.parent.run_id,
             })
             if (created) yield* journal.appendEvent(spec.childRunId, lifecycleEvent(initial.view))
+            if (created) yield* recordStart(spec.childRunId)
           }),
         )
       }
@@ -905,6 +931,7 @@ const makeEngine = (options: {
             pin: { identity: pin.identity, plugins: pin.plugins },
           })
           if (!created) return Option.none<RunSummary>()
+          yield* recordStart(runId)
           parkedPins.set(runId, pin)
           yield* journal.appendEvent(runId, lifecycleEvent(initial.view))
           // `advance` keeps the pin when the run parks and releases it otherwise; a failed or interrupted start releases it here.
@@ -990,7 +1017,46 @@ const makeEngine = (options: {
     }
   }).pipe(Effect.scoped, withInvocation({ participant: timerParticipant, scope: {}, correlationId: 'runs:timer' }))
 
-  return { drive, exclusiveAdvance, kick, answer, watch, recover, start, get, load, caller, signal, timerLoop, compensateRun, skip, childrenOf, timeline }
+  const recordOf = (runId: string) =>
+    Effect.gen(function* () {
+      const row = yield* load(runId)
+      return RunRecords.build({
+        runId: row.run_id,
+        kind: row.kind,
+        threadId: row.thread_id,
+        createdAt: row.created_at,
+        input: row.input,
+        pin: pinOf(row),
+        entries: yield* journal.records(runId),
+      })
+    })
+
+  const diff = (input: { readonly a: string; readonly b: string }) =>
+    Effect.map(Effect.all([recordOf(input.a), recordOf(input.b)]), ([a, b]) => RunRecords.diff(a, b))
+
+  const replay = replayRun({ journal, load })
+
+  return {
+    drive,
+    exclusiveAdvance,
+    kick,
+    answer,
+    watch,
+    recover,
+    start,
+    get,
+    load,
+    caller,
+    signal,
+    timerLoop,
+    compensateRun,
+    skip,
+    childrenOf,
+    timeline,
+    recordOf,
+    diff,
+    replay,
+  }
 }
 
 export interface RunsOptions {
@@ -1009,6 +1075,12 @@ export interface RunsOptions {
   readonly lease?: number
   /** How often a driving process extends its lease (milliseconds, default 5000). Keep it well under `lease`. */
   readonly heartbeat?: number
+  /**
+   * Run records (default on): the plugin set when a run starts and what each step records (`recordStep`), read with
+   * `runs.record` and `runs.diffRecords` and checked by `runs.replay`. Off stores nothing: the bench in `bench/` measures
+   * what it costs per step.
+   */
+  readonly records?: boolean
   readonly version?: string
 }
 
@@ -1036,6 +1108,9 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsSkip,
       runsChildren,
       runsTimeline,
+      runsRecord,
+      runsDiffRecords,
+      runsReplay,
       runsDrive,
       runsBody,
     ],
@@ -1055,6 +1130,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         drivers,
         leaseMillis: options.lease ?? 15_000,
         heartbeatMillis: options.heartbeat ?? 5_000,
+        records: options.records ?? true,
       })
       // The timer fiber lives as long as this generation; it reaches the kernel once it is live.
       const handle = yield* KernelHandle
@@ -1124,6 +1200,9 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsSkip).impl({ name: 'journal', run: engine.skip }),
         contribute(runsChildren).impl({ name: 'journal', run: input => engine.childrenOf(input.runId) }),
         contribute(runsTimeline).impl({ name: 'journal', run: input => engine.timeline(input.runId) }),
+        contribute(runsRecord).impl({ name: 'journal', run: input => engine.recordOf(input.runId) }),
+        contribute(runsDiffRecords).impl({ name: 'journal', run: engine.diff }),
+        contribute(runsReplay).impl({ name: 'journal', run: engine.replay }),
       ]
     }),
   })

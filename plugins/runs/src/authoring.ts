@@ -1,0 +1,11 @@
+/**
+ * What a plugin needs to write a durable run body (a run kind, its activities, waits and child runs) without loading the
+ * runs engine and its state machine: the engine is a built-in the runtime loads on demand, so a plugin that imports
+ * this entry keeps XState out of its own bundle chunk.
+ */
+export { runKind } from './run-kind.ts'
+export type { RunControl } from './run-control.ts'
+export { runChild } from './children.ts'
+export { activity, awaitApproval, RunScope, type ActivityEffect, type ActivityOptions, type AwaitApprovalOptions } from './run-scope.ts'
+export { StepRecords } from './step-records.ts'
+export { awaitEvent, awaitTimer, type AwaitOptions } from './waits.ts'

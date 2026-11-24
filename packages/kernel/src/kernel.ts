@@ -99,6 +99,23 @@ const identityOf = (parts: ReadonlyArray<string>): string => {
   return `${hashString(text)}${hashString(`maocode:${text}`)}`
 }
 
+/**
+ * What one loaded plugin defines and contributes, as a content address: its operations (id, version, kind) and its
+ * direct contributions (operation, phase, name), so a run record names a plugin whose surface changed under one
+ * version. Cross-cutting (`contributeEach`) contributions are left out: they vary with the other plugins loaded.
+ */
+const pluginHashes = (
+  loaded: ReadonlyArray<{ readonly id: string; readonly version: string }>,
+  plugins: ReadonlyArray<Plugin<unknown>>,
+  registered: ReadonlyMap<string, ReadonlyArray<Registered>>,
+): ReadonlyMap<string, string> => {
+  const parts = new Map<string, Array<string>>(loaded.map(plugin => [plugin.id, [`${plugin.id}@${plugin.version}`]]))
+  for (const plugin of plugins)
+    for (const operation of plugin.operations ?? []) parts.get(plugin.id)?.push(`op ${operation.id}@${operation.version ?? ''}:${operation.kind}`)
+  for (const [operationId, items] of registered) for (const item of items) parts.get(item.pluginId)?.push(`${operationId}:${item.spec.phase}:${item.spec.name}`)
+  return new Map([...parts].map(([pluginId, keys]) => [pluginId, identityOf(keys.sort())]))
+}
+
 const isInvariant = (items: ReadonlyArray<Registered>): boolean => items.every(item => item.spec.scope === undefined && item.spec.match === undefined)
 
 const validate = (
@@ -280,6 +297,8 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, pr
         register(plugin.id, contribution.operationId, contribution.spec)
       }
     }
+    // Before cross-cutting contributions: those depend on which other plugins loaded, not on this plugin.
+    const hashes = pluginHashes(loaded, plugins, registered)
     for (const { pluginId, each } of crossCutting) {
       for (const operation of operations.values()) if (each.select(operation)) register(pluginId, operation.id, each.build(operation))
     }
@@ -319,7 +338,7 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, pr
           ...operationKeys,
           ...(arrangements.length === 0 ? [] : ['|', ...arrangements.map(([pluginId, spec]) => `${pluginId}:${spec.identity}`)]),
         ]),
-        plugins: loaded,
+        plugins: loaded.map(plugin => ({ ...plugin, hash: hashes.get(plugin.id) ?? '' })),
         changes: {
           added: [...after.keys()].filter(key => !before.has(key)).sort(),
           removed: [...before.keys()].filter(key => !after.has(key)).sort(),
@@ -436,6 +455,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         key,
         scopes,
         approverOf: issuer.approverOf,
+        ...(options?.onObserverFailure ? { onObserverFailure: options.onObserverFailure } : {}),
         ...(guards ? { guards } : {}),
       })
       cache.set(cacheKey, compiled)

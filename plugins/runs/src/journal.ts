@@ -86,6 +86,17 @@ export const migrations: ReadonlyArray<Migration> = [
       `ALTER TABLE run_activities ADD COLUMN compensable INTEGER NOT NULL DEFAULT 0`,
     ),
   },
+  {
+    // What each step depended on (runs.record); a retried step replaces its entry. Insertion order is step order.
+    id: '005-records',
+    run: statements(`CREATE TABLE run_records (
+        run_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY (run_id, name)
+      )`),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -150,6 +161,9 @@ const WaitHistoryRow = Schema.Struct({ ...WaitRow.fields, created_at: Schema.Num
 export type WaitHistoryRow = typeof WaitHistoryRow.Type
 const decodeWaitHistory = Schema.decodeUnknownEffect(Schema.Array(WaitHistoryRow))
 const decodeCount = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ count: Schema.Number })))
+const decodeRecords = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ name: Schema.String, at: Schema.Number, data: Schema.fromJsonString(Schema.Json) })),
+)
 const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ due: Schema.NullOr(Schema.Number) })))
 
 export interface NewRun {
@@ -484,6 +498,19 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           decodeWaits,
         ),
       ),
+
+      /** Not fenced: a record describes what a step saw, and a superseded driver's view is still what it saw. */
+      putRecord: (options: { readonly runId: string; readonly name: string; readonly data: typeof Schema.Json.Type }) =>
+        query('putRecord')(
+          Effect.gen(function* () {
+            const at = yield* now
+            const data = yield* encodeJson(options.data)
+            yield* sql`INSERT OR REPLACE INTO run_records (run_id, name, at, data) VALUES (${options.runId}, ${options.name}, ${at}, ${data})`
+          }),
+        ),
+
+      records: (runId: string) =>
+        query('records')(Effect.flatMap(sql`SELECT name, at, data FROM run_records WHERE run_id = ${runId} ORDER BY rowid LIMIT 10000`, decodeRecords)),
 
       runEvents: (runId: string) =>
         query('runEvents')(Effect.flatMap(sql`SELECT seq, run_id, at, body FROM run_events WHERE run_id = ${runId} ORDER BY seq LIMIT 10000`, decodeEvents)),

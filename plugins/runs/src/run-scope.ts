@@ -18,10 +18,22 @@ export interface RunScopeShape {
   readonly runId: string
   /**
    * `forward` drives the run. `compensate` replays it for a saga: committed activities return their results and
-   * register their compensations, and the first uncommitted step ends the replay (`RunSuspended`).
+   * register their compensations, and the first uncommitted step ends the replay (`RunSuspended`). `replay`
+   * (`runs.replay`) answers every step from the journal in its committed order and never runs an effect: the first
+   * step that differs ends it as a divergence.
    */
-  readonly mode: 'forward' | 'compensate'
-  readonly lookup: (name: string) => Effect.Effect<Option.Option<string>, JournalError>
+  readonly mode: 'forward' | 'compensate' | 'replay'
+  /** False when the installation turned run records off (`runs.records: false`): `recordStep` stores nothing. */
+  readonly recording: boolean
+  /** Forward mode: stores what a step depended on in the run record (`runs.record`). Otherwise nothing. */
+  readonly record: (name: string, data: typeof Schema.Json.Type) => Effect.Effect<void>
+  /**
+   * Replay mode: compares what a step would depend on now with what it recorded; a difference ends the replay as a
+   * divergence (`RunSuspended`). Otherwise nothing.
+   */
+  readonly verify: (name: string, data: typeof Schema.Json.Type) => Effect.Effect<void, RunControl>
+  /** A replay fails with `RunSuspended` when the journal has another step at this position. */
+  readonly lookup: (name: string) => Effect.Effect<Option.Option<string>, RunControl>
   /** Applies pending signals; fails with `RunSuspended` once the run is no longer running (paused, cancelled). */
   readonly boundary: Effect.Effect<void, RunControl>
   readonly started: (name: string, idempotencyKey: string, attempt: number) => Effect.Effect<void, JournalError>
@@ -94,6 +106,12 @@ export interface ActivityOptions<A, E = never, RC = never> {
    * It receives `<idempotencyKey>/compensate` so the undo can reconcile too.
    */
   readonly compensate?: (result: A, context: { readonly idempotencyKey: string }) => Effect.Effect<unknown, unknown, RC>
+  /**
+   * `runs.replay` only: recomputes from the committed result what this step depended on (its prompt, tool definitions,
+   * model), in the shape the effect stored with `recordStep(name, …)`; only the keys it returns are compared. It must
+   * only read. Never runs in a forward drive, so it costs nothing there.
+   */
+  readonly replayCheck?: (committed: A) => Effect.Effect<typeof Schema.Json.Type, unknown, RC>
 }
 
 /** The effect, or a function of the idempotency key for effects that need it (tool calls, payments, appends). */
@@ -133,10 +151,14 @@ export const activity = <A, E, R, RC = never>(
       const envelope = yield* Effect.orDie(decodeEnvelope(committed.value))
       const value = yield* Effect.orDie(Schema.decodeUnknownEffect(codec)(envelope.value))
       yield* register(value)
+      if (scope.mode === 'replay' && options.replayCheck !== undefined) {
+        const now = yield* Effect.result(options.replayCheck(value))
+        yield* scope.verify(name, now._tag === 'Success' ? now.success : { unavailable: describe(now.failure) })
+      }
       return value
     }
-    // A saga replay ends at the first step that never committed: nothing after it ran.
-    if (scope.mode === 'compensate') return yield* new RunSuspended()
+    // A saga or debug replay ends at the first step that never committed: nothing after it ran, and nothing runs now.
+    if (scope.mode !== 'forward') return yield* new RunSuspended()
     yield* scope.boundary
     const skip = yield* scope.pendingSkip(name)
     if (Option.isSome(skip)) {

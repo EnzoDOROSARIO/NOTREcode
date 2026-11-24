@@ -29,6 +29,17 @@ export {
   runsCompensate,
   runsSkip,
   runsTimeline,
+  runsRecord,
+  runsDiffRecords,
+  runsReplay,
+  PlanDriftReport,
+  RecordDiff,
+  RecordDifference,
+  RecordedPlugin,
+  RecordEntry,
+  ReplayDivergence,
+  ReplayReport,
+  RunRecord,
   SkipRejected,
   TimelineEntry,
   runsCancel,
@@ -48,11 +59,7 @@ export {
   UnknownRunKind,
   WaitOutcome,
 } from './contracts.ts'
-export { runKind } from './run-kind.ts'
-export type { RunControl } from './run-control.ts'
-export { runChild } from './children.ts'
-export { activity, awaitApproval, RunScope, type ActivityEffect, type ActivityOptions, type AwaitApprovalOptions } from './run-scope.ts'
-export { awaitEvent, awaitTimer, type AwaitOptions } from './waits.ts'
+export * from './authoring.ts'
 export { runsPlugin, type RunsOptions } from './runs-plugin.ts'
 
 /** Call once at boot, forked: resumes every run a crash or restart left queued or running, and reports drifted ones. */

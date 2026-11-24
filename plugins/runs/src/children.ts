@@ -32,7 +32,8 @@ export const runChild = <I, O>(
       if (envelope.compensable === true) yield* scope.registerCompensation(key, scope.compensateChild(childRunId))
       return yield* Effect.orDie(Schema.decodeUnknownEffect(outputCodec)(envelope.value))
     }
-    if (scope.mode === 'compensate') return yield* new RunSuspended()
+    // A saga or debug replay never starts a child that did not commit.
+    if (scope.mode !== 'forward') return yield* new RunSuspended()
     yield* scope.boundary
     const encodedInput = yield* Effect.orDie(Schema.encodeUnknownEffect(Schema.toCodecJson(options.input))(input))
     const json = yield* Effect.orDie(Schema.decodeUnknownEffect(Schema.Json)(encodedInput))

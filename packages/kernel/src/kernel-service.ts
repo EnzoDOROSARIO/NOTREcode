@@ -6,6 +6,7 @@ import type { ArrangementSpec } from './arrangement.ts'
 import type { Invocation, ScopeModel } from './invocation.ts'
 import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
 import type { PlanCachePolicy, PlanCacheStats } from './plan-cache.ts'
+import type { ObserverFailureHandler } from './plan.ts'
 import type { Plugin } from './plugin.ts'
 
 /**
@@ -26,7 +27,12 @@ export interface InvokeOptions {
 export interface GenerationInfo {
   readonly id: number
   readonly identity: string
-  readonly plugins: ReadonlyArray<{ readonly id: string; readonly version: string }>
+  /**
+   * `hash` fingerprints what the plugin defines and contributes (operation ids, versions and kinds; contribution
+   * operations, phases and names), so a run record can tell two loads of one `id@version` apart when their surface
+   * differs. Function bodies are not hashed. Absent from a generation another process described.
+   */
+  readonly plugins: ReadonlyArray<{ readonly id: string; readonly version: string; readonly hash?: string }>
   /** Plugin ids added, removed or changed (version) relative to the previous generation. */
   readonly changes: { readonly added: ReadonlyArray<string>; readonly removed: ReadonlyArray<string>; readonly changed: ReadonlyArray<string> }
   readonly diagnostics: ReadonlyArray<string>
@@ -61,6 +67,11 @@ export interface KernelOptions {
    * reorder, re-scope or change strength. Default: none. An id loaded twice in one generation is refused for both copies.
    */
   readonly arrangers?: ReadonlyArray<string>
+  /**
+   * Called when a detached `observe` contribution fails or dies, off the result path (the composition root sends it to
+   * `health.report`). Default: a warning in the log. Plans without observers never call it.
+   */
+  readonly onObserverFailure?: ObserverFailureHandler
 }
 
 export interface ReloadOptions {

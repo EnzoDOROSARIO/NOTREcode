@@ -8,9 +8,9 @@ import {
   withApproval,
   withInvocation,
 } from '@maocode/kernel'
-import { activity, awaitApproval, awaitEvent, RunScope } from '@maocode/runs'
+import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@maocode/runs/authoring'
 import { type MessagePart, messagesList, participantKinds } from '@maocode/threads/contracts'
-import { Deferred, Effect, Schema } from 'effect'
+import { Deferred, Effect, Ref, Schema } from 'effect'
 import { toolsSearch } from '@maocode/mcp/contracts'
 import { assemblePrompt } from './context.ts'
 import { type AgentEvent, type AgentMode, contextCompact } from './contracts.ts'
@@ -18,6 +18,8 @@ import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
 import { partKinds, type StepMeta } from './history.ts'
 import type { FrozenPrefixes } from './prompt-prefix.ts'
+import { agentStopCheck, StopCheckOutput, ToolFeedback, type ToolFeedbackNote } from './seams.ts'
+import { makeStepRecorder, replayModelStep } from './step-record.ts'
 import type { ResolvedAgent, Settings } from './settings.ts'
 import { ThreadSettings } from './thread-settings.ts'
 import type { Steering } from './steering.ts'
@@ -85,6 +87,19 @@ const decodeAdmission = Schema.decodeUnknownOption(EnvelopeAdmission)
 const registered = (operationId: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(Effect.option(kernel.operation(operationId)), operation => operation._tag === 'Some'))
 
+/**
+ * True when another plugin changes what `agent.stopCheck` answers. The loop's own default impl always says "stop", and
+ * guards or observers (tracing, audit) do not change that, so without such a contribution the check is skipped and the
+ * turn journals nothing for it.
+ */
+const stopCheckContributed = (invocation: Invocation) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    Effect.map(
+      Effect.option(kernel.explain(agentStopCheck, invocation)),
+      plan => plan._tag === 'Some' && plan.value.steps.some(step => step.plugin !== 'agent-loop' && step.phase !== 'admit' && step.phase !== 'observe'),
+    ),
+  )
+
 const encodeWireError = Schema.encodeUnknownEffect(Schema.toCodecJson(WireError))
 const toJson = Schema.decodeUnknownEffect(Schema.Json)
 
@@ -113,6 +128,18 @@ export interface TurnDeps {
   readonly approvals: ApprovalIssuerShape | undefined
   /** The per-thread frozen prompt prefix, shared with `agent.context` and `context.compact`. */
   readonly prefixes: FrozenPrefixes
+  /**
+   * Under the thread's lock: `true` when input arrived the turn has not seen; otherwise the turn's journal is ended, so
+   * `agent.run` starts a new turn instead of joining this one.
+   */
+  readonly closeTurn: (input: {
+    readonly runId: string
+    readonly threadId: string
+    readonly seenThrough: number
+    readonly selfId: string
+  }) => ReturnType<typeof hasPending>
+  /** Marks the turn ended (a resumed turn replays its journaled close). */
+  readonly markEnded: (runId: string) => Effect.Effect<void>
 }
 
 /** What a tool call becomes when a `now` steer cancels or skips it: an error result the model reads before the message. */
@@ -170,6 +197,18 @@ const planRefusal = (operationId: string): ToolOutcome => ({
   isError: true,
 })
 
+/** Notes hooks added while the call ran go into the result the model reads, beside the operation's own output. */
+const withFeedback = (outcome: ToolOutcome, notes: ReadonlyArray<ToolFeedbackNote>): ToolOutcome =>
+  outcome._tag !== 'Done' || notes.length === 0
+    ? outcome
+    : {
+        ...outcome,
+        output: {
+          result: outcome.output,
+          hookFeedback: notes.map(note => `${note.kind === 'block' ? 'Blocked by' : 'Context from'} ${note.source}: ${note.text}`),
+        },
+      }
+
 const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent, mode: AgentMode) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
@@ -184,8 +223,11 @@ const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent, mod
       if (operation._tag === 'None' || operation.value.kind !== 'query') return planRefusal(call.operationId)
     }
     const input = call.operationId === toolsSearch.id ? yield* DeferredTools.scopeSearch(agent, call.input) : call.input
-    return yield* kernel.invokeEncoded(call.operationId, input).pipe(
+    const notes = yield* Ref.make<ReadonlyArray<ToolFeedbackNote>>([])
+    const feedback = { add: (note: ToolFeedbackNote) => Ref.update(notes, current => [...current, note]) }
+    const outcome = yield* kernel.invokeEncoded(call.operationId, input).pipe(
       withInvocation(as),
+      Effect.provideService(ToolFeedback, feedback),
       Effect.flatMap(toJson),
       Effect.map((output): ToolOutcome => ({ _tag: 'Done', output, isError: false })),
       Effect.catch(error =>
@@ -197,6 +239,7 @@ const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent, mod
         }),
       ),
     )
+    return withFeedback(outcome, yield* Ref.get(notes))
   })
 
 /** The body of an `agent.turn` run: model call, tool calls, repeat, each step journaled so a resume skips what committed. */
@@ -224,9 +267,13 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       dropTools: deps.settings.droppedTools(agent, input.model),
       frozen: cache.enabled ? deps.prefixes : undefined,
     }
-    const abort = yield* deps.registerAbort(runId)
-    yield* Effect.addFinalizer(() => deps.unregisterAbort(runId))
+    // A replay never calls the model, and must not take over the abort a live drive of the same run registered.
+    const replaying = scope.mode === 'replay'
+    const abort = replaying ? yield* Deferred.make<void>() : yield* deps.registerAbort(runId)
+    if (!replaying) yield* Effect.addFinalizer(() => deps.unregisterAbort(runId))
     const base = { runId, threadId: input.threadId }
+    const recorder = makeStepRecorder()
+    const params = { cache: cache.enabled ? { key: input.threadId, ttl: cache.ttl ?? null } : null, maxSteps: agent.maxSteps, approvalMode: agent.approvalMode }
 
     const modelStep = (step: number, key: string) =>
       Effect.gen(function* () {
@@ -279,6 +326,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           content.length === 0
             ? null
             : yield* postOnce({ threadId: input.threadId, parts: [{ _tag: 'Extension', kind: partKinds.step, data: meta }, ...content], key, as })
+        yield* recorder.record({ name: `step:${step}:model`, prompt, toolset, calls: toolCalls, threadId: input.threadId, params, as })
         for (const call of toolCalls)
           yield* deps.publish({ _tag: 'ToolCalled', ...base, step, callId: call.callId, operationId: call.operationId ?? call.toolName, input: call.input })
         yield* deps.publish({
@@ -393,6 +441,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
 
     let seenThrough = 0
     let reviewRound = 0
+    let stopContinues = 0
+    // A stop check's reason is posted by the loop itself, so the model reads it as input rather than as its own words.
+    const stopper: Invocation = { ...as, participant: { id: 'agent-loop/stop-check', kind: 'service' } }
     for (let step = 1; ; step++) {
       if (step > agent.maxSteps) {
         yield* activity(
@@ -406,10 +457,13 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             }).pipe(Effect.map(message => message.seq)),
           { output: Seq },
         )
-        yield* deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'max-steps' })
+        yield* StepRecords.outsideReplay(Effect.andThen(deps.markEnded(runId), deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'max-steps' })))
         return { steps: agent.maxSteps, stopReason: 'max-steps', seenThrough } satisfies TurnOutput
       }
-      const answer = yield* activity(`step:${step}:model`, ({ idempotencyKey }) => modelStep(step, idempotencyKey), { output: ModelStep })
+      const answer = yield* activity(`step:${step}:model`, ({ idempotencyKey }) => modelStep(step, idempotencyKey), {
+        output: ModelStep,
+        replayCheck: replayModelStep(promptOptions),
+      })
       seenThrough = Math.max(seenThrough, answer.promptThrough)
       if (answer.interrupted) {
         // The cancel recorded by agent.interrupt applies at this boundary and suspends the run as cancelled.
@@ -428,10 +482,40 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         // Changes requested: the request is a thread message after this step, so the next model call answers it.
         if (reviewed === 'changes-requested') continue
         if (reviewed === 'rejected') {
-          yield* deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'rejected' })
+          yield* StepRecords.outsideReplay(Effect.andThen(deps.markEnded(runId), deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'rejected' })))
           return { steps: step, stopReason: 'rejected', seenThrough } satisfies TurnOutput
         }
-        yield* deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'stop' })
+        if (stopContinues < deps.settings.maxStopContinues && (yield* stopCheckContributed(as))) {
+          const check = yield* activity(
+            `step:${step}:stop-check`,
+            kernel
+              .invoke(agentStopCheck, { runId, threadId: input.threadId, agent: agent.id, step, stopHookActive: stopContinues > 0 })
+              .pipe(withInvocation(as)),
+            { output: StopCheckOutput },
+          )
+          if (check.continue) {
+            stopContinues++
+            yield* activity(
+              `step:${step}:stop-feedback`,
+              ({ idempotencyKey }) =>
+                postOnce({
+                  threadId: input.threadId,
+                  parts: [{ _tag: 'Text', text: `A stop hook kept this turn going: ${check.reason ?? 'continue the task'}` }],
+                  key: idempotencyKey,
+                  as: stopper,
+                }).pipe(Effect.map(message => message.seq)),
+              { output: Seq },
+            )
+            continue
+          }
+        }
+        // The last look for input, under the thread lock agent.run claims with: a message that lands after it starts a
+        // new turn; one that landed before it is answered by this one.
+        const reopened = yield* activity(`step:${step}:close`, deps.closeTurn({ runId, threadId: input.threadId, seenThrough, selfId: agent.participantId }), {
+          output: Schema.Boolean,
+        })
+        if (reopened) continue
+        yield* StepRecords.outsideReplay(Effect.andThen(deps.markEnded(runId), deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'stop' })))
         return { steps: step, stopReason: 'stop', seenThrough } satisfies TurnOutput
       }
       const results: Array<MessagePart> = []
@@ -440,7 +524,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const outcome = yield* toolStep(step, index, call, answer.promptThrough)
         if (outcome._tag !== 'Done') continue
         results.push({ _tag: 'ToolResult', callId: call.callId, output: outcome.output, isError: outcome.isError })
-        yield* deps.publish({ _tag: 'ToolFinished', ...base, step, callId: call.callId, isError: outcome.isError })
+        yield* StepRecords.outsideReplay(deps.publish({ _tag: 'ToolFinished', ...base, step, callId: call.callId, isError: outcome.isError }))
       }
       const meta: StepMeta = { runId, step, promptThrough: answer.promptThrough }
       yield* activity(

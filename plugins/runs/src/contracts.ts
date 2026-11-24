@@ -405,6 +405,134 @@ export const runsTimeline = defineOperation({
   error: RunError,
 })
 
+/** A loaded plugin as a run record keeps it: `hash` is the kernel's fingerprint of what it defines and contributes. */
+export const RecordedPlugin = Schema.Struct({ id: Schema.String, version: Schema.String, hash: Schema.String })
+export type RecordedPlugin = typeof RecordedPlugin.Type
+
+/** What one step depended on, stored by the body (`recordStep`): for an agent turn, its model, prompt and tool definitions. */
+export const RecordEntry = Schema.Struct({ name: Schema.String, at: Schema.Number, data: Schema.Json })
+export type RecordEntry = typeof RecordEntry.Type
+
+export const RunRecord = Schema.Struct({
+  runId: Schema.String,
+  kind: Schema.String,
+  threadId: Schema.NullOr(Schema.String),
+  createdAt: Schema.Number,
+  /** Fingerprint of the run's input. */
+  inputHash: Schema.String,
+  pin: RunPin,
+  /** Every plugin loaded when the run started; empty when recording was off. */
+  plugins: Schema.Array(RecordedPlugin),
+  /** Per step, oldest first. */
+  entries: Schema.Array(RecordEntry),
+  /** False when the run started with records off (`runs.records: false`): only the pin and input are known. */
+  recorded: Schema.Boolean,
+})
+export type RunRecord = typeof RunRecord.Type
+
+export const RecordDifference = Schema.Struct({
+  /** Where the records differ: `plugins.<id>`, `<step>.<field>…`, `kind`, `input`. */
+  path: Schema.String,
+  a: Schema.NullOr(Schema.Json),
+  b: Schema.NullOr(Schema.Json),
+  explanation: Schema.String,
+})
+export type RecordDifference = typeof RecordDifference.Type
+
+export const RecordDiff = Schema.Struct({
+  a: Schema.String,
+  b: Schema.String,
+  identical: Schema.Boolean,
+  differences: Schema.Array(RecordDifference),
+})
+export type RecordDiff = typeof RecordDiff.Type
+
+export const runsRecord = defineOperation({
+  id: 'runs.record',
+  kind: 'query',
+  description:
+    'The reproducible record of a run: the plugins loaded when it started (version and content hash), its pin, an input fingerprint, and per step what it depended on (for an agent turn: model and parameters, system prompt hash and artifact, tool definition hashes, the tool each call resolved to, the workspace revision).',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: RunRecord,
+  error: RunError,
+})
+
+export const runsDiffRecords = defineOperation({
+  id: 'runs.diffRecords',
+  kind: 'query',
+  description:
+    'Explains why two runs differ: plugins added, removed or changed (version or hash), a different kind or input, and per step the fields that differ (model, system prompt, a tool definition by name, workspace revision).',
+  input: Schema.Struct({ a: Schema.String.annotate({ description: 'The first run id.' }), b: Schema.String.annotate({ description: 'The second run id.' }) }),
+  output: RecordDiff,
+  error: RunError,
+})
+
+export const ReplayDivergence = Schema.Struct({
+  /**
+   * `activity`: the replay asked for a step the journal did not commit at that position (a different tool call or
+   * path). `inputs`: a step's recorded inputs (prompt, tool definitions, model) differ now. `unvisited`: the replay
+   * finished before steps the journal has. `past-end`: a completed run's replay asked for more steps. `outcome`: the
+   * replay ended differently (output, failure).
+   */
+  kind: Schema.Literals(['activity', 'inputs', 'unvisited', 'past-end', 'outcome']),
+  /** Index in the journal's committed order (0-based) where it happened. */
+  position: Schema.Int,
+  /** The step the replay asked for (`null` when it asked for none). */
+  activity: Schema.NullOr(Schema.String),
+  /** The step the journal committed there (`null` past its end). */
+  expected: Schema.NullOr(Schema.String),
+  fields: Schema.Array(RecordDifference),
+  message: Schema.String,
+})
+export type ReplayDivergence = typeof ReplayDivergence.Type
+
+export const PlanDriftReport = Schema.Struct({
+  pinned: Schema.String,
+  current: Schema.String,
+  added: Schema.Array(Schema.String),
+  removed: Schema.Array(Schema.String),
+  /** `id@version#hash → id@version#hash` for each plugin whose version or hash changed since the run's record. */
+  changed: Schema.Array(Schema.String),
+})
+export type PlanDriftReport = typeof PlanDriftReport.Type
+
+export const ReplayReport = Schema.Struct({
+  runId: Schema.String,
+  kind: Schema.String,
+  /** The run's own state; a replay never changes it. */
+  state: RunState,
+  /**
+   * `identical`: every step answered from the journal in order, the same inputs, the same end. `diverged`: see
+   * `divergence`. `stopped`: `until` was reached first. `live-edge`: the run is not settled and the replay reached its
+   * last committed step.
+   */
+  outcome: Schema.Literals(['identical', 'diverged', 'stopped', 'live-edge']),
+  /** The steps answered from the journal, in order. */
+  replayed: Schema.Array(Schema.String),
+  /** Committed steps in the journal. */
+  journaled: Schema.Int,
+  /** The run's plugins against the current ones; `null` when the plan is the same. The replay runs on the current plugins. */
+  planDrift: Schema.NullOr(PlanDriftReport),
+  divergence: Schema.NullOr(ReplayDivergence),
+  message: Schema.String,
+})
+export type ReplayReport = typeof ReplayReport.Type
+
+export const runsReplay = defineOperation({
+  id: 'runs.replay',
+  kind: 'query',
+  description:
+    "Replays a run from its journal on the current plugins without repeating any effect: every model call, tool call, approval and wait is answered from the journal, nothing is written. Reports the first divergence (a different step, a changed prompt, tool definition or model, a different end) and the plan drift since the run's record. `until` stops after that many steps. Read-only.",
+  input: Schema.Struct({
+    runId: Schema.String,
+    until: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
+      description: 'Stop after this many journaled steps (runs.timeline lists them).',
+    }),
+  }),
+  output: ReplayReport,
+  error: RunError,
+})
+
 /** Internal: drives a claimed run on its pin. Its version names the lifecycle machine, so a machine change is drift too. */
 export const runsDrive = defineOperation({
   id: 'runs.drive',

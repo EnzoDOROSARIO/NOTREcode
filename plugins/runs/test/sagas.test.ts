@@ -67,13 +67,19 @@ const sagaPlugin = (attempts: Ref.Ref<number>) =>
     id: 'fixture-sagas',
     version: '1.0.0',
     setup: Effect.succeed([
-      ...runKind({ kind: 'fixture.saga', description: 'Compensable appends.', input: SagaInput, output: Done, run: sagaBody }),
       ...runKind({
-        kind: 'fixture.saga-manual',
-        description: 'Compensable appends; only a cancel compensates on its own, so a failure stays retryable.',
+        kind: 'fixture.saga',
+        description: 'Compensable appends; opts in to compensating a failure on its own.',
         input: SagaInput,
         output: Done,
-        compensateOn: ['cancelled'],
+        compensateOn: ['failed', 'cancelled'],
+        run: sagaBody,
+      }),
+      ...runKind({
+        kind: 'fixture.saga-manual',
+        description: 'Compensable appends with the default compensateOn: only a cancel compensates on its own, so a failure stays retryable.',
+        input: SagaInput,
+        output: Done,
         run: sagaBody,
       }),
       ...runKind({
@@ -99,6 +105,7 @@ const sagaPlugin = (attempts: Ref.Ref<number>) =>
         description: 'Runs a compensable saga as a child, then fails: compensating the parent undoes the child.',
         input: ParentInput,
         output: Done,
+        compensateOn: ['failed', 'cancelled'],
         run: input =>
           Effect.gen(function* () {
             const child = yield* runChild('fixture.saga', { path: input.path, steps: input.lines }, { input: SagaInput, output: Done })
@@ -226,7 +233,7 @@ describe('sagas: compensation of committed activities', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
-  it.live('cancelling a parked run compensates it; compensateOn: [cancelled] keeps a failed run retryable until runs.compensate', () =>
+  it.live('cancelling a parked run compensates it; the default compensateOn keeps a failed run retryable until runs.compensate', () =>
     Effect.gen(function* () {
       const { db, file } = yield* scratch
       const attempts = yield* Ref.make(0)
@@ -252,6 +259,9 @@ describe('sagas: compensation of committed activities', () => {
             })
             assert.strictEqual(failed.state, 'failed')
             assert.isUndefined(failed.compensation, 'a failure does not compensate this kind on its own')
+            const retried = yield* session.kernel.invoke(runsRetry, { runId: 'manual-1' })
+            assert.strictEqual(retried.state, 'failed', 'the failed run kept its work and was retried (N still fails)')
+            assert.isUndefined(retried.compensation)
             const compensated = yield* session.kernel.invoke(runsCompensate, { runId: 'manual-1', confirm: true })
             assert.deepStrictEqual(compensated.compensation, { state: 'done', error: null })
             assert.deepStrictEqual(yield* linesOf(file), ['A', 'undo:A', 'M', 'undo:M'])

@@ -173,6 +173,16 @@ export const workspacesStatus = defineOperation({
   error: CommandError,
 })
 
+export const workspacesRevision = defineOperation({
+  id: 'workspaces.revision',
+  kind: 'query',
+  description:
+    "The JJ revision a thread workspace's working copy is at (`@`): full change id and commit id, as of JJ's last snapshot (it does not snapshot, so it is cheap). Run records store it per model step. Read-only.",
+  input: Schema.Struct({ thread: ThreadId }),
+  output: Schema.Struct({ changeId: Schema.String, commitId: Schema.String }),
+  error: CommandError,
+})
+
 export const workspacesDiff = defineOperation({
   id: 'workspaces.diff',
   kind: 'query',
@@ -282,6 +292,7 @@ export const workspaceOperations = [
   workspacesGet,
   workspacesList,
   workspacesStatus,
+  workspacesRevision,
   workspacesDiff,
   workspacesSnapshot,
   workspacesIntegrate,

@@ -20,6 +20,7 @@ import {
   WorkspaceRecipeInvalid,
   workspacesRecipe,
   workspacesRemove,
+  workspacesRevision,
   workspacesSnapshot,
   workspacesStatus,
   type Workspace,
@@ -361,6 +362,22 @@ export const workspaceContributions = ({
           yield* requireDirectory(workspace)
           const status = yield* jj.text(['status'], { cwd: workspace.path })
           return { workspace, status, revisions: yield* revisionsAbove(workspace) }
+        }),
+    }),
+
+    contribute(workspacesRevision).impl({
+      name: 'jj',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const workspace = yield* store.get(input.thread)
+          yield* requireDirectory(workspace)
+          // No snapshot: a run record reads this every model step, and the working copy is snapshotted by the tools anyway.
+          const line = yield* jj.text(['log', '--ignore-working-copy', '--no-graph', '-r', '@', '-T', String.raw`change_id ++ "\t" ++ commit_id`], {
+            cwd: workspace.path,
+          })
+          const [changeId = '', commitId = ''] = line.split('\t')
+          return { changeId, commitId }
         }),
     }),
 
