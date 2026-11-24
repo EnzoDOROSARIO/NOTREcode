@@ -16,5 +16,8 @@
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/transport": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/tools-core": "workspace:*"
   }
 }

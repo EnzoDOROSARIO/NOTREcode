@@ -22,6 +22,7 @@ The native agent loop: the first implementation of the `agent.run` contract ([pl
 | `agents.list`     | query        | The configured agents, always including the default one.                                                                                                                                                                                                                                   |
 | `agents.get`      | query        | One agent; `tools[].available` says which allowed operations are loaded and unary.                                                                                                                                                                                                         |
 | `agent.context`   | query        | The exact prompt the next model call would send (system, messages after compaction, tools, token estimate, instruction files).                                                                                                                                                             |
+| `agent.tools`     | query        | `{ agent?, threadId? }`: the resolved tool set: mode (`none`/`eager`/`deferred`), always-loaded and loaded tools, catalog size and token estimate.                                                                                                                                         |
 | `context.compact` | mutation     | `{ threadId, agent?, model?, force?, idempotencyKey? }`: the replaceable compaction strategy (default impl at `strength: 'default'`).                                                                                                                                                      |
 | `agent.events`    | subscription | Live progress of turns in this process: `StepStarted`, `TextDelta`, `ReasoningDelta`, `ToolCalled`, `ToolFinished`, `ApprovalNeeded`, `Compacted`, `StepFinished`, `TurnFinished`, filtered by `runId`/`threadId`.                                                                         |
 
@@ -59,7 +60,29 @@ agentLoopPlugin({
 })
 ```
 
-The default agent (`default`, or `defaultAgent`) exists even when `agents` does not list it; its tools are the tools-core operations (`fs.*`, `shell.*`). The allowlist grows with what a plugin loaded, without a hard dependency: `memory.note` and `memory.search` when `@maocode/memory` is registered, `workspaces.integrate` when `@maocode/workspace-jj` is, `code.diagnostics` and `code.symbols` with `@maocode/code-intel`, `processes.start`, `processes.list`, `processes.logs` and `processes.stop` with `@maocode/processes`, and `checkpoints.list` with `@maocode/checkpoints`. Starting or stopping a process is a workspace-changing command: the CLI's approval policy guards it like `shell.run`. A configured `tools` list replaces that default and is used verbatim.
+The default agent (`default`, or `defaultAgent`) exists even when `agents` does not list it; its tools are the tools-core operations (`fs.*`, `shell.*`). The allowlist grows with what a plugin loaded, without a hard dependency: `memory.note` and `memory.search` when `@maocode/memory` is registered, `workspaces.integrate` when `@maocode/workspace-jj` is, `code.diagnostics` and `code.symbols` with `@maocode/code-intel`, `processes.start`, `processes.list`, `processes.logs` and `processes.stop` with `@maocode/processes`, `checkpoints.list` with `@maocode/checkpoints`, and `code.run` with `@maocode/codemode` (its tool mode decides whether the model sees it). Starting or stopping a process is a workspace-changing command: the CLI's approval policy guards it like `shell.run`. A configured `tools` list replaces that default and is used verbatim.
+
+### Tool discovery (deferred tools)
+
+Every tool schema costs prompt tokens on every model call. An agent has a small set of **always-loaded** tools (its `tools`) and an optional **catalog** (`deferredTools`: `@exposed` for what plugins mark through `tools.list`, operation ids, `prefix.*`, `!pattern` to leave some out). The default agent's catalog is `['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list']`: the exposed tools plus every MCP server's tools. An agent with its own `tools` has no catalog unless it sets one.
+
+`deferred` decides how the catalog reaches the model:
+
+1. `auto` (default): the catalog is sent in full while it has at most `deferThreshold.tools` tools (8) and costs at most `deferThreshold.tokens` estimated tokens (2000); above that it is deferred.
+2. `always`: deferred. The model gets `tools_search` (`tools.search`: BM25 over ids and descriptions, `/regex/`, or `select:id,id`), scoped to the agent's catalog. A search loads its matches: from the next model call on, their full schemas follow the always-loaded tools. Calling a catalog tool by name also works before it is loaded. The loaded set comes from the thread's own `tools.search` results, so it survives restarts, resume and compaction.
+3. `off`: the whole catalog is in every call.
+
+`agent.tools { agent?, threadId? }` returns the resolved set: mode, always-loaded tools, loaded tools, catalog size and estimated tokens, and what the next call offers. Code mode uses the same set for an agent's program API (always-loaded plus loaded), so a program can call what a search found.
+
+Research (2026-11-24):
+
+1. [Anthropic tool search](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool) marks tools `defer_loading`; a search result loads 3–5 matches and expands their definitions. Anthropic reports over 85% fewer definition tokens, and better selection beyond 30–50 tools.
+2. [Claude Code](https://code.claude.com/docs/en/mcp) defers MCP tools by default (`ENABLE_TOOL_SEARCH`). `auto` loads tools upfront under 10% of the context window, and a tool can opt out of deferral with `alwaysLoad`.
+3. dshfiles `@dshfiles/tool-search` offers two modes. `progressive` adds matches to the tool list. `cache-safe` keeps the list fixed and calls through a `tool_call` proxy. In its Codex benchmark on 335 real tools, deferral cut prompt tokens by about 95% but used about twice as many requests, lost the prompt-cache benefit and failed 3 of 12 tasks where BM25 missed the tool. On 8 tools it cost more.
+4. Code mode (Cloudflare, Anthropic "code execution with MCP") lets a program call many tools in one step; it is our `code.run`.
+5. opencode and Codex have no catalog-wide tool search in their reference checkouts; opencode turns Claude Code's off (`ENABLE_TOOL_SEARCH=false`).
+
+Decision: we use Anthropic's semantics, where a search loads its matches as real tool schemas. This works with any provider and keeps the model's tool choice accurate. The `auto` threshold keeps small catalogs eager, because deferral loses there. The always-loaded prefix stays stable. Loaded tools are appended after it, so a cache miss affects only the tail. If cache misses measure worse, dshfiles' `tool_call` proxy is the fallback. Measured with the 12-tool fixture: eager sends 13 tools (3971 schema bytes, 1071 estimated prompt tokens); deferred sends 2 tools (1486 bytes, 449 tokens).
 
 ### Memory in the prompt
 
@@ -86,8 +109,9 @@ When the kernel has `memory.digest` (`kernel.operation('memory.digest')`), every
 
 1. `agent-loop.test.ts`: a three-step turn that reads and edits a file (instructions in the system prompt, tool specs, message provenance, streamed deltas, usage per thread, `NothingToRun` after); agents list/get and missing model/agent errors; approval guard → park → approve → continue with the agent as the call's participant (a grant, not the approver); a rejected call reaching the model as an error result while the turn continues; agents denied on `runs.approve`; steer while a tool runs (prompt order) and joining an active turn; interrupt of a model call in flight, then steer starting a new run; restart on the same home resuming without re-running the committed edit (verified to fail when tool calls are not journaled); a denied tool as an error result and `maxSteps`; `approvalMode: 'ask'`.
 2. `compaction.test.ts`: summary of older turns with the recent turn verbatim, the thread unchanged; pruning large old tool results without a summary call.
-3. `history.test.ts`: prompt ordering of steering messages, closing dangling tool calls, marker application, the compaction cut.
-4. `agent-loop.test.ts` (memory cases): with `@maocode/memory` loaded, the digest follows the instructions in the system prompt, `agent.context.memory` counts it, the default allowlist gains `memory_note`/`memory_search`, and the byte budget truncates; with the plugin absent the prompt has no digest and the allowlist is unchanged; a disabled digest keeps the tools.
+3. `tool-search.test.ts`: a scripted turn searches the deferred catalog, the match is loaded into the next call and called, and stays loaded (`agent.tools`, `agent.context`); the same 12-tool catalog eager versus deferred (13 versus 2 tools, under half the schema bytes); `auto` keeps a small catalog eager; an agent without a catalog is `none`.
+4. `history.test.ts`: prompt ordering of steering messages, closing dangling tool calls, marker application, the compaction cut.
+5. `agent-loop.test.ts` (memory cases): with `@maocode/memory` loaded, the digest follows the instructions in the system prompt, `agent.context.memory` counts it, the default allowlist gains `memory_note`/`memory_search`, and the byte budget truncates; with the plugin absent the prompt has no digest and the allowlist is unchanged; a disabled digest keeps the tools.
 
 ## Open
 

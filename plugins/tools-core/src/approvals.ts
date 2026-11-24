@@ -7,6 +7,7 @@ import {
   approvalsGetMode,
   approvalsSetMode,
   fileMutations,
+  isFullAccess,
   shellMutations,
 } from './contracts.ts'
 
@@ -20,16 +21,23 @@ export interface ApprovalsOptions {
   readonly exempt?: ReadonlyArray<ParticipantKind>
   /** Operation ids `auto-edit` lets run. Defaults to the tools-core file mutations; add other plugins' edit tools here. */
   readonly edits?: ReadonlyArray<string>
-  /** Operation ids only `full-auto` lets run. Defaults to shell.run and shell.kill. */
+  /**
+   * Operation ids only `full-access` (alias `full-auto`) lets run. Defaults to shell.run, shell.kill and the processes
+   * plugin's start, stop and restart (ids that are not loaded guard nothing).
+   */
   readonly commands?: ReadonlyArray<string>
 }
 
-const advice = 'Approve this call, or ask the user to change the approval mode with approvals.setMode.'
+const advice =
+  'Approve this call, or ask the user to change the approval mode with approvals.setMode (or `mao config set approvals.mode full-access` for the whole installation).'
+
+/** Starting or stopping a long-running process is a command like `shell.run`. */
+const processCommands = ['processes.start', 'processes.stop', 'processes.restart']
 
 /**
  * The default approval policy: an admit guard on every workspace-changing tool, resolving the mode from the calling
  * thread, then its project, then the default. `ask` asks for every change, `auto-edit` lets file edits run and asks
- * for commands, `full-auto` asks for nothing.
+ * for commands, `full-access` (alias `full-auto`) asks for nothing.
  */
 export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
   definePlugin({
@@ -43,7 +51,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
       }
       const exempt = new Set<ParticipantKind>(options.exempt ?? ['human'])
       const edits = new Set(options.edits ?? fileMutations.map(operation => operation.id))
-      const commands = new Set(options.commands ?? shellMutations.map(operation => operation.id))
+      const commands = new Set(options.commands ?? [...shellMutations.map(operation => operation.id), ...processCommands])
 
       const modeOf = (scope: { readonly project?: string | undefined; readonly thread?: string | undefined }) => {
         const thread = scope.thread === undefined ? undefined : modes.thread.get(scope.thread)
@@ -56,7 +64,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
       const verdictFor = (operationId: string, invocation: Invocation): Verdict => {
         if (exempt.has(invocation.participant.kind)) return Verdict.allow
         const mode = modeOf(invocation.scope).mode
-        if (mode === 'full-auto') return Verdict.allow
+        if (isFullAccess(mode)) return Verdict.allow
         if (mode === 'auto-edit' && edits.has(operationId)) return Verdict.allow
         return Verdict.ask(`${operationId} changes the workspace and the approval mode is ${mode}. ${advice}`)
       }

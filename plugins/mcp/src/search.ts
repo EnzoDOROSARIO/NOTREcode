@@ -1,0 +1,112 @@
+import { Effect } from 'effect'
+import { listTools } from './catalog.ts'
+import type { ToolDescriptor, ToolsSearchInput } from './contracts.ts'
+
+/** Lowercase words of an id or a description: `mcp.github.createIssue` → `mcp github create issue`; plurals folded. */
+const tokenize = (text: string) =>
+  (
+    text
+      .replaceAll(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .normalize('NFKC')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? []
+  ).map(stem)
+
+const stem = (token: string) => {
+  if (token.length <= 3) return token
+  if (token.endsWith('ies')) return `${token.slice(0, -3)}y`
+  if (/(?:ss|us|is)$/u.test(token)) return token
+  if (/(?:ch|sh|x|z)es$/u.test(token)) return token.slice(0, -2)
+  return token.endsWith('s') ? token.slice(0, -1) : token
+}
+
+const stopwords = new Set(
+  'a an the i me my we our you your it its this that is are was be to of in on at by for with from into and or so as if what which how can could should would will please some any'.split(
+    ' ',
+  ),
+)
+
+/** The first sentence of a description, at most `max` characters: enough to choose, cheap to send. */
+const shortDescription = (description: string, max = 160) => {
+  const sentence = description.split(/(?<=[.!?])\s/u)[0] ?? description
+  return sentence.length <= max ? sentence : `${sentence.slice(0, max - 1)}…`
+}
+
+/** Name words weigh more than description words: a query naming the capability should find its tool first. */
+const nameWeight = 3
+const k1 = 1.2
+const b = 0.75
+
+interface SearchHit {
+  readonly tool: ToolDescriptor
+  readonly score: number
+}
+
+/**
+ * Ranks tools for a query. `select:a,b` returns exactly those ids; `/regex/` matches ids and descriptions; anything
+ * else is BM25 over the id (weighted) and the description, the scheme Anthropic's tool search and dshfiles use.
+ */
+const searchTools = (tools: ReadonlyArray<ToolDescriptor>, query: string, limit: number): ReadonlyArray<SearchHit> => {
+  const trimmed = query.trim()
+  if (trimmed.startsWith('select:')) {
+    const wanted = trimmed
+      .slice('select:'.length)
+      .split(',')
+      .map(id => id.trim())
+    return wanted.flatMap(id => tools.filter(tool => tool.operation === id).map(tool => ({ tool, score: 1 }))).slice(0, limit)
+  }
+  const regex = /^\/(.+)\/([a-z]*)$/u.exec(trimmed)
+  if (regex !== null) {
+    const pattern = safeRegex(regex[1] ?? '', regex[2] ?? '')
+    if (pattern !== undefined)
+      return tools
+        .filter(tool => pattern.test(tool.operation) || pattern.test(tool.description))
+        .map(tool => ({ tool, score: 1 }))
+        .slice(0, limit)
+  }
+  const exact = tools.find(tool => tool.operation === trimmed)
+  const queryTerms = tokenize(trimmed).filter(term => !stopwords.has(term))
+  const terms = queryTerms.length > 0 ? [...new Set(queryTerms)] : tokenize(trimmed)
+  const documents = tools.map(tool => {
+    const words = [...Array.from({ length: nameWeight }, () => tokenize(tool.operation)).flat(), ...tokenize(tool.description)]
+    const frequency = new Map<string, number>()
+    for (const word of words) frequency.set(word, (frequency.get(word) ?? 0) + 1)
+    return { tool, length: words.length, frequency }
+  })
+  const averageLength = documents.reduce((sum, document) => sum + document.length, 0) / Math.max(documents.length, 1)
+  const documentFrequency = new Map(terms.map(term => [term, documents.filter(document => document.frequency.has(term)).length]))
+  const scored = documents.map(document => {
+    const score = terms.reduce((sum, term) => {
+      const count = document.frequency.get(term) ?? 0
+      if (count === 0) return sum
+      const df = documentFrequency.get(term) ?? 0
+      const idf = Math.log(1 + (documents.length - df + 0.5) / (df + 0.5))
+      return sum + (idf * count * (k1 + 1)) / (count + k1 * (1 - b + (b * document.length) / averageLength))
+    }, 0)
+    return { tool: document.tool, score: document.tool === exact ? Number.POSITIVE_INFINITY : score }
+  })
+  return scored
+    .filter(hit => hit.score > 0)
+    .sort((left, right) => right.score - left.score || left.tool.operation.localeCompare(right.tool.operation))
+    .slice(0, limit)
+}
+
+const safeRegex = (source: string, flags: string) => {
+  try {
+    return new RegExp(source, flags.replaceAll(/[^imsu]/g, '') || 'i')
+  } catch {
+    return undefined
+  }
+}
+
+/** `tools.search`: `tools.list` with the same scope fields, ranked against the query and cut to short descriptions. */
+export const searchCatalog = (input: ToolsSearchInput) =>
+  Effect.gen(function* () {
+    const { query, limit, ...scope } = input
+    const { tools } = yield* listTools(scope)
+    const hits = searchTools(tools, query, limit ?? 5)
+    return {
+      tools: hits.map(hit => ({ operation: hit.tool.operation, kind: hit.tool.kind, description: shortDescription(hit.tool.description) })),
+      searched: tools.length,
+    }
+  })

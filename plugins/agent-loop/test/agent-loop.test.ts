@@ -117,7 +117,8 @@ describe.concurrent('agent loop', () => {
           assert.notInclude(requests[0]?.system ?? '', 'Memory: durable notes', 'no memory plugin means no digest')
           assert.deepStrictEqual(
             requests[0]?.tools?.map(tool => tool.name),
-            ['fs_read', 'fs_write', 'fs_edit', 'fs_applyPatch', 'fs_glob', 'fs_grep', 'shell_run', 'shell_output', 'shell_kill'],
+            ['fs_read', 'fs_write', 'fs_edit', 'fs_applyPatch', 'fs_glob', 'fs_grep', 'shell_run', 'shell_output', 'shell_kill', 'tools_search'],
+            'the exposed tools are deferred behind tools_search',
           )
           assert.include(lastText(requests[1] ?? { model, messages: [] }), 'hello world', 'the read result reaches the next model call')
           assert.include(lastText(requests[2] ?? { model, messages: [] }), '"exact":1')
@@ -212,6 +213,7 @@ describe.concurrent('agent loop', () => {
               'shell_kill',
               'memory_note',
               'memory_search',
+              'tools_search',
             ],
             'the default allowlist gains the memory tools only because the plugin is loaded',
           )

@@ -1,8 +1,23 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
 import { approvalsGetMode, approvalsSetMode, fsRead, fsWrite, shellKill } from '../src/contracts.ts'
+import { approvalsPlugin } from '../src/index.ts'
 import { agentIn, alice, workspace } from './harness.ts'
+
+/** Stands in for the processes plugin's operation: the approval policy guards it by id. */
+const processesStart = defineOperation({
+  id: 'processes.start',
+  kind: 'mutation',
+  input: Schema.Struct({ command: Schema.String }),
+  output: Schema.Struct({ started: Schema.Boolean }),
+})
+const processes = definePlugin({
+  id: 'fixture-processes',
+  version: '1.0.0',
+  operations: [processesStart],
+  setup: Effect.succeed([contribute(processesStart).impl({ name: 'fake', run: () => Effect.succeed({ started: true }) })]),
+})
 
 describe('approvals', () => {
   it.live('ask: every workspace change by an agent asks; reads never ask; a human caller is the approver', () =>
@@ -28,6 +43,22 @@ describe('approvals', () => {
       assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, {}).pipe(withInvocation(yolo)), { mode: 'full-auto', source: 'thread' })
       assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, { project: 'web' }), { mode: 'auto-edit', source: 'project' })
       assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, { project: 'other' }), { mode: 'ask', source: 'default' })
+    }),
+  )
+
+  it.live('full-access lets every guarded call through: file edits, shell commands and processes; ask guards processes too', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ approvals: { defaultMode: 'full-access' } })
+      const agent = agentIn('t1')
+      assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'e.txt', content: 'e' }).pipe(withInvocation(agent))).created)
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(shellKill, { jobId: 'job-x' }).pipe(withInvocation(agent))))._tag, 'JobNotFound')
+      assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, {}).pipe(withInvocation(agent)), { mode: 'full-access', source: 'default' })
+
+      const open = yield* makeKernel([processes, approvalsPlugin({ defaultMode: 'full-access' })])
+      assert.isTrue((yield* open.invoke(processesStart, { command: 'serve' }).pipe(withInvocation(agent))).started)
+      const guarded = yield* makeKernel([processes, approvalsPlugin({ projects: { web: 'auto-edit' } })])
+      const asked = yield* Effect.flip(guarded.invoke(processesStart, { command: 'serve' }).pipe(withInvocation(agentIn('t1', 'web'))))
+      assert.isTrue(asked._tag === 'ApprovalRequired' && asked.reason.includes('full-access'), 'starting a process is a command, not an edit')
     }),
   )
 

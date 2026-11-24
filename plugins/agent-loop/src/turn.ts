@@ -2,8 +2,10 @@ import { type AnyOperation, type Invocation, Kernel, type Participant, WireError
 import { activity, awaitApproval, RunScope } from '@maocode/runs'
 import { type MessagePart, messagesList, participantKinds } from '@maocode/threads/contracts'
 import { Deferred, Effect, Schema } from 'effect'
+import { toolsSearch } from '@maocode/mcp/contracts'
 import { assemblePrompt } from './context.ts'
 import { type AgentEvent, contextCompact } from './contracts.ts'
+import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
 import { partKinds, type StepMeta } from './history.ts'
 import type { ResolvedAgent, Settings } from './settings.ts'
@@ -89,13 +91,21 @@ const grantInputOf = (operation: AnyOperation, input: typeof Schema.Json.Type) =
     Effect.orElseSucceed(() => JSON.stringify(input)),
   )
 
-/** Runs one tool call as an operation. Approval asks come back as `NeedsApproval`; every other refusal or failure is an error result for the model. */
-const runTool = (call: ToolCallRecord, as: Invocation) =>
+/**
+ * Runs one tool call as an operation. Approval asks come back as `NeedsApproval`; every other refusal or failure is an
+ * error result for the model. A `tools.search` is scoped to the agent's catalog.
+ */
+const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     if (call.operationId === null)
-      return { _tag: 'Done', output: { error: `unknown tool ${call.toolName}; call one of the offered tools` }, isError: true } satisfies ToolOutcome
-    return yield* kernel.invokeEncoded(call.operationId, call.input).pipe(
+      return {
+        _tag: 'Done',
+        output: { error: `unknown tool ${call.toolName}; call one of the offered tools, or find it with tools_search when offered` },
+        isError: true,
+      } satisfies ToolOutcome
+    const input = call.operationId === toolsSearch.id ? yield* DeferredTools.scopeSearch(agent, call.input) : call.input
+    return yield* kernel.invokeEncoded(call.operationId, input).pipe(
       withInvocation(as),
       Effect.flatMap(toJson),
       Effect.map((output): ToolOutcome => ({ _tag: 'Done', output, isError: false })),
@@ -196,7 +206,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const first = yield* activity(
           name,
           Effect.gen(function* () {
-            const outcome: ToolOutcome = asksFirst ? { _tag: 'NeedsApproval', reason: `agent ${agent.id} asks before every change` } : yield* runTool(call, as)
+            const outcome: ToolOutcome = asksFirst
+              ? { _tag: 'NeedsApproval', reason: `agent ${agent.id} asks before every change` }
+              : yield* runTool(call, as, agent)
             if (outcome._tag === 'NeedsApproval') yield* deps.publish({ _tag: 'ApprovalNeeded', ...base, step, callId: call.callId, reason: outcome.reason })
             return outcome
           }),
@@ -218,7 +230,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         }
         // The grant admits the guard's Ask for this exact call only, so the call keeps the agent as its participant.
         const grant = { operationId: operation.id, input: yield* grantInputOf(operation, call.input), by: approval.by }
-        const second = yield* activity(`${name}:approved`, runTool(call, as).pipe(withApproval(grant)), { output: ToolOutcome })
+        const second = yield* activity(`${name}:approved`, runTool(call, as, agent).pipe(withApproval(grant)), { output: ToolOutcome })
         return second._tag === 'Done'
           ? second
           : { _tag: 'Done' as const, output: { error: `still not allowed after approval: ${second.reason}` }, isError: true }

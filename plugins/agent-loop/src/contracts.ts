@@ -17,6 +17,22 @@ export const turnRunKind = 'agent.turn'
 export const AgentApprovalMode = Schema.Literals(['inherit', 'ask'])
 export type AgentApprovalMode = typeof AgentApprovalMode.Type
 
+/**
+ * How the agent's tool catalog reaches the model. `auto`: in full while it is small (`deferThreshold`), else deferred.
+ * `always`: deferred: the model gets `tools_search`, and the full schemas of what a search found from the next step on.
+ * `off`: every catalog tool is in every model call.
+ */
+export const DeferredMode = Schema.Literals(['auto', 'always', 'off'])
+export type DeferredMode = typeof DeferredMode.Type
+
+export const DeferThreshold = Schema.Struct({
+  /** `auto` defers once the catalog has more tools than this. Default 8. */
+  tools: Schema.optionalKey(Count),
+  /** `auto` defers once the catalog's schemas would cost more estimated tokens than this. Default 2000. */
+  tokens: Schema.optionalKey(Count),
+})
+export type DeferThreshold = typeof DeferThreshold.Type
+
 /** A named agent as configured. Omitted fields take the plugin defaults. */
 export const AgentDefinition = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/)),
@@ -27,6 +43,14 @@ export const AgentDefinition = Schema.Struct({
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
   approvalMode: Schema.optionalKey(AgentApprovalMode),
   maxSteps: Schema.optionalKey(PositiveCount),
+  /**
+   * The catalog beyond `tools`: `@exposed` (what plugins mark, `tools.list`), operation ids, `prefix.*`, and `!pattern`
+   * to leave some out. Default for an agent without `tools`: `['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list']`
+   * (the exposed tools and every MCP server's tools); for an agent with `tools`: none.
+   */
+  deferredTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  deferred: Schema.optionalKey(DeferredMode),
+  deferThreshold: Schema.optionalKey(DeferThreshold),
 })
 export type AgentDefinition = typeof AgentDefinition.Type
 
@@ -244,4 +268,30 @@ export const agentEvents = defineOperation({
   output: AgentEvent,
 })
 
-export const operations = [agentRun, agentSteer, agentInterrupt, agentsList, agentsGet, agentContext, contextCompact, agentEvents] as const
+const ToolRef = Schema.Struct({ operationId: Schema.String, toolName: Schema.String })
+
+export const AgentToolset = Schema.Struct({
+  agent: Schema.String,
+  /** `none`: no catalog; `eager`: the catalog is in every call; `deferred`: found through `tools_search`. */
+  mode: Schema.Literals(['none', 'eager', 'deferred']),
+  /** Tools in every model call: the agent's `tools` (plus `tools_search` when deferred, plus the catalog when eager). */
+  alwaysLoaded: Schema.Array(ToolRef),
+  /** Catalog tools a search in this thread found, offered in full from then on (deferred mode, with `threadId`). */
+  loaded: Schema.Array(ToolRef),
+  catalog: Schema.Struct({ size: Count, estimatedTokens: Count }),
+  /** What the next model call offers: tool count and estimated schema tokens. */
+  offered: Schema.Struct({ tools: Count, estimatedTokens: Count }),
+})
+export type AgentToolset = typeof AgentToolset.Type
+
+export const agentTools = defineOperation({
+  id: 'agent.tools',
+  kind: 'query',
+  description:
+    "An agent's resolved tool set: the always-loaded tools, the deferred catalog's size and token cost, and with `threadId` the catalog tools a search in that thread loaded.",
+  input: Schema.Struct({ agent: Schema.optionalKey(Schema.String), threadId: Schema.optionalKey(Schema.String) }),
+  output: AgentToolset,
+  error: Schema.Union([AgentNotFound, AgentLoopFailure, ...ThreadErrors]),
+})
+
+export const operations = [agentRun, agentSteer, agentInterrupt, agentsList, agentsGet, agentContext, agentTools, contextCompact, agentEvents] as const

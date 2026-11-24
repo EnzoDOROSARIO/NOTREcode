@@ -10,7 +10,7 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
   ...['runtime.info', 'threads.list', 'threads.get', 'threads.search', 'messages.list', 'runs.list', 'runs.get', 'inbox.list', 'inbox.counts'].map(
     (operation): Exposure => ({ _tag: 'Tool', operation }),
   ),
-  ...['tools.list', 'mcp.servers.list', 'events.recent'].map((operation): Exposure => ({ _tag: 'Tool', operation })),
+  ...['tools.list', 'tools.search', 'mcp.servers.list', 'events.recent'].map((operation): Exposure => ({ _tag: 'Tool', operation })),
   { _tag: 'Tool', operation: 'threads.create' },
   { _tag: 'Tool', operation: 'messages.send' },
   {

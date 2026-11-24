@@ -4,12 +4,11 @@ import { type Message, messagesList } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Effect } from 'effect'
 import type { AgentContext } from './contracts.ts'
-import { toolsFor } from './default-tools.ts'
+import { DeferredTools } from './deferred.ts'
 import { Conversation, type ThreadHistory } from './history.ts'
 import { memoryForPrompt } from './memory.ts'
 import { registered } from './registry.ts'
 import type { ResolvedAgent, ResolvedMemory } from './settings.ts'
-import { toolsetFor } from './tools.ts'
 
 /** Every message of a thread, oldest first. */
 export const threadMessages = (threadId: string) =>
@@ -72,7 +71,7 @@ export const assemblePrompt = (input: {
     const memory = input.memory.enabled
       ? yield* memoryForPrompt({ threadId: input.threadId, project: input.project, maxBytes: input.memory.maxBytes })
       : undefined
-    const toolset = yield* toolsetFor(yield* toolsFor(input.agent))
+    const { toolset } = yield* DeferredTools.resolve(input.agent, messages)
     const history = Conversation.of(messages, input.agent.participantId)
     const system = systemPromptOf(input.agent, instructions, memory)
     const modelMessages = Conversation.toModelMessages(history)

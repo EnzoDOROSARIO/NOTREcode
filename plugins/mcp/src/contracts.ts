@@ -81,6 +81,31 @@ export const toolsList = defineOperation({
   output: Schema.Struct({ tools: Schema.Array(ToolDescriptor), resources: Schema.Array(ResourceDescriptor) }),
 })
 
+export const ToolMatch = Schema.Struct({
+  operation: Schema.String,
+  kind: Schema.Literals(['query', 'mutation']),
+  /** The first sentence of the description, at most 160 characters. */
+  description: Schema.String,
+})
+export type ToolMatch = typeof ToolMatch.Type
+
+export const ToolsSearchInput = Schema.Struct({
+  ...ToolsListInput.fields,
+  /** Words describing the capability (BM25 over ids and descriptions), `/regex/`, or `select:id,id` for exact ids. */
+  query: Schema.NonEmptyString.check(Schema.isMaxLength(512)),
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+})
+export type ToolsSearchInput = typeof ToolsSearchInput.Type
+
+export const toolsSearch = defineOperation({
+  id: 'tools.search',
+  kind: 'query',
+  description:
+    'Finds tools by what they do: words (ranked over tool ids and descriptions), `/regex/`, or `select:id,id`. Returns ids and short descriptions, best first; an agent that searches gets the full schemas of the matches on its next step and can call them. Use it before saying a capability is missing.',
+  input: ToolsSearchInput,
+  output: Schema.Struct({ tools: Schema.Array(ToolMatch), searched: Schema.Int }),
+})
+
 /** A header value or environment variable: literal text, or `secret:ALIAS` resolved on the server when connecting. */
 const ConfigValue = Schema.String
 
@@ -244,6 +269,7 @@ export const eventsPublish = defineOperation({
 export const operations = [
   toolsExposed,
   toolsList,
+  toolsSearch,
   mcpServersAdd,
   mcpServersList,
   mcpServersRemove,

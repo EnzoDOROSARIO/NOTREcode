@@ -290,9 +290,12 @@ export const shellKill = defineOperation({
   error: JobError,
 })
 
-export const approvalModes = ['ask', 'auto-edit', 'full-auto'] as const
+/** `full-access` asks for nothing anywhere; `full-auto` is its older name and means the same. */
+export const approvalModes = ['ask', 'auto-edit', 'full-auto', 'full-access'] as const
 export const ApprovalMode = Schema.Literals(approvalModes)
 export type ApprovalMode = typeof ApprovalMode.Type
+
+export const isFullAccess = (mode: ApprovalMode) => mode === 'full-access' || mode === 'full-auto'
 
 const ModeScope = Schema.Struct({
   project: Schema.optionalKey(Schema.String),
@@ -303,7 +306,7 @@ export const approvalsGetMode = defineOperation({
   id: 'approvals.getMode',
   kind: 'query',
   description:
-    'The approval mode for tools: `ask` (every change asks), `auto-edit` (file changes run, shell asks), `full-auto` (nothing asks). A thread setting wins over a project setting, which wins over the default. Without input it resolves the calling scope.',
+    "The approval mode for tools: `ask` (every change asks), `auto-edit` (file changes run, shell asks), `full-access` (nothing asks: tools, processes, code mode and MCP callers' writes; `full-auto` is its older name). A thread setting wins over a project setting, which wins over the default. Without input it resolves the calling scope.",
   input: ModeScope,
   output: Schema.Struct({ mode: ApprovalMode, source: Schema.Literals(['thread', 'project', 'default']) }),
 })
@@ -325,7 +328,7 @@ export const approvalsSetMode = defineOperation({
 
 /** File tools that change the workspace: `auto-edit` lets them run. */
 export const fileMutations = [fsWrite, fsEdit, fsApplyPatch] as const
-/** Tools that run arbitrary commands: only `full-auto` lets them run unasked. */
+/** Tools that run arbitrary commands: only `full-access` (or `full-auto`) lets them run unasked. */
 export const shellMutations = [shellRun, shellKill] as const
 
 export const toolOperations = [workspaceRoot, fsRead, fsWrite, fsEdit, fsApplyPatch, fsGlob, fsGrep, shellRun, shellOutput, shellKill] as const

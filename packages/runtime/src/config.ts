@@ -1,10 +1,19 @@
 import { localParticipant, type Participant } from '@maocode/kernel'
 import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
 
-/** Strictest first: a project file may move the mode towards `ask`, never away from it. */
-export const approvalModes = ['ask', 'auto-edit', 'full-auto'] as const
+/**
+ * Strictest first: a project file may move the mode towards `ask`, never away from it. `full-access` is the
+ * harness-wide "never ask" mode (tools, processes, code mode, MCP callers' writes); `full-auto` is its older name and
+ * means the same.
+ */
+export const approvalModes = ['ask', 'auto-edit', 'full-auto', 'full-access'] as const
 export const ApprovalMode = Schema.Literals(approvalModes)
 export type ApprovalMode = typeof ApprovalMode.Type
+
+export class ApprovalModes {
+  /** Whether a mode lets every guarded call through unasked: `full-access`, or its alias `full-auto`. */
+  static readonly isFullAccess = (mode: string) => mode === 'full-access' || mode === 'full-auto'
+}
 
 export const PluginLoad = Schema.Literals(['watch', 'once', 'off'])
 export type PluginLoad = typeof PluginLoad.Type
@@ -44,6 +53,8 @@ const ProjectPlugins = Schema.Struct({
   directories: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   load: Schema.optionalKey(PluginLoad),
   builtin: Schema.optionalKey(Schema.Record(Schema.String, BuiltinSettings)),
+  /** Plugins installed with `plugins.install` (content under `<home>/plugins/<id>/`): `enabled` and `config` per id. */
+  installed: Schema.optionalKey(Schema.Record(Schema.String, BuiltinSettings)),
 })
 
 const Listen = Schema.Struct({
@@ -127,6 +138,7 @@ export const MaocodeConfig = Schema.Struct({
     historyDirectory: Schema.String,
     probation: Schema.NullOr(Probation),
     builtin: Schema.Record(Schema.String, BuiltinSettings),
+    installed: Schema.Record(Schema.String, BuiltinSettings),
   }),
   server: Schema.Struct({ host: Schema.String, port: Schema.Int, tokens: Schema.Array(ServerToken), expose: Schema.Array(Schema.String) }),
   fleet: Schema.Struct({
@@ -160,7 +172,7 @@ export const defaultPort = 7340
 
 const defaultProbation = { windowSeconds: 120, maxDefects: 3 }
 
-const strictness = (mode: ApprovalMode) => approvalModes.indexOf(mode)
+const strictness = (mode: ApprovalMode) => (ApprovalModes.isFullAccess(mode) ? approvalModes.indexOf('full-auto') : approvalModes.indexOf(mode))
 
 /** The source name of an extra plugin directory: stable, so the plugin history keeps its file keys across restarts. */
 export class PluginSourceName {
@@ -189,6 +201,11 @@ export const mergeConfig = (options: {
   const project = options.projectFile
   const dataDir = options.resolve(options.home, installation.dataDir ?? 'data')
   const root = options.project
+  const perPlugin = (key: 'builtin' | 'installed') => {
+    const ids = new Set([...Object.keys(installation.plugins?.[key] ?? {}), ...Object.keys(project.plugins?.[key] ?? {})])
+    return Object.fromEntries([...ids].map(id => [id, { ...installation.plugins?.[key]?.[id], ...project.plugins?.[key]?.[id] }]))
+  }
+  const installed = perPlugin('installed')
   const extra = (base: string, list: ReadonlyArray<string> | undefined) =>
     (list ?? []).map(directory => options.resolve(base, directory)).map(directory => ({ name: PluginSourceName.of(directory), directory }))
   const directories = [
@@ -196,11 +213,13 @@ export const mergeConfig = (options: {
     ...(root === null ? [] : [{ name: 'project', directory: options.join(root, '.maocode', 'plugins') }]),
     ...extra(options.home, installation.plugins?.directories),
     ...(root === null ? [] : extra(root, project.plugins?.directories)),
+    ...Object.entries(installed)
+      .filter(([, settings]) => settings.enabled !== false)
+      .map(([id]) => ({ name: `installed-${id}`, directory: options.join(options.home, 'plugins', id) })),
   ]
   const sources = directories.filter((entry, index) => directories.findIndex(other => other.directory === entry.directory) === index)
   // Keys are optional, never `undefined`: a key the project sets replaces the installation's, an absent one keeps it.
-  const ids = new Set([...Object.keys(installation.plugins?.builtin ?? {}), ...Object.keys(project.plugins?.builtin ?? {})])
-  const builtin = Object.fromEntries([...ids].map(id => [id, { ...installation.plugins?.builtin?.[id], ...project.plugins?.builtin?.[id] }]))
+  const builtin = perPlugin('builtin')
   const installationMode = installation.approvals?.mode ?? 'ask'
   const projectMode = project.approvals?.mode ?? installationMode
   return {
@@ -215,6 +234,7 @@ export const mergeConfig = (options: {
       historyDirectory: options.join(dataDir, 'plugin-history'),
       probation: installation.plugins?.probation === undefined ? defaultProbation : installation.plugins.probation,
       builtin,
+      installed,
     },
     server: {
       host: installation.server?.host ?? '127.0.0.1',

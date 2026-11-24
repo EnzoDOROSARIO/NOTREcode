@@ -5,7 +5,7 @@ import { mcpPlugin } from '@maocode/mcp/plugin'
 import { mcpServersAdd } from '@maocode/mcp/contracts'
 import { layerEnvSecrets } from '@maocode/runtime'
 import { node } from '@maocode/storage-sqlite/node'
-import { ConfigProvider, Effect, Layer, Path, Schema } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { scratch } from './harness.ts'
 
 const ToolOutput = Schema.Struct({ text: Schema.String })
@@ -18,6 +18,8 @@ describe('mao mcp serve', () => {
         const dirs = yield* scratch
         const path = yield* Path.Path
         const main = path.join(import.meta.dirname, '..', 'src', 'main.ts')
+        // MCP callers' writes ask first unless the installation runs with full access.
+        yield* (yield* FileSystem.FileSystem).writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ approvals: { mode: 'full-access' } }))
         const kernel = yield* makeKernel([mcpPlugin({ connectTimeout: '20 seconds' })])
         const status = yield* kernel.invoke(mcpServersAdd, {
           server: {

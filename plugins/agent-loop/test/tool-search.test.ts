@@ -1,0 +1,185 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import type { ModelRequest } from '@maocode/models/contracts'
+import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Effect, Schema, type Scope } from 'effect'
+import { agentContext, agentRun, agentTools } from '../src/index.ts'
+import { scratch, session } from './harness.ts'
+
+const model = 'scripted/default'
+
+const forecast = defineOperation({
+  id: 'catalog.forecast',
+  kind: 'query',
+  description: 'Weather forecast for a city: temperature and rain for the next days.',
+  input: Schema.Struct({ city: Schema.String }),
+  output: Schema.Struct({ city: Schema.String, forecast: Schema.String }),
+})
+
+const decoy = (name: string, description: string) =>
+  defineOperation({
+    id: `catalog.${name}`,
+    kind: 'query',
+    description,
+    input: Schema.Struct({ text: Schema.optionalKey(Schema.String), limit: Schema.optionalKey(Schema.Int) }),
+    output: Schema.Struct({ ok: Schema.Boolean }),
+  })
+
+const decoys = [
+  decoy('invoices', 'Lists the invoices of a customer account with amounts and due dates.'),
+  decoy('deploy', 'Shows the deployments of a service and their status.'),
+  decoy('issues', 'Searches issues in the GitHub repositories of the organization.'),
+  decoy('calendar', 'Upcoming calendar events and meetings of the user.'),
+  decoy('email', 'Searches the mailbox for messages from a sender or about a subject.'),
+  decoy('translate', 'Translates a text between languages.'),
+  decoy('stocks', 'Stock quotes and daily price history of a ticker symbol.'),
+  decoy('images', 'Searches the image library by caption.'),
+  decoy('payroll', 'Payroll entries of an employee for a month.'),
+  decoy('backups', 'Lists database backups and their sizes.'),
+  decoy('dns', 'DNS records of a domain.'),
+]
+
+/** Twelve exposed tools the agent does not have in its own `tools`: the deferred catalog. */
+const catalogPlugin = definePlugin({
+  id: 'fixture-catalog',
+  version: '1.0.0',
+  operations: [forecast, ...decoys],
+  setup: Effect.succeed([
+    contribute(forecast).impl({ name: 'fixed', run: input => Effect.succeed({ city: input.city, forecast: 'sunny, 24°C' }) }),
+    ...decoys.map(operation => contribute(operation).impl({ name: 'ok', run: () => Effect.succeed({ ok: true }) })),
+    exposeTools({ name: 'catalog', entries: [forecast, ...decoys].map(operation => ({ _tag: 'Tool' as const, operation: operation.id })) }),
+  ]),
+})
+
+const startThread = (text: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const thread = yield* kernel.invoke(threadsCreate, { title: 'task' })
+    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+    return thread.id
+  })
+
+const namesOf = (request: ModelRequest | undefined) => (request?.tools ?? []).map(tool => tool.name)
+
+const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)))
+
+describe.concurrent('deferred tools', () => {
+  live('the model searches the catalog, the match is loaded into the next call and the agent calls it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const requests: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          plugins: [catalogPlugin],
+          agentLoop: { defaultModel: model },
+          turns: [
+            request => {
+              requests.push(request)
+              return { toolCalls: [{ name: 'tools_search', params: { query: 'weather forecast for a city', limit: 3 } }] }
+            },
+            request => {
+              requests.push(request)
+              return { toolCalls: [{ name: 'catalog_forecast', params: { city: 'Paris' } }] }
+            },
+            request => {
+              requests.push(request)
+              return { text: ['Sunny in Paris.'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('What is the weather in Paris?')
+          const before = yield* kernel.invoke(agentTools, { threadId })
+          assert.strictEqual(before.mode, 'deferred')
+          assert.isAtLeast(before.catalog.size, 12)
+          assert.deepStrictEqual(before.loaded, [])
+
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(run.state, 'completed')
+
+          assert.include(namesOf(requests[0]), 'tools_search')
+          assert.notInclude(namesOf(requests[0]), 'catalog_forecast', 'the catalog is not in the first call')
+          const searchResult = JSON.stringify(requests[1]?.messages.at(-1))
+          assert.include(searchResult, 'catalog.forecast')
+          assert.notInclude(searchResult, 'fs.read', "a search only finds the agent's catalog, not its own tools")
+          assert.strictEqual(namesOf(requests[1]).at(-1), 'catalog_forecast', 'the match is loaded into the next call')
+          assert.deepInclude(requests[1]?.tools?.at(-1)?.parameters, { required: ['city'] })
+          assert.include(JSON.stringify(requests[2]?.messages.at(-1)), 'sunny, 24°C')
+
+          const after = yield* kernel.invoke(agentTools, { threadId })
+          assert.deepInclude(after.loaded, { operationId: 'catalog.forecast', toolName: 'catalog_forecast' })
+          const context = yield* kernel.invoke(agentContext, { threadId })
+          assert.include(
+            context.tools.map(tool => tool.name),
+            'catalog_forecast',
+            'loaded tools stay loaded: they come from the thread history',
+          )
+        }),
+      )
+    }),
+  )
+
+  live('deferring cuts the tools in the prompt: fewer schemas and bytes than eager for the same catalog; auto stays eager when small', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const own = { model, tools: ['fs.read'] }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          plugins: [catalogPlugin],
+          turns: [],
+          agentLoop: {
+            agents: [
+              { id: 'eager', ...own, deferredTools: ['catalog.*'], deferred: 'off' },
+              { id: 'lazy', ...own, deferredTools: ['catalog.*'], deferred: 'always' },
+              { id: 'small', ...own, deferredTools: ['catalog.forecast', 'catalog.dns'] },
+              { id: 'plain', ...own },
+            ],
+          },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('hi')
+          const eager = yield* kernel.invoke(agentContext, { threadId, agent: 'eager' })
+          const lazy = yield* kernel.invoke(agentContext, { threadId, agent: 'lazy' })
+          assert.strictEqual(eager.tools.length, 13)
+          assert.deepStrictEqual(
+            lazy.tools.map(tool => tool.name),
+            ['fs_read', 'tools_search'],
+          )
+          const bytes = (tools: ReadonlyArray<unknown>) => JSON.stringify(tools).length
+          assert.isBelow(bytes(lazy.tools), bytes(eager.tools) / 2, `lazy ${bytes(lazy.tools)} bytes vs eager ${bytes(eager.tools)}`)
+          assert.isBelow(lazy.estimatedTokens, eager.estimatedTokens)
+
+          const eagerSet = yield* kernel.invoke(agentTools, { agent: 'eager' })
+          const lazySet = yield* kernel.invoke(agentTools, { agent: 'lazy' })
+          assert.deepStrictEqual([eagerSet.mode, lazySet.mode], ['eager', 'deferred'])
+          assert.deepStrictEqual(eagerSet.catalog, lazySet.catalog, 'the same catalog either way')
+          assert.strictEqual(lazySet.catalog.size, 12)
+          assert.isBelow(lazySet.offered.estimatedTokens, eagerSet.offered.estimatedTokens)
+          assert.deepStrictEqual(
+            lazySet.alwaysLoaded.map(tool => tool.operationId),
+            ['fs.read', 'tools.search'],
+          )
+
+          const small = yield* kernel.invoke(agentTools, { agent: 'small' })
+          assert.strictEqual(small.mode, 'eager', 'auto keeps a catalog under the threshold in the prompt')
+          assert.deepStrictEqual(
+            small.alwaysLoaded.map(tool => tool.operationId),
+            ['fs.read', 'catalog.dns', 'catalog.forecast'],
+            'catalog tools follow tools.list order (by id)',
+          )
+          const plain = yield* kernel.invoke(agentTools, { agent: 'plain' })
+          assert.deepInclude(plain, { mode: 'none', catalog: { size: 0, estimatedTokens: 0 } })
+        }),
+      )
+    }),
+  )
+})

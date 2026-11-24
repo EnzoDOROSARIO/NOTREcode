@@ -17,6 +17,7 @@ revisions `2025-11-25` (stateful: stdio, sessions, `resources/subscribe`) and `2
 | --------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | `tools.exposed`       | query        | The exposure marks plugins contribute (`exposeTools`, a `finalize` on this operation).                                         |
 | `tools.list`          | query        | Marked (plus `include` ids or `prefix.*`) unary operations as tools with input/output JSON Schema, and resources.              |
+| `tools.search`        | query        | `tools.list` ranked by `query` (BM25 over ids and descriptions, `/regex/`, `select:id,id`): ids and short descriptions.        |
 | `mcp.servers.add`     | mutation     | Register a stdio command or HTTP URL server; header/env values may be `secret:ALIAS`; `replace: true` to change.               |
 | `mcp.servers.list`    | query        | State (`connected` / `failed` / `disconnected`), registered operations, server info, last error with a hint.                   |
 | `mcp.servers.remove`  | mutation     | Disconnect and unregister its tools (add again to undo).                                                                       |
@@ -60,7 +61,9 @@ mao mcp list | mao mcp refresh [name] | mao mcp remove <name>
 ```
 
 Runtime built-in `mcp` (on by default), configured under `plugins.builtin.mcp.config`: `connectTimeoutSeconds` (10),
-`retainEvents` (256), `defaultExposures` (true), `http: { enabled, path }` (off; `/mcp`): the Streamable HTTP endpoint
+`retainEvents` (256), `defaultExposures` (true), `callerWrites` (`ask`: every mutation an MCP caller runs asks unless
+`approvals.mode` is `full-access`, alias `full-auto`, which `approvals.getMode` resolves per thread and project; `guards`
+leaves it to the other guards), `http: { enabled, path }` (off; `/mcp`): the Streamable HTTP endpoint
 `mao serve` mounts beside the transport, authenticated by the same `server.tokens` bearer tokens.
 
 ## Design
@@ -115,8 +118,8 @@ resumes with `after: <seq>` after a restart; dedup and loop protection (plan 14 
 
 ## Open
 
-1. **Agents do not read `tools.list` yet.** Proposal: an `@exposed` entry in an agent's `tools` allowlist that
-   agent-loop's `toolsFor` expands through `tools.list` (opt-in: more tools cost prompt tokens).
+1. **Agents read `tools.list` through a deferred catalog**: agent-loop's `deferredTools` (`@exposed`, `mcp.*`) behind
+   `tools.search` (see the agent-loop README, "Tool discovery").
 2. **Web palette** action per exposed tool (golden rule 3) is not built; it should read `tools.list` like the CLI.
 3. **CLI completions** for `mao tool` complete every operation id, not only exposed ones, and do not complete argument
    keys; both need a runtime boot that `__complete` avoids today.

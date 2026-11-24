@@ -17,6 +17,8 @@ import {
   agentsGet,
   agentSteer,
   agentsList,
+  agentTools,
+  type AgentToolset,
   contextCompact,
   NothingToRun,
   operations,
@@ -25,6 +27,7 @@ import {
 import { Conversation } from './history.ts'
 import { type ResolvedAgent, resolveSettings } from './settings.ts'
 import { toolsFor } from './default-tools.ts'
+import { DeferredTools } from './deferred.ts'
 import { toolNameOf } from './tools.ts'
 import { hasPending, turnBody, TurnInput, TurnOutput } from './turn.ts'
 
@@ -279,6 +282,25 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const { history: _history, ...context } = prompt
               return context
             }).pipe(Effect.catchTag('InstructionsError', dependencyFailure('instructions.resolve'))),
+        }),
+        contribute(agentTools).impl({
+          name: 'native',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const agent = yield* settings.agent(input.agent)
+              const messages = input.threadId === undefined ? [] : yield* threadMessages(input.threadId)
+              const resolved = yield* DeferredTools.resolve(agent, messages)
+              const toolset: AgentToolset = {
+                agent: agent.id,
+                mode: resolved.mode,
+                alwaysLoaded: DeferredTools.refsOf(resolved.alwaysLoaded),
+                loaded: DeferredTools.refsOf(resolved.loaded),
+                catalog: { size: resolved.catalogSize, estimatedTokens: resolved.catalogTokens },
+                offered: { tools: resolved.toolset.specs.length, estimatedTokens: DeferredTools.estimateTokens(resolved.toolset.specs) },
+              }
+              return toolset
+            }),
         }),
         contribute(contextCompact).impl({
           name: 'summarize',

@@ -109,8 +109,8 @@ Does not hold (be honest):
 
 ## Open
 
-1. **Default agent**: agent-loop's default allowlist does not include `code.run`, so the default agent needs `tools: [...]` configured to use code mode. Adding `code.run` to agent-loop's `optionalDefaultTools` (gated on the operation being registered, like `memory.note`) would fix it; it is agent-loop's file.
-2. **A cleaner seam**: tool modes rewrite `models.invoke` requests. An agent-loop operation that resolves an agent's tool set (`agent.tools`) would let code mode contribute there instead, and `agent.context` would show the rewritten prompt (today it shows the un-rewritten one).
+1. **Default agent**: agent-loop's default allowlist gains `code.run` when this plugin is loaded; the tool mode (`tools` by default) still decides whether the model sees it.
+2. **A cleaner seam**: an agent's program API now comes from `agent.tools` (always-loaded tools plus the deferred tools a search in the thread found), so a program can call what `tools.search` found. Tool modes still rewrite `models.invoke` requests, so `agent.context` shows the un-rewritten prompt.
 3. **One approval per program run in agent-loop**: agent-loop asks once per tool call and reports "still not allowed after approval" if the re-run asks again. A program with two approval-needing calls gets the first approved, then the model sees that error and can run the program again (the journal replays both completed calls). A loop that re-asks within one tool call would need an agent-loop change.
 4. **Process per program** (~100–150 ms spawn on an M-series laptop). A warm pool would cut latency; it is not done because reusing a process weakens isolation between programs.
 5. **Network isolation** needs an OS sandbox on Node 24 (see the threat model); on Node 25+ the runner should add `--permission` network denial when available.

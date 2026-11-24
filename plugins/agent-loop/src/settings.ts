@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { type AgentApprovalMode, type AgentLoopSettings, AgentModelMissing, AgentNotFound } from './contracts.ts'
+import { type AgentApprovalMode, type AgentLoopSettings, AgentModelMissing, AgentNotFound, type DeferredMode } from './contracts.ts'
 
 export const defaultAgentId = 'default'
 
@@ -23,7 +23,22 @@ export const optionalDefaultTools = [
   'processes.logs',
   'processes.stop',
   'checkpoints.list',
+  // Code mode's tool modes decide whether the model sees it; in the default `tools` mode it is removed from requests.
+  'code.run',
 ] as const
+
+/**
+ * The default agent's catalog: what plugins expose and every MCP server's tools, deferred behind `tools_search` once it
+ * is large. Managing MCP servers spawns processes, and `tools.list` returns every schema at once, so both stay out.
+ */
+export const defaultDeferredTools = ['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list']
+
+export interface ResolvedDeferral {
+  readonly mode: DeferredMode
+  readonly catalog: ReadonlyArray<string>
+  readonly maxTools: number
+  readonly maxTokens: number
+}
 
 export interface ResolvedMemory {
   readonly enabled: boolean
@@ -49,6 +64,7 @@ export interface ResolvedAgent {
   readonly participantId: string
   /** The agent was configured without `tools`, so the default allowlist (plus what a plugin loaded) applies. */
   readonly usesDefaultTools: boolean
+  readonly deferral: ResolvedDeferral
 }
 
 export interface ResolvedCompaction {
@@ -78,6 +94,12 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     isDefault: definition.id === defaultId,
     participantId: participantIdOf(definition.id),
     usesDefaultTools: definition.tools === undefined,
+    deferral: {
+      mode: definition.deferred ?? 'auto',
+      catalog: definition.deferredTools ?? (definition.tools === undefined ? defaultDeferredTools : []),
+      maxTools: definition.deferThreshold?.tools ?? 8,
+      maxTokens: definition.deferThreshold?.tokens ?? 2_000,
+    },
   }))
   const byId = new Map(agents.map(agent => [agent.id, agent]))
   const compactionSettings = settings.compaction ?? {}
