@@ -10,9 +10,10 @@
     "lint": "oxlint",
     "fmt": "oxfmt packages plugins apps poc tooling plans README.md AGENTS.md --config .oxfmtrc.json",
     "fmt:check": "oxfmt --check packages plugins apps poc tooling plans README.md AGENTS.md --config .oxfmtrc.json",
-    "test": "vitest run",
+    "test": "vitest run --project unit --project system",
     "test:unit": "vitest run --project unit",
-    "test:system": "vitest run --project system"
+    "test:system": "vitest run --project system",
+    "test:acceptance": "vitest run --project acceptance"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

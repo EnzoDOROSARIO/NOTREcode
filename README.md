@@ -26,7 +26,35 @@ The same application model has to work at both ends:
 4. Per-resource authority with self-certifying identities instead of a central server.
 5. Foldkit for the web UI; the best parts of [dshfiles](https://github.com/astahmer/dshfiles) are reused; best-effort DSH compatibility plus a migration skill.
 
-Details, statuses and open questions live in [plans/](plans/README.md). Proofs of concept live in [poc/](poc/README.md).
+Details, statuses and open questions live in [plans/](plans/README.md). The first-milestone proofs live in [acceptance/](acceptance/README.md).
+
+## Use it
+
+```sh
+pnpm install
+node apps/cli/src/main.ts                 # status and help (`mao`)
+node apps/cli/src/main.ts chat new "…"    # an agent turn in this project (configure a model in ~/.maocode/config.json)
+node apps/cli/src/main.ts serve           # authenticated server for the web UI, other users and peers
+pnpm --filter @maocode/web run dev        # Foldkit web UI against a local server
+node apps/cli/build.ts                    # bundle (dist/mao.mjs) and bun binaries
+```
+
+## Layout
+
+| Directory              | What lives there                                                                                                                                                                  |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/kernel`      | Operations, contributions, plans, generations, pins                                                                                                                               |
+| `packages/runtime`     | Composition root: config, secrets, local / server / worker profiles                                                                                                               |
+| `packages/transport`   | Authenticated WebSocket/HTTP transport and browser-safe client                                                                                                                    |
+| `packages/plugin-host` | Hot plugin directories with versioned history and revert                                                                                                                          |
+| `plugins/*`            | Every capability: storage, threads, runs, models, tools, agent loop, external agent runtimes, instructions, memory, JJ workspaces, observability, federation, fleet, prompt stash |
+| `apps/cli`, `apps/web` | `mao` CLI and the Foldkit web UI                                                                                                                                                  |
+| `deploy/`              | Cloudflare Durable Object and VPS entries with Alchemy stacks                                                                                                                     |
+| `acceptance/`          | One end-to-end test per first-milestone criterion                                                                                                                                 |
+
+## Checks
+
+`pnpm run check` (typecheck, lint, format, unit + system tests) and `pnpm run test:acceptance`.
 
 ## Toolchain
 

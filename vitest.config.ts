@@ -43,10 +43,11 @@ export default defineConfig({
             'plugins/*/test/**/*.system.test.ts',
             'apps/*/test/**/*.system.test.ts',
             'deploy/test/**/*.system.test.ts',
-            'acceptance/test/**/*.test.ts',
           ],
         },
       },
+      // End-to-end milestone proofs over built bundles and real processes: `pnpm run test:acceptance`.
+      { test: { ...shared, name: 'acceptance', include: ['acceptance/test/**/*.test.ts'] } },
     ],
   },
 })
