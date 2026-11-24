@@ -1,0 +1,258 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, Schema, type Scope } from 'effect'
+import { runCliIn, type Scratch, scratch } from './harness.ts'
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+/** Read, then answer: no approval needed (reads are allowed in `ask` mode). */
+const readScript = [
+  { text: ['Reading.'], toolCalls: [{ name: 'fs_read', params: { path: 'notes.txt' } }], usage: { inputTokens: 10, outputTokens: 3 } },
+  { text: ['Done: ', 'read it.'], usage: { inputTokens: 14, outputTokens: 5 } },
+]
+
+/** Read, edit (parks on approval in `ask` mode), answer. */
+const editScript = [
+  { text: ['Reading.'], toolCalls: [{ name: 'fs_read', params: { path: 'notes.txt' } }] },
+  { toolCalls: [{ name: 'fs_edit', params: { path: 'notes.txt', edits: [{ old: 'hello', new: 'goodbye' }] } }] },
+  { text: ['Edited.'] },
+]
+
+const withScript = (dirs: Scratch, name: string, turns: ReadonlyArray<unknown>) =>
+  Effect.gen(function* () {
+    const file = dirs.file(name)
+    yield* dirs.writeFile(file, JSON.stringify(turns))
+    return { MAOCODE_SCRIPTED_MODEL: file }
+  })
+
+const Line = Schema.Struct({ type: Schema.String, seq: Schema.Number, threadId: Schema.String, runId: Schema.NullOr(Schema.String) })
+
+const Result = Schema.Struct({
+  type: Schema.Literal('result'),
+  subtype: Schema.String,
+  is_error: Schema.Boolean,
+  result: Schema.String,
+  session_id: Schema.String,
+  threadId: Schema.String,
+  runId: Schema.NullOr(Schema.String),
+  state: Schema.String,
+  num_turns: Schema.Number,
+  usage: Schema.Struct({ input_tokens: Schema.Number, output_tokens: Schema.Number, cached_tokens: Schema.Number }),
+  total_cost_usd: Schema.Number,
+  structured_output: Schema.optionalKey(Schema.Unknown),
+})
+
+const decodeResult = Schema.decodeUnknownSync(Schema.fromJsonString(Result))
+
+describe.concurrent('mao -p', () => {
+  live(
+    'stream-json from a stdin prompt: system, then deltas, tool_call, tool_result, and a completed result; seq strictly increasing',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('notes.txt', 'hello world\n')
+        const env = yield* withScript(dirs, 'turns.json', readScript)
+        const run = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', '--output-format', 'stream-json'], stdin: 'read notes.txt', env })
+        assert.isTrue(run.success, run.output)
+        assert.strictEqual(run.stderr, '', 'stream-json writes nothing but JSON lines on stdout')
+        const lines = run.stdout
+          .trim()
+          .split('\n')
+          .map(line => Schema.decodeUnknownSync(Schema.fromJsonString(Line))(line))
+        const types = lines.map(line => line.type)
+        assert.strictEqual(types[0], 'system')
+        assert.strictEqual(types.at(-1), 'result')
+        const order = ['delta', 'tool_call', 'tool_result', 'result'].map(type => types.indexOf(type))
+        assert.deepStrictEqual(
+          order,
+          [...order].sort((left, right) => left - right),
+          `system → delta → tool_call → tool_result → result: ${types.join(',')}`,
+        )
+        assert.isTrue(order.every(index => index > 0))
+        for (let index = 1; index < lines.length; index++) assert.isAbove(lines[index]?.seq ?? 0, lines[index - 1]?.seq ?? 0, 'seq strictly increasing')
+        assert.notInclude(types, 'run_activity', 'activity lines need --include-partial-messages')
+        const result = decodeResult(run.stdout.trim().split('\n').at(-1) ?? '')
+        assert.strictEqual(result.state, 'completed')
+        assert.strictEqual(result.subtype, 'success')
+        assert.strictEqual(result.num_turns, 2)
+        assert.deepStrictEqual(result.usage, { input_tokens: 24, output_tokens: 8, cached_tokens: 0 })
+      }),
+    15_000,
+  )
+
+  live(
+    'json prints one result whose text is exactly what text mode prints',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('notes.txt', 'hello world\n')
+        const text = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'read notes.txt'],
+          env: yield* withScript(dirs, 'a.json', readScript),
+        })
+        assert.isTrue(text.success, text.output)
+        assert.strictEqual(text.stdout, 'Reading.\nDone: read it.\n')
+        assert.include(text.stderr, '[tool fs.read]')
+        const json = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'read notes.txt', '--output-format', 'json'],
+          env: yield* withScript(dirs, 'b.json', readScript),
+        })
+        assert.isTrue(json.success, json.output)
+        assert.strictEqual(json.stdout.trim().split('\n').length, 1, 'one JSON document')
+        assert.strictEqual(decodeResult(json.stdout).result, text.stdout)
+      }),
+    15_000,
+  )
+
+  live(
+    '-c continues the latest thread of the project, --resume a given one; -c without a thread exits 4',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const none = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-c', '-p', 'hi'],
+          env: yield* withScript(dirs, 'none.json', [{ text: ['x'] }]),
+        })
+        assert.strictEqual(none.exitCode, 4)
+        assert.include(none.failure?.hint ?? '', 'Drop -c')
+        const first = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'first', '--output-format', 'json'],
+          env: yield* withScript(dirs, 'one.json', [{ text: ['One.'] }]),
+        })
+        const thread = decodeResult(first.stdout).threadId
+        const continued = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-c', '-p', 'second', '--output-format', 'json'],
+          env: yield* withScript(dirs, 'two.json', [{ text: ['Two.'] }]),
+        })
+        assert.strictEqual(decodeResult(continued.stdout).threadId, thread)
+        const other = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'other', '--json'] })
+        const otherId = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))(other.stdout).id
+        const resumed = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', '--resume', thread, 'third', '--output-format', 'json'],
+          env: yield* withScript(dirs, 'three.json', [{ text: ['Three.'] }]),
+        })
+        assert.strictEqual(decodeResult(resumed.stdout).threadId, thread, '--resume ignores the newer thread')
+        assert.notStrictEqual(otherId, thread)
+        const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', thread] })
+        for (const text of ['first', 'One.', 'second', 'Two.', 'third', 'Three.']) assert.include(shown.stdout, text)
+      }),
+    20_000,
+  )
+
+  live(
+    'a parked approval without --yes and without a terminal exits 1 with both ways out; the file is untouched',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('notes.txt', 'hello world\n')
+        const result = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'change hello', '--output-format', 'stream-json'],
+          env: yield* withScript(dirs, 'edit.json', editScript),
+        })
+        assert.strictEqual(result.exitCode, 1)
+        assert.include(result.failure?.hint ?? '', '--yes')
+        assert.include(result.failure?.hint ?? '', 'mao runs approve')
+        assert.strictEqual(yield* dirs.read('notes.txt'), 'hello world\n')
+        const last = decodeResult(result.stdout.trim().split('\n').at(-1) ?? '')
+        assert.isTrue(last.is_error)
+        const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
+        assert.match(runs.stdout, /\twaitingApproval\tagent\.turn\t/)
+      }),
+    15_000,
+  )
+
+  live(
+    '--yes approves the edit; --permission-mode full-auto never asks',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('notes.txt', 'hello world\n')
+        const approved = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'change hello', '--yes'],
+          env: yield* withScript(dirs, 'edit.json', editScript),
+        })
+        assert.isTrue(approved.success, approved.output)
+        assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
+        yield* dirs.write('notes.txt', 'hello world\n')
+        const auto = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'change hello', '--permission-mode', 'full-auto', '--output-format', 'stream-json'],
+          env: yield* withScript(dirs, 'edit2.json', editScript),
+        })
+        assert.isTrue(auto.success, auto.output)
+        assert.notInclude(auto.stdout, '"type":"approval"')
+        assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
+      }),
+    15_000,
+  )
+
+  live(
+    '--json-schema decodes the final answer into structured_output, and a mismatch fails',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const schema = JSON.stringify({ type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] })
+        const ok = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'answer', '--json-schema', schema, '--output-format', 'json'],
+          env: yield* withScript(dirs, 'ok.json', [{ text: ['```json\n{"answer": "42"}\n```'] }]),
+        })
+        assert.isTrue(ok.success, ok.output)
+        assert.deepStrictEqual(decodeResult(ok.stdout).structured_output, { answer: '42' })
+        const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', decodeResult(ok.stdout).threadId] })
+        assert.include(shown.stdout, 'matching this JSON Schema')
+        const bad = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'answer', '--json-schema', schema, '--output-format', 'json'],
+          env: yield* withScript(dirs, 'bad.json', [{ text: ['{"answer": 42}'] }]),
+        })
+        assert.strictEqual(bad.exitCode, 1)
+        assert.include(bad.failure?.message ?? '', 'does not match --json-schema')
+      }),
+    15_000,
+  )
+
+  live(
+    '@path attaches the file, and a turn shell command sees MAO_THREAD_ID and MAO_RUN_ID',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('spec.md', 'the secret word is maocode\n')
+        const result = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'look at @spec.md', '--yes', '--output-format', 'json'],
+          env: yield* withScript(dirs, 'env.json', [
+            { toolCalls: [{ name: 'shell_run', params: { command: 'echo "thread=$MAO_THREAD_ID run=$MAO_RUN_ID"' } }] },
+            { text: ['ok'] },
+          ]),
+        })
+        assert.isTrue(result.success, result.output)
+        const summary = decodeResult(result.stdout)
+        const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', summary.threadId, '--json'] })
+        assert.include(shown.stdout, 'the secret word is maocode', 'the mention attached the file content')
+        assert.include(shown.stdout, `thread=${summary.threadId} run=${summary.runId}`, 'the shell saw the turn context')
+      }),
+    15_000,
+  )
+})

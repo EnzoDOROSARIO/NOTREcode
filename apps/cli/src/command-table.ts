@@ -1,0 +1,341 @@
+/**
+ * The command table: every `mao` command, what it calls and what `--json` prints. Help text, slash commands in the REPL,
+ * shell completion (`mao __complete`), `mao guide commands` and the invariant tests all read this one list, so they
+ * cannot disagree. Plain data: importing it costs nothing at startup.
+ */
+
+/** What a command calls. A command that changes or reads domain state names its operations; anything else is a documented local action. */
+export type CommandTarget =
+  | { readonly kind: 'operations'; readonly operations: ReadonlyArray<string> }
+  /** `ops run` / `ops watch`: whichever operation the caller names. */
+  | { readonly kind: 'any-operation' }
+  | { readonly kind: 'local'; readonly action: string }
+
+/** Live candidates for the first positional argument, resolved by `mao __complete`. */
+export type ArgumentCompletion = 'operation' | 'thread' | 'run' | 'shell' | 'chapter' | 'group'
+
+export interface CommandEntry {
+  /** Words after `mao`, space-separated (`threads list`). The root command is the empty path. */
+  readonly path: string
+  readonly summary: string
+  readonly target: CommandTarget
+  /** What stdout holds with `--json` (shape only; `mao ops describe <id>` has the exact schema). */
+  readonly json: string
+  readonly complete?: ArgumentCompletion
+  /** Parsed but never listed (help, completion, guide). */
+  readonly hidden?: boolean
+  /** Long-running or process-owning commands cannot run as a REPL slash command. */
+  readonly repl?: false
+}
+
+const ops = (...operations: ReadonlyArray<string>): CommandTarget => ({ kind: 'operations', operations })
+const local = (action: string): CommandTarget => ({ kind: 'local', action })
+
+/** Group nodes have no handler of their own (except `ops`, whose bare form lists the registry). */
+export const commandGroups: Readonly<Record<string, string>> = {
+  threads: 'Threads and their messages.',
+  'threads remote': 'Threads another installation shared with a participant whose key lives here.',
+  runs: 'Durable runs: list, inspect, watch, approve, reject, cancel.',
+  plugins: 'Hot plugin versions.',
+  workspaces: "One JJ workspace per thread: list them, integrate a thread's work onto its base.",
+  memory: 'Durable notes and ranked search.',
+  fleet: "This installation's fleet coordinator (fleet.enabled in config.json, hosted by `mao serve`).",
+  worker: 'Fleet workers: dial out to a coordinator and serve its work.',
+  tests: 'Run test files through the fleet: planned here or sharded across workers.',
+  federation: 'Share individual threads with another installation (federation.enabled in config.json).',
+}
+
+const turnOperations = [
+  'threads.create',
+  'threads.get',
+  'threads.list',
+  'messages.send',
+  'agent.run',
+  'agent.events',
+  'runs.watch',
+  'runs.get',
+  'runs.approve',
+  'runs.reject',
+]
+
+export const commandTable: ReadonlyArray<CommandEntry> = [
+  {
+    path: '',
+    summary: 'On a terminal: the interactive REPL. With -p/--print: one headless turn (prompt from the argument or stdin). Otherwise: this help.',
+    target: ops(...turnOperations, 'runs.cancel', 'usage.report', 'approvals.setMode', 'agent.interrupt'),
+    json: '-p --output-format json: {type:"result", subtype, is_error, result, session_id, threadId, runId, state, num_turns, usage, total_cost_usd, duration_ms, structured_output?}; stream-json: JSONL events (`mao guide headless`)',
+    repl: false,
+  },
+  {
+    path: 'repl',
+    summary: 'Open the interactive REPL even when stdin is not a terminal (line mode).',
+    target: ops(...turnOperations, 'agent.interrupt', 'context.compact', 'agents.list', 'models.list', 'runtime.info'),
+    json: 'not applicable (interactive)',
+    repl: false,
+  },
+  {
+    path: 'status',
+    summary: 'What the runtime booted: profile, home, participant, project, database, plugins, approvals, context variables.',
+    target: ops('runtime.info'),
+    json: 'RuntimeInfo: {profile, home, project, participant, sqlite, plugins, approvals, bootMillis, server}',
+  },
+  {
+    path: 'ops',
+    summary: 'List the operations the CLI can call (same as `ops list`).',
+    target: local('registry listing (contracts only, no runtime boot)'),
+    json: '[{id, kind, description}]',
+  },
+  {
+    path: 'ops list',
+    summary: 'List operation contracts; filter by kind.',
+    target: local('registry listing (contracts only, no runtime boot)'),
+    json: '[{id, kind, description}]',
+  },
+  {
+    path: 'ops describe',
+    summary: 'One operation: kind, version, description and the JSON Schema of its input, output and error.',
+    target: local('registry + Schema.toJsonSchemaDocument'),
+    json: '{id, kind, version, description, streaming, resumable, input, output, error}',
+    complete: 'operation',
+  },
+  {
+    path: 'ops run',
+    summary: 'Invoke a unary operation with JSON input (argument, --input, or `-` for stdin) and print its encoded output.',
+    target: { kind: 'any-operation' },
+    json: "the operation's encoded output",
+    complete: 'operation',
+  },
+  {
+    path: 'ops watch',
+    summary: 'Follow a streaming operation, one JSON element per line.',
+    target: { kind: 'any-operation' },
+    json: "JSONL: the operation's encoded elements",
+    complete: 'operation',
+    repl: false,
+  },
+  {
+    path: 'ops explain',
+    summary: 'The plan an operation resolves to: winning implementation, shadowed ones, guards and decorators in order, and why.',
+    target: ops('operations.explain'),
+    json: 'PlanExplanation: {operationId, generation, planHash, direct, steps[], impl{winner, shadowed[]}, skipped[]}',
+    complete: 'operation',
+  },
+  {
+    path: 'threads list',
+    summary: 'List threads, most recently updated first, one page at a time.',
+    target: ops('threads.list'),
+    json: '{threads: Thread[], next: string|null}',
+  },
+  { path: 'threads new', summary: 'Create a thread and print its id.', target: ops('threads.create'), json: 'Thread' },
+  {
+    path: 'threads show',
+    summary: 'Show one thread and its newest messages (default: $MAO_THREAD_ID).',
+    target: ops('threads.get', 'messages.list'),
+    json: '{thread: Thread, messages: Message[], next: number|null}',
+    complete: 'thread',
+  },
+  {
+    path: 'threads search',
+    summary: 'Full-text search over thread titles and messages, best match first.',
+    target: ops('threads.search'),
+    json: '{hits: [{thread, snippet, matches}]}',
+  },
+  {
+    path: 'threads export',
+    summary: 'Print a thread with all its messages as a versioned JSON document (default: $MAO_THREAD_ID).',
+    target: ops('threads.export'),
+    json: 'ThreadExport {format, version, exportedAt, thread, messages} (JSON in every mode)',
+    complete: 'thread',
+  },
+  { path: 'threads import', summary: 'Import an export document (file or - for stdin) as a new thread.', target: ops('threads.import'), json: 'Thread' },
+  {
+    path: 'threads fork',
+    summary: 'Copy a thread (up to --at-seq) into a new thread that records where it forked from.',
+    target: ops('threads.fork'),
+    json: 'Thread',
+    complete: 'thread',
+  },
+  {
+    path: 'threads remote list',
+    summary: 'Remote threads and their current hosts, from the capabilities this installation holds.',
+    target: ops('capabilities.list'),
+    json: 'HeldCapability[]',
+  },
+  {
+    path: 'chat',
+    summary: 'Send a message and run one agent turn, streaming its text; asks before tool calls.',
+    target: ops(...turnOperations),
+    json: 'RunSummary of the settled turn',
+    complete: 'thread',
+    repl: false,
+  },
+  { path: 'runs list', summary: 'List runs, most recently updated first.', target: ops('runs.list'), json: 'RunSummary[]' },
+  {
+    path: 'runs show',
+    summary: 'Show one run: state, pending approval, input, output, committed activities (default: $MAO_RUN_ID).',
+    target: ops('runs.get'),
+    json: 'RunDetail',
+    complete: 'run',
+  },
+  {
+    path: 'runs watch',
+    summary: 'Follow a run (or every run) from its journal: lifecycle and activity events.',
+    target: ops('runs.watch'),
+    json: 'JSONL: RunEvent {cursor, runId, at, event}',
+    complete: 'run',
+    repl: false,
+  },
+  {
+    path: 'runs approve',
+    summary: 'Approve the call a run waits for and resume it.',
+    target: ops('runs.approve'),
+    json: '{recorded, run: RunSummary}',
+    complete: 'run',
+  },
+  { path: 'runs reject', summary: 'Reject the call a run waits for.', target: ops('runs.reject'), json: '{recorded, run: RunSummary}', complete: 'run' },
+  {
+    path: 'runs cancel',
+    summary: 'Cancel a run (a parked run at once, a running one at its next boundary).',
+    target: ops('runs.cancel'),
+    json: '{recorded, run: RunSummary}',
+    complete: 'run',
+  },
+  {
+    path: 'serve',
+    summary: 'Serve the transport (WebSocket + HTTP) and print its URL. Needs server.tokens in config.',
+    target: local('runtime server profile (long-running)'),
+    json: '{url, wsUrl} once bound',
+    repl: false,
+  },
+  {
+    path: 'plugins history',
+    summary: 'Every plugin version this installation tried to load, with its status.',
+    target: ops('plugins.history'),
+    json: 'PluginHistoryEntry[]',
+  },
+  { path: 'plugins revert', summary: 'Serve a previous plugin version again.', target: ops('plugins.revert'), json: 'RevertOutcome' },
+  {
+    path: 'workspaces list',
+    summary: 'Every recorded thread workspace: thread, base revision and directory.',
+    target: ops('workspaces.list'),
+    json: 'ThreadWorkspace[]',
+  },
+  {
+    path: 'workspaces integrate',
+    summary: 'Rebase the workspace onto its base and advance the base bookmark when clean (default: $MAO_THREAD_ID).',
+    target: ops('workspaces.integrate'),
+    json: 'IntegrateResult',
+    complete: 'thread',
+  },
+  { path: 'memory note', summary: 'Save a durable note.', target: ops('memory.note'), json: 'Note' },
+  { path: 'memory search', summary: 'Search notes by words, ranked by match, recency and kind.', target: ops('memory.search'), json: 'NoteHit[]' },
+  {
+    path: 'fleet enroll',
+    summary: 'Issue a short-lived token and print the `mao worker join` command for the other machine.',
+    target: ops('fleet.enroll'),
+    json: 'Enrollment',
+  },
+  {
+    path: 'fleet workers',
+    summary: 'Workers connected to the coordinator, with capabilities and cached blobs.',
+    target: ops('fleet.workers'),
+    json: 'Worker[]',
+  },
+  {
+    path: 'worker join',
+    summary: 'Enroll with the coordinator and serve its snapshots, shards and commands; no inbound port.',
+    target: local('fleet worker daemon (no kernel, no storage)'),
+    json: 'not applicable (daemon; lines on stderr)',
+    repl: false,
+  },
+  {
+    path: 'tests run',
+    summary: 'Plan, snapshot and run each test file as its own process; prints the placement and results as JSON.',
+    target: ops('tests.plan', 'tests.run'),
+    json: '{plan, results}',
+    repl: false,
+  },
+  {
+    path: 'federation id',
+    summary: "This installation's did:key and the URL peers reach it at; creates the key on first use.",
+    target: ops('installation.info'),
+    json: 'InstallationInfo',
+  },
+  {
+    path: 'share',
+    summary: 'Sign a capability for another installation and print the invitation as JSON.',
+    target: ops('installation.info', 'capabilities.grant'),
+    json: 'Invitation',
+    complete: 'thread',
+  },
+  {
+    path: 'accept',
+    summary: 'Verify and store an invitation, so this installation can call the shared thread.',
+    target: ops('capabilities.accept'),
+    json: 'Invitation',
+  },
+  {
+    path: 'guide',
+    summary: 'Concepts, one chapter at a time; `guide commands [group] [--json]` lists every command.',
+    target: local('static documentation'),
+    json: 'guide commands --json: CommandEntry[]',
+    complete: 'chapter',
+  },
+  {
+    path: 'completions',
+    summary: 'Print a shell completion script (bash, zsh, fish) that asks `mao __complete` for live candidates.',
+    target: local('completion script text'),
+    json: 'not applicable (script text)',
+    complete: 'shell',
+    repl: false,
+  },
+  {
+    path: '__complete',
+    summary: 'Completion candidates for the words after `mao`, one per line (used by the completion scripts).',
+    target: local('candidate listing from this table, the registry and live ids'),
+    json: 'string[]',
+    hidden: true,
+    repl: false,
+  },
+]
+
+/**
+ * REPL slash commands beyond the table. Each names the operations it calls; any other `/<command …>` runs the table
+ * entry with that path (`/runs list`, `/ops describe threads.list`), in the REPL's own runtime.
+ */
+export const replCommands: ReadonlyArray<{ readonly name: string; readonly usage: string; readonly summary: string; readonly target: CommandTarget }> = [
+  {
+    name: 'new',
+    usage: '/new [title]',
+    summary: 'Start a new thread (created with your next message unless a title is given).',
+    target: ops('threads.create'),
+  },
+  { name: 'threads', usage: '/threads', summary: 'Threads in this project, newest first.', target: ops('threads.list') },
+  { name: 'switch', usage: '/switch <threadId>', summary: 'Continue another thread.', target: ops('threads.get', 'messages.list') },
+  { name: 'model', usage: '/model [id]', summary: 'Show the models, or use one for the next turns.', target: ops('models.list') },
+  { name: 'agent', usage: '/agent [id]', summary: 'Show the agents, or use one for the next turns.', target: ops('agents.list') },
+  { name: 'approve', usage: '/approve', summary: 'Approve the call the current run waits for.', target: ops('runs.get', 'runs.approve') },
+  { name: 'reject', usage: '/reject [reason]', summary: 'Reject the call the current run waits for.', target: ops('runs.get', 'runs.reject') },
+  { name: 'interrupt', usage: '/interrupt', summary: 'Stop the running turn (Ctrl-C does the same).', target: ops('agent.interrupt') },
+  { name: 'compact', usage: '/compact', summary: "Shrink the thread's prompt now.", target: ops('context.compact') },
+  { name: 'status', usage: '/status', summary: 'Runtime, thread, run, model and agent of this session.', target: ops('runtime.info') },
+  { name: 'help', usage: '/help', summary: 'This list, then every command you can run as /<command>.', target: local('command table') },
+  {
+    name: 'exit',
+    usage: '/exit (or /quit, Ctrl-D)',
+    summary: 'Leave. A running turn stays durable: `mao runs list` shows it.',
+    target: local('leave the REPL'),
+  },
+  { name: 'quit', usage: '/quit', summary: 'Same as /exit.', target: local('leave the REPL') },
+]
+
+export const visibleCommands = commandTable.filter(entry => entry.hidden !== true)
+
+export const commandEntry = (path: string): CommandEntry | undefined => commandTable.find(entry => entry.path === path)
+
+/** The text effect/cli shows for a command: its summary, then the `--json` shape (BB pattern). */
+export const describeCommand = (path: string): string => {
+  const entry = commandEntry(path)
+  if (entry === undefined) return commandGroups[path] ?? ''
+  return `${entry.summary}\n\n--json: ${entry.json}`
+}

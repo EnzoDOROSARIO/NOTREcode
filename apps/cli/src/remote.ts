@@ -40,6 +40,7 @@ const unreachable = (target: ServerTarget) => (error: { readonly message: string
   cliErrors.failure(
     `could not reach the installation's server at ${target.url}: ${error.message}`,
     `Start it with \`mao serve\` on that address (config server.host/server.port), or pass --url with the address it printed.`,
+    'server_unreachable',
   )
 
 /**

@@ -23,6 +23,7 @@ import type { SqlClient } from 'effect/sql'
 import { FetchHttpClient } from 'effect/http'
 import type { HttpClient } from 'effect/http/HttpClient'
 import type { ChildProcessSpawner } from 'effect/process'
+import { contextEnvPlugin } from './context-env.ts'
 
 /** Optional capabilities, each a built-in entry the CLI can turn on. Runs/threads/usage/decisions always come from the runtime. */
 export const capabilities = ['models', 'tools', 'instructions', 'memory', 'workspace', 'agent-loop'] as const
@@ -124,6 +125,7 @@ const toolsEntry = (options: EntryOptions): BuiltinPlugin =>
         Layer.mergeAll(Workspace.layer(options.project), ShellJobs.layer, options.platform),
       ),
       configApprovals,
+      contextEnvPlugin({ project: options.project }),
     ],
   })
 

@@ -1,26 +1,89 @@
 import { WireError } from '@maocode/kernel'
 import { Option, Schema } from 'effect'
 
+/**
+ * Stable error codes. Invocation mistakes exit 2, a missing target 4, a change that was not applied 5, an interrupt 130,
+ * every other failure 1. Scripts match on the code (in the `--json` envelope) or on the exit code.
+ */
+export const errorCodes = {
+  unknown_command: 2,
+  unknown_option: 2,
+  missing_required: 2,
+  unexpected_argument: 2,
+  invalid_value: 2,
+  operation_failed: 1,
+  config_invalid: 1,
+  server_unreachable: 1,
+  timeout: 1,
+  not_found: 4,
+  not_applied: 5,
+  cancelled: 130,
+} as const
+export type ErrorCode = keyof typeof errorCodes
+
+const ErrorCodeSchema = Schema.Literals([
+  'unknown_command',
+  'unknown_option',
+  'missing_required',
+  'unexpected_argument',
+  'invalid_value',
+  'operation_failed',
+  'config_invalid',
+  'server_unreachable',
+  'timeout',
+  'not_found',
+  'not_applied',
+  'cancelled',
+])
+
 /** A failure a person can act on: the message says what went wrong, the hint says what to do next. */
 export class CliFailure extends Schema.TaggedError<CliFailure>()('CliFailure', {
+  code: ErrorCodeSchema,
   message: Schema.String,
   hint: Schema.String,
 }) {}
 
-const failure = (message: string, hint: string) => new CliFailure({ message, hint })
+const failure = (message: string, hint: string, code: ErrorCode = 'operation_failed') => new CliFailure({ code, message, hint })
 
 /** Typed operation errors cross the kernel boundary as `OperationFailed`; their hint and message are plain fields. */
-const ErrorDetail = Schema.Struct({ message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
+const ErrorDetail = Schema.Struct({
+  _tag: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  hint: Schema.optionalKey(Schema.String),
+})
 type ErrorDetail = typeof ErrorDetail.Type
 
 const detailOf = (value: unknown): ErrorDetail | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(ErrorDetail)(value))
 
 const hintOf = (value: unknown): string | undefined => detailOf(value)?.hint
 
+const ScalarFields = Schema.Record(Schema.String, Schema.Unknown)
+
+/** `ThreadNotFound (thread nope)`: a tagged error without a `message` says what went wrong through its tag and fields. */
+const describeTagged = (tag: string, value: unknown): string => {
+  const fields = Option.getOrElse(Schema.decodeUnknownOption(ScalarFields)(value), () => ({}))
+  const parts = Object.entries(fields)
+    .filter(([name, field]) => name !== '_tag' && name !== 'hint' && (typeof field === 'string' || typeof field === 'number'))
+    .map(([name, field]) => `${name} ${String(field)}`)
+  return parts.length === 0 ? tag : `${tag} (${parts.join(', ')})`
+}
+
 /** A tagged error without a `message` field still has the empty `Error.message`; its fields then say what went wrong. */
 const messageOf = (value: unknown): string => {
-  const message = detailOf(value)?.message
-  return message === undefined || message.length === 0 ? (JSON.stringify(value) ?? String(value)) : message
+  const detail = detailOf(value)
+  const message = detail?.message
+  if (message !== undefined && message.length > 0) return message
+  if (detail?._tag !== undefined) return describeTagged(detail._tag, value)
+  return JSON.stringify(value) ?? String(value)
+}
+
+/** Domain errors name themselves: `ThreadNotFound`, `RunNotFound`, `AgentNotFound` are a missing target (exit 4). */
+const codeOfTag = (tag: string | undefined): ErrorCode => {
+  if (tag === undefined) return 'operation_failed'
+  if (tag.endsWith('NotFound')) return 'not_found'
+  if (tag === 'InvalidConfig') return 'config_invalid'
+  if (tag === 'GenerationRejected') return 'not_applied'
+  return 'operation_failed'
 }
 
 const renderWireError = (error: WireError): CliFailure => {
@@ -41,13 +104,15 @@ const renderWireError = (error: WireError): CliFailure => {
         error.kind === 'UnknownOperation'
           ? 'Run `mao ops` to list the operations this installation provides.'
           : `Check the plugins that provide ${error.operationId} (${error.involved.join(', ') || 'none loaded'}).`,
+        error.kind === 'UnknownOperation' ? 'not_found' : 'operation_failed',
       )
     case 'InvalidInput':
       return failure(
         `invalid input for ${error.operationId}: ${error.message}`,
         error.message.includes('streamEncoded')
-          ? `Use \`mao op watch ${error.operationId} [json]\` for a streaming operation.`
-          : `Pass JSON matching the ${error.operationId} input schema; run \`mao ops\` to list operations.`,
+          ? `Use \`mao ops watch ${error.operationId} [json]\` for a streaming operation.`
+          : `Pass JSON matching the ${error.operationId} input schema (\`mao ops describe ${error.operationId}\`).`,
+        'invalid_value',
       )
     case 'PlanDrift':
       return failure(
@@ -58,6 +123,7 @@ const renderWireError = (error: WireError): CliFailure => {
       return failure(
         `${error.operationId} failed: ${messageOf(error.error)}`,
         hintOf(error.error) ?? 'Fix the input or the environment the operation needs, then retry.',
+        codeOfTag(detailOf(error.error)?._tag),
       )
   }
 }
@@ -72,12 +138,19 @@ const isWireError = Schema.is(WireError)
  * `hint`), or whatever else escaped. The CLI never prints a bare stack for an expected failure.
  */
 const renderError = (error: unknown): CliFailure => {
+  if (isCliFailure(error)) return error
   if (isWireError(error)) return renderWireError(error)
   const hint = hintOf(error)
-  if (hint !== undefined) return failure(messageOf(error), hint)
-  if (error instanceof Error) return failure(error.message, 'Run the command with `--help`, or `mao ops` to see what is available.')
-  return failure(String(error), 'Run the command with `--help`, or `mao ops` to see what is available.')
+  const code = codeOfTag(detailOf(error)?._tag)
+  if (hint !== undefined) return failure(messageOf(error), hint, code)
+  if (error instanceof Error) return failure(error.message, 'Run the command with `--help`, or `mao ops` to see what is available.', code)
+  return failure(String(error), 'Run the command with `--help`, or `mao ops` to see what is available.', code)
 }
 
-/** One export for the boundary: build, detect and render command failures. */
-export const cliErrors = { failure, isCliFailure, renderError, renderWireError }
+const exitCodeOf = (error: CliFailure): number => errorCodes[error.code]
+
+/** The `--json` failure document (plan 13 decision 2): written to stderr, so stdout only ever holds a result. */
+const envelope = (error: CliFailure) => ({ schemaVersion: 1, ok: false, error: { code: error.code, message: error.message, hint: error.hint } })
+
+/** One export for the boundary: build, detect, render and classify command failures. */
+export const cliErrors = { envelope, exitCodeOf, failure, isCliFailure, renderError, renderWireError }

@@ -67,7 +67,7 @@ describe('mao bundle', () => {
           // The command that boots the plugin host: its result is JSON, its warning is a stderr diagnostic.
           const listed = yield* node([path.join(dist, 'mao.mjs'), 'op', 'run', 'threads.list'], { cwd: project, env: brokenEnv })
           assert.strictEqual(listed.exitCode, 0, listed.stderr)
-          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))(listed.stdout)
+          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Unknown) })))(listed.stdout)
           assert.notInclude(listed.stdout, 'plugin files were not loaded')
           assert.include(listed.stderr, 'plugin files were not loaded')
           assert.include(listed.stderr, 'Fix the plugin file')

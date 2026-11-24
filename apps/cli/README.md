@@ -1,49 +1,198 @@
 # @maocode/cli
 
-The `mao` command: operations, threads, durable runs, a chat turn on the native agent loop, the transport server, plugin
-history and memory notes — one process, no daemon, every behavior through the kernel's operation registry.
+The `mao` command: an interactive REPL, a headless `mao -p` that speaks Claude Code's `-p` contract, and one-shot
+commands over operations, threads, durable runs, plugins, memory, workspaces, the transport server, fleet and
+federation — one process, no daemon, every behavior through the kernel's operation registry.
 
-It is a thin boundary. Commands parse argv with `effect/cli`, boot one of two runtime profiles, call operations through
+It is a thin boundary. Commands parse argv with `effect/cli`, boot a runtime profile, call operations through
 `kernel.invoke` / `invokeEncoded` / `streamEncoded`, and render what comes back. No business logic lives here.
+
+## Entry points
+
+| Invocation                                 | Behavior                                                                                                  |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `mao` on a terminal                        | The interactive REPL (plan 13 decision 1). `mao "<prompt>"` opens it with a first message.                |
+| `mao` without a terminal                   | The generated help, exit 0. A stray word (`mao thraeds`) is `unknown_command` (2) with the nearest match. |
+| `mao -p "<prompt>"` / `printf … \| mao -p` | One headless turn; `--output-format text\|json\|stream-json` ([Headless](#headless-mao--p)).              |
+| `mao repl`                                 | The REPL even when stdin is a pipe (line mode); `--resume <thread>`, `--agent`, `--model`.                |
+| `mao status`                               | The old bare-`mao` summary: profile, home, participant, project, database, plugins, approvals, `MAO_*`.   |
+| `mao <group> <command>`                    | One-shot commands, below. `mao guide commands [group] [--json]` prints them all with what they call.      |
+
+Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--no-color` (also `NO_COLOR`,
+`TERM=dumb`), `--help`, `--version`.
 
 ## Commands
 
-| Command                                                           | What it does                                                                                                                                    |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mao`                                                             | Prints a short `runtime.info` status block, then usage. `--help` renders the generated help.                                                    |
-| `mao ops [--json]`                                                | Lists every operation contract the CLI can reach. Boots a bare kernel: no storage, no model provider, no tools.                                 |
-| `mao op run <id> [json]`                                          | One encoded call through `kernel.invokeEncoded`; prints the encoded output as JSON.                                                             |
-| `mao op watch <id> [json]`                                        | Follows a streaming operation with `kernel.streamEncoded`; one compact JSON element per line.                                                   |
-| `mao threads list`                                                | Threads, most recently updated first.                                                                                                           |
-| `mao threads new <title>`                                         | Creates a thread, prints its id and title.                                                                                                      |
-| `mao threads show <id>`                                           | One thread plus its newest 50 messages.                                                                                                         |
-| `mao chat <threadId\|new> "<text>"`                               | Posts the message and runs one agent turn, streaming text to stdout. `--agent`, `--model`, `--yes`, `--workspace`.                              |
-| `mao runs list`                                                   | Runs with state, kind, thread and any pending approval.                                                                                         |
-| `mao runs show <id>`                                              | One run as JSON: state, pending approval, input, output, pin, committed activities.                                                             |
-| `mao runs approve <id>`                                           | Answers the pending approval and resumes the run (drives it in this process).                                                                   |
-| `mao runs cancel <id>`                                            | Cancels a run (a parked run at once, a running one at its next boundary).                                                                       |
-| `mao serve [--port]`                                              | Binds the transport (WebSocket + HTTP) and prints its URL and ws URL, then stays up. Needs `server.tokens`.                                     |
-| `mao fleet enroll [--url]`                                        | Issues a short-lived coordinator token (through the running server's transport) and prints the `mao worker join` command for the other machine. |
-| `mao fleet workers [--url]`                                       | Workers connected to the coordinator, with capabilities and cached blobs.                                                                       |
-| `mao worker join <url> --token <t> [--id --slots --home --tools]` | Runs a fleet worker on this machine: outbound WebSocket, no port, no kernel, no storage.                                                        |
-| `mao tests run <files…> [--remote] [--workspace --slots --url]`   | Plans a test run through the coordinator and prints the placement and every result as JSON.                                                     |
-| `mao federation id`                                               | This installation's `did:key` and the URL peers reach it at; creates the key on first use.                                                      |
-| `mao share <threadId> --with <did> [--ops send,list,watch]`       | Signs a capability and prints the invitation as JSON; hand it over out of band.                                                                 |
-| `mao accept <invitation>`                                         | Verifies and stores an invitation, so this installation can call the shared thread.                                                             |
-| `mao threads remote list`                                         | Resources another installation shared with a participant whose key lives here, with the current host.                                           |
-| `mao plugins history`                                             | Every plugin version this installation tried to load, with status and reason.                                                                   |
-| `mao plugins revert <id> [--restore-files]`                       | Serves a previous plugin version again, optionally restoring its files on disk.                                                                 |
-| `mao memory note <text> [--scope --kind --tags]`                  | Saves a durable note (redacted before storage).                                                                                                 |
-| `mao memory search <query> [--scope --limit]`                     | Ranked note search.                                                                                                                             |
-| `mao workspaces list`                                             | Every thread's JJ workspace: thread, base revision and directory.                                                                               |
-| `mao workspaces integrate <threadId>`                             | Rebases the thread's revisions onto its base, advances the base bookmark when clean, prints the result as JSON.                                 |
+| Command                                                                                    | Calls                                              | `--json` stdout                                |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------- | ---------------------------------------------- |
+| `mao ops [list] [--kind query\|mutation\|stream\|subscription]`                            | the contract registry (no runtime boot)            | `[{id, kind, description}]`                    |
+| `mao ops describe <id>`                                                                    | registry + `Schema.toJsonSchemaDocument`           | `{id, kind, version, input, output, error, …}` |
+| `mao ops run <id> ['<json>' \| - \| --input …]`                                            | `invokeEncoded`                                    | the encoded output                             |
+| `mao ops watch <id> ['<json>' \| -]`                                                       | `streamEncoded`                                    | JSONL elements                                 |
+| `mao ops explain <id> ['<json>']`                                                          | `operations.explain` (live profile)                | `PlanExplanation`                              |
+| `mao threads list [--limit --cursor]`                                                      | `threads.list`                                     | `{threads, next}`                              |
+| `mao threads new <title>` / `show [<id>]`                                                  | `threads.create` / `threads.get` + `messages.list` | `Thread` / `{thread, messages, next}`          |
+| `mao threads search <q>` / `export [<id>]` / `import <file\|->` / `fork [<id>] [--at-seq]` | `threads.search/export/import/fork`                | hits / export document / `Thread`              |
+| `mao threads remote list`                                                                  | `capabilities.list`                                | `HeldCapability[]`                             |
+| `mao chat <threadId\|new> "<text>" [--agent --model --yes --workspace]`                    | the turn operations                                | the settled `RunSummary`                       |
+| `mao runs list` / `show [<id>]` / `watch [<id>]`                                           | `runs.list` / `runs.get` / `runs.watch`            | `RunSummary[]` / `RunDetail` / JSONL           |
+| `mao runs approve [<id>]` / `reject [<id>] [--reason]` / `cancel [<id>]`                   | `runs.approve/reject/cancel`                       | `{recorded, run}`                              |
+| `mao workspaces list` / `integrate [<thread>]`                                             | `workspaces.list` / `workspaces.integrate`         | as the operation                               |
+| `mao plugins history` / `revert <id> [--restore-files]`                                    | `plugins.history` / `plugins.revert`               | as the operation                               |
+| `mao memory note <text> [--scope --kind --tags]` / `search <q>`                            | `memory.note` / `memory.search`                    | `Note` / `NoteHit[]`                           |
+| `mao serve [--port]`                                                                       | the runtime's server profile                       | (long-running)                                 |
+| `mao fleet enroll\|workers [--url]`, `mao tests run <files…>`                              | `fleet.*`, `tests.*` over the transport            | as the operation                               |
+| `mao worker join <url> --token <t>`                                                        | `@maocode/fleet` worker daemon                     | (daemon)                                       |
+| `mao federation id`, `mao share <thread> --with <did>`, `mao accept <json>`                | `installation.info`, `capabilities.*`              | as the operation                               |
+| `mao guide [chapter]`, `mao guide commands [group]`                                        | static chapters / the command table                | `{chapter, text}` / `CommandEntry[]`           |
+| `mao completions bash\|zsh\|fish`                                                          | script text                                        | —                                              |
 
-Exit code is 0 on success and 1 on a rendered failure or a CLI parse error. **stdout carries results** (JSON, thread
-lines, streamed assistant text); **stderr carries diagnostics** (run lifecycle, tool calls, approval prompts, the final
-run state), so `mao chat … | less` shows the answer alone.
+`mao op …` still works (`op` is an alias of `ops`). `[<id>]` arguments default to `$MAO_THREAD_ID` / `$MAO_RUN_ID`.
 
-`MAOCODE_PROJECT` overrides the project directory a command acts on (default: the working directory). Tests use it; it
-is also handy for a shell alias.
+## The command table
+
+`src/command-table.ts` is plain data: one entry per command with its path, summary, target (`operations: [...]`, a
+documented `local` action, or `any-operation` for `ops run/watch`), the shape `--json` prints, and what its first
+argument completes to. Four consumers read it, so they cannot disagree:
+
+1. **`--help`**: every command's description is the table summary followed by `--json: <shape>` (BB's pattern).
+2. **Shell completion**: `mao __complete` walks `effect/cli`'s own `CommandSpec` for subcommands and flags (choice values
+   included) and the table for positional candidates: operation ids from the registry, thread and run ids from a live
+   `threads.list` / `runs.list`, chapters, shells.
+3. **The REPL**: `/help` lists the REPL's own commands plus every table command; `/<command …>` runs that entry.
+4. **`mao guide commands [--json]`**: the table itself.
+
+`test/contract.test.ts` checks the invariants: every table entry's operations are registered contracts (plugin-host's
+`plugins.*` included), every parsed command is in the table (groups in `commandGroups`) and every table entry is
+parsed, and every visible command's `--help` shows its JSON shape.
+
+## JSON contract and exit codes
+
+Plan 13 decision 2: with `--json`, success prints the **bare operation output** on stdout (streams print JSONL); a
+failure prints one envelope on **stderr** and nothing on stdout:
+
+```json
+{ "schemaVersion": 1, "ok": false, "error": { "code": "not_found", "message": "…", "hint": "…" } }
+```
+
+Without `--json`, a failure is two stderr lines, `error: …` and `hint: …`. `--quiet` drops human success output only.
+Headless `--output-format json|stream-json` also selects the envelope. `--json` and failures never prompt.
+
+| Exit | Codes                                                                                           | Typical cause                                                                                                 |
+| ---: | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+|    0 | —                                                                                               | success, `--help`, `--version`                                                                                |
+|    1 | `operation_failed`, `config_invalid`, `server_unreachable`, `timeout`                           | an operation failed; a turn ended `failed`                                                                    |
+|    2 | `unknown_command`, `unknown_option`, `missing_required`, `unexpected_argument`, `invalid_value` | argv parse errors (`effect/cli`'s `CliError`, intercepted in `runCli`), input that fails the operation schema |
+|    4 | `not_found`                                                                                     | `*NotFound` operation errors, an unknown operation id, `-c` with no thread                                    |
+|    5 | `not_applied`                                                                                   | `GenerationRejected` (a plugin change the kernel refused)                                                     |
+|  130 | `cancelled`                                                                                     | Ctrl-C / SIGTERM; a headless turn that ended `cancelled`                                                      |
+
+`src/errors.ts` owns the classification (`codeOfTag`: a `…NotFound` tag is 4) and the rendering; `runMain` in
+`src/cli.ts` turns any failure into the rendered form and the exit code, and `main.ts` only sets `process.exitCode`.
+A tagged error without a message is rendered from its tag and fields (`ThreadNotFound (thread nope)`), never as raw JSON.
+
+## Headless: `mao -p`
+
+`mao -p "<prompt>"`, or the prompt on stdin (`printf … | mao -p`, or `-p -`), runs one turn and exits. Thread: a new one
+titled from the prompt, `-c/--continue` (the most recently updated thread of this project, via `threads.list
+{project, limit: 1}`), or `-r/--resume <threadId>`. Also `--agent`, `--model`, `--workspace` (new thread only),
+`--permission-mode ask|auto-edit|full-auto` (calls `approvals.setMode` for the thread first), `--yes`.
+
+| `--output-format` | stdout                                                                                                                                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `text` (default)  | the assistant text as it streams; tool, approval and run lines on stderr                                                                                                                                                        |
+| `json`            | one `result` object (below), nothing else                                                                                                                                                                                       |
+| `stream-json`     | JSONL: `system` (`subtype: "init"`, agent, model, cwd, attached files), then `step_start`, `delta`, `tool_call`, `tool_result`, `approval`, `compacted`, `step_finish`, `turn_finish`, `run` (lifecycle) … and a final `result` |
+
+Every stream-json line carries `type`, `seq` (strictly increasing, assigned under one lock across the two sources:
+`agent.events` and `runs.watch`), `at`, `session_id` (= `threadId`, Claude's name), `threadId` and `runId`.
+`--include-partial-messages` adds `reasoning_delta` and the journal's `run_activity` lines. The `result` object is
+Claude-shaped where the fields mean the same thing:
+
+```json
+{
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "result": "<exactly the text-mode stdout>",
+  "structured_output": {},
+  "session_id": "…",
+  "threadId": "…",
+  "runId": "…",
+  "state": "completed",
+  "reason": null,
+  "num_turns": 2,
+  "duration_ms": 55,
+  "usage": { "input_tokens": 24, "output_tokens": 8, "cached_tokens": 0 },
+  "total_cost_usd": 0
+}
+```
+
+`result` is built by the same transcript function that writes text mode, so the two are equal by construction (tested).
+`num_turns` counts model steps; usage and cost come from `usage.report` grouped by the thread since the turn started.
+
+**Approvals.** `--yes` approves every parked call; a terminal in text mode asks `y/n`; anything else (a pipe, `json`,
+`stream-json`) exits 1 with both ways out (`--yes`, or `mao runs approve <runId>` from another shell) and the run stays
+parked. **`--json-schema '<schema>'`** (inline JSON or a file path) appends an instruction to the message, then decodes
+the final answer (the last step's text, a ` ```json ` fence stripped) with
+`SchemaRepresentation.fromJsonSchemaDocument`; the value is `structured_output`, a mismatch exits 1 with the raw text
+still in `result`. **`@path`** mentions attach the file's content as an extra text part (files up to 256 KiB).
+
+**Ctrl-C** interrupts the main fiber. The turn's finalizer calls `agent.interrupt` and waits (bounded, 10 s) for the run
+to reach a terminal state; the driver of the run (`runs.approve` drives a resumed run in this process) is forked
+detached, so it reaches the step boundary where the interrupt cancels the run instead of dying mid-step. Exit 130, and
+`mao runs show <id>` says `cancelled`. A second Ctrl-C exits at once.
+
+## The REPL
+
+Bare `mao` on a terminal (or `mao repl`). Type a message to run a turn; text streams as it arrives. A parked approval
+prints a card (`⏸ approval needed: … /approve to run it, /reject [reason] to refuse`) and the run waits — answer it here
+or from any shell.
+
+| Input                          | Does                                                                                                                   |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `/new [title]`                 | a new thread now (with a title) or with the next message                                                               |
+| `/threads`, `/switch <id>`     | `threads.list` for this project; open another thread and show its last messages                                        |
+| `/model [id]`, `/agent [id]`   | `models.list` / `agents.list`, or use one for the next turns                                                           |
+| `/approve`, `/reject [reason]` | answer the current run's approval and follow the resumed run in the foreground                                         |
+| `/interrupt`                   | `agent.interrupt` on the current run (Ctrl-C during a turn does the same)                                              |
+| `/compact`                     | `context.compact { force: true }`                                                                                      |
+| `/status`, `/help`             | session state and `runtime.info`; every command                                                                        |
+| `/exit`, `/quit`, Ctrl-D       | leave; a parked run is named with the `mao runs approve` line                                                          |
+| `/<command …>`                 | any table command not marked `repl: false` (`/runs list`, `/ops describe threads.list`), run in the REPL's own runtime |
+| `!<cmd>`                       | `shell.run` in the project as the human participant (humans are exempt from approval asks)                             |
+| `@path` in a message           | attaches the file's content                                                                                            |
+
+Table commands run through `runMain` with a `SharedRuntime` reference set, so `withCliRuntime` reuses the REPL's kernel:
+a second boot in the same process would run `runs.recover` and could resume the REPL's own in-flight run.
+
+On a terminal the REPL reads keys with Effect's `Terminal.readInput` (raw mode) into a small line editor
+(`src/line-editor.ts`, a pure reducer: cursor movement, Ctrl-A/E/U/K/W, history with up/down, Tab completion of slash
+commands). No TUI library: `Prompt.text` has no history or completion, but `readInput` gives every key, which is all a
+line editor needs. The default terminal ends its key queue on Ctrl-C/Ctrl-D/Esc, so the REPL reopens the reader after a
+quit key and only stops on real end of input. Ctrl-C clears a line; on an empty line it arms, and a second Ctrl-C
+leaves. During a turn, Ctrl-C interrupts the turn and a second one leaves the REPL. On a pipe the REPL reads lines with
+`Terminal.readLine` (line mode, used by the tests). Every entered line is appended to `$MAOCODE_HOME/history` (mode
+600); the last 1000 are loaded at start. Closing the REPL loses nothing: threads and runs are durable, and
+`mao repl --resume <thread>` or `mao -c -p` continues.
+
+## Completions, guide, context variables
+
+`mao completions bash|zsh|fish` prints a shim that calls `mao __complete -- <words…>` (the last word is the one being
+completed) and offers its lines; `__complete` is dispatched before `effect/cli` parsing, never listed, and boots the
+core profile only for thread/run ids. Install lines are in the script header and in `mao guide completions`.
+
+`mao guide [chapter]` explains concepts (overview, threads, runs, agents, models, workspaces, plugins, ops, config,
+serve, fleet, federation, json, headless, repl, env, completions); `mao guide commands [group] [--json]` prints the
+table.
+
+**Context variables** (plan 13 §4.13). The CLI's `cli-context-env` plugin (loaded with the tools built-in) wraps every
+`shell.run` with `export MAO_THREAD_ID=… MAO_RUN_ID=… MAO_PROJECT=… MAO_WORKSPACE=… MAO_HOME=… MAO_CLI=…;` from the
+call's invocation scope, `RunScope`, `workspace.root` and the runtime config (values single-quoted). It is an `around`
+contribution, not `prepare`: the kernel re-admits a prepared input, so a rewritten command would no longer match the
+approval a person gave. Consumers: `threads show|export|fork`, `workspaces integrate` default to `$MAO_THREAD_ID`,
+`runs show|approve|reject|cancel` to `$MAO_RUN_ID`; `MAO_PROJECT` is the project when `MAOCODE_PROJECT` is unset;
+`mao status` prints the ones that are set. `MAO_CLI` is the binary, or `node <entry>` when run from a script.
 
 ## Profiles and laziness
 
@@ -87,9 +236,10 @@ worker daemon.
 
 ## Chat and approvals
 
-`mao chat` creates or opens a thread, subscribes to `agent.events` (before starting the turn, so the first delta is not
-lost), posts the message with `messages.send`, then calls `agent.run` with `wait: true`. Text deltas stream to stdout;
-tool and approval notices go to stderr.
+`mao chat`, `mao -p` and the REPL share one turn driver (`src/turn.ts`): subscribe to `agent.events` (before starting the
+turn, so the first delta is not lost), post the message with `messages.send`, call `agent.run` with `wait: false` (the
+run id is known at once, so Ctrl-C can interrupt it), follow `runs.watch`, and answer parked approvals. Text deltas
+stream to stdout; tool and approval notices go to stderr.
 
 `mao chat new "<text>" --workspace` turns on the workspace plugin's `autoWorkspace` for the profile, so `threads.create`
 provisions a real JJ workspace beside the project in the same call and prints its path on stderr. The turn's file and
@@ -154,56 +304,66 @@ one-line launcher, or copy the compiled binary.
 
 ## Startup measurements
 
-Apple M4 (10 cores), 24 GB, macOS 27.0.1, Node v24.11.1, bun 1.4.2, rolldown 1.3.3, effect 4.1.5. **The machine was
-loaded** (load average ~17.5 on 10 cores, other agents running), so medians carry noise; compare variants within one
-table. `hyperfine -N --warmup 5 --runs 20`, one warm installation home per run:
+Apple M4 (10 cores), 24 GB, macOS 27.0.1, Node v24.11.1, rolldown 1.3.3, effect 4.1.5, hyperfine (nixpkgs), `-N
+--warmup 3 --runs 15`, one warm installation home. **The machine was loaded** (load average ~15 on 10 cores, other
+agents building and testing); compare rows within one table. Before = the CLI at the start of this change, after = waves
+0 and 1.
 
-| Variant                                        | Command        |   Median |     Min | Peak RSS |
-| ---------------------------------------------- | -------------- | -------: | ------: | -------: |
-| `node dist/mao.mjs --help` (floor, no runtime) | `--help`       |  69.6 ms | 61.3 ms |  57.4 MB |
-| `node dist/mao.mjs`                            | `ops`          |  83.8 ms | 73.0 ms |  62.6 MB |
-| `node dist/mao.mjs`                            | `threads list` | 103.5 ms | 90.6 ms |  76.8 MB |
-| `node dist/mao.mjs`                            | (bare status)  |  ~103 ms | 89.5 ms |  76.9 MB |
-| `bun build --compile --bytecode --format=esm`  | `--help`       |  35.9 ms | 32.6 ms |  41.7 MB |
-| `bun build --compile --bytecode --format=esm`  | `ops`          |  43.4 ms | 39.5 ms |  50.5 MB |
-| `bun build --compile --bytecode --format=esm`  | `threads list` |  82.8 ms | 61.8 ms |  60.0 MB |
-| `bun build --compile --minify` (no bytecode)   | `ops`          |  95.4 ms | 87.1 ms |  50.8 MB |
+| Command (Node bundle `dist/mao.mjs`, `--no-binaries`) | Before median | After median | After min | After peak RSS |
+| ----------------------------------------------------- | ------------: | -----------: | --------: | -------------: |
+| `ops`                                                 |       87.6 ms |      95.4 ms |   85.4 ms |        70.0 MB |
+| `--help`                                              |       74.0 ms |      76.1 ms |   69.3 ms |        61.2 MB |
+| `ops describe threads.list --json`                    |             — |      99.6 ms |   86.1 ms |        69.1 MB |
+| `guide`                                               |             — |      69.7 ms |   62.6 ms |        58.1 MB |
+| `completions zsh`                                     |             — |      71.4 ms |   65.0 ms |        57.9 MB |
+| `__complete -- ops describe th`                       |             — |      92.4 ms |   80.2 ms |        69.0 MB |
+| `threads list` (core profile, SQLite)                 |      108.3 ms |     118.0 ms |  106.8 ms |        79.3 MB |
+| `status` (core profile)                               |             — |     122.1 ms |  105.4 ms |        79.1 MB |
+| `node apps/cli/src/main.ts ops` (sources, type strip) |     594.5 ms¹ |     587.8 ms |  510.9 ms |       178.7 MB |
+| `node apps/cli/src/main.ts --help` (sources)          |     557.3 ms¹ |     521.3 ms |  446.0 ms |       158.8 MB |
 
-Against [the budgets](../../plans/03-harness.md#performance-budgets) (warm < 50 ms, idle RSS < 50 MB):
+¹ mean of a 15-run pass before the change (the source rows were not re-run with the old code). Before RSS: `ops` 64.4 MB,
+`--help` 58.5 MB, `threads list` 77.9 MB. 30 runs per row, 5 warm-ups, load average 15.8–17 on 10 cores.
 
-1. **Bun `--compile --bytecode` clears the warm budget** (`ops` 43.4 ms median, 39.5 ms min). It is the release
-   artifact; plain `--compile` without bytecode is ~2× slower on the same command.
-2. **Node does not**, and cannot on this machine: the empty-CLI floor is already ~70 ms (`--help`, no runtime boot), and
-   the PoC measured the same ~60–76 ms for a Node bundle. `ops` adds ~14 ms over that floor (argv parse, kernel build,
-   63-operation registry).
-3. Peak RSS is **peak of a one-shot process**, not idle RSS of a long-running one; `ops` itself never opens SQLite.
-4. A full-profile command (`chat`) boots storage, tools and the agent loop, so it is slower than the numbers above; it is
-   an interactive command, not a hot path. `threads list` is the core profile (SQLite + migrations), not the registry.
+Reading it: `--help`, `guide` and `completions` stay at the ~70 ms Node floor (no runtime, no registry). `ops` costs
++8 ms and +5.6 MB: the registry grew from 79 to 85 contracts in the same window (threads search/export/import/fork,
+`operations.explain`, `workspaces.status`) and `packages/runtime` gained modules other changes added, so the delta is
+not all CLI code; the CLI's own additions on that path are the command table (data) and the `ops` module's runtime
+import for `run`/`explain`. The completion script is a separate module (`completion-scripts.ts`), so `completions zsh`
+does not load the registry. Bun bytecode binaries were not rebuilt for this change (`--no-binaries`).
+
+What keeps it lazy: `src/cli.ts` imports only `effect/cli`, the command table (plain data), `errors.ts`, `output.ts`
+and `settings.ts`; every handler is a dynamic `import()` of its command module; `ops`/`describe`/`guide`/`completions`
+never boot a runtime; `__complete` is dispatched before parsing; the headless, REPL, turn and line-editor modules are
+only imported by `-p`, the REPL and `chat`. The bundle keeps them as separate chunks.
 
 ## Tests
 
-`pnpm exec vitest run apps/cli` (three times green in this build):
+`pnpm exec vitest run apps/cli` (in-process tests drive `runCli`/`runMain` with explicit argv, a `ConfigProvider` temp
+environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for the REPL and the buffered `Output`):
 
-1. `test/cli.test.ts` (in-process, buffered output, temp home/project): `ops` lists the registry (including contracts
-   from capabilities it does not load); malformed JSON and schema-invalid input fail with hints; well-formed input goes
-   through `invokeEncoded`; local calls run as the configured `participant`; `threads new/list/show`, an unknown thread
-   id; `memory note/search`; `op run` output.
-2. `test/chat.test.ts`: a three-turn scripted session reads and edits a file in the temp workspace with `--yes` (the edit
-   parks the run and is approved), streams the deltas; a second message on the same thread continues it; without `--yes`
-   and without a terminal the parked approval fails with a recovery hint and the file is unchanged.
-3. `test/cli.system.test.ts` (real processes): runs `apps/cli/build.ts`, asserts the bundle is chunked with the provider
-   code outside the entry, then runs `node dist/mao.mjs ops --json` on a temp home and checks the output.
-4. `test/workspace.system.test.ts` (real `jj`): composes threads, runs, workspace-jj, tools-core, the scripted provider
-   and the agent loop on a temporary JJ repository. `threads.create` with `autoWorkspace` leaves a workspace beside the
-   project; the turn writes inside it and not in the project root; the default agent lists `workspaces.integrate`. A
-   second case drives `mao chat new … --workspace`, `mao workspaces list` and `mao workspaces integrate` in-process and
-   checks the integrated repository.
-5. `test/cli.test.ts` also covers the fleet/federation boundary: `ops` lists their contracts, commands against an
-   installation without them fail with the enabling key, and on an installation with `federation.enabled`
-   `federation id` / `share` / `accept` / `threads remote list` round-trip an invitation locally.
-
-The tests drive the real `Command.runWith` effect with explicit argv, a `ConfigProvider` temp environment and the
-buffered `Output` service — no mocks, no stdout scraping, no server.
+1. `test/contract.test.ts`: command-table invariants (operations registered, tree ⇄ table, `--help` shows the JSON
+   shape); the envelope and exit codes (2 for `--bogus`/unknown command/missing argument/invalid input, 4 for unknown
+   ids and `*NotFound`, exactly one envelope line on stderr, empty stdout); bare `--json` output; `--quiet`; bare `mao`
+   without a terminal prints help; `ops describe` JSON Schema (`threads.create` input title, `threads.list` output
+   items); `ops list --kind`; `ops run -`/`--input -` from stdin; `ops explain`; `guide`; `MAO_THREAD_ID` as the default
+   thread and in `status`; `threads export | import -`, `fork`, `search`.
+2. `test/completions.test.ts`: the three scripts call `mao __complete --`; candidates for subcommands, flags, choice
+   values, operation ids, chapters, live thread ids (also for `--resume`).
+3. `test/headless.test.ts` (scripted model): stream-json order `system → delta → tool_call → tool_result → result`,
+   strictly increasing `seq`, usage totals; `json`'s `result` equals text-mode stdout; `-c`, `--resume`, `-c` with no
+   thread (4); a parked approval without `--yes` exits 1 with both hints and leaves the file untouched; `--yes` and
+   `--permission-mode full-auto` edit it; `--json-schema` success and mismatch; `@path` attachment; a turn's shell
+   command sees `MAO_THREAD_ID`/`MAO_RUN_ID`.
+4. `test/repl.test.ts`: `/new`, a message that parks, `/approve`, `/runs list`, `/exit` (file edited, run completed and
+   visible from another invocation, history written); leaving with a parked run, then `mao runs approve` finishes it;
+   `/agent`, `/model`, `!cmd`, `@path`, `/threads`, `/status`, `/ops describe`, an unknown slash command.
+5. `test/line-editor.test.ts`: the editor reducer (editing, history, Ctrl-C/Ctrl-D, Tab completion, redraw sequence).
+6. `test/headless.system.test.ts` (real processes from sources): `printf … | mao -p --output-format stream-json`; Ctrl-C
+   after the approval resumed the run exits 130 and the run is `cancelled`; `mao repl` with piped stdin
+   (`/new`, message, `/approve`, `/exit`) and `runs list --json` from another process; `bash -n`/`zsh -n` accept the
+   completion scripts; `--bogus --json` exits 2 with the envelope on stderr.
+7. Unchanged: `test/cli.test.ts`, `test/chat.test.ts`, `test/cli.system.test.ts` (bundle), `test/workspace.system.test.ts`.
 
 ## Design decisions
 
@@ -236,30 +396,56 @@ buffered `Output` service — no mocks, no stdout scraping, no server.
     installation's own token, so there is exactly one coordinator, one identity and one key store per installation.
     `mao worker join` stays standalone: it parses flags, calls `@maocode/fleet`'s `joinWorker` with Node's platform layers
     and writes `joined`/`lease`/`command` lines to stderr for scripts and tests.
+11. **One command table, read by everything** (wave 0). `effect/cli` stays the parser (adopt, not build): the table
+    supplies descriptions and positional completion, `CommandSpec.resolve` supplies the parsed shape, and a test keeps
+    the two equal. Commands that are not operations (`guide`, `completions`, `serve`, `worker join`, the registry
+    listing) are `local` entries with the action written down.
+12. **Settings are read from argv before parsing.** `--json`/`--quiet`/`--no-color` are declared as `effect/cli` global
+    settings (accepted anywhere, listed in help) and also pre-scanned in `settingsFromArgs`, because a parse error must
+    already know whether to print the envelope. The `CliSettings` reference carries them to every command.
+13. **Parse errors are `CliFailure`s.** A custom `Presenter` writes help/version through `Output`; `runCli` maps
+    `CliError.ShowHelp` without errors to success and with errors to `CliFailure` (`usageCodes`), so one renderer and
+    one exit-code table serve both.
+14. **One turn driver** (`src/turn.ts`) for `chat`, `-p` and the REPL: `agent.run { wait: false }` (run id known at
+    once), `runs.watch` until the run rests, `decide` for approvals (`approve | reject | park`), `TurnFinished` to flush
+    deltas, and a detached driver so an interrupt cancels the run at a boundary.
+15. **stream-json is the wire form of `agent.events` + `runs.watch`**, not a new vocabulary: one line per event with
+    the event's own fields, Claude's names only where the meaning is the same (`system`/`init`, `session_id`, `result`
+    with `subtype`, `is_error`, `num_turns`, `usage`, `total_cost_usd`).
+16. **The REPL renders operations, it owns no state** a second process could not see: the session is a thread id, an
+    agent, a model and the last run id. Approvals park (they never block on a prompt), so `/approve` and
+    `mao runs approve` are the same act.
+17. **No new dependency.** The line editor is ~120 lines over `Terminal.readInput`; `--json-schema` uses
+    `SchemaRepresentation.fromJsonSchemaDocument`; completion uses `CommandSpec`.
 
 ## Open
 
 1. **No `--participant` flag.** The installation's `participant` sets who commands run as; per-command impersonation (or
    an agent participant for scripted runs) needs a flag and a scope override.
-2. **`mao ops` lists contracts, not the live registry**: hot plugins and config-enabled built-ins are not reflected.
-   Listing the live set means booting the profile (slower, and it loads providers if configured). A `--live` flag could
-   offer both.
-3. **`serve --port` no longer reports which config was overridden**: it prints the bound address, not the file's
-   `server.port` it replaced.
-4. **`plugins history` needs `pluginLoad: 'once'`,** so it pays the plugin-host import; `watch` mode is left to `serve`.
-5. **No pagination or filters on `threads list` / `runs list`** (the contracts support them; the flags do not yet).
-6. **`chat` streams one turn and exits.** Steering (`agent.steer`), interrupting (`agent.interrupt`) and following a
-   turn across processes are reachable through `op run` but not first-class commands.
-7. **Chat’s prompt loop is sequential.** A single approval flow covers the common case; parallel tool approvals in one
-   step ask in order, and a non-terminal run without `--yes` stops.
-8. **No shell completion install or man page** beyond `--completions` (effect/cli generates the script).
-9. **Bun support is verified by hand** (`ops`, `threads new/list` in the compiled binary); no CI job builds the binaries,
-   and `--bytecode` is slower than plain compile on a fresh install (one-time macOS first-exec cost).
-10. **`mao chat --agent <external>` waits 5 s after the turn.** The external runtimes publish no `agent.events`, so the
-    wait for `TurnFinished` only ends at its safety timeout. Waiting on the run's lifecycle instead would remove it.
-11. **Plugin load warnings are logged to stdout** (Effect's default logger), which mixes them into command results.
-12. **Fleet/federation commands need a running `mao serve`.** `fleet enroll`, `fleet workers` and `tests run` are transport
-    clients; there is no loopback shortcut that would boot a second coordinator or identity in the command process.
+2. **`mao ops` lists contracts, not the live registry**: hot plugins and config-enabled built-ins are not reflected. A
+   `--live` flag (boot the profile, list `kernel.operations`) is wave 3 in plan 13. `ops list --plugin` needs the same.
+3. **`--dry-run` and `--timeout` are not wired** (plan 13 wave 0 lists them): the kernel has no non-executing mode, and a
+   per-command timeout needs a resumable hint per command. `--format human|json|jsonl` is not added (`--json` covers it).
+4. **`--input-format stream-json`, `--max-budget-usd`, `--fork-session`, `--no-session-persistence`** are not
+   implemented (plan 13 §3.4 marks them `CANDIDATE`; `threads.fork` now exists, so `--fork-session` is the next cheap one).
+5. **`--json-schema` is prompt-level, not model-level**: there is no structured-output contract in `models.invoke`, so
+   the schema is an instruction and a decode, not constrained decoding.
+6. **Raw-mode REPL keys are verified by the reducer test, not a pseudo-terminal**: the in-process and system REPL tests
+   use line mode. A PTY harness (e.g. `script -q`) would cover Ctrl-C at the prompt and during a turn end to end.
+7. **Ctrl-C bound**: if a run does not reach a terminal state within 10 s of `agent.interrupt` (a hung tool), the CLI
+   exits 130 anyway and the run stays `running` until the next boot's `runs.recover`. Before the detached-driver change
+   the system test hit this whenever the interrupt landed while `runs.approve` drove the run; after it, 2 failures in
+   the first 3 runs under heavy load, then 0 in the next 14. The remaining cause is not established (a candidate: the
+   interrupt cutting the scripted model call inside the approved driver).
+8. **`MAO_URL` is not exported** (it needs the server profile's address in the tools plugin), and the context prefix is a
+   shell `export` line, because `shell.run` has no environment seam (see below).
+9. **`!cmd` runs as the human** through `shell.run` (exempt from asks), with the tool's output limits; it is not an
+   interactive terminal (no stdin, no TTY).
+10. **Plugin warnings, `serve --port`, `plugins history`, fleet commands needing a running server, Bun verified by hand**:
+    unchanged from before (see git history of this README for the details).
+11. **`mao chat` is kept** next to `mao -p`; it predates the headless mode and its tests pin its behavior. It could
+    become an alias (`mao -p --resume <id>`).
+12. **82 oxlint warnings** remain (mostly `no-conditional-empty-object-spread`, many pre-existing); 0 errors.
 
 ## Runtime / kernel changes wanted (not made)
 
@@ -268,3 +454,7 @@ buffered `Output` service — no mocks, no stdout scraping, no server.
    explicit).
 2. **A per-command participant override** (`--participant`, scope flags) so the same installation can act as another
    identity for one call; the config seam exists, the flag does not.
+3. **A `shell.run` environment seam** (tools-core): an `env` input field or a `ShellEnvironment` contribution, so
+   context variables are set as environment, not as an `export` prefix wrapped around the command.
+4. **A structured-output field on `models.invoke`** (JSON Schema → provider response format) so `--json-schema` can be
+   enforced by the model, not only checked after the fact.

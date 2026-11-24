@@ -2,7 +2,7 @@ import { fleetEnroll, fleetWorkers } from '@maocode/fleet/contracts'
 import type { RuntimeShape } from '@maocode/runtime'
 import { Effect } from 'effect'
 import { cliErrors } from '../errors.ts'
-import { Output } from '../output.ts'
+import { Output, render } from '../output.ts'
 import { invokeServer, serverTarget } from '../remote.ts'
 import { withCoreRuntime } from '../runtime.ts'
 
@@ -30,7 +30,7 @@ const enroll = (options: FleetCommandOptions) =>
         yield* requireFleet(runtime)
         const out = yield* Output
         const enrollment = yield* invokeServer(yield* serverTarget({ url: options.url }), fleetEnroll, {})
-        yield* out.line(`mao worker join ${enrollment.url} --token ${enrollment.token}`)
+        yield* render(enrollment, out.line(`mao worker join ${enrollment.url} --token ${enrollment.token}`))
         yield* out.status(`the token stays valid for ${Math.round(enrollment.expiresInMs / 1000)} s; run this again for a fresh one`)
       }),
     { pluginLoad: 'off' },
@@ -44,9 +44,8 @@ const workers = (options: FleetCommandOptions) =>
         yield* requireFleet(runtime)
         const out = yield* Output
         const connected = yield* invokeServer(yield* serverTarget({ url: options.url }), fleetWorkers, {})
-        if (connected.length === 0) return yield* out.line('no workers connected; run the join command `mao fleet enroll` printed on the other machine.')
-        for (const worker of connected)
-          yield* out.line(
+        const line = (worker: (typeof connected)[number]) =>
+          out.line(
             [
               worker.id,
               `${worker.slots} slots`,
@@ -56,6 +55,12 @@ const workers = (options: FleetCommandOptions) =>
               `${worker.cachedBlobs} cached blobs`,
             ].join('\t'),
           )
+        yield* render(
+          connected,
+          connected.length === 0
+            ? out.line('no workers connected; run the join command `mao fleet enroll` printed on the other machine.')
+            : Effect.forEach(connected, line, { discard: true }),
+        )
       }),
     { pluginLoad: 'off' },
   )

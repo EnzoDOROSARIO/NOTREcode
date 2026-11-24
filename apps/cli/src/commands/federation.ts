@@ -11,7 +11,7 @@ import type { RuntimeShape } from '@maocode/runtime'
 import { Effect, Schema } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
-import { Output } from '../output.ts'
+import { Output, render } from '../output.ts'
 import { withCoreRuntime } from '../runtime.ts'
 
 const grantTtlMs = 24 * 60 * 60 * 1_000
@@ -44,8 +44,13 @@ const id = () =>
         yield* requireFederation(runtime)
         const out = yield* Output
         const identity = yield* kernel.invoke(installationInfo, {}).pipe(Effect.mapError(cliErrors.renderError))
-        yield* out.line(identity.did)
-        yield* out.line(identity.url)
+        yield* render(
+          identity,
+          Effect.gen(function* () {
+            yield* out.line(identity.did)
+            yield* out.line(identity.url)
+          }),
+        )
       }),
     { pluginLoad: 'off' },
   )
@@ -111,8 +116,13 @@ const accept = (invitationJson: string) =>
           ),
         )
         yield* kernel.invoke(capabilitiesAccept, invitation).pipe(Effect.mapError(cliErrors.renderError))
-        yield* out.line(invitation.capability.capability.resource)
-        yield* out.line(invitation.host.record.url)
+        yield* render(
+          invitation,
+          Effect.gen(function* () {
+            yield* out.line(invitation.capability.capability.resource)
+            yield* out.line(invitation.host.record.url)
+          }),
+        )
         yield* out.status(
           `accepted; a participant whose key lives here can now call ${invitation.capability.capability.operations.join(', ')} on that resource until ${new Date(
             invitation.capability.capability.expiresAt,

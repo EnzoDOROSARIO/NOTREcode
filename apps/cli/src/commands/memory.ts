@@ -2,7 +2,7 @@ import { memoryNote, memorySearch, type NoteKind, type NoteScope } from '@maocod
 import { Effect } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
-import { Output } from '../output.ts'
+import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 
 export interface MemoryNoteOptions {
@@ -32,7 +32,7 @@ const note = (options: MemoryNoteOptions) =>
           })
           .pipe(Effect.mapError(cliErrors.renderError))
         const redacted = note.redactions === 0 ? '' : ` (redacted ${note.redactions})`
-        yield* out.line(`n:${note.id} [${note.kind}, ${note.scope}] ${note.text}${redacted}`)
+        yield* render(note, out.line(`n:${note.id} [${note.kind}, ${note.scope}] ${note.text}${redacted}`))
       }),
     { capabilities: ['memory'] },
   )
@@ -49,13 +49,18 @@ const search = (options: MemorySearchOptions) =>
             ...(options.limit === undefined ? {} : { limit: options.limit }),
           })
           .pipe(Effect.mapError(cliErrors.renderError))
-        if (hits.length === 0) return yield* out.line('no notes matched.')
-        for (const hit of hits) {
-          yield* out.line(`${hit.score.toFixed(3)}\tn:${hit.note.id} [${hit.note.kind}, ${hit.note.scope}] ${hit.note.text}`)
-          yield* out.line(
-            `\t${formats.isoTime(hit.note.createdAt)} · ${hit.note.project ?? '(no project)'}${hit.note.tags.length === 0 ? '' : ` · ${hit.note.tags.join(', ')}`}`,
-          )
-        }
+        yield* render(
+          hits,
+          Effect.gen(function* () {
+            if (hits.length === 0) return yield* out.line('no notes matched.')
+            for (const hit of hits) {
+              yield* out.line(`${hit.score.toFixed(3)}\tn:${hit.note.id} [${hit.note.kind}, ${hit.note.scope}] ${hit.note.text}`)
+              yield* out.line(
+                `\t${formats.isoTime(hit.note.createdAt)} · ${hit.note.project ?? '(no project)'}${hit.note.tags.length === 0 ? '' : ` · ${hit.note.tags.join(', ')}`}`,
+              )
+            }
+          }),
+        )
       }),
     { capabilities: ['memory'] },
   )

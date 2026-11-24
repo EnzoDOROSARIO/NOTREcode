@@ -2,7 +2,7 @@ import { workspacesIntegrate, workspacesList } from '@maocode/workspace-jj/contr
 import { Effect } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
-import { Output } from '../output.ts'
+import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 
 const list = () =>
@@ -11,8 +11,12 @@ const list = () =>
       Effect.gen(function* () {
         const out = yield* Output
         const workspaces = yield* kernel.invoke(workspacesList, {}).pipe(Effect.mapError(cliErrors.renderError))
-        if (workspaces.length === 0) return yield* out.line('no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.')
-        for (const workspace of workspaces) yield* out.line(`${workspace.thread}\t${workspace.base}\t${workspace.path}`)
+        yield* render(
+          workspaces,
+          workspaces.length === 0
+            ? out.line('no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.')
+            : Effect.forEach(workspaces, workspace => out.line(`${workspace.thread}\t${workspace.base}\t${workspace.path}`), { discard: true }),
+        )
       }),
     { capabilities: ['tools', 'workspace'] },
   )

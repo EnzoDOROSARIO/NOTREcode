@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
-import { Cause, ConfigProvider, Effect, Exit, FileSystem, Layer, Path, type Scope } from 'effect'
+import { Cause, ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Path, Queue, type Scope, Stdio, Stream, Terminal } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import { runCli } from '../src/cli.ts'
+import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
 import { bufferedOutput } from '../src/output.ts'
 
@@ -41,15 +41,42 @@ export interface CliRunOptions {
   readonly args: ReadonlyArray<string>
   /** Extra environment variables (e.g. `MAOCODE_SCRIPTED_MODEL`). */
   readonly env?: Readonly<Record<string, string>>
+  /** Text on stdin (`-p` prompts, `ops run … -`). Stdin is never a terminal here. */
+  readonly stdin?: string
+  /** Lines the REPL reads (a line-mode terminal); the input ends after the last one. */
+  readonly lines?: ReadonlyArray<string>
 }
 
 export interface CliResult {
   /** Everything the command wrote, stdout and stderr in order (tests provide the output service, not the process streams). */
   readonly output: string
-  /** The rendered failure, when the handler failed. A parse error is a `CliError` and leaves this undefined. */
+  readonly stdout: string
+  readonly stderr: string
+  /** The rendered failure, when the command failed (parse errors included). */
   readonly failure: CliFailure | undefined
   readonly success: boolean
+  /** What the process would exit with. */
+  readonly exitCode: number
 }
+
+/** A line-mode terminal fed from a list: `readLine` returns each line, then fails like a closed stdin. */
+const scriptedTerminal = (lines: ReadonlyArray<string>) =>
+  Layer.effect(
+    Terminal.Terminal,
+    Effect.gen(function* () {
+      const queue = yield* Queue.unbounded<string, Terminal.QuitError>()
+      for (const line of lines) yield* Queue.offer(queue, line)
+      yield* Queue.fail(queue, new Terminal.QuitError({}))
+      return Terminal.make({
+        columns: Effect.succeed(80),
+        rows: Effect.succeed(24),
+        size: Effect.die('not a terminal'),
+        readInput: Effect.die('not a terminal'),
+        readLine: Queue.take(queue),
+        display: () => Effect.void,
+      })
+    }),
+  )
 
 const environment = (options: CliRunOptions) =>
   Layer.mergeAll(
@@ -65,15 +92,45 @@ const environment = (options: CliRunOptions) =>
         },
       }),
     ),
+    Stdio.layerTest({ stdin: Stream.make(new TextEncoder().encode(options.stdin ?? '')), stdinIsTerminal: Effect.succeed(false) }),
+    scriptedTerminal(options.lines ?? []),
   )
 
-/** Drives the real CLI in-process: the same `Command.runWith` the binary uses, with a temp home and a buffered output. */
+/** Drives the real CLI in-process: the same `runMain` the binary uses, with a temp home and a buffered output. */
 export const runCliIn = (options: CliRunOptions): Effect.Effect<CliResult> =>
   Effect.gen(function* () {
     const buffered = yield* bufferedOutput
-    const exit = yield* Effect.exit(runCli(options.args).pipe(Effect.provide(Layer.mergeAll(environment(options), buffered.layer))))
-    const output = yield* buffered.text
-    if (Exit.isSuccess(exit)) return { output, failure: undefined, success: true }
-    const error = Cause.squash(exit.cause)
-    return { output, failure: cliErrors.isCliFailure(error) ? error : undefined, success: false }
+    const layer = Layer.mergeAll(buffered.layer, environment(options))
+    // A defect or an interruption is a failure too: the binary exits non-zero for both.
+    const failure = yield* Effect.exit(runCli(options.args)).pipe(
+      Effect.map(exit =>
+        Exit.isSuccess(exit)
+          ? undefined
+          : Option.getOrElse(Option.map(Cause.findErrorOption(exit.cause), cliErrors.renderError), () =>
+              cliErrors.failure(
+                Cause.pretty(exit.cause),
+                'unexpected: a defect or an interruption',
+                Cause.hasInterruptsOnly(exit.cause) ? 'cancelled' : 'operation_failed',
+              ),
+            ),
+      ),
+      Effect.provide(layer),
+    )
+    const exitCode = failure === undefined ? 0 : cliErrors.exitCodeOf(failure)
+    return {
+      output: yield* buffered.text,
+      stdout: yield* buffered.stdout,
+      stderr: yield* buffered.stderr,
+      failure,
+      success: failure === undefined,
+      exitCode,
+    }
+  })
+
+/** Like `runCliIn`, but through `runMain`: the rendered error (envelope or `error:`/`hint:`) and the exit code. */
+export const runMainIn = (options: CliRunOptions) =>
+  Effect.gen(function* () {
+    const buffered = yield* bufferedOutput
+    const exitCode = yield* runMain(options.args).pipe(Effect.provide(Layer.mergeAll(buffered.layer, environment(options))))
+    return { exitCode, stdout: yield* buffered.stdout, stderr: yield* buffered.stderr, output: yield* buffered.text }
   })

@@ -1,0 +1,275 @@
+import { agentEvents, agentInterrupt, agentRun, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
+import { type KernelShape } from '@maocode/kernel'
+import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs'
+import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
+import { Deferred, Effect, Fiber, Ref, Semaphore, Stream } from 'effect'
+import { cliErrors, type CliFailure } from './errors.ts'
+
+/**
+ * One event of a turn as the CLI renders it. This is the `stream-json` vocabulary: the wire encoding of `agent.events`
+ * plus `runs.watch`, with names close to Claude Code's (`system`, `result`) where they mean the same thing.
+ */
+export type TurnEvent =
+  | { readonly type: 'step_start'; readonly step: number }
+  | { readonly type: 'delta'; readonly text: string }
+  | { readonly type: 'reasoning_delta'; readonly text: string }
+  | { readonly type: 'tool_call'; readonly callId: string; readonly operationId: string; readonly input: unknown }
+  | { readonly type: 'tool_result'; readonly callId: string; readonly isError: boolean }
+  | { readonly type: 'approval'; readonly callId: string | null; readonly reason: string }
+  | { readonly type: 'compacted'; readonly pruned: number; readonly summarizedThrough: number | null }
+  | { readonly type: 'step_finish'; readonly step: number; readonly finishReason: string }
+  | { readonly type: 'turn_finish'; readonly stopReason: string }
+  | { readonly type: 'run'; readonly state: RunState; readonly reason: string | null }
+  | { readonly type: 'run_activity'; readonly name: string; readonly status: string; readonly error: string | null }
+
+export interface Emitted {
+  readonly runId: string | null
+  readonly event: TurnEvent
+}
+
+/** What a parked approval gets: answered now, or left parked for someone else (the REPL's `/approve`, another shell). */
+export type ApprovalAnswer = 'approve' | 'reject' | 'park'
+
+export type Decide<R = never> = (pending: PendingApproval, run: RunSummary) => Effect.Effect<ApprovalAnswer, CliFailure, R>
+
+const restingStates: ReadonlyArray<RunState> = ['waitingApproval', 'paused', 'completed', 'failed', 'cancelled']
+const terminalStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled']
+
+const fromAgentEvent = (event: AgentEvent): TurnEvent | undefined => {
+  switch (event._tag) {
+    case 'StepStarted':
+      return { type: 'step_start', step: event.step }
+    case 'TextDelta':
+      return { type: 'delta', text: event.delta }
+    case 'ReasoningDelta':
+      return { type: 'reasoning_delta', text: event.delta }
+    case 'ToolCalled':
+      return { type: 'tool_call', callId: event.callId, operationId: event.operationId, input: event.input }
+    case 'ToolFinished':
+      return { type: 'tool_result', callId: event.callId, isError: event.isError }
+    case 'ApprovalNeeded':
+      return { type: 'approval', callId: event.callId, reason: event.reason }
+    case 'Compacted':
+      return { type: 'compacted', pruned: event.pruned, summarizedThrough: event.summarizedThrough }
+    case 'StepFinished':
+      return { type: 'step_finish', step: event.step, finishReason: event.finishReason }
+    case 'TurnFinished':
+      return { type: 'turn_finish', stopReason: event.stopReason }
+  }
+}
+
+const fromRunEvent = (entry: RunEvent): TurnEvent =>
+  entry.event._tag === 'Lifecycle'
+    ? { type: 'run', state: entry.event.state, reason: entry.event.reason }
+    : { type: 'run_activity', name: entry.event.name, status: entry.event.status, error: entry.event.error }
+
+/**
+ * Text written to stdout per event, so text mode and the `result` text are the same string by construction: deltas
+ * verbatim, one newline closing each step (and the turn) that wrote text.
+ */
+const makeTranscript = () => {
+  let wrote = false
+  let all = ''
+  let lastStep = ''
+  const chunkFor = (event: TurnEvent): string => {
+    switch (event.type) {
+      case 'step_start':
+        lastStep = ''
+        return ''
+      case 'delta':
+        wrote = true
+        lastStep += event.text
+        return event.text
+      case 'tool_call':
+      case 'step_finish':
+      case 'turn_finish': {
+        const closing = wrote ? '\n' : ''
+        wrote = false
+        return closing
+      }
+      default:
+        return ''
+    }
+  }
+  return {
+    /** The stdout chunk for this event; also appended to the transcript. */
+    push: (event: TurnEvent) => {
+      const chunk = chunkFor(event)
+      all += chunk
+      return chunk
+    },
+    text: () => all,
+    /** The text of the last step that wrote any: the turn's final answer. */
+    finalAnswer: () => lastStep,
+  }
+}
+
+export interface TurnOptions<R> {
+  readonly kernel: KernelShape
+  readonly threadId: string
+  /**
+   * `message`: post it and start the native loop. `answer`: answer the approval a parked run waits for (the REPL's
+   * `/approve` and `/reject`) and follow the resumed run the same way.
+   */
+  readonly start:
+    | { readonly _tag: 'message'; readonly parts: ReadonlyArray<MessagePart> }
+    | { readonly _tag: 'answer'; readonly runId: string; readonly answer: 'approve' | 'reject'; readonly reason: string | undefined }
+  readonly agent: string | undefined
+  readonly model: string | undefined
+  readonly decide: Decide<R>
+  /** Every event in order, with the run it belongs to. */
+  readonly emit: (emitted: Emitted) => Effect.Effect<void, never, R>
+  /** Fired once the turn's run id is known (the REPL's Ctrl-C needs it before the run settles). */
+  readonly onRun?: (runId: string) => Effect.Effect<void, never, R>
+}
+
+export interface TurnOutcome {
+  readonly run: RunSummary
+  readonly steps: number
+}
+
+/**
+ * Answers parked approvals until the run is terminal or someone chose to leave it parked. `runs.approve`/`runs.reject`
+ * drive the resumed run in this process and return once it rests again.
+ */
+const settle = <R>(kernel: KernelShape, runId: string, decide: Decide<R>) =>
+  Effect.gen(function* () {
+    let run: RunSummary = yield* kernel.invoke(runsGet, { runId }).pipe(Effect.mapError(cliErrors.renderError))
+    while (run.state === 'waitingApproval' && run.pendingApproval !== null) {
+      const pending = run.pendingApproval
+      const answer = yield* decide(pending, run)
+      if (answer === 'park') return run
+      const signalled =
+        answer === 'approve'
+          ? yield* kernel.invoke(runsApprove, { runId: run.runId, approval: pending.key }).pipe(Effect.mapError(cliErrors.renderError))
+          : yield* kernel
+              .invoke(runsReject, { runId: run.runId, approval: pending.key, reason: 'rejected by the operator from the CLI' })
+              .pipe(Effect.mapError(cliErrors.renderError))
+      run = signalled.run
+    }
+    return run
+  })
+
+/** Answers the approval the run waits for now; `runs.approve` drives the resumed run here until it rests again. */
+const answer = (kernel: KernelShape, options: { readonly runId: string; readonly answer: 'approve' | 'reject'; readonly reason: string | undefined }) =>
+  options.answer === 'approve'
+    ? kernel.invoke(runsApprove, { runId: options.runId }).pipe(Effect.mapError(cliErrors.renderError))
+    : kernel
+        .invoke(runsReject, { runId: options.runId, reason: options.reason ?? 'rejected by the operator from the CLI' })
+        .pipe(Effect.mapError(cliErrors.renderError))
+
+/** Waits until a run rests (terminal, parked or paused), following its journal from the start. */
+const untilResting = (kernel: KernelShape, runId: string) =>
+  kernel.stream(runsWatch, { runId }).pipe(
+    Stream.filter(entry => entry.event._tag === 'Lifecycle' && restingStates.includes(entry.event.state)),
+    Stream.runHead,
+    Effect.mapError(cliErrors.renderError),
+  )
+
+/**
+ * After Ctrl-C: `agent.interrupt` ends the turn at its next step boundary (a parked one at once), then wait for that
+ * terminal state, so the run never stays `running` behind a closed process. Bounded: a hung driver cannot hold the exit.
+ */
+const interruptRun = (kernel: KernelShape, runId: string, driver: Fiber.Fiber<unknown, unknown>) =>
+  Effect.gen(function* () {
+    yield* kernel.invoke(agentInterrupt, { runId, reason: 'interrupted from the CLI (Ctrl-C)' }).pipe(Effect.ignore)
+    // This process may be the run's driver (`runs.approve` drives the resumed run here): let it reach the boundary where
+    // the interrupt cancels the run, instead of killing it mid-step and leaving the run `running` with no driver.
+    const terminal = kernel.stream(runsWatch, { runId }).pipe(
+      Stream.filter(entry => entry.event._tag === 'Lifecycle' && terminalStates.includes(entry.event.state)),
+      Stream.runHead,
+      Effect.ignore,
+    )
+    yield* Effect.all([terminal, Fiber.await(driver)], { concurrency: 'unbounded', discard: true }).pipe(Effect.timeoutOption('10 seconds'))
+    yield* Fiber.interrupt(driver)
+  })
+
+/**
+ * One agent turn on a thread: subscribe to its live events first (so no delta is lost), post the message, start the
+ * native loop without blocking (`wait: false`, so the run id is known at once and Ctrl-C can interrupt it), follow
+ * the run's journal, answer approvals with `decide`, and return the run once it rests.
+ */
+const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFailure, R> =>
+  Effect.gen(function* () {
+    const kernel = options.kernel
+    const currentRun = yield* Ref.make<string | null>(null)
+    const steps = yield* Ref.make(0)
+    const turnFinished = yield* Deferred.make<void>()
+    const subscribed = yield* Deferred.make<void>()
+    const emit = (event: TurnEvent) => Effect.flatMap(Ref.get(currentRun), runId => options.emit({ runId, event }))
+
+    const events = yield* kernel.stream(agentEvents, { threadId: options.threadId }).pipe(
+      Stream.onStart(Deferred.succeed(subscribed, undefined)),
+      Stream.runForEach(event =>
+        Effect.gen(function* () {
+          const mapped = fromAgentEvent(event)
+          if (mapped === undefined) return
+          if (mapped.type === 'step_finish') yield* Ref.update(steps, count => count + 1)
+          yield* options.emit({ runId: event.runId, event: mapped })
+          if (mapped.type === 'turn_finish') yield* Deferred.succeed(turnFinished, undefined)
+        }),
+      ),
+      Effect.catchCause(() => Effect.void),
+      Effect.forkChild({ startImmediately: true }),
+    )
+    yield* Deferred.await(subscribed)
+
+    const start = options.start
+    const runId =
+      start._tag === 'answer'
+        ? start.runId
+        : yield* Effect.gen(function* () {
+            const [first, ...rest] = start.parts
+            if (first !== undefined)
+              yield* kernel.invoke(messagesSend, { thread: options.threadId, parts: [first, ...rest] }).pipe(Effect.mapError(cliErrors.renderError))
+            const started = yield* kernel
+              .invoke(agentRun, {
+                threadId: options.threadId,
+                wait: false,
+                ...(options.agent === undefined ? {} : { agent: options.agent }),
+                ...(options.model === undefined ? {} : { model: options.model }),
+              })
+              .pipe(Effect.mapError(cliErrors.renderError))
+            return started.runId
+          })
+    yield* Ref.set(currentRun, runId)
+    if (options.onRun !== undefined) yield* options.onRun(runId)
+
+    const following = yield* kernel.stream(runsWatch, { runId }).pipe(
+      Stream.runForEach(entry => emit(fromRunEvent(entry))),
+      Effect.catchCause(() => Effect.void),
+      Effect.forkChild({ startImmediately: true }),
+    )
+
+    // Detached from this fiber's interruption: on Ctrl-C the driver keeps going until `agent.interrupt` ends the run.
+    const driver = yield* Effect.gen(function* () {
+      if (start._tag === 'answer') yield* answer(kernel, { runId, answer: start.answer, reason: start.reason })
+      else yield* untilResting(kernel, runId)
+      const run = yield* settle(kernel, runId, options.decide)
+      // The native loop publishes TurnFinished before its run settles, so waiting for it flushes queued deltas. An
+      // external runtime publishes no agent.events: its terminal run state is the completion signal. Bounded either way.
+      if (run.state === 'completed' && run.kind === turnRunKind) yield* Deferred.await(turnFinished).pipe(Effect.timeoutOption('5 seconds'))
+      return { run, steps: yield* Ref.get(steps) }
+    }).pipe(Effect.forkDetach({ startImmediately: true }))
+    const outcome = yield* Fiber.join(driver).pipe(Effect.onInterrupt(() => interruptRun(kernel, runId, driver)))
+
+    yield* Fiber.interrupt(following)
+    yield* Fiber.interrupt(events)
+    return outcome
+  })
+
+/** Numbers events as they are emitted, so `seq` is strictly increasing across the two concurrent sources (agent events, run journal). */
+const sequencedEmitter = <R>(handle: (emitted: Emitted, seq: number) => Effect.Effect<void, never, R>) =>
+  Effect.gen(function* () {
+    const seq = yield* Ref.make(0)
+    const lock = yield* Semaphore.make(1)
+    const next = Ref.updateAndGet(seq, value => value + 1)
+    return {
+      emit: (emitted: Emitted) => lock.withPermit(Effect.flatMap(next, value => handle(emitted, value))),
+      /** A seq for a line written outside `emit` (the final `result`), still after every emitted event. */
+      next: lock.withPermit(next),
+    }
+  })
+
+/** One agent turn as the CLI drives it: run it, build its stdout transcript, number its events. */
+export const turns = { run: runTurn, transcript: makeTranscript, sequencedEmitter }

@@ -1,8 +1,10 @@
-import { Argument, Command, Flag } from 'effect/cli'
-import { Config, Effect, Logger, Option } from 'effect'
-import { cliErrors, type CliFailure } from './errors.ts'
+import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
+import { Cause, Config, Effect, Layer, Logger, Option, Stdio } from 'effect'
+import { commandEntry, describeCommand, visibleCommands } from './command-table.ts'
+import { cliErrors, type CliFailure, type ErrorCode, errorCodes } from './errors.ts'
 import type { CliRequirements } from './runtime.ts'
 import { Output } from './output.ts'
+import { CliSettings, type SettingsEnvironment, settingsFromArgs } from './settings.ts'
 
 export const version = '0.0.1'
 
@@ -13,122 +15,184 @@ export const version = '0.0.1'
 const run = <Module>(
   load: () => Promise<Module>,
   use: (module: Module) => Effect.Effect<unknown, unknown, CliRequirements>,
-): Effect.Effect<void, CliFailure, CliRequirements> =>
-  Effect.asVoid(Effect.flatMap(Effect.promise(load), use)).pipe(
-    Effect.mapError(error => (cliErrors.isCliFailure(error) ? error : cliErrors.renderError(error))),
-  )
+): Effect.Effect<void, CliFailure, CliRequirements> => Effect.asVoid(Effect.flatMap(Effect.promise(load), use)).pipe(Effect.mapError(cliErrors.renderError))
 
-const usage = [
-  'usage: mao <command> [options]',
-  '',
-  '  mao                              status and this help',
-  '  mao ops [--json]                 operations the CLI can call',
-  '  mao op run <id> [json]           one encoded operation call',
-  '  mao op watch <id> [json]         follow a streaming operation',
-  '  mao threads list|new|show        threads',
-  '  mao chat <threadId|new> <text>   send a message and run a turn (--agent, --model, --yes, --workspace)',
-  '  mao runs list|show|approve|cancel',
-  '  mao workspaces list|integrate      thread JJ workspaces',
-  '  mao fleet enroll|workers          enrollment token / connected workers (needs fleet.enabled)',
-  '  mao worker join <url> --token <t>  run a fleet worker on this machine',
-  '  mao tests run <files…> [--remote]  planned test run, here or on workers',
-  '  mao federation id                 this installation did:key and public URL',
-  '  mao share <threadId> --with <did> sign an invitation for another installation',
-  '  mao accept <invitation>           verify and store an invitation',
-  '  mao threads remote list           threads shared with this installation',
-  '  mao serve [--port]               the transport, prints its URL',
-  '  mao plugins history|revert       hot plugin versions',
-  '  mao memory note|search           durable notes',
-].join('\n')
+/** Description from the command table, so `--help`, `mao guide commands` and completion read one source. */
+const described =
+  (path: string) =>
+  <Name extends string, Input, ContextInput, E, R>(command: Command.Command<Name, Input, ContextInput, E, R>) =>
+    command.pipe(Command.withDescription(describeCommand(path)), Command.withShortDescription(commandEntry(path)?.summary ?? describeCommand(path)))
 
 /** Mirrors the memory contract literals; the operation schemas stay the source of truth. */
 const memoryScopes = ['personal', 'project', 'team'] as const
 const memoryKinds = ['user', 'feedback', 'project', 'reference'] as const
+const operationKinds = ['query', 'mutation', 'stream', 'subscription'] as const
+const outputFormats = ['text', 'json', 'stream-json'] as const
+const permissionModes = ['ask', 'auto-edit', 'full-auto'] as const
+const shells = ['bash', 'zsh', 'fish'] as const
 
-const ops = Command.make('ops', { json: Flag.Boolean('json').pipe(Flag.withDefault(false), Flag.withDescription('Print the registry as JSON.')) }, config =>
+/** Global settings, accepted before or after any command. Their values are read from argv before parsing (`settings.ts`). */
+const jsonSetting = GlobalFlag.Setting('json')({
+  flag: Flag.Boolean('json').pipe(
+    Flag.withDefault(false),
+    Flag.withDescription('Results as JSON on stdout (the bare operation output; JSONL for streams); failures as a JSON envelope on stderr.'),
+  ),
+})
+const quietSetting = GlobalFlag.Setting('quiet')({
+  flag: Flag.Boolean('quiet').pipe(Flag.withAlias('q'), Flag.withDefault(false), Flag.withDescription('No human success output; JSON and errors unchanged.')),
+})
+const noColorSetting = GlobalFlag.Setting('no-color')({
+  flag: Flag.Boolean('no-color').pipe(Flag.withDefault(false), Flag.withDescription('No ANSI styling (also NO_COLOR or TERM=dumb).')),
+})
+
+/** JSON input for an operation: the positional argument, `--input`, or `-` for stdin. Absent means `{}`. */
+const operationInput = {
+  operation: Argument.String('operation').pipe(Argument.withDescription('Operation id, e.g. threads.list (`mao ops list`).')),
+  input: Argument.optional(Argument.String('input')).pipe(Argument.withDescription('JSON input, or - to read it from stdin. Defaults to {}.')),
+  inputFlag: Flag.optional(Flag.String('input')).pipe(Flag.withDescription('JSON input (same as the argument); - reads stdin.')),
+}
+
+const inputOf = (config: { readonly input: Option.Option<string>; readonly inputFlag: Option.Option<string> }) =>
+  Option.getOrElse(
+    Option.orElse(config.inputFlag, () => config.input),
+    () => '{}',
+  )
+
+const opsCall = (name: 'run' | 'watch' | 'explain') =>
+  Command.make(name, operationInput, config =>
+    run(
+      () => import('./commands/ops.ts'),
+      module => module.ops[name]({ operation: config.operation, input: inputOf(config) }),
+    ),
+  ).pipe(described(`ops ${name}`))
+
+const kindFlag = Flag.optional(Flag.Literals('kind', operationKinds)).pipe(Flag.withDescription('query | mutation | stream | subscription.'))
+
+const ops = Command.make('ops', { kind: kindFlag }, config =>
   run(
     () => import('./commands/ops.ts'),
-    module => module.runOps({ json: config.json }),
+    module => module.ops.list({ kind: Option.getOrUndefined(config.kind) }),
   ),
-).pipe(Command.withDescription('List the operations the CLI can call. Loads no capability plugin: no model provider, no tools.'))
-
-const op = Command.make('op').pipe(
-  Command.withDescription('Call one operation through the kernel boundary (invokeEncoded/streamEncoded).'),
+).pipe(
+  described('ops'),
+  Command.withAlias('op'),
   Command.withSubcommands([
-    Command.make(
-      'run',
-      {
-        operation: Argument.String('operation').pipe(Argument.withDescription('Operation id, e.g. threads.list.')),
-        input: Argument.optional(Argument.String('input')).pipe(Argument.withDescription('JSON input; defaults to {}.')),
-      },
-      config =>
-        run(
-          () => import('./commands/op.ts'),
-          module => module.runOp({ operation: config.operation, input: Option.getOrElse(config.input, () => '{}') }),
-        ),
-    ).pipe(Command.withDescription('Invoke a unary operation and print its encoded output.')),
-    Command.make(
-      'watch',
-      {
-        operation: Argument.String('operation').pipe(Argument.withDescription('Streaming operation id, e.g. threads.watch.')),
-        input: Argument.optional(Argument.String('input')).pipe(Argument.withDescription('JSON input; defaults to {}.')),
-      },
-      config =>
-        run(
-          () => import('./commands/op.ts'),
-          module => module.watchOp({ operation: config.operation, input: Option.getOrElse(config.input, () => '{}') }),
-        ),
-    ).pipe(Command.withDescription('Follow a streaming operation, one JSON element per line.')),
+    Command.make('list', { kind: kindFlag }, config =>
+      run(
+        () => import('./commands/ops.ts'),
+        module => module.ops.list({ kind: Option.getOrUndefined(config.kind) }),
+      ),
+    ).pipe(described('ops list')),
+    Command.make('describe', { operation: operationInput.operation }, config =>
+      run(
+        () => import('./commands/ops.ts'),
+        module => module.ops.describe(config.operation),
+      ),
+    ).pipe(described('ops describe')),
+    opsCall('run'),
+    opsCall('watch'),
+    opsCall('explain'),
   ]),
 )
 
+/** `MAO_THREAD_ID` / `MAO_RUN_ID` come from an agent turn's shell, so a nested call targets the turn without flags. */
+const threadArgument = Argument.String('thread').pipe(
+  Argument.withDescription('Thread id (default: $MAO_THREAD_ID).'),
+  Argument.withFallbackConfig(Config.String('MAO_THREAD_ID')),
+)
+const runArgument = Argument.String('id').pipe(
+  Argument.withDescription('Run id (default: $MAO_RUN_ID).'),
+  Argument.withFallbackConfig(Config.String('MAO_RUN_ID')),
+)
+
 const threads = Command.make('threads').pipe(
-  Command.withDescription('Threads and their messages.'),
+  described('threads'),
   Command.withSubcommands([
-    Command.make('list', {}, () =>
-      run(
-        () => import('./commands/threads.ts'),
-        module => module.threads.list(),
-      ),
-    ).pipe(Command.withDescription('List threads, most recently updated first.')),
+    Command.make(
+      'list',
+      {
+        limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Threads per page (1–200).')),
+        cursor: Flag.optional(Flag.String('cursor')).pipe(Flag.withDescription('The `next` of the previous page.')),
+      },
+      config =>
+        run(
+          () => import('./commands/threads.ts'),
+          module => module.threads.list({ limit: Option.getOrUndefined(config.limit), cursor: Option.getOrUndefined(config.cursor) }),
+        ),
+    ).pipe(described('threads list')),
     Command.make('new', { title: Argument.String('title').pipe(Argument.withDescription('Thread title.')) }, config =>
       run(
         () => import('./commands/threads.ts'),
         module => module.threads.create(config.title),
       ),
-    ).pipe(Command.withDescription('Create a thread and print its id.')),
-    Command.make('show', { thread: Argument.String('thread').pipe(Argument.withDescription('Thread id.')) }, config =>
+    ).pipe(described('threads new')),
+    Command.make('show', { thread: threadArgument }, config =>
       run(
         () => import('./commands/threads.ts'),
         module => module.threads.show(config.thread),
       ),
-    ).pipe(Command.withDescription('Show one thread and its newest messages.')),
+    ).pipe(described('threads show')),
+    Command.make(
+      'search',
+      {
+        query: Argument.String('query').pipe(Argument.withDescription('Words to find in titles and messages.')),
+        limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Maximum hits (1–100).')),
+      },
+      config =>
+        run(
+          () => import('./commands/threads.ts'),
+          module => module.threads.search({ query: config.query, limit: Option.getOrUndefined(config.limit) }),
+        ),
+    ).pipe(described('threads search')),
+    Command.make('export', { thread: threadArgument }, config =>
+      run(
+        () => import('./commands/threads.ts'),
+        module => module.threads.export(config.thread),
+      ),
+    ).pipe(described('threads export')),
+    Command.make('import', { source: Argument.String('file').pipe(Argument.withDescription('An export document, or - for stdin.')) }, config =>
+      run(
+        () => import('./commands/threads.ts'),
+        module => module.threads.import(config.source),
+      ),
+    ).pipe(described('threads import')),
+    Command.make(
+      'fork',
+      { thread: threadArgument, atSeq: Flag.optional(Flag.Int('at-seq')).pipe(Flag.withDescription('Keep messages up to this seq (default: all).')) },
+      config =>
+        run(
+          () => import('./commands/threads.ts'),
+          module => module.threads.fork({ thread: config.thread, atSeq: Option.getOrUndefined(config.atSeq) }),
+        ),
+    ).pipe(described('threads fork')),
     Command.make('remote').pipe(
-      Command.withDescription('Threads another installation shared with a participant whose key lives here.'),
+      described('threads remote'),
       Command.withSubcommands([
         Command.make('list', {}, () =>
           run(
             () => import('./commands/threads.ts'),
             module => module.threads.remoteList(),
           ),
-        ).pipe(Command.withDescription('Remote threads and their current hosts, from the capabilities this installation holds.')),
+        ).pipe(described('threads remote list')),
       ]),
     ),
   ]),
 )
+
+const agentFlag = Flag.optional(Flag.String('agent')).pipe(Flag.withDescription('Agent id (default: the configured default agent).'))
+const modelFlag = Flag.optional(Flag.String('model')).pipe(Flag.withDescription('Model id, e.g. anthropic/claude-sonnet-4-5 or scripted/default.'))
+const yesFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Approve every parked tool call without asking.'))
+const workspaceFlag = Flag.Boolean('workspace').pipe(Flag.withDefault(false), Flag.withDescription("Create the new thread's JJ workspace together with it."))
 
 const chat = Command.make(
   'chat',
   {
     thread: Argument.String('thread').pipe(Argument.withDescription('Thread id, or "new" to create one titled from the message.')),
     message: Argument.String('message').pipe(Argument.withDescription('The message to post before the turn starts.')),
-    agent: Flag.optional(Flag.String('agent')).pipe(Flag.withDescription('Agent id (default: the configured default agent).')),
-    model: Flag.optional(Flag.String('model')).pipe(Flag.withDescription('Model id, e.g. anthropic/claude-sonnet-4-5 or scripted/default.')),
-    yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Approve every parked tool call without asking.')),
-    workspace: Flag.Boolean('workspace').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription('Create the thread\'s JJ workspace together with the thread (only with "new").'),
-    ),
+    agent: agentFlag,
+    model: modelFlag,
+    yes: yesFlag,
+    workspace: workspaceFlag,
   },
   config =>
     run(
@@ -143,35 +207,50 @@ const chat = Command.make(
           workspace: config.workspace,
         }),
     ),
-).pipe(Command.withDescription('Send a message and run the native agent loop, streaming its text deltas; asks before tool calls.'))
+).pipe(described('chat'))
 
 const runs = Command.make('runs').pipe(
-  Command.withDescription('Durable runs: list, inspect, approve, cancel.'),
+  described('runs'),
   Command.withSubcommands([
     Command.make('list', {}, () =>
       run(
         () => import('./commands/runs.ts'),
         module => module.runs.list(),
       ),
-    ).pipe(Command.withDescription('List runs, most recently updated first.')),
-    Command.make('show', { runId: Argument.String('id').pipe(Argument.withDescription('Run id.')) }, config =>
+    ).pipe(described('runs list')),
+    Command.make('show', { runId: runArgument }, config =>
       run(
         () => import('./commands/runs.ts'),
         module => module.runs.show(config.runId),
       ),
-    ).pipe(Command.withDescription('Show one run as JSON, including its pending approval and committed activities.')),
-    Command.make('approve', { runId: Argument.String('id').pipe(Argument.withDescription('Run id.')) }, config =>
+    ).pipe(described('runs show')),
+    Command.make('watch', { runId: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Run id; omitted follows every run.')) }, config =>
+      run(
+        () => import('./commands/runs.ts'),
+        module => module.runs.watch(Option.getOrUndefined(config.runId)),
+      ),
+    ).pipe(described('runs watch')),
+    Command.make('approve', { runId: runArgument }, config =>
       run(
         () => import('./commands/runs.ts'),
         module => module.runs.approve(config.runId),
       ),
-    ).pipe(Command.withDescription('Approve the call a run waits for and resume it.')),
-    Command.make('cancel', { runId: Argument.String('id').pipe(Argument.withDescription('Run id.')) }, config =>
+    ).pipe(described('runs approve')),
+    Command.make(
+      'reject',
+      { runId: runArgument, reason: Flag.optional(Flag.String('reason')).pipe(Flag.withDescription('Why, recorded with the rejection.')) },
+      config =>
+        run(
+          () => import('./commands/runs.ts'),
+          module => module.runs.reject({ runId: config.runId, reason: Option.getOrUndefined(config.reason) }),
+        ),
+    ).pipe(described('runs reject')),
+    Command.make('cancel', { runId: runArgument }, config =>
       run(
         () => import('./commands/runs.ts'),
         module => module.runs.cancel(config.runId),
       ),
-    ).pipe(Command.withDescription('Cancel a run (a parked run at once, a running one at its next boundary).')),
+    ).pipe(described('runs cancel')),
   ]),
 )
 
@@ -183,17 +262,17 @@ const serve = Command.make(
       () => import('./commands/serve.ts'),
       module => module.runServe({ port: Option.getOrUndefined(config.port) }),
     ),
-).pipe(Command.withDescription('Serve the transport (WebSocket + HTTP) and print its URL. Needs server.tokens in config.'))
+).pipe(described('serve'))
 
 const plugins = Command.make('plugins').pipe(
-  Command.withDescription('Hot plugin versions.'),
+  described('plugins'),
   Command.withSubcommands([
     Command.make('history', {}, () =>
       run(
         () => import('./commands/plugins.ts'),
         module => module.runPluginsHistory(),
       ),
-    ).pipe(Command.withDescription('Every plugin version this installation tried to load, with its status.')),
+    ).pipe(described('plugins history')),
     Command.make(
       'revert',
       {
@@ -208,25 +287,25 @@ const plugins = Command.make('plugins').pipe(
           () => import('./commands/plugins.ts'),
           module => module.runPluginsRevert({ id: config.id, restoreFiles: config.restoreFiles }),
         ),
-    ).pipe(Command.withDescription('Serve a previous plugin version again.')),
+    ).pipe(described('plugins revert')),
   ]),
 )
 
 const workspaces = Command.make('workspaces').pipe(
-  Command.withDescription("One JJ workspace per thread: list them, integrate a thread's work onto its base."),
+  described('workspaces'),
   Command.withSubcommands([
     Command.make('list', {}, () =>
       run(
         () => import('./commands/workspaces.ts'),
         module => module.workspaces.list(),
       ),
-    ).pipe(Command.withDescription('Every recorded thread workspace: thread, base revision and directory.')),
-    Command.make('integrate', { thread: Argument.String('thread').pipe(Argument.withDescription('Thread id whose workspace to integrate.')) }, config =>
+    ).pipe(described('workspaces list')),
+    Command.make('integrate', { thread: threadArgument }, config =>
       run(
         () => import('./commands/workspaces.ts'),
         module => module.workspaces.integrate(config.thread),
       ),
-    ).pipe(Command.withDescription('Rebase the workspace onto its base and advance the base bookmark when clean; prints the result as JSON.')),
+    ).pipe(described('workspaces integrate')),
   ]),
 )
 
@@ -235,25 +314,31 @@ const serverUrlFlag = Flag.optional(Flag.String('url')).pipe(
 )
 
 const fleet = Command.make('fleet').pipe(
-  Command.withDescription("This installation's fleet coordinator (fleet.enabled in config.json, hosted by `mao serve`)."),
+  described('fleet'),
   Command.withSubcommands([
     Command.make('enroll', { url: serverUrlFlag }, config =>
       run(
         () => import('./commands/fleet.ts'),
         module => module.fleet.enroll({ url: Option.getOrUndefined(config.url) }),
       ),
-    ).pipe(Command.withDescription('Issue a short-lived token and print the `mao worker join` command for the other machine.')),
+    ).pipe(described('fleet enroll')),
     Command.make('workers', { url: serverUrlFlag }, config =>
       run(
         () => import('./commands/fleet.ts'),
         module => module.fleet.workers({ url: Option.getOrUndefined(config.url) }),
       ),
-    ).pipe(Command.withDescription('Workers connected to the coordinator, with capabilities and cached blobs.')),
+    ).pipe(described('fleet workers')),
   ]),
 )
 
+const commaList = (value: string) =>
+  value
+    .split(',')
+    .map(item => item.trim())
+    .filter(item => item.length > 0)
+
 const worker = Command.make('worker').pipe(
-  Command.withDescription('Fleet workers: dial out to a coordinator and serve its work.'),
+  described('worker'),
   Command.withSubcommands([
     Command.make(
       'join',
@@ -278,20 +363,15 @@ const worker = Command.make('worker').pipe(
               id: Option.getOrUndefined(config.id),
               slots: config.slots,
               home: Option.getOrUndefined(config.home),
-              tools: Option.map(config.tools, value =>
-                value
-                  .split(',')
-                  .map(tool => tool.trim())
-                  .filter(tool => tool.length > 0),
-              ).pipe(Option.getOrUndefined),
+              tools: Option.getOrUndefined(Option.map(config.tools, commaList)),
             }),
         ),
-    ).pipe(Command.withDescription('Enroll with the coordinator and serve its snapshots, shards and commands; no inbound port.')),
+    ).pipe(described('worker join')),
   ]),
 )
 
 const tests = Command.make('tests').pipe(
-  Command.withDescription('Run test files through the fleet: planned here or sharded across workers.'),
+  described('tests'),
   Command.withSubcommands([
     Command.make(
       'run',
@@ -314,19 +394,19 @@ const tests = Command.make('tests').pipe(
               url: Option.getOrUndefined(config.url),
             }),
         ),
-    ).pipe(Command.withDescription('Plan, snapshot and run each test file as its own process; prints the placement and results as JSON.')),
+    ).pipe(described('tests run')),
   ]),
 )
 
 const federation = Command.make('federation').pipe(
-  Command.withDescription('Share individual threads with another installation (federation.enabled in config.json).'),
+  described('federation'),
   Command.withSubcommands([
     Command.make('id', {}, () =>
       run(
         () => import('./commands/federation.ts'),
         module => module.federation.id(),
       ),
-    ).pipe(Command.withDescription("This installation's did:key and the URL peers reach it at; creates the key on first use.")),
+    ).pipe(described('federation id')),
   ]),
 )
 
@@ -334,23 +414,15 @@ const share = Command.make(
   'share',
   {
     thread: Argument.String('thread').pipe(Argument.withDescription('Thread id (or owner-keyed mao:// resource id) this installation hosts.')),
-    grantee: Flag.String('with').pipe(Flag.withDescription("The other participant's did:key (mao op run identities.ensure on their installation).")),
+    grantee: Flag.String('with').pipe(Flag.withDescription("The other participant's did:key (mao ops run identities.ensure on their installation).")),
     ops: Flag.String('ops').pipe(Flag.withDefault('send,list,watch'), Flag.withDescription('Comma-separated operations: send, list, watch.')),
   },
   config =>
     run(
       () => import('./commands/federation.ts'),
-      module =>
-        module.federation.share({
-          thread: config.thread,
-          grantee: config.grantee,
-          operations: config.ops
-            .split(',')
-            .map(name => name.trim())
-            .filter(name => name.length > 0),
-        }),
+      module => module.federation.share({ thread: config.thread, grantee: config.grantee, operations: commaList(config.ops) }),
     ),
-).pipe(Command.withDescription('Sign a capability for another installation and print the invitation as JSON. Hand it over out of band.'))
+).pipe(described('share'))
 
 const accept = Command.make(
   'accept',
@@ -360,10 +432,10 @@ const accept = Command.make(
       () => import('./commands/federation.ts'),
       module => module.federation.accept(config.invitation),
     ),
-).pipe(Command.withDescription('Verify and store an invitation, so this installation can call the shared thread.'))
+).pipe(described('accept'))
 
 const memory = Command.make('memory').pipe(
-  Command.withDescription('Durable notes and ranked search.'),
+  described('memory'),
   Command.withSubcommands([
     Command.make(
       'note',
@@ -376,18 +448,9 @@ const memory = Command.make('memory').pipe(
       config =>
         run(
           () => import('./commands/memory.ts'),
-          module =>
-            module.memory.note({
-              text: config.text,
-              scope: config.scope,
-              kind: config.kind,
-              tags: config.tags
-                .split(',')
-                .map(tag => tag.trim())
-                .filter(tag => tag.length > 0),
-            }),
+          module => module.memory.note({ text: config.text, scope: config.scope, kind: config.kind, tags: commaList(config.tags) }),
         ),
-    ).pipe(Command.withDescription('Save a durable note.')),
+    ).pipe(described('memory note')),
     Command.make(
       'search',
       {
@@ -398,31 +461,269 @@ const memory = Command.make('memory').pipe(
       config =>
         run(
           () => import('./commands/memory.ts'),
-          module =>
-            module.memory.search({
-              query: config.query,
-              scope: Option.getOrUndefined(config.scope),
-              limit: Option.getOrUndefined(config.limit),
-            }),
+          module => module.memory.search({ query: config.query, scope: Option.getOrUndefined(config.scope), limit: Option.getOrUndefined(config.limit) }),
         ),
-    ).pipe(Command.withDescription('Search notes by words, ranked by match, recency and kind.')),
+    ).pipe(described('memory search')),
   ]),
 )
 
-/** No arguments: a short runtime status, then the usage block. `mao --help` renders the generated help instead. */
-const statusAndHelp = () =>
+const status = Command.make('status', {}, () =>
   run(
     () => import('./commands/status.ts'),
     module => module.runStatus(),
-  ).pipe(Effect.andThen(Effect.flatMap(Output, out => out.line(''))), Effect.andThen(Effect.flatMap(Output, out => out.line(usage))))
+  ),
+).pipe(described('status'))
+
+const guide = Command.make(
+  'guide',
+  {
+    chapter: Argument.optional(Argument.String('chapter')).pipe(Argument.withDescription('A chapter, or `commands` for the command table.')),
+    group: Argument.optional(Argument.String('group')).pipe(Argument.withDescription('With `commands`: one command group.')),
+  },
+  config =>
+    run(
+      () => import('./commands/guide.ts'),
+      module => module.runGuide({ chapter: Option.getOrUndefined(config.chapter), group: Option.getOrUndefined(config.group) }),
+    ),
+).pipe(described('guide'))
+
+const completions = Command.make('completions', { shell: Argument.Literals('shell', shells).pipe(Argument.withDescription('bash | zsh | fish.')) }, config =>
+  run(
+    () => import('./commands/completion-scripts.ts'),
+    module => module.printScript(config.shell),
+  ),
+).pipe(described('completions'))
+
+const repl = Command.make(
+  'repl',
+  { agent: agentFlag, model: modelFlag, resume: Flag.optional(Flag.String('resume')).pipe(Flag.withDescription('Open this thread.')) },
+  config =>
+    run(
+      () => import('./commands/repl.ts'),
+      module =>
+        module.runRepl({
+          agent: Option.getOrUndefined(config.agent),
+          model: Option.getOrUndefined(config.model),
+          thread: Option.getOrUndefined(config.resume),
+          initialPrompt: undefined,
+        }),
+    ),
+).pipe(described('repl'))
+
+/** Bare `mao` and `mao -p`: the REPL on a terminal, one headless turn with -p, help otherwise (plan 13 decision 1). */
+const root = {
+  prompt: Argument.optional(Argument.String('prompt')).pipe(
+    Argument.withDescription('With -p: the prompt (- or omitted: read stdin). On a terminal: the first REPL message.'),
+  ),
+  print: Flag.Boolean('print').pipe(Flag.withAlias('p'), Flag.withDefault(false), Flag.withDescription('Headless: run one turn and print the result.')),
+  outputFormat: Flag.Literals('output-format', outputFormats).pipe(Flag.withDefault('text'), Flag.withDescription('-p output: text | json | stream-json.')),
+  continueLast: Flag.Boolean('continue').pipe(
+    Flag.withAlias('c'),
+    Flag.withDefault(false),
+    Flag.withDescription('Continue the most recent thread of this project.'),
+  ),
+  resume: Flag.optional(Flag.String('resume')).pipe(Flag.withAlias('r'), Flag.withDescription('Continue this thread id.')),
+  agent: agentFlag,
+  model: modelFlag,
+  yes: yesFlag,
+  permissionMode: Flag.optional(Flag.Literals('permission-mode', permissionModes)).pipe(
+    Flag.withDescription("Set the thread's approval mode first (approvals.setMode): ask | auto-edit | full-auto."),
+  ),
+  workspace: workspaceFlag,
+  jsonSchema: Flag.optional(Flag.String('json-schema')).pipe(
+    Flag.withDescription('JSON Schema (inline or a file) the final answer must match: structured_output.'),
+  ),
+  includePartialMessages: Flag.Boolean('include-partial-messages').pipe(
+    Flag.withDefault(false),
+    Flag.withDescription('stream-json: also emit reasoning deltas and run activity events.'),
+  ),
+}
+
+const visibleNames = [...new Set(visibleCommands.map(entry => entry.path.split(' ')[0] ?? '').filter(name => name.length > 0))]
+
+/** A word that is neither a command nor a -p prompt: say what was probably meant instead of starting a turn. */
+const unknownCommand = (word: string) => {
+  const close = visibleNames.filter(name => name.startsWith(word.slice(0, 2)) || word.startsWith(name.slice(0, 3)))
+  return cliErrors.failure(
+    `unknown command ${word}`,
+    `${close.length === 0 ? '' : `Did you mean ${close.join(', ')}? `}Run \`mao --help\` for the commands, or \`mao -p "${word}"\` to send it as a prompt.`,
+    'unknown_command',
+  )
+}
+
+const rootHandler = (config: {
+  readonly prompt: Option.Option<string>
+  readonly print: boolean
+  readonly outputFormat: (typeof outputFormats)[number]
+  readonly continueLast: boolean
+  readonly resume: Option.Option<string>
+  readonly agent: Option.Option<string>
+  readonly model: Option.Option<string>
+  readonly yes: boolean
+  readonly permissionMode: Option.Option<(typeof permissionModes)[number]>
+  readonly workspace: boolean
+  readonly jsonSchema: Option.Option<string>
+  readonly includePartialMessages: boolean
+}) =>
+  Effect.gen(function* () {
+    const prompt = Option.getOrUndefined(config.prompt)
+    if (config.print)
+      return yield* run(
+        () => import('./commands/headless.ts'),
+        module =>
+          module.runHeadless({
+            prompt,
+            outputFormat: config.outputFormat,
+            continueLast: config.continueLast,
+            resume: Option.getOrUndefined(config.resume),
+            agent: Option.getOrUndefined(config.agent),
+            model: Option.getOrUndefined(config.model),
+            yes: config.yes,
+            permissionMode: Option.getOrUndefined(config.permissionMode),
+            workspace: config.workspace,
+            jsonSchema: Option.getOrUndefined(config.jsonSchema),
+            includePartialMessages: config.includePartialMessages,
+          }),
+      )
+    const stdio = yield* Stdio.Stdio
+    const interactive = (yield* stdio.stdinIsTerminal) && (yield* stdio.stdoutIsTerminal)
+    if (!interactive) {
+      if (prompt !== undefined) return yield* unknownCommand(prompt)
+      return yield* new CliError.ShowHelp({ commandPath: ['mao'], errors: [] })
+    }
+    return yield* run(
+      () => import('./commands/repl.ts'),
+      module =>
+        module.runRepl({
+          agent: Option.getOrUndefined(config.agent),
+          model: Option.getOrUndefined(config.model),
+          thread: Option.getOrUndefined(config.resume),
+          initialPrompt: prompt,
+        }),
+    )
+  })
 
 // `withHandler` must come before `withSubcommands`: the later combinator owns parsing, and a handler added after the
 // subcommands would be the one that always runs (effect/cli 4.1.5).
-export const cli = Command.make('mao', {}).pipe(
-  Command.withDescription('maocode: operations, threads, durable runs and a native agent loop.'),
-  Command.withHandler(statusAndHelp),
-  Command.withSubcommands([ops, op, threads, chat, runs, serve, plugins, workspaces, memory, fleet, worker, tests, federation, share, accept]),
+export const cli = Command.make('mao', root, rootHandler).pipe(
+  Command.withDescription(describeCommand('')),
+  Command.withGlobalFlags([jsonSetting, quietSetting, noColorSetting]),
+  Command.withSubcommands([
+    status,
+    ops,
+    threads,
+    chat,
+    runs,
+    repl,
+    guide,
+    completions,
+    serve,
+    plugins,
+    workspaces,
+    memory,
+    fleet,
+    worker,
+    tests,
+    federation,
+    share,
+    accept,
+  ]),
 )
 
-/** The `mao` command line. Effect log records (plugin-load warnings, failed boot recovery) are diagnostics: stderr, never results. */
-export const runCli = (args: ReadonlyArray<string>) => Command.runWith(cli, { version })(args).pipe(Effect.provideService(Logger.LogToStderr, true))
+const usageCodes: Readonly<Record<string, ErrorCode>> = {
+  UnrecognizedOption: 'unknown_option',
+  DuplicateOption: 'invalid_value',
+  MissingOption: 'missing_required',
+  MissingArgument: 'missing_required',
+  UnexpectedArgument: 'unexpected_argument',
+  InvalidValue: 'invalid_value',
+  UnknownSubcommand: 'unknown_command',
+  ValidationError: 'invalid_value',
+}
+
+/** effect/cli's parse errors become the same `CliFailure` every other error is: one renderer, exit 2. */
+const fromParseError = (error: CliError.ShowHelp) =>
+  Effect.gen(function* () {
+    const formatter = yield* CliOutput.Formatter
+    const [first] = error.errors
+    const path = error.commandPath.join(' ')
+    const message = error.errors
+      .map(each =>
+        formatter
+          .formatCliError(each)
+          .replace(/^\s*(?:error:\s*)?/iu, '')
+          .trim(),
+      )
+      .join('; ')
+    return cliErrors.failure(
+      message.length === 0 ? `invalid invocation of ${path}` : message,
+      `Run \`${path} --help\` for its arguments and flags; \`mao guide commands\` lists every command.`,
+      usageCodes[first?._tag ?? ''] ?? 'invalid_value',
+    )
+  })
+
+/** Help and version go to stdout through `Output`; invalid invocations are rendered by `main` from the failure. */
+const presenterFor = (out: typeof Output.Service) =>
+  CliOutput.layerPresenter({
+    present: event =>
+      Effect.gen(function* () {
+        const formatter = yield* CliOutput.Formatter
+        if (event._tag === 'Help') return yield* out.line(formatter.formatHelpDoc(event.helpDoc))
+        if (event._tag === 'Version') return yield* out.line(`${event.name} ${event.version}`)
+      }),
+  })
+
+export interface RunCliOptions {
+  /** Defaults: not a terminal, so no color (tests). `main.ts` passes the process's real answers. */
+  readonly environment?: SettingsEnvironment
+}
+
+/**
+ * The `mao` command line. Effect log records (plugin-load warnings, failed boot recovery) are diagnostics: stderr,
+ * never results. Usage errors and help become a `CliFailure` / success here, so `main` owns every exit code.
+ */
+export const runCli = (args: ReadonlyArray<string>, options: RunCliOptions = {}) => {
+  const settings = settingsFromArgs(args, options.environment ?? { stdoutIsTerminal: false, noColor: false, dumbTerminal: false })
+  return Effect.gen(function* () {
+    if (args[0] === '__complete') {
+      const words = args[1] === '--' ? args.slice(2) : args.slice(1)
+      const module = yield* Effect.promise(() => import('./commands/completions.ts'))
+      return yield* module.completions.printCandidates({ command: cli, words })
+    }
+    const out = yield* Output
+    const formatter = CliOutput.defaultFormatter({ colors: settings.color })
+    return yield* Command.runWith(cli, { version })(args).pipe(
+      Effect.catchIf(CliError.isCliError, error =>
+        error._tag === 'ShowHelp' && error.errors.length === 0
+          ? Effect.void
+          : error._tag === 'ShowHelp'
+            ? Effect.flatMap(fromParseError(error), Effect.fail)
+            : Effect.fail(cliErrors.failure(error.message, 'Run `mao --help`.', 'invalid_value')),
+      ),
+      Effect.provide(Layer.mergeAll(presenterFor(out), CliOutput.layer(formatter), CliConfig.layer({ builtIns: [GlobalFlag.Help, GlobalFlag.Version] }))),
+      Effect.provideService(CliOutput.Formatter, formatter),
+    )
+  }).pipe(Effect.provideService(Logger.LogToStderr, true), Effect.provideService(CliSettings, settings))
+}
+
+/**
+ * Runs the CLI and returns the process exit code: 0, or the failure's code after rendering it on stderr — the JSON
+ * envelope with `--json` (and headless json/stream-json), `error:`/`hint:` lines otherwise. stdout never holds an error.
+ */
+export const runMain = (args: ReadonlyArray<string>, options: RunCliOptions = {}): Effect.Effect<number, never, CliRequirements> =>
+  Effect.gen(function* () {
+    const settings = settingsFromArgs(args, options.environment ?? { stdoutIsTerminal: false, noColor: false, dumbTerminal: false })
+    const out = yield* Output
+    const exit = yield* Effect.exit(runCli(args, options))
+    if (exit._tag === 'Success') return 0
+    const failure = Cause.findErrorOption(exit.cause).pipe(Option.map(cliErrors.renderError))
+    if (Option.isNone(failure)) {
+      if (Cause.hasInterruptsOnly(exit.cause)) return errorCodes.cancelled
+      yield* out.status(`error: ${Cause.pretty(exit.cause)}`)
+      return 1
+    }
+    const error = failure.value
+    if (settings.json) yield* out.status(JSON.stringify(cliErrors.envelope(error)))
+    else yield* out.status(`error: ${error.message}\nhint: ${error.hint}`)
+    return cliErrors.exitCodeOf(error)
+  })

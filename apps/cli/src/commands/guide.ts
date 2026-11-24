@@ -1,0 +1,148 @@
+import { Effect } from 'effect'
+import { commandGroups, type CommandEntry, visibleCommands } from '../command-table.ts'
+import { cliErrors } from '../errors.ts'
+import { Output, render } from '../output.ts'
+
+/** Concept chapters (BB's `guide`): what the pieces are and how they fit, not a flag reference. */
+export const chapters: Readonly<Record<string, string>> = {
+  overview: `maocode is a plugin-first harness. Every behavior is an operation in a registry; the CLI, the web UI, agents
+and peers all call the same operations. \`mao\` is a thin boundary: it parses argv, boots a runtime profile, calls
+operations and renders what comes back.
+
+  mao                     the interactive REPL on a terminal (help otherwise)
+  mao -p "<prompt>"       one headless turn (text, json or stream-json)
+  mao <group> <command>   one-shot commands; \`mao guide commands\` lists them all
+  mao ops describe <id>   the exact input/output/error schema of any operation
+
+Chapters: ${'threads runs agents models workspaces plugins ops config serve fleet federation json headless repl env completions'}.
+Read one with \`mao guide <chapter>\`.`,
+  threads: `A thread is a durable conversation: messages from people, agents and tools, in order (seq). A thread belongs to
+a project (the directory you ran \`mao\` in, or MAOCODE_PROJECT). Threads survive every process: the REPL, \`mao -p\`
+and the web UI read the same ones.
+
+  mao threads list [--limit n --cursor c]   newest first, one page at a time
+  mao threads new "<title>"                 create one
+  mao threads show [<id>]                   one thread and its newest messages ($MAO_THREAD_ID by default)
+  mao -c -p "<prompt>"                      continue the latest thread of this project
+  mao -p --resume <id> "<prompt>"           continue a specific thread`,
+  runs: `A run is durable work with a journal: an agent turn is a run of kind agent.turn. Runs park when a tool call needs
+approval (waitingApproval) and resume when someone answers, from any process. Closing a terminal never loses a run.
+
+  mao runs list | show <id> | watch [<id>]
+  mao runs approve <id> | reject <id> [--reason] | cancel <id>
+  mao ops run runs.retry '{"runId":"…"}'    retry a failed run`,
+  agents: `An agent is a configured system prompt, model, tool allowlist and approval mode
+(plugins.builtin.agent-loop.config.agents). The default agent always exists. Pick one with --agent (headless,
+chat) or /agent in the REPL. \`mao ops run agents.list\` shows them with the tools each may call.`,
+  models: `Models come from provider accounts in config.json (plugins.builtin.models.config.accounts; every apiKey is a
+secret:ALIAS reference resolved from the environment). Pick one with --model provider/model or /model in the REPL.
+\`mao ops run models.list\` shows what is available. MAOCODE_SCRIPTED_MODEL=<file.json> replays a scripted model
+(tests and demos, no API key).`,
+  workspaces: `With the workspace built-in, each thread can own a JJ workspace beside the project; its file and shell
+tools then resolve inside it. \`mao chat new "<text>" --workspace\` or \`mao -p --workspace\` creates one with the
+thread; \`mao workspaces list\` shows them; \`mao workspaces integrate <thread>\` lands the work on its base.`,
+  plugins: `Plugins contribute to operations (admit, prepare, around, impl, finalize, observe). Installation and project
+*.plugin.ts files load once per command (watched by \`mao serve\`). Every loaded version is recorded:
+\`mao plugins history\`, and \`mao plugins revert <id>\` serves an earlier one again.`,
+  ops: `The registry is the CLI. Everything a command does is reachable directly:
+
+  mao ops list [--kind query|mutation|stream|subscription]
+  mao ops describe <id>               JSON Schema of input, output and error
+  mao ops run <id> '<json>'           one call; '-' or --input - reads the JSON from stdin
+  mao ops watch <id> '<json>'         a stream, one JSON line per element
+  mao ops explain <id> ['<json>']     which plugin implements it, every guard and decorator, and why`,
+  config: `Configuration lives in $MAOCODE_HOME/config.json (installation, default ~/.maocode) and
+<project>/.maocode/config.json (project; it may tighten, never widen trust). Secrets are secret:ALIAS references,
+resolved from MAOCODE_SECRET_<ALIAS> at boot and never printed.`,
+  serve: `\`mao serve [--port]\` binds the transport (WebSocket + HTTP) with the runtime's server profile; it needs
+server.tokens. Plugin files are watched and hot-reloaded there. Fleet and federation commands talk to it.`,
+  fleet: `fleet.enabled turns \`mao serve\` into a coordinator. \`mao fleet enroll\` prints a \`mao worker join\` line for
+another machine; \`mao tests run <files…>\` shards test files across workers.`,
+  federation: `federation.enabled lets installations share single threads with signed capabilities:
+\`mao federation id\`, \`mao share <thread> --with <did>\`, \`mao accept '<invitation>'\`, \`mao threads remote list\`.`,
+  json: `Scripting contract (schemaVersion 1):
+
+  success   --json prints the bare operation output on stdout (no wrapper; \`mao ops describe <id>\` has the schema).
+            Streams print JSONL, one element per line. --quiet drops human output, never JSON or errors.
+  failure   stderr gets {"schemaVersion":1,"ok":false,"error":{"code","message","hint"}} with --json; a readable
+            "error:"/"hint:" pair otherwise. stdout stays empty or holds only what succeeded before the failure.
+  exit      0 ok · 1 failure · 2 usage (unknown_command, unknown_option, missing_required, unexpected_argument,
+            invalid_value) · 4 not_found · 5 not_applied · 130 cancelled/interrupted`,
+  headless: `\`mao -p "<prompt>"\` (or \`printf … | mao -p\`) runs one turn and exits (Claude Code's -p contract).
+
+  --output-format text          the answer on stdout, progress on stderr
+  --output-format json          one object: {type:"result", subtype, is_error, result, structured_output?,
+                                session_id, threadId, runId, state, num_turns, duration_ms, usage, total_cost_usd}
+  --output-format stream-json   JSONL: {type:"system",subtype:"init"} → step_start, delta, tool_call, tool_result,
+                                approval, compacted, run, step_finish, turn_finish … → {type:"result"}.
+                                Every line has seq (strictly increasing), at, session_id, threadId, runId.
+  -c / --resume <id>            continue the latest thread here / a given thread
+  --agent, --model, --workspace, --permission-mode ask|auto-edit|full-auto
+  --yes                         approve parked tool calls; without it a non-terminal run stops with a hint
+  --json-schema '<schema>'      the final answer must be JSON matching it → structured_output
+  --include-partial-messages    stream-json also carries reasoning_delta and run_activity lines
+  @path in the prompt           attaches that file's content
+Ctrl-C interrupts the turn (agent.interrupt), waits for it to end cancelled, and exits 130.`,
+  repl: `Bare \`mao\` on a terminal opens the REPL (\`mao repl\` forces it, e.g. with piped stdin). Type a message to run a
+turn; text streams as it arrives. Slash commands: /new /threads /switch /model /agent /approve /reject /interrupt
+/compact /status /help /exit, plus every command as /<command> (/runs list, /ops describe threads.list).
+!<cmd> runs a shell command in the project; @path attaches a file. Ctrl-C interrupts a running turn; at the prompt,
+press it twice to leave (or Ctrl-D, /exit). History lives in $MAOCODE_HOME/history. Nothing is lost on exit: threads
+and runs are durable, \`mao runs list\` shows a turn you left running.`,
+  env: `Inside an agent turn, every shell command gets MAO_THREAD_ID, MAO_RUN_ID, MAO_PROJECT, MAO_WORKSPACE, MAO_HOME and
+MAO_CLI, so a nested \`$MAO_CLI threads show\` targets the turn's thread without flags. Commands that take a thread or
+run id default to MAO_THREAD_ID / MAO_RUN_ID; MAO_PROJECT is the project when MAOCODE_PROJECT is unset.
+MAOCODE_HOME and MAOCODE_PROJECT override the installation home and project.`,
+  completions: `\`mao completions bash|zsh|fish\` prints a small script that asks \`mao __complete <words…>\` for candidates,
+so operation ids, thread ids, run ids and enum values stay live. Install: \`mao completions zsh > ~/.zfunc/_mao\`
+(zsh, with fpath), \`mao completions bash > ~/.local/share/bash-completion/completions/mao\`,
+\`mao completions fish > ~/.config/fish/completions/mao.fish\`.`,
+}
+
+export const chapterNames = ['commands', ...Object.keys(chapters)]
+
+const groupOf = (entry: CommandEntry) => entry.path.split(' ')[0] ?? ''
+
+/** `mao guide commands [group]`: every command with what it calls and what --json prints; `--json` is the table itself. */
+const commands = (group: string | undefined) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const entries = visibleCommands.filter(entry => group === undefined || groupOf(entry) === group)
+    if (entries.length === 0)
+      return yield* cliErrors.failure(
+        `no command group named ${group}`,
+        `Groups: ${[...new Set(visibleCommands.map(groupOf).filter(name => name.length > 0))].join(', ')}.`,
+        'not_found',
+      )
+    yield* render(
+      entries,
+      Effect.forEach(
+        entries,
+        entry =>
+          Effect.gen(function* () {
+            const calls =
+              entry.target.kind === 'operations'
+                ? entry.target.operations.join(', ')
+                : entry.target.kind === 'local'
+                  ? `(local: ${entry.target.action})`
+                  : '(any operation)'
+            yield* out.line(`mao ${entry.path}`.trimEnd())
+            yield* out.line(`  ${entry.summary}`)
+            yield* out.line(`  calls: ${calls}`)
+            yield* out.line(`  --json: ${entry.json}`)
+          }),
+        { discard: true },
+      ),
+    )
+  })
+
+export const runGuide = (options: { readonly chapter: string | undefined; readonly group: string | undefined }) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    if (options.chapter === 'commands') return yield* commands(options.group)
+    const name = options.chapter ?? 'overview'
+    const text = chapters[name]
+    if (text === undefined) return yield* cliErrors.failure(`no guide chapter named ${name}`, `Chapters: ${chapterNames.join(', ')}.`, 'not_found')
+    const group = commandGroups[name]
+    yield* render({ chapter: name, text }, out.line(group === undefined ? text : `${text}\n\nSee also: mao guide commands ${name}`))
+  })

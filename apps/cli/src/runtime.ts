@@ -11,7 +11,7 @@ import {
   type RuntimeServices,
   type RuntimeShape,
 } from '@maocode/runtime'
-import { Effect, FileSystem, type Stdio, type Layer, type Terminal } from 'effect'
+import { Context, Effect, FileSystem, type Stdio, type Layer, type Terminal } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { SqlClient } from 'effect/sql'
 import { cliErrors } from './errors.ts'
@@ -41,6 +41,25 @@ export interface CliServices {
   readonly runtime: RuntimeShape
   readonly project: string
 }
+
+/**
+ * A runtime that is already up (the REPL's). Commands run inside it reuse its kernel instead of booting a second one:
+ * a second boot would run `runs.recover` and could resume the REPL's own in-flight run as if it were stranded.
+ */
+export interface SharedRuntimeShape {
+  readonly services: CliServices
+  readonly context: Context.Context<Kernel | Runtime | Secrets>
+}
+
+export const SharedRuntime = Context.Reference<SharedRuntimeShape | undefined>('maocode/cli/SharedRuntime', { defaultValue: () => undefined })
+
+/** Runs `use` on the shared runtime when there is one; `undefined` means the caller boots its own profile. */
+const onSharedRuntime = <A, E>(use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>) =>
+  Effect.gen(function* () {
+    const shared = yield* SharedRuntime
+    if (shared === undefined) return undefined
+    return { value: yield* use(shared.services).pipe(Effect.provideContext(shared.context), Effect.mapError(cliErrors.renderError)) }
+  })
 
 export interface CoreRuntimeOptions {
   readonly pluginLoad?: 'watch' | 'once' | 'off'
@@ -103,6 +122,8 @@ export const withCoreRuntime = <A, E>(
   options: CoreRuntimeOptions = {},
 ): Effect.Effect<A, import('./errors.ts').CliFailure | E, CliRequirements> =>
   Effect.gen(function* () {
+    const shared = yield* onSharedRuntime(use)
+    if (shared !== undefined) return shared.value
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     const layer: ProfileLayer = local({
       project,
@@ -137,6 +158,8 @@ export const withCliRuntime = <A, E>(
   options: CliRuntimeOptions = {},
 ): Effect.Effect<A, import('./errors.ts').CliFailure | E, CliRequirements> =>
   Effect.gen(function* () {
+    const shared = yield* onSharedRuntime(use)
+    if (shared !== undefined) return shared.value
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     // Imported here, not at the module top: a core-only command never evaluates the capability plugins.
     const { cliRuntimeLayer } = yield* Effect.promise(() => import('./profile.ts'))
