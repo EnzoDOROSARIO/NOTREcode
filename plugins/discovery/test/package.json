@@ -8,7 +8,6 @@
     "@effect/platform-node": "catalog:",
     "@maocode/discovery": "workspace:*",
     "@maocode/federation": "workspace:*",
-    "@maocode/kernel": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }

@@ -60,7 +60,7 @@ New warnings: 30. New errors: 0.
 | `no-export-from`, `no-wildcard-export`, `no-index-import`, `no-internal-export-boundary-import` | emilint ast-grep | reject | maocode's public surface is `src/index.ts` re-exports behind `exports` maps; `no-export-bag` already excludes `src/index.ts`; would flag every package | — |
 | `no-internal-forwarding-class` | emilint ast-grep | reject | 0 sites, and `no-export-bag`'s namespace classes forward local functions by design | — |
 | ast-grep as a second checker (`sgconfig.yml`, `pnpm sg`) | dshfiles | reject | one checker per rule (antislop skill); every kept ast-grep rule ported to Oxlint | — |
-| `scripts/lint-ratchet.ts` (per-rule caps) + effect `baseline.json` | dshfiles | defer | worth it once warn counts must not grow; today the warn counts are small and listed here. Trigger: a warn rule regressing between two audits | — |
+| `scripts/lint-ratchet.ts` (per-rule caps) + effect `baseline.json` | dshfiles | defer → adopt (2026-11-25) | the trigger fired: warnings grew from 30 to 1,005 in a day; one ratchet covers every oxlint plugin, so the effect baseline is not needed | `tooling/lint-ratchet` (plans/25 L1) |
 | `ui-guidance/no-native-title`, react rules, `no-native-select`, `no-identity-hook-selector` | dshfiles | reject | React-specific; maocode's UI is Foldkit | — |
 | `check-zod-imports`, `effect-native-audit`, `knip` | dshfiles scripts | defer | no zod here; `pnpm run audit` covers repository-shape checks; knip worth a separate look | — |
 

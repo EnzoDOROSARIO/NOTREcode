@@ -7,13 +7,11 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/agent-loop": "workspace:*",
-    "@maocode/agent-mail": "workspace:*",
     "@maocode/backlog": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/task-collab": "workspace:*",
-    "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:"
   }

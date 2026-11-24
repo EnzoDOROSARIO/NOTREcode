@@ -21,6 +21,8 @@
     "poc/*/*.ts",
     "verification/src",
     "tooling/workspace-cycles",
+    "tooling/lint-ratchet",
+    "tooling/agents-md",
     "vitest.config.ts"
   ]
 }

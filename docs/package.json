@@ -20,7 +20,6 @@
     "@maocode/mcp": "workspace:*",
     "@maocode/plugin-manager": "workspace:*",
     "@maocode/runtime": "workspace:*",
-    "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
     "astro": "7.3.1",
     "effect": "catalog:",

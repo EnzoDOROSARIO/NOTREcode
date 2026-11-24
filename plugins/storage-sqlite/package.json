@@ -16,7 +16,6 @@
     "@effect/sql-sqlite-bun": "catalog:",
     "@effect/sql-sqlite-do": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
-    "@maocode/kernel": "workspace:*",
     "effect": "catalog:"
   }
 }

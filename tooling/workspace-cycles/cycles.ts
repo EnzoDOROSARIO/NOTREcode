@@ -14,6 +14,9 @@ export const PackageManifest = Schema.Struct({
 })
 export type PackageManifest = typeof PackageManifest.Type
 
+/** A manifest and the directory it was read from. */
+export type WorkspacePackage = PackageManifest & { readonly directory: string }
+
 export interface WorkspaceEdge {
   readonly from: string
   readonly to: string
@@ -138,11 +141,17 @@ const load = Effect.fn('workspace manifests load')(function* (root: string) {
     directories.flat().map(directory => path.join(directory, 'package.json')),
     manifestPath => fs.exists(manifestPath).pipe(Effect.orElseSucceed(() => false)),
   )
-  return yield* Effect.forEach(manifestPaths, manifestPath => Effect.flatMap(fs.readFileString(manifestPath), decodeManifest))
+  return yield* Effect.forEach(manifestPaths, manifestPath =>
+    Effect.map(Effect.flatMap(fs.readFileString(manifestPath), decodeManifest), (manifest): WorkspacePackage => ({
+      ...manifest,
+      directory: path.dirname(manifestPath),
+    })),
+  )
 })
 
 /** The workspace packages' dependency graph, as pnpm links it, and its cycles. */
 export class WorkspaceGraph {
+  static readonly dependencyFields = dependencyFields
   static readonly load = load
   static readonly edges = edgesOf
   static readonly cycles = cyclesOf

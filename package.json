@@ -7,7 +7,7 @@
     "check": "pnpm run typecheck && pnpm run lint && pnpm run fmt:check && pnpm run test",
     "typecheck": "tsrs --noEmit --fast -p tsconfig.json",
     "typecheck:tsc": "tsc --noEmit -p tsconfig.json",
-    "lint": "oxlint && pnpm run lint:cycles",
+    "lint": "node tooling/lint-ratchet/main.ts && node --run lint:cycles",
     "lint:cycles": "node tooling/workspace-cycles/main.ts",
     "fmt": "oxfmt packages plugins apps evals verification poc tooling plans README.md AGENTS.md --config .oxfmtrc.json",
     "fmt:check": "oxfmt --check packages plugins apps evals verification poc tooling plans README.md AGENTS.md --config .oxfmtrc.json",

@@ -821,9 +821,6 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../packages/runtime
-      '@maocode/threads':
-        specifier: workspace:*
-        version: link:../plugins/threads
       '@maocode/transport':
         specifier: workspace:*
         version: link:../packages/transport
@@ -1490,9 +1487,6 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@maocode/models':
-        specifier: workspace:*
-        version: link:../models
       '@maocode/observability':
         specifier: workspace:*
         version: link:../observability
@@ -1532,9 +1526,6 @@ importers:
       '@maocode/models':
         specifier: workspace:*
         version: link:../models
-      '@maocode/observability':
-        specifier: workspace:*
-        version: link:../observability
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -1731,9 +1722,6 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@maocode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
@@ -2103,9 +2091,6 @@ importers:
       '@maocode/federation':
         specifier: workspace:*
         version: link:../../federation
-      '@maocode/kernel':
-        specifier: workspace:*
-        version: link:../../../packages/kernel
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -3005,13 +2990,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
-    devDependencies:
-      '@maocode/runs':
-        specifier: workspace:*
-        version: link:../runs
-      '@maocode/runtime':
-        specifier: workspace:*
-        version: link:../../packages/runtime
 
   plugins/skills:
     dependencies:
@@ -3054,9 +3032,6 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
-      '@maocode/kernel':
-        specifier: workspace:*
-        version: link:../../packages/kernel
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -3099,9 +3074,6 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
-      '@maocode/agent-mail':
-        specifier: workspace:*
-        version: link:../../agent-mail
       '@maocode/backlog':
         specifier: workspace:*
         version: link:../../backlog
@@ -3117,9 +3089,6 @@ importers:
       '@maocode/task-collab':
         specifier: workspace:*
         version: link:..
-      '@maocode/threads':
-        specifier: workspace:*
-        version: link:../../threads
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
