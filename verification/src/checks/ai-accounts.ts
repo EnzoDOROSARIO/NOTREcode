@@ -1,3 +1,4 @@
+import { Host } from '@maocode/host'
 import { Effect } from 'effect'
 import { type Check, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
@@ -32,7 +33,7 @@ const quota = (options: QuotaOptions): Check => ({
   run: context =>
     Effect.gen(function* () {
       const result = yield* Commands.run({
-        command: globalThis.process.execPath,
+        command: (yield* Host).execPath,
         args: ['plugins/ai-accounts/smoke.ts'],
         cwd: context.repoRoot,
         env: { MAOCODE_SMOKE_ACCOUNTS: '1' },

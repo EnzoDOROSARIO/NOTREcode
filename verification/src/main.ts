@@ -1,7 +1,7 @@
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import { Host } from '@maocode/host'
 import { Console, Effect, Schema, Stdio } from 'effect'
 import { type Check, type CheckContext, type CheckResult, CheckFailure, Checks, type Platform, platforms } from './check.ts'
-import { Commands } from './command.ts'
 import { checks } from './checks/index.ts'
 import { missingOf } from './requirements.ts'
 import { type Report, type ReportedCheck, Reports } from './report.ts'
@@ -77,10 +77,7 @@ const parse = (args: ReadonlyArray<string>) =>
 const matches = (patterns: ReadonlyArray<string>, id: string) =>
   patterns.length === 0 || patterns.some(pattern => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : id === pattern))
 
-const platformOf = (): Platform => {
-  const platform = platforms.find(each => each === globalThis.process.platform)
-  return platform ?? 'linux'
-}
+const platformOf = (host: string): Platform => platforms.find(each => each === host) ?? 'linux'
 
 const glyph = (status: ReportedCheck['status']) => (status === 'passed' ? '✓' : status === 'failed' ? '✗' : '⤼')
 
@@ -107,7 +104,8 @@ const program = Effect.gen(function* () {
   const args = yield* parse(yield* stdio.args)
   // `verification/src/main.ts` → `verification/src` → `verification` → the repository root.
   const repoRoot = path.dirname(path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))))
-  const context: CheckContext = { repoRoot, env: Commands.env(), platform: platformOf() }
+  const host = yield* Host
+  const context: CheckContext = { repoRoot, env: yield* host.env, platform: platformOf(host.platform) }
   const selected = checks.filter(check => matches(args.only, check.id))
   if (selected.length === 0)
     return yield* new UsageError({
@@ -149,8 +147,8 @@ const program = Effect.gen(function* () {
   const report: Report = {
     startedAt,
     finishedAt: new Date().toISOString(),
-    platform: `${context.platform} ${globalThis.process.arch}`,
-    node: globalThis.process.versions.node,
+    platform: `${context.platform} ${host.arch}`,
+    node: host.nodeVersion ?? 'unknown',
     repoRoot,
     checks: reported,
     summary: Reports.summarize(reported),

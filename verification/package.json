@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/host": "workspace:*",
     "@maocode/sdk": "workspace:*",
     "effect": "catalog:",
     "rolldown": "catalog:"

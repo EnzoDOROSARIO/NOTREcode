@@ -1523,6 +1523,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/host':
+        specifier: workspace:*
+        version: link:../packages/host
       '@maocode/sdk':
         specifier: workspace:*
         version: link:../packages/sdk

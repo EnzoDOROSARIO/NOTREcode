@@ -1,3 +1,4 @@
+import { Host } from '@maocode/host'
 import { Effect, FileSystem, Path } from 'effect'
 import { type Check, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
@@ -36,7 +37,7 @@ export const networkIsolation: Check = {
       const script = path.join(directory, 'probe.mjs')
       yield* Commands.asCheck(fs.writeFileString(script, probe), 'could not write the network probe')
 
-      const unrrestricted = yield* Commands.run({ command: globalThis.process.execPath, args: [script], timeoutMs: 30_000 })
+      const unrrestricted = yield* Commands.run({ command: (yield* Host).execPath, args: [script], timeoutMs: 30_000 })
       yield* Checks.requireThat(
         unrrestricted.stdout.includes('code: ECONNREFUSED'),
         'the control run did not reach the connect: the probe is wrong, not the sandbox',
@@ -45,7 +46,7 @@ export const networkIsolation: Check = {
 
       const denied = yield* Commands.run({
         command: 'sandbox-exec',
-        args: ['-p', '(version 1)(allow default)(deny network*)', globalThis.process.execPath, script],
+        args: ['-p', '(version 1)(allow default)(deny network*)', (yield* Host).execPath, script],
         timeoutMs: 30_000,
       })
       yield* Checks.requireThat(

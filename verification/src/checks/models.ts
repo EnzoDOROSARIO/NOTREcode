@@ -1,3 +1,4 @@
+import { Host } from '@maocode/host'
 import { Effect } from 'effect'
 import { type Check, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
@@ -25,7 +26,7 @@ const providerSmoke = (options: ProviderSmokeOptions): Check => ({
   run: context =>
     Effect.gen(function* () {
       const result = yield* Commands.run({
-        command: globalThis.process.execPath,
+        command: (yield* Host).execPath,
         args: ['plugins/models/smoke.ts'],
         cwd: context.repoRoot,
         env: { SMOKE_MODEL: options.model },

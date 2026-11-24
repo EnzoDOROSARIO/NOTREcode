@@ -25,7 +25,7 @@ import {
   type Selection,
   type Skipped,
 } from './contracts.ts'
-import { type Driver, drivers, type ProfileEnvironment, shellLine, TurnWindows } from './drivers.ts'
+import { type Driver, drivers, type ProfileEnvironment, ShellCommands, TurnWindows } from './drivers.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
 
 export interface CliOverride {
@@ -397,7 +397,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       host: account.host,
       command,
       environment: shown,
-      shell: shellLine({ environment, command }),
+      shell: ShellCommands.line({ environment, command }),
       instructions: `Run this ${where}, finish the sign-in, then check with accounts.status. ${driver.loginNote}`,
       status: null,
     }

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Option } from 'effect'
 import type { Account, Candidate } from '../src/contracts.ts'
-import { drivers, profileEnvironment, shellLine } from '../src/drivers.ts'
+import { drivers, profileEnvironment, ShellCommands } from '../src/drivers.ts'
 import { rankBy } from '../src/strategies.ts'
 
 const output = (stdout: ReadonlyArray<string>, exitCode = 0, stderr: ReadonlyArray<string> = []) => ({ exitCode, stdout, stderr })
@@ -26,10 +26,21 @@ describe('profile environment', () => {
 
   it('renders one copyable shell line that unsets credentials and quotes paths', () => {
     assert.strictEqual(
-      shellLine({ environment: profileEnvironment('claude', "/home/me/it's here"), command: ['claude', 'auth', 'login'] }),
+      ShellCommands.line({ environment: profileEnvironment('claude', "/home/me/it's here"), command: ['claude', 'auth', 'login'] }),
       `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR='/home/me/it'\\''s here' claude auth login`,
     )
-    assert.strictEqual(shellLine({ environment: profileEnvironment('codex', '/p/b'), command: ['codex', 'login'] }), 'CODEX_HOME=/p/b codex login')
+    assert.strictEqual(ShellCommands.line({ environment: profileEnvironment('codex', '/p/b'), command: ['codex', 'login'] }), 'CODEX_HOME=/p/b codex login')
+  })
+
+  it('renders the fleet.run script with shell builtins only, so the worker starts just the CLI', () => {
+    assert.strictEqual(
+      ShellCommands.script({ environment: profileEnvironment('claude', "/home/me/it's here"), command: ['claude', 'auth', 'status'] }),
+      `(unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN; CLAUDE_CONFIG_DIR='/home/me/it'\\''s here' exec claude auth status)`,
+    )
+    assert.strictEqual(
+      ShellCommands.script({ environment: profileEnvironment('codex', '/p/b'), command: ['codex', 'login', 'status'] }),
+      '(CODEX_HOME=/p/b exec codex login status)',
+    )
   })
 })
 

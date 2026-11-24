@@ -217,7 +217,13 @@ describe('watchtower', () => {
       const world = yield* fixtureWorld
       const fs = yield* FileSystem.FileSystem
       const reportPath = `${world.home}/weekly.md`
-      const kernel = yield* makeKernel([runsPlugin(), watchtowerPlugin(world.options), watchtowerWeeklyPlugin({ reportPath, intervalDays: 7 })])
+      // The runs timer fiber polls every `pollInterval`, and `TestClock.adjust` wakes each poll in turn: at the 1 s default
+      // the week below would be ~10⁶ journal reads. No run here parks a wait, so a coarse poll changes nothing else.
+      const kernel = yield* makeKernel([
+        runsPlugin({ pollInterval: '1 day' }),
+        watchtowerPlugin(world.options),
+        watchtowerWeeklyPlugin({ reportPath, intervalDays: 7 }),
+      ])
       const decode = Schema.decodeUnknownEffect(WeeklyResult)
       const weekly = (input: { readonly force?: boolean }) =>
         Effect.gen(function* () {

@@ -35,6 +35,12 @@ export const nodeHost: HostShape = {
   get platform() {
     return current()?.platform ?? 'unknown'
   },
+  get arch() {
+    return current()?.arch ?? 'unknown'
+  },
+  get nodeVersion() {
+    return current()?.versions.node
+  },
   isAlive: pid => Effect.sync(() => probe(pid)),
   // A negative pid addresses the group, which is what reaches the grandchildren of `pnpm dev`.
   isGroupAlive: pid => Effect.sync(() => probe(-pid)),

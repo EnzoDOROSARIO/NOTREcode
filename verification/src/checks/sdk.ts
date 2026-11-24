@@ -50,13 +50,13 @@ export const browserBundle: Check = {
       if (chunk === undefined) return yield* Effect.fail(new CheckFailure({ message: 'the bundler emitted no chunk' }))
       const code = chunk.code
       yield* Checks.requireThat(!nodeBuiltin.test(code), 'the bundle references a `node:` builtin a browser cannot load')
-      yield* Checks.requireThat(!code.includes('process.env'), 'the bundle reads process.env, which a browser does not have')
+      yield* Checks.requireThat(!/\bprocess\s*\.\s*env\b/u.test(code), 'the bundle reads the Node environment global, which a browser does not have')
       yield* Checks.requireThat(
         code.length <= limitBytes,
         `the bundle is ${Math.round(code.length / 1024)} kB, over the ${Math.round(limitBytes / 1024)} kB cap: a server module leaked in`,
       )
       return Checks.passed(
-        `one ${Math.round(code.length / 1024)} kB browser chunk, no node: builtin and no process.env`,
+        `one ${Math.round(code.length / 1024)} kB browser chunk, no node: builtin and no Node environment global`,
         `entry: packages/sdk/src/remote.ts · chunks: ${built.output.length} · bytes: ${code.length}`,
       )
     }),

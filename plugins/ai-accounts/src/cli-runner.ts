@@ -2,7 +2,7 @@ import { Kernel } from '@maocode/kernel'
 import { Deferred, Duration, Effect, Option, PlatformError, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { CliOutput, ProfileEnvironment } from './drivers.ts'
-import { shellLine } from './drivers.ts'
+import { ShellCommands } from './drivers.ts'
 
 /** Bounded output kept per stream: enough for a status or usage reply, never a whole session. */
 const maxLines = 200
@@ -153,7 +153,7 @@ const fleetRunner = (workerId: string): CliRunner => ({
           message: `this exchange keeps ${call.binary}'s stdin open, which fleet.run does not support`,
           hint: 'Read it on the worker itself, or add the account on this machine.',
         })
-      const command = shellLine({ environment: call.environment, command: [call.binary, ...call.args] })
+      const command = ShellCommands.script({ environment: call.environment, command: [call.binary, ...call.args] })
       const reply = yield* kernel
         .invokeEncoded('fleet.run', { command, workerId, placement: 'remote', timeoutMs: Duration.toMillis(Duration.fromInputUnsafe(call.timeout)) })
         .pipe(

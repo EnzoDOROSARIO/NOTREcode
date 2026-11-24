@@ -1,3 +1,4 @@
+import { Host } from '@maocode/host'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { CheckFailure } from './check.ts'
@@ -38,8 +39,8 @@ export class Commands {
         const handle = yield* spawner
           .spawn(
             ChildProcess.make(options.command, options.args, {
-              env: { ...Commands.env(), ...options.env },
-              extendEnv: false,
+              ...(options.env === undefined ? {} : { env: options.env }),
+              extendEnv: true,
               ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
               forceKillAfter: '2 seconds',
             }),
@@ -95,28 +96,19 @@ export class Commands {
     })
   }
 
-  /**
-   * The inherited environment. `process.env` is a global, not a `node:` import: Effect has no service that lists
-   * variables, and requirement probing has to see a name that may be absent.
-   */
-  static env(): Record<string, string> {
-    const env: Record<string, string> = {}
-    for (const [name, value] of Object.entries(globalThis.process.env)) if (value !== undefined) env[name] = value
-    return env
-  }
-
   /** Where a binary lives: this repository's `node_modules/.bin`, then `PATH` (with Windows extensions). */
   static findBinary(options: BinaryOptions) {
     return Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const extensions = globalThis.process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : ['']
+      const windows = (yield* Host).platform === 'win32'
+      const extensions = windows ? ['.exe', '.cmd', '.bat', ''] : ['']
       for (const extension of extensions) {
         const candidate = path.join(options.repoRoot, 'node_modules', '.bin', `${options.name}${extension}`)
         if (yield* fs.exists(candidate)) return candidate
       }
       // `Path` has no `delimiter` in Effect 4.1; the platform's own separator is the same value.
-      const separator = globalThis.process.platform === 'win32' ? ';' : ':'
+      const separator = windows ? ';' : ':'
       for (const directory of (options.env['PATH'] ?? '').split(separator).filter(each => each !== ''))
         for (const extension of extensions) {
           const candidate = path.join(directory, `${options.name}${extension}`)

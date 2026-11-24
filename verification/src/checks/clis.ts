@@ -1,3 +1,4 @@
+import { Host } from '@maocode/host'
 import { Effect } from 'effect'
 import { type Check, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
@@ -66,7 +67,7 @@ export const claudeRuntimeTurn: Check = {
     Effect.gen(function* () {
       const directory = yield* Commands.tempDirectory('maocode-verify-claude-turn-')
       const result = yield* Commands.run({
-        command: globalThis.process.execPath,
+        command: (yield* Host).execPath,
         args: ['plugins/agent-runtimes/smoke.ts'],
         cwd: context.repoRoot,
         env: { MAOCODE_SMOKE_CLAUDE: '1', MAOCODE_SMOKE_WORKSPACE: directory },

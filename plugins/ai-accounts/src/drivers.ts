@@ -401,11 +401,35 @@ export const profileEnvironment = (kind: Exclude<AccountKind, 'api'>, profileDir
 
 const shellQuote = (value: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`)
 
+interface ShellCommandInput {
+  readonly environment: ProfileEnvironment
+  readonly command: ReadonlyArray<string>
+}
+
 /** `env -u ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR='…' claude auth login`: one copyable line, no credentials. */
-export const shellLine = (input: { readonly environment: ProfileEnvironment; readonly command: ReadonlyArray<string> }) => {
+const shellLine = (input: ShellCommandInput) => {
   const entries = Object.entries(input.environment)
   const unset = entries.flatMap(([name, value]) => (value === null ? ['-u', name] : []))
   const set = entries.flatMap(([name, value]) => (value === null ? [] : [`${name}=${shellQuote(value)}`]))
   const prefix = unset.length > 0 ? ['env', ...unset, ...set] : set
   return [...prefix, ...input.command.map(shellQuote)].join(' ')
+}
+
+/**
+ * The same command as a POSIX `sh` script for `fleet.run`: `unset` and `exec` are builtins, so the worker's shell starts
+ * only the CLI itself. Resolving `env` through `PATH` costs one more program start, which on a loaded host (a Nix-store
+ * `env` on macOS) took longer than the whole status deadline. The subshell keeps the `unset` out of a shell that outlives it.
+ */
+const shellScript = (input: ShellCommandInput) => {
+  const entries = Object.entries(input.environment)
+  const unset = entries.flatMap(([name, value]) => (value === null ? [name] : []))
+  const set = entries.flatMap(([name, value]) => (value === null ? [] : [`${name}=${shellQuote(value)}`]))
+  const run = [...set, 'exec', ...input.command.map(shellQuote)].join(' ')
+  return unset.length > 0 ? `(unset ${unset.join(' ')}; ${run})` : `(${run})`
+}
+
+/** A CLI command with its profile environment, rendered for a person to copy or for a worker's `sh` to run. */
+export class ShellCommands {
+  static readonly line = shellLine
+  static readonly script = shellScript
 }

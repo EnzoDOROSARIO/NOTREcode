@@ -26,6 +26,10 @@ export interface HostShape {
   readonly script: string | undefined
   /** `darwin`, `linux`, `win32`, … or `unknown` off Node. */
   readonly platform: string
+  /** `arm64`, `x64`, … or `unknown` off Node. */
+  readonly arch: string
+  /** The Node version (`24.1.0`), absent off Node. */
+  readonly nodeVersion: string | undefined
   /** `true` when the pid exists and this user may signal it. */
   readonly isAlive: (pid: number) => Effect.Effect<boolean>
   /** `true` while any member of the process group `pid` exists. */
