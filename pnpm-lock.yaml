@@ -419,9 +419,15 @@ importers:
       '@maocode/code-intel':
         specifier: workspace:*
         version: link:../../plugins/code-intel
+      '@maocode/codemode':
+        specifier: workspace:*
+        version: link:../../plugins/codemode
       '@maocode/config':
         specifier: workspace:*
         version: link:../../plugins/config
+      '@maocode/delegation':
+        specifier: workspace:*
+        version: link:../../plugins/delegation
       '@maocode/federation':
         specifier: workspace:*
         version: link:../../plugins/federation
@@ -467,6 +473,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@maocode/sessions':
+        specifier: workspace:*
+        version: link:../../plugins/sessions
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../plugins/storage-sqlite
@@ -479,6 +488,9 @@ importers:
       '@maocode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../../plugins/triggers
       '@maocode/watchtower':
         specifier: workspace:*
         version: link:../../plugins/watchtower
@@ -509,6 +521,9 @@ importers:
       '@maocode/config':
         specifier: workspace:*
         version: link:../../plugins/config
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../../plugins/inbox
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -536,6 +551,9 @@ importers:
       '@maocode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../../plugins/triggers
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -698,6 +716,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/delegation':
+        specifier: workspace:*
+        version: link:../../plugins/delegation
       '@maocode/federation':
         specifier: workspace:*
         version: link:../../plugins/federation
@@ -734,6 +755,9 @@ importers:
       '@maocode/transport':
         specifier: workspace:*
         version: link:../transport
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../../plugins/triggers
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -842,6 +866,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../inbox
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -994,6 +1021,49 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+
+  plugins/delegation:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../triggers
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
+      '@maocode/instructions':
+        specifier: workspace:*
+        version: link:../instructions
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../tools-core
 
   plugins/federation:
     dependencies:
@@ -1182,18 +1252,28 @@ importers:
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../inbox
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
 
   plugins/prompt-stash:
     dependencies:
@@ -1262,6 +1342,34 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1)))
 
+  plugins/sessions:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/memory':
+        specifier: workspace:*
+        version: link:../memory
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+    devDependencies:
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
   plugins/storage-sqlite:
     dependencies:
       '@cloudflare/workers-types':
@@ -1312,12 +1420,49 @@ importers:
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../inbox
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+
+  plugins/triggers:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
 
   plugins/watchtower:
     dependencies:
@@ -1372,6 +1517,21 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+
+  verification:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/sdk':
+        specifier: workspace:*
+        version: link:../packages/sdk
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+      rolldown:
+        specifier: 'catalog:'
+        version: 1.3.3
 
 packages:
 

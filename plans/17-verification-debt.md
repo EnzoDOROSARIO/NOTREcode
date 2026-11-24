@@ -36,14 +36,13 @@ re-measurements in P4/T1/T2.
 
 ## M — Real model providers
 
-| #   | Claim                                                                | Stated at                                                                                                                 | Why untested                                                                             | Prove                                                                                                                                                                                                                                                                                    |
-| --- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| M1  | Real DeepSeek turns stream parts, a tool call and measured usage     | [plugins/models/README.md](../plugins/models/README.md) Open 10; smoke script header                                      | Needs a real key; no key in the build environment                                        | (b) `models/deepseek-flash` (`DEEPSEEK_API_KEY`, `SMOKE_MODEL=deepseek/deepseek-v4.1-flash`): runs `plugins/models/smoke.ts` and asserts a `Finish` part and `usage:`. (c) same command by hand.                                                                                         |
-| M2  | Real Anthropic turns stream parts and usage                          | same Open 10                                                                                                              | Needs a real key                                                                         | (b) `models/anthropic-haiku` (`ANTHROPIC_API_KEY`, `anthropic/claude-haiku-4-5`).                                                                                                                                                                                                        |
-| M3  | A provider rate limit falls back to the next model in the chain      | [plugins/models/test/secrets.test.ts](../plugins/models/test/secrets.test.ts) ("a real provider rate limit")              | The test's provider is a local HTTP server; the live error shape/headers were never seen | (c) with a key: set two accounts, force exhaustion (low plan window or `models.prices`), run `mao chat new "hi" --model <first>`; expect the second model's answer and a nested `models.invoke` span naming `fallback.from`. A (b) check can do this once a key with a low quota exists. |
-| M4  | The provider catalog prices the default model                        | [evals/README.md](../evals/README.md) Open 1 ("The DeepSeek catalog has no `deepseek-v4.1-flash` price, hence `--price`") | Not written; the catalog is hand-maintained                                              | (a) a unit test in `plugins/models/test` asserting `deepseekProvider().catalog` has an entry for `deepseek-v4.1-flash`, once the price is added. Today: (c) `pnpm run eval -- --model deepseek/deepseek-v4.1-flash --price <in>,<out>,<cached>`.                                         |
-| M5  | Real-model eval numbers (code mode vs tools on the same model)       | [evals/README.md](../evals/README.md) Open 1–2                                                                            | Turns spend tokens; only the scripted dry run is committed                               | (c) `pnpm run eval -- --model deepseek/deepseek-v4.1-flash --price <in>,<out>,<cached>` (repeat with `--repeat N` once added); commit `evals/results/*.md` as the evidence.                                                                                                              |
-| M6  | `models.invoke` prompt caching / `output_config.effort` are not used | [plugins/models/README.md](../plugins/models/README.md) Open 5                                                            | Nothing to prove until implemented (a documented non-goal, kept for honesty)             | No proof needed: retitle as a limitation. If caching is added, (a) an assertion on the request body against the local HTTP provider.                                                                                                                                                     |
+| #   | Claim                                                            | Stated at                                                                                                                 | Why untested                                                                             | Prove                                                                                                                                                                                                                                                                                    |
+| --- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1  | Real DeepSeek turns stream parts, a tool call and measured usage | [plugins/models/README.md](../plugins/models/README.md) Open 10; smoke script header                                      | Needs a real key; no key in the build environment                                        | (b) `models/deepseek-flash` (`DEEPSEEK_API_KEY`, `SMOKE_MODEL=deepseek/deepseek-v4.1-flash`): runs `plugins/models/smoke.ts` and asserts a `Finish` part and `usage:`. (c) same command by hand.                                                                                         |
+| M2  | Real Anthropic turns stream parts and usage                      | same Open 10                                                                                                              | Needs a real key                                                                         | (b) `models/anthropic-haiku` (`ANTHROPIC_API_KEY`, `anthropic/claude-haiku-4-5`).                                                                                                                                                                                                        |
+| M3  | A provider rate limit falls back to the next model in the chain  | [plugins/models/test/secrets.test.ts](../plugins/models/test/secrets.test.ts) ("a real provider rate limit")              | The test's provider is a local HTTP server; the live error shape/headers were never seen | (c) with a key: set two accounts, force exhaustion (low plan window or `models.prices`), run `mao chat new "hi" --model <first>`; expect the second model's answer and a nested `models.invoke` span naming `fallback.from`. A (b) check can do this once a key with a low quota exists. |
+| M4  | The provider catalog prices the default model                    | [evals/README.md](../evals/README.md) Open 1 ("The DeepSeek catalog has no `deepseek-v4.1-flash` price, hence `--price`") | Not written; the catalog is hand-maintained                                              | (a) a unit test in `plugins/models/test` asserting `deepseekProvider().catalog` has an entry for `deepseek-v4.1-flash`, once the price is added. Today: (c) `pnpm run eval -- --model deepseek/deepseek-v4.1-flash --price <in>,<out>,<cached>`.                                         |
+| M5  | Real-model eval numbers (code mode vs tools on the same model)   | [evals/README.md](../evals/README.md) Open 1–2                                                                            | Turns spend tokens; only the scripted dry run is committed                               | (c) `pnpm run eval -- --model deepseek/deepseek-v4.1-flash --price <in>,<out>,<cached>` (repeat with `--repeat N` once added); commit `evals/results/*.md` as the evidence.                                                                                                              |
 
 ## C — Real provider CLIs
 
@@ -174,24 +173,22 @@ re-measurements in P4/T1/T2.
 
 | Category                  | Rows | (a) test | (b) periodic | (c) manual |
 | ------------------------- | ---- | -------- | ------------ | ---------- |
-| M — model providers       | 6    | 1        | 2            | 4          |
-| C — real provider CLIs    | 8    | —        | 3            | 6          |
-| A — accounts and quota    | 6    | —        | 4            | 4          |
-| D — deploys               | 6    | 1        | 2            | 5          |
-| F — two machines          | 6    | 2        | 2            | 6          |
-| W — browser and UI        | 7    | 1        | —            | 7          |
-| S — the SDK               | 5    | 3        | 1            | 1          |
-| E — code mode             | 4    | 3        | 1            | 1          |
-| L — real language servers | 2    | —        | 2            | —          |
-| T — CLI and performance   | 6    | 2        | —            | 5          |
-| P — platforms             | 4    | 1        | —            | 4          |
-| R — cross-process         | 6    | 4        | 1            | 2          |
-| X — one-offs              | 5    | 2        | —            | 4          |
-| **total**                 | 71   | 20       | 18           | 49         |
+| M — model providers       | 5    | 1        | 3            | 1          |
+| C — real provider CLIs    | 8    | 0        | 4            | 4          |
+| A — accounts and quota    | 6    | 0        | 4            | 2          |
+| D — deploys               | 6    | 0        | 4            | 2          |
+| F — two machines          | 6    | 2        | 2            | 2          |
+| W — browser and UI        | 7    | 3        | 0            | 4          |
+| S — the SDK               | 5    | 5        | 0            | 0          |
+| E — code mode             | 4    | 3        | 1            | 0          |
+| L — real language servers | 2    | 0        | 2            | 0          |
+| T — CLI and performance   | 6    | 2        | 0            | 4          |
+| P — platforms             | 4    | 1        | 0            | 3          |
+| R — cross-process         | 6    | 4        | 1            | 1          |
+| X — one-offs              | 5    | 2        | 0            | 3          |
+| **total**                 | 70   | 23       | 21           | 26         |
 
-Many rows name both a test and a manual command (a test proves part of the claim); the columns count the strongest
-available proof per row. The 18 periodic checks are `verification/src/checks/*` — 15 currently registered, some closing
-one row each (S1, R1 hit twice by shape).
+Every row names ways to prove it; this table counts the **strongest** one per row ((a) over (b) over (c)). The periodic column is the checks in `verification/src/checks/` (15 registered; some rows still wait for a credential or a second machine), run with `pnpm run verify:periodic`.
 
 ## Tests added for this ledger (2026-11-24)
 
@@ -214,8 +211,14 @@ Run them with `pnpm exec vitest run <path>`. None touched files another workspac
 3. **The Codex quota probe is unverified twice over** (A3): the machine's signed-in `~/.codex` made the app-server fail
    to open its state database, so the check may legitimately fail on a healthy machine — its failure is the evidence.
 4. **`verify:periodic` ran here for the free checks**: `agents/remote-events`, `sdk/browser-bundle`,
-   `codemode/network-isolation`, `code-intel/tsrs` pass; the token, credential and second-machine checks skip with their
-   reason, which is what the report is for.
+   `codemode/network-isolation`, `code-intel/tsrs` and `fleet/loopback-two-processes` pass in one run (2026-11-24, macOS
+   arm64, node 24.11.1). The 7 checks that need a provider key, a signed-in CLI profile, a Cloudflare token, a VPS host or
+   a second TypeScript server skip with their reason — that is what the report is for. The three `clis/*` checks would
+   run on this machine but spend a subscription, so they were not run here; `--dry` says which is which. Results are
+   gitignored: a skipped check is not evidence.
+5. **The loopback check is real work**: `fleet/loopback-two-processes` builds the CLI, starts a coordinator and two
+   `mao worker join` processes and runs the two-installation federation test — it passed, so the loopback stand-in for
+   F1/F2 is exercised on every periodic run, and only the _second machine_ part stays manual.
 
 ## TR — Triggers and wake-ups
 

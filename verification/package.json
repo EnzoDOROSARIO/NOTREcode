@@ -1,0 +1,19 @@
+{
+  "name": "@maocode/verification",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/main.ts"
+  },
+  "scripts": {
+    "verify": "node src/main.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/sdk": "workspace:*",
+    "effect": "catalog:",
+    "rolldown": "catalog:"
+  }
+}

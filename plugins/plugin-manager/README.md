@@ -102,7 +102,7 @@ CLI and web proofs live with those apps: `apps/cli/test/plugins.test.ts` (record
 ## Open
 
 1. **Installed plugins resolve bare imports from where they are installed.** A plugin importing `effect` or `@maocode/kernel` finds them only when the home sits under a directory whose `node_modules` has them (tests put the home inside this package; the web test imports by file URL). Shipping plugins pre-bundled, or linking the harness's own packages into `<home>/plugins/node_modules`, would remove the constraint.
-2. **npm sources are implemented but not covered by a test** (they need a registry); `npm pack` + `tar` run exactly as for a user.
+2. **npm sources are tested against a directory, not a registry.** `test/npm.system.test.ts` installs `npm:<dir>` (npm packs a directory without the registry, `tar` unpacks it, the lock records the version the pack reported, the plugin serves live); resolving a published name and its range pinning still need a registry ([plans/17-verification-debt.md](../../plans/17-verification-debt.md) P2).
 3. **A hand edit of `config.json` is applied at the next start** (or the next manager call). Watching the two config files would make it live.
 4. **Plugin config changes keep the plugin's version,** so a durable run pinned before a `configure` resumes with the new settings. Folding a hash of the settings into the installed plugin's version would make it a plan change.
 5. **The `models` account step replaces the whole `models` config** with one account; the ai-accounts plugin is the place for a richer account flow.
