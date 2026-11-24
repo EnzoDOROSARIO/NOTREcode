@@ -1,0 +1,29 @@
+{
+  "name": "@maocode/pools",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./lease-context": "./src/lease-context.ts"
+  },
+  "dependencies": {
+    "@maocode/ai-accounts": "workspace:*",
+    "@maocode/federation": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/observability": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/conformance": "workspace:*",
+    "@maocode/fleet": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/tools-core": "workspace:*"
+  }
+}
