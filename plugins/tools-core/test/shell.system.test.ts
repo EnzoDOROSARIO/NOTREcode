@@ -8,6 +8,8 @@ import { agentIn, workspace } from './harness.ts'
  * These spawn real shells: the claims are about processes, pipes, signals and environments. Starting /bin/sh costs
  * 250–500 ms on a macOS machine with endpoint security (seconds when the machine is loaded), the tests run concurrently,
  * and each sizes its timeout to its spawns. The deadline only bounds a hung run.
+ * Run absolute system binaries or builtins, never a PATH command: executing a Nix-store binary stalls for seconds to
+ * tens of seconds under memory pressure (measured 1–24 s here), which outlives any deadline.
  */
 const spawns = (count: number) => 10_000 + count * 2_000
 describe.concurrent('shell.run', () => {
@@ -19,7 +21,7 @@ describe.concurrent('shell.run', () => {
         yield* kernel.invoke(fsWrite, { path: 'sub/marker.txt', content: 'm' })
         const sub = yield* fs.realPath(path.join(root, 'sub'))
         // One shell proves the cwd, the exit code and both streams; a second spawn would only re-prove the same wiring.
-        const result = yield* kernel.invoke(shellRun, { command: 'ls; pwd -P; echo oops >&2; exit 3', cwd: 'sub' })
+        const result = yield* kernel.invoke(shellRun, { command: '/bin/ls; pwd -P; echo oops >&2; exit 3', cwd: 'sub' })
         assert.deepStrictEqual(result, {
           _tag: 'Completed',
           status: 'exited',
@@ -108,7 +110,7 @@ describe.concurrent('background jobs', () => {
     () =>
       Effect.gen(function* () {
         const { kernel } = yield* workspace()
-        const started = yield* kernel.invoke(shellRun, { command: 'echo up; sleep 30', background: true })
+        const started = yield* kernel.invoke(shellRun, { command: 'echo up; /bin/sleep 30', background: true })
         if (started._tag !== 'Started') return assert.fail('expected a job id')
         const running = yield* kernel.invoke(shellOutput, { jobId: started.jobId })
         assert.strictEqual(running.status, 'running')
