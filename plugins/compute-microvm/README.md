@@ -109,8 +109,8 @@ gVisor install and the opt-in), `firecrackerNetwork` (`auto`: sudo tap + NAT whe
    [`guest/maocode-guest-init.sh`](guest/maocode-guest-init.sh) as `/sbin/init`: as PID 1 it mounts what it needs,
    reads the enrollment from MMDS V2 (with curl, or one long-running Node `fetch` loop on a busybox-only rootfs),
    starts `mao worker join` and keeps watching MMDS (every second) for a new document, as a restored copy gets.
-   `mao compute microvm image build` makes such a rootfs (no root needed: `mke2fs -d`); so does
-   `verification/src/checks/microvm.ts` for CP6.
+   `mao compute microvm image build` makes such a rootfs (no root needed: `mke2fs -d`); the CP6 check boots one it
+   built on the Pi (CP7).
 3. Network, one of:
    1. **sudo** — passwordless `sudo` for `ip`, `iptables`, `sysctl` (and `jailer`, `kill`, `rm` when jailed). Each
       machine gets a /24 (`<networkPrefix>.<slot>.0/24`) on tap `mvm<slot>` with NAT; slots are claimed with `mkdir`
@@ -205,6 +205,13 @@ gVisor install and the opt-in), `firecrackerNetwork` (`auto`: sudo tap + NAT whe
    the directory was removed and 0 processes, 0 tap devices were left
    ([results](../../verification/results/2026-11-25-compute-microvm-lifecycle.md)). A bare Firecracker boot on the
    Pi takes 0.46 s.
+8. `test/image-real.system.test.ts` (`MAOCODE_VERIFY_FC_IMAGE=1`, run by the same check, ledger CP7):
+   `compute.microvm.image.build` on the real host over ssh (the host's busybox, Node and their `ldd` libraries, the
+   real mke2fs), then the same call finds it by hash (`cached: true`). The check points the lifecycle's
+   `rootfsImage` at that image instead of building its own. Passed 2026-11-25 on the Pi: the built image booted,
+   enrolled through MMDS and ran `fleet.run`; after cleanup 0 processes, 0 taps, 0 new network namespaces, directory
+   gone (gate 5213 MB available, 3734 MB free disk, load 0.46 on 4 cores;
+   [results](../../verification/results/2026-11-25-compute-microvm-image-boot.md)).
 
 Recorded CLI output (`MAOCODE_SCREENSHOTS=1`): [compute-microvm-session.txt](../../apps/cli/artifacts/compute-microvm-session.txt),
 [compute-microvm-gvisor.txt](../../apps/cli/artifacts/compute-microvm-gvisor.txt),
