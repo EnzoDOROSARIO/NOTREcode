@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin } from '@maocode/agent-loop'
-import { backlogCreate, backlogGet, backlogPlugin } from '@maocode/backlog'
+import { backlogCreate, backlogDone, backlogGet, backlogList, backlogMove, backlogPlugin } from '@maocode/backlog'
 import { CurrentInvocation, definePlugin, Kernel, type Participant, type Plugin, withInvocation } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
@@ -168,8 +168,30 @@ describe('task collaboration', () => {
           assert.isNull(board.item.claim)
           assert.deepInclude(
             board.activity.find(entry => entry.kind === 'moved'),
-            { actor: { id: 'alice', kind: 'human' } },
-            'the move is recorded as the person who opted in',
+            {
+              actor: { id: 'agent:alpha', kind: 'agent' },
+              onBehalfOf: { id: 'alice', kind: 'human' },
+              reason: `verified task ${item.id}`,
+            },
+            'the move names the agent that ran the verification, on behalf of the person who opted in, and why',
+          )
+          const done = (yield* kernel.invoke(backlogList, {})).columns.find(column => column.category === 'done')
+          const withoutPerson = yield* Effect.flip(kernel.invoke(backlogMove, { id: item.id, status: done?.id ?? 'done' }).pipe(as(agent('gamma'))))
+          assert.deepInclude(withoutPerson, { _tag: 'TransitionRefused' }, 'an agent still cannot mark an item done without a person behind it')
+          const attributedToAgent = yield* Effect.flip(
+            kernel
+              .invoke(backlogDone, {
+                id: item.id,
+                status: done?.id ?? 'done',
+                onBehalfOf: { id: 'agent:alpha', kind: 'agent' },
+                reason: `verified task ${item.id}`,
+              })
+              .pipe(as(agent('alpha'))),
+          )
+          assert.deepInclude(
+            attributedToAgent,
+            { _tag: 'TransitionRefused' },
+            'the attributed seam refuses too: the done rule still needs a person behind the move',
           )
         }),
       ),

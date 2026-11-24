@@ -26,6 +26,7 @@ import {
   RevisionConflict,
   TransitionRefused,
   type backlogCreate,
+  type backlogDone,
   type backlogList,
   type backlogStart,
   type backlogUpdate,
@@ -110,17 +111,35 @@ export const makeBacklog = (options: BacklogOptions) =>
         return found.value
       })
 
-    const record = (item: string, actor: Principal, kind: ActivityKind, text: string) =>
+    const record = (
+      item: string,
+      attribution: { readonly actor: Principal; readonly kind: ActivityKind; readonly text: string; readonly onBehalfOf?: Principal; readonly reason?: string },
+    ) =>
       Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis
-        const activity: Activity = { id: crypto.randomUUID(), item, at, actor, kind, text }
+        const activity: Activity = {
+          id: crypto.randomUUID(),
+          item,
+          at,
+          actor: attribution.actor,
+          kind: attribution.kind,
+          text: attribution.text,
+          onBehalfOf: attribution.onBehalfOf ?? null,
+          reason: attribution.reason ?? null,
+        }
         yield* store.addActivity(activity)
       })
 
     /** Writes the next state of an item: +1 revision, fresh `updatedAt`, activity, live change. */
     const commit = (
       next: Item,
-      activity: { readonly actor: Principal; readonly kind: ActivityKind; readonly text: string } | null,
+      activity: {
+        readonly actor: Principal
+        readonly kind: ActivityKind
+        readonly text: string
+        readonly onBehalfOf?: Principal
+        readonly reason?: string
+      } | null,
       options: { readonly synced?: boolean } = {},
     ) =>
       Effect.gen(function* () {
@@ -130,7 +149,7 @@ export const makeBacklog = (options: BacklogOptions) =>
         const external = options.synced === true && next.external !== null ? { ...next.external, syncedAt: updatedAt } : next.external
         const written: Item = { ...next, external, revision: next.revision + 1, updatedAt }
         yield* store.put(written)
-        if (activity !== null) yield* record(written.id, activity.actor, activity.kind, activity.text)
+        if (activity !== null) yield* record(written.id, activity)
         yield* PubSub.publish(changes, { _tag: 'Changed', id: written.id, revision: written.revision, removed: false })
         return written
       })
@@ -353,6 +372,48 @@ export const makeBacklog = (options: BacklogOptions) =>
             : // Moving the item is the person's answer to a tracker disagreement: the next sync pushes its column.
               { ...item, status: input.status, ...(item.attention === 'tracker' ? { attention: 'none' as const, attentionNote: null } : {}) }
           return yield* commit(next, { actor, kind: 'moved', text: `${item.status} → ${input.status}` })
+        }),
+      )
+
+    /**
+     * The attributed branch of the done rule: `backlog.done` moves an item to a done column for the person accountable
+     * for it. The activity keeps the real actor (the plugin that verified the work), the person, and the reason; an
+     * agent still cannot mark work done, because the person behind the move is the one the rule checks.
+     */
+    const doneOnBehalf = (input: typeof backlogDone.input.Type) =>
+      serialized(
+        Effect.gen(function* () {
+          const actor = yield* caller
+          const item = yield* load(input.id)
+          yield* checkRevision(item, input.expectedRevision)
+          yield* checkColumn(input.status)
+          if (board.categoryOf(input.status) !== 'done')
+            return yield* new ItemInvalid({
+              message: `b:${item.id}: backlog.done only moves an item to a done column, and ${input.status} is not one`,
+              hint: `move it with backlog.move, or pass the board's done column (backlog.list lists them)`,
+            })
+          if (!isPerson(input.onBehalfOf))
+            return yield* new TransitionRefused({
+              id: item.id,
+              message: `${input.onBehalfOf.kind} ${input.onBehalfOf.id} cannot have b:${item.id} marked done on its behalf`,
+              hint: 'the done rule needs a person accountable for the item: have a person publish the task with doneWhen: verified, or move it to the review column and let a person accept it',
+            })
+          // The review gate still holds: an attributed done is not a second way around a pending review.
+          const review = yield* pendingReview(item)
+          if (review !== undefined && !(yield* reviewAccepted(item)))
+            return yield* new TransitionRefused({
+              id: item.id,
+              message: `b:${item.id} has review ${review} waiting for a decision`,
+              hint: `decide the review first: a person accepts it (reviews.accept ${review}), or moves the item to done by hand`,
+            })
+          const next: Item = { ...item, status: input.status, claim: null, attention: 'none', attentionNote: null }
+          return yield* commit(next, {
+            actor,
+            kind: 'moved',
+            text: `${item.status} → ${input.status} on behalf of ${input.onBehalfOf.id}: ${input.reason}`,
+            onBehalfOf: input.onBehalfOf,
+            reason: input.reason,
+          })
         }),
       )
 
@@ -616,7 +677,7 @@ export const makeBacklog = (options: BacklogOptions) =>
                 Effect.gen(function* () {
                   const at = yield* Clock.currentTimeMillis
                   const latest = withLink(yield* load(item.id), { type: 'review', target: input.reviewId, relation: 'attempt', at })
-                  yield* record(item.id, backlogService, 'review', `opened ${input.reviewId}`)
+                  yield* record(item.id, { actor: backlogService, kind: 'review', text: `opened ${input.reviewId}` })
                   yield* move(latest, 'review', backlogService, `review ${input.reviewId} opened`, {
                     attention: 'review',
                     attentionNote: `review ${input.reviewId} waits for a decision`,
@@ -678,7 +739,11 @@ export const makeBacklog = (options: BacklogOptions) =>
               yield* serialized(
                 Effect.gen(function* () {
                   const latest = yield* load(item.id)
-                  yield* record(item.id, actor, 'review', `${input.decision} ${input.reviewId}${input.note === null ? '' : `: ${input.note}`}`)
+                  yield* record(item.id, {
+                    actor,
+                    kind: 'review',
+                    text: `${input.decision} ${input.reviewId}${input.note === null ? '' : `: ${input.note}`}`,
+                  })
                   if (input.decision === 'accepted' && integrated)
                     return yield* move(
                       latest,
@@ -829,6 +894,7 @@ export const makeBacklog = (options: BacklogOptions) =>
       create,
       update,
       moveTo,
+      doneOnBehalf,
       comment,
       remove,
       claim,

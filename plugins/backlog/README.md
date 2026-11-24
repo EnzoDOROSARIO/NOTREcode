@@ -68,6 +68,14 @@ refused with a hint, or, with `acceptReview: true`, accepts the review (`reviews
 item the accept moved. Moving to done by hand after an accepted review needs no integration: it is the escape hatch
 for `doneWhen: integrated`.
 
+The done rule has one **attributed branch**, `backlog.done` (internal: not a tool, an MCP tool, a `mao` command or a
+palette action): a plugin that verified the work moves the item to a done column **for the person accountable for it**.
+The activity entry keeps the real actor, that person as `onBehalfOf`, and the reason
+(`verified task <id>`), and reads `todo → done on behalf of alice: verified task k3f9` on a board. The "only a person
+marks done" rule holds through `onBehalfOf`: an agent (or any non-`human` kind) named there is refused
+`TransitionRefused`, and a pending review still has to be decided first. `@maocode/task-collab` is the one caller today
+(`doneWhen: verified` after a passing verification); the plain `backlog.move` rule is unchanged.
+
 ## Tracker sync
 
 Sources are config (`sources: [{ id, kind, … }]`); `kind` selects the impl of the internal `backlog.tracker.fetch` and
@@ -104,7 +112,8 @@ backlog`, `mao config set backlog.enabled true`, the board's "Turn on" button, o
 
 One `exposeTools` declaration makes `backlog.list/get/create/update/move/comment/claim/release/start/reconcile/sync/sources`
 agent tools and MCP tools, and `backlog.remove` a destructive one (needs `confirm: true`). The web runtime serves them to
-clients ([packages/runtime/src/exposure.ts](../../packages/runtime/src/exposure.ts)); `backlog.tracker.*` stays internal.
+clients ([packages/runtime/src/exposure.ts](../../packages/runtime/src/exposure.ts)); `backlog.tracker.*` and
+`backlog.done` stay internal (the done rule's attributed branch is called by a plugin, never by an agent directly).
 The web board is [apps/web/src/web/views/backlog.ts](../../apps/web/src/web/views/backlog.ts) (declaration, launcher,
 watch subscription) and [backlog-body.ts](../../apps/web/src/web/views/backlog-body.ts) (lazy: update and view): columns,
 drag a card or focus it and press ← / →, an item sheet with status, links, spend, comments and activity, "Start agent"
@@ -121,6 +130,7 @@ subscription.
 | `b:` parsing and minting; refs in messages link + move; agents cannot mark done                                                                                                                                   | same file                                                                                                                                     |
 | Attempt tools (fs.write, fs.applyPatch, shell.run) and its AGENTS.md resolve in the attempt workspace, with `project`, from the caller's scope, and with autoWorkspace on; same for a plain auto-workspace thread | same file `attempt workspace` (real `jj`; the four placement tests failed before the fix); a non-JJ caller project runs in place and says why |
 | Done with a pending review refused with a hint; `acceptReview` accepts once; `doneWhen: integrated` lands on main or flags                                                                                        | same file `done governance`                                                                                                                   |
+| An attributed done (`backlog.done`) records the real actor, `onBehalfOf` and the reason, and refuses an agent standing in for itself                                                                              | same file `done governance`                                                                                                                   |
 | GitHub two-way sync against a fake `gh`, remote close flagged not applied, reopen push, deletion                                                                                                                  | [test/github-sync.system.test.ts](test/github-sync.system.test.ts) with [fixtures/fake-gh.mjs](test/fixtures/fake-gh.mjs)                     |
 | Linear import/close with the secret resolved server-side; missing resolver reports the fix                                                                                                                        | [test/linear-sync.test.ts](test/linear-sync.test.ts) (in-process GraphQL endpoint)                                                            |
 | Web board: turn on, add, keyboard move, comment, start → review, drag/select done → confirm accepting the review → done (desktop + phone)                                                                         | [apps/web/test/backlog.system.test.ts](../../apps/web/test/backlog.system.test.ts), screenshots `apps/web/artifacts/backlog-*.png`            |

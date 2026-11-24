@@ -55,6 +55,15 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // The attributed branch of the done rule names the person the actor acted for, and why (`backlog.done`).
+    id: '002-backlog-activity-attribution',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all([sql`ALTER TABLE backlog_activity ADD COLUMN on_behalf_of TEXT`, sql`ALTER TABLE backlog_activity ADD COLUMN reason TEXT`], {
+        discard: true,
+      }),
+    ),
+  },
 ]
 
 const ItemJson = Schema.fromJsonString(Item)
@@ -73,7 +82,16 @@ const CommentRow = Schema.Struct({
   at: Schema.Number,
   external_id: Schema.NullOr(Schema.String),
 })
-const ActivityRow = Schema.Struct({ id: Schema.String, item: Schema.String, at: Schema.Number, actor: Schema.String, kind: Schema.String, text: Schema.String })
+const ActivityRow = Schema.Struct({
+  id: Schema.String,
+  item: Schema.String,
+  at: Schema.Number,
+  actor: Schema.String,
+  kind: Schema.String,
+  text: Schema.String,
+  on_behalf_of: Schema.NullOr(Schema.String),
+  reason: Schema.NullOr(Schema.String),
+})
 const ReceiptRow = Schema.Struct({
   run_id: Schema.String,
   item: Schema.String,
@@ -188,18 +206,35 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       ),
 
     addActivity: (activity: Activity) =>
-      Effect.flatMap(
-        encodePrincipal(activity.actor),
-        actor =>
-          sql`INSERT INTO backlog_activity (id, item, at, actor, kind, text)
-            VALUES (${activity.id}, ${activity.item}, ${activity.at}, ${actor}, ${activity.kind}, ${activity.text})`,
+      Effect.flatMap(encodePrincipal(activity.actor), actor =>
+        Effect.flatMap(
+          activity.onBehalfOf === null || activity.onBehalfOf === undefined ? Effect.succeed(null) : encodePrincipal(activity.onBehalfOf),
+          behalf =>
+            sql`INSERT INTO backlog_activity (id, item, at, actor, kind, text, on_behalf_of, reason)
+              VALUES (${activity.id}, ${activity.item}, ${activity.at}, ${actor}, ${activity.kind}, ${activity.text}, ${behalf}, ${activity.reason ?? null})`,
+        ),
       ).pipe(Effect.asVoid, Effect.mapError(failure)),
 
     activity: (item: string) =>
-      sql`SELECT id, item, at, actor, kind, text FROM backlog_activity WHERE item = ${item} ORDER BY at ASC, id ASC`.pipe(
+      sql`SELECT id, item, at, actor, kind, text, on_behalf_of, reason FROM backlog_activity WHERE item = ${item} ORDER BY at ASC, id ASC`.pipe(
         Effect.flatMap(rows(ActivityRow)),
         Effect.flatMap(found =>
-          Effect.forEach(found, row => Effect.flatMap(decodePrincipal(row.actor), actor => Schema.decodeUnknownEffect(Activity)({ ...row, actor }))),
+          Effect.forEach(found, row =>
+            Effect.flatMap(decodePrincipal(row.actor), actor =>
+              Effect.flatMap(row.on_behalf_of === null ? Effect.succeed(null) : decodePrincipal(row.on_behalf_of), onBehalfOf =>
+                Schema.decodeUnknownEffect(Activity)({
+                  id: row.id,
+                  item: row.item,
+                  at: row.at,
+                  actor,
+                  kind: row.kind,
+                  text: row.text,
+                  onBehalfOf,
+                  reason: row.reason,
+                }),
+              ),
+            ),
+          ),
         ),
         Effect.mapError(failure),
       ),

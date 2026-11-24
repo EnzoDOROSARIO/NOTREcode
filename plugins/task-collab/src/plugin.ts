@@ -1,5 +1,5 @@
 import { agentRun } from '@maocode/agent-loop/contracts'
-import { backlogClaim, backlogComment, backlogGet, backlogList, backlogMove, backlogRelease } from '@maocode/backlog/contracts'
+import { backlogClaim, backlogComment, backlogDone, backlogGet, backlogList, backlogMove, backlogRelease } from '@maocode/backlog/contracts'
 import { KeyIdentities, loadInstallationIdentity } from '@maocode/federation'
 import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, type Participant, whenLoaded, withInvocation } from '@maocode/kernel'
 import { contributeUi } from '@maocode/docklayout/contracts'
@@ -312,13 +312,21 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
           const board = yield* kernel.invoke(backlogList, {})
           const done = board.columns.find(column => column.category === 'done')
           if (input.task.doneWhen === 'verified' && done !== undefined) {
-            // The person who published the task chose this (people only); the move is theirs, as backlog's done rule asks.
-            const publisher = withInvocation({
-              participant: { id: input.task.publishedBy.id, kind: 'human' },
-              scope: input.invocation.scope,
-              correlationId: `task:${input.task.id}:${input.result.id}`,
-            })
-            yield* kernel.invoke(backlogMove, { id: input.task.id, status: done.id }).pipe(publisher)
+            // The person who published the task chose this (people only); the move is theirs, recorded as it: the activity
+            // names the agent that ran the verification as the actor, the publisher as `onBehalfOf`, and the reason.
+            yield* kernel
+              .invoke(backlogDone, {
+                id: input.task.id,
+                status: done.id,
+                onBehalfOf: input.task.publishedBy,
+                reason: `verified task ${input.task.id}`,
+              })
+              .pipe(
+                withInvocation({
+                  ...input.invocation,
+                  correlationId: `task:${input.task.id}:${input.result.id}`,
+                }),
+              )
             return
           }
           const review = board.columns.find(column => column.category === 'review')

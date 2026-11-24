@@ -21,12 +21,5 @@
     "@maocode/threads": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "@maocode/instructions": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/tools-core": "workspace:*"
   }
 }

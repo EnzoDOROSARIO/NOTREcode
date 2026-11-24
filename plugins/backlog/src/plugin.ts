@@ -11,6 +11,7 @@ import {
   backlogClaim,
   backlogComment,
   backlogCreate,
+  backlogDone,
   backlogGet,
   backlogList,
   backlogMove,
@@ -58,6 +59,12 @@ const exposures = exposeTools({
       backlogSources,
     ].map(operation => ({ _tag: 'Tool' as const, operation: operation.id })),
     { _tag: 'Tool' as const, operation: backlogRemove.id, destructive: true },
+    {
+      _tag: 'Internal' as const,
+      operation: backlogDone.id,
+      reason:
+        "The done rule's attributed branch: a plugin that verified the work moves the item for the person accountable for it (task-collab); an agent never calls it directly.",
+    },
   ],
 })
 
@@ -127,6 +134,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
         contribute(backlogCreate).impl({ name: 'sqlite', strength: 'default', run: backlog.create }),
         contribute(backlogUpdate).impl({ name: 'sqlite', strength: 'default', run: backlog.update }),
         contribute(backlogMove).impl({ name: 'sqlite', strength: 'default', run: backlog.moveTo }),
+        contribute(backlogDone).impl({ name: 'sqlite', strength: 'default', run: backlog.doneOnBehalf }),
         contribute(backlogComment).impl({ name: 'sqlite', strength: 'default', run: backlog.comment }),
         contribute(backlogRemove).impl({ name: 'sqlite', strength: 'default', run: backlog.remove }),
         contribute(backlogClaim).impl({ name: 'sqlite', strength: 'default', run: backlog.claim }),

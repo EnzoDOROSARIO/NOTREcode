@@ -80,6 +80,8 @@ export const builtinPeerOperations: ReadonlyArray<PeerOperation> = [
   ...agentInvoke.map(operation => ({ operation, resourceKind: 'agent', resourceField: 'agent' })),
   ...workerInvoke.map(operation => ({ operation, resourceKind: 'worker', resourceField: 'worker' })),
   { operation: 'peers.offers' },
+  // Resource-free: a move asks a target which thread settings it knows before deciding what to leave behind.
+  { operation: 'hosting.probe' },
 ]
 
 const encodeInvitation = Schema.encodeSync(Schema.toCodecJson(Invitation))
@@ -523,27 +525,43 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
               { _tag: 'Denied' as const, reason },
             )
           const allowed = yield* kernel.invoke(peersOperations, {})
-          const entry = allowed.find(each => each.operation === input.operation)
-          if (entry === undefined) return yield* deny('-', `${input.operation} is not federated; call it on its own installation`)
-          if (entry.resourceField === undefined) {
+          // One operation may be federated on several resource kinds (agents.send on an agent and on a thread): the entry
+          // whose declared kind matches the resource in its own field authorizes the request.
+          const candidates = allowed.filter(each => each.operation === input.operation)
+          if (candidates.length === 0) return yield* deny('-', `${input.operation} is not federated; call it on its own installation`)
+          const fields = decodeFields(input.input)
+          const bound = candidates.map(candidate => {
+            if (candidate.resourceField === undefined) return { entry: candidate, resource: undefined, parsed: undefined }
+            const field = Option.isSome(fields) ? fields.value[candidate.resourceField] : undefined
+            const resource = typeof field === 'string' ? field : undefined
+            return { entry: candidate, resource, parsed: resource === undefined ? undefined : ResourceIds.parseAny(resource) }
+          })
+          const matched = bound.find(candidate => {
+            if (candidate.entry.resourceField === undefined) return true
+            if (candidate.resource === undefined || candidate.parsed === undefined) return false
+            return candidate.entry.resourceKind === undefined || candidate.parsed.kind === candidate.entry.resourceKind
+          })
+          if (matched === undefined) {
+            const first = bound[0]
+            if (first === undefined || first.entry.resourceField === undefined)
+              return yield* deny('-', `${input.operation} is not federated; call it on its own installation`)
+            if (first.resource === undefined || first.parsed === undefined) {
+              return yield* deny(
+                first.resource ?? '-',
+                `a federated call must name an owner-keyed resource id (mao://…/${first.entry.resourceKind ?? 'thread'}/…) in ${first.entry.resourceField}, not a local id`,
+              )
+            }
+            const kinds = [...new Set(bound.flatMap(candidate => (candidate.entry.resourceKind === undefined ? [] : [candidate.entry.resourceKind])))]
+            return yield* deny(first.resource, `${input.operation} needs a ${kinds.join(' or ') || 'keyed'} resource, got ${first.parsed.kind}`)
+          }
+          if (matched.entry.resourceField === undefined || matched.resource === undefined) {
             yield* store
               .audit({ at, resource: '-', participant: input.participant, operation: input.operation, outcome: 'allowed', detail: 'resource-free' })
               .pipe(Effect.ignore)
             return { _tag: 'Allowed' as const, resource: null }
           }
-          const fields = decodeFields(input.input)
-          const field = Option.isSome(fields) ? fields.value[entry.resourceField] : undefined
-          const resource = typeof field === 'string' ? field : undefined
-          const parsed = resource === undefined ? undefined : ResourceIds.parseAny(resource)
-          if (resource === undefined || parsed === undefined) {
-            return yield* deny(
-              resource ?? '-',
-              `a federated call must name an owner-keyed resource id (mao://…/${entry.resourceKind ?? 'thread'}/…) in ${entry.resourceField}, not a local id`,
-            )
-          }
-          if (entry.resourceKind !== undefined && parsed.kind !== entry.resourceKind) {
-            return yield* deny(resource, `${input.operation} needs a ${entry.resourceKind} resource, got ${parsed.kind}`)
-          }
+          const resource = matched.resource
+          const entry = matched.entry
           // A moved resource is answered with the owner-signed redirect; its new host checks the capability.
           const host = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
           if (host !== undefined && host.record.installation !== self.did) return { _tag: 'Allowed' as const, resource }

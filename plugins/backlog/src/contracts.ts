@@ -123,7 +123,21 @@ export const ActivityKind = Schema.Literals([
 ])
 export type ActivityKind = typeof ActivityKind.Type
 
-export const Activity = Schema.Struct({ id: Schema.String, item: ItemId, at: Count, actor: Principal, kind: ActivityKind, text: Schema.String })
+export const Activity = Schema.Struct({
+  id: Schema.String,
+  item: ItemId,
+  at: Count,
+  actor: Principal,
+  kind: ActivityKind,
+  text: Schema.String,
+  /**
+   * The person the actor acted for, when the write was attributed (`backlog.done`): the activity names the real actor,
+   * the person accountable for it, and why. Absent on a direct write, where the actor is the person.
+   */
+  onBehalfOf: Schema.optionalKey(Schema.NullOr(Principal)),
+  /** Why the write was attributed, in the writer's words (`verified task <id>`). */
+  reason: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(500)))),
+})
 export type Activity = typeof Activity.Type
 
 /** What one attempt spent, from `usage.report` on its thread when the run reached review or ended. */
@@ -273,6 +287,29 @@ export const backlogMove = defineOperation({
     acceptReview: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Moving to done while the item has a pending review: accept that review (reviews.accept, people only) instead of refusing.',
     }),
+  }),
+  output: Item,
+  error: WriteError,
+})
+
+/**
+ * The attributed branch of the done rule: a plugin that verified the work moves the item to a done column for the person
+ * accountable for it. The activity records the caller as `actor`, that person as `onBehalfOf`, and the reason, while the
+ * "only a person marks done" rule still holds through `onBehalfOf`. Internal: not exposed as an agent tool, an MCP tool,
+ * a `mao` command or a palette action; task-collab calls it through the kernel.
+ */
+export const backlogDone = defineOperation({
+  id: 'backlog.done',
+  kind: 'mutation',
+  description: `Move an item to a done column on behalf of the person accountable for it, recording the caller as the actor plus \`onBehalfOf\` and the reason. Internal: a plugin that verified the work calls it (task-collab); people use backlog.move. Runs only when the user asked.`,
+  input: Schema.Struct({
+    id: Schema.String,
+    status: ColumnId,
+    /** The person the done is attributed to: the done rule asks for a person, through this field. */
+    onBehalfOf: Principal,
+    /** Why this item is done, in the caller's words (`verified task <id>`). */
+    reason: Schema.NonEmptyString.check(Schema.isMaxLength(500)),
+    expectedRevision: Schema.optionalKey(Count),
   }),
   output: Item,
   error: WriteError,
@@ -501,6 +538,7 @@ export const operations = [
   backlogCreate,
   backlogUpdate,
   backlogMove,
+  backlogDone,
   backlogComment,
   backlogRemove,
   backlogClaim,

@@ -6,11 +6,20 @@ import { withInvocation } from '@maocode/kernel'
 import { messagesList, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Fiber, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { agentsShare, peersCall, peersDiscover } from '../src/contracts.ts'
+import type { ModelRequest } from '@maocode/models/contracts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { startAgentInstallation } from './agent-installation.ts'
 import { as, startInstallation } from './harness.ts'
 
 const NoConfig = Schema.Struct({})
+
+/** The mail id a peer's message named in its prompt: what the agent answers with `agents_send { replyTo }`. */
+const mailIdIn = (request: ModelRequest): string => {
+  const text = request.messages.flatMap(message => (message.role === 'user' ? [message.content] : [])).join('\n')
+  const match = /Message ([0-9a-f][0-9a-f-]{35}) from/iu.exec(text)
+  if (match?.[1] === undefined) throw new Error(`no mail id in the prompt: ${text.slice(0, 400)}`)
+  return match[1]
+}
 
 describe('agent mail across installations', () => {
   it.live(
@@ -57,6 +66,58 @@ describe('agent mail across installations', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     // Two installations (runtime boot, loopback federation server) and one remote agent turn.
+    20_000,
+  )
+
+  it.live(
+    "a shared agent's reply to a peer's message is pushed back to the sender's installation, which records it answered",
+    () =>
+      Effect.gen(function* () {
+        const b = yield* startAgentInstallation({
+          name: 'b',
+          turns: [
+            (request: ModelRequest) => ({ toolCalls: [{ name: 'agents_send', params: { replyTo: mailIdIn(request), body: '4, from B' } }] }),
+            { text: ['answered as asked'] },
+          ],
+        })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-agent-mail-a-' })
+        const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [agentMailPlugin()] })
+        const alice = yield* a.participant('alice')
+        const shared = yield* b.kernel.invoke(agentsShare, { agent: 'default', with: alice.id, scope: 'invoke' })
+        yield* a.kernel.invoke(peersDiscover, { url: b.url, accept: true }).pipe(as(alice))
+        const thread = yield* a.kernel.invoke(threadsCreate, { title: 'ask B' }).pipe(as(alice))
+
+        const sent = yield* a.kernel
+          .invoke(agentsSend, { to: shared.resource, body: 'What is 2+2?' })
+          .pipe(withInvocation({ participant: alice, scope: { thread: thread.id }, correlationId: 'ask-b' }))
+        assert.deepInclude(sent, { toKind: 'remote', to: shared.resource, state: 'delivered' })
+
+        const answered = yield* a.kernel.stream(agentsMailWatch, { id: sent.id }).pipe(
+          Stream.filter(mail => mail.state === 'answered'),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+          as(alice),
+        )
+        const reply = yield* a.kernel.invoke(agentsMail, { id: answered.answerId ?? '' }).pipe(as(alice))
+        assert.deepInclude(
+          reply,
+          { body: '4, from B', replyTo: sent.id, depth: 2, state: 'delivered' },
+          "the peer agent's reply landed in the sender's installation as the answer to the message it named",
+        )
+        assert.match(reply.from.id, /^did:key:/u, "the answer comes from the peer agent's own key, not from a synthesized copy")
+        assert.strictEqual(reply.thread, sent.thread, 'the answer landed in the mailbox thread the question came from')
+        assert.strictEqual(reply.to, `thread:${sent.thread}`, 'addressed to the sender thread it answers')
+
+        const mailbox = yield* a.kernel.invoke(messagesList, { thread: sent.thread ?? '' }).pipe(as(alice))
+        const texts = mailbox.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
+        assert.lengthOf(texts, 2, 'the mailbox thread got the question and the pushed answer, nothing else')
+        assert.include(texts[0], 'What is 2+2?')
+        assert.include(texts[1], '4, from B')
+        assert.notInclude(texts.join('\n'), 'answered as asked', "the run's last text did not become a second, synthesized answer")
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    // Two installations (runtime boot, loopback federation server) and one remote agent turn with a tool call.
     20_000,
   )
 

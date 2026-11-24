@@ -1,5 +1,5 @@
 import { type AgentEvent, agentEvents, agentRun, agentsGet, agentSteer } from '@maocode/agent-loop/contracts'
-import { agentsRemoteRun, allowPeerOperations, FederatedRequest, installationInfo, ResourceIds } from '@maocode/federation/contracts'
+import { agentsRemoteRun, allowPeerOperations, FederatedRequest, installationInfo, peersCall, ResourceIds } from '@maocode/federation/contracts'
 import { CurrentInvocation, definePlugin, type Invocation, Kernel, type Participant, whenLoaded, withInvocation, contribute } from '@maocode/kernel'
 import { contributeUi } from '@maocode/docklayout/contracts'
 import { inboxMarkAllRead, inboxMarkRead, notificationsSend } from '@maocode/inbox/contracts'
@@ -47,6 +47,8 @@ interface Target {
 const parseAddress = (address: string): Target => {
   const remote = ResourceIds.parseAny(address)
   if (remote !== undefined && remote.kind === 'agent') return { to: address, kind: 'remote', ref: address }
+  // A thread another installation owns (the one a granted remote loop runs in): a peer names it by resource id.
+  if (remote !== undefined && remote.kind === 'thread') return { to: address, kind: 'thread', ref: address }
   const match = /^(agent|thread|run|human):(.+)$/u.exec(address)
   const [, prefix, ref] = match ?? []
   if (prefix === 'thread' || prefix === 'run' || prefix === 'human' || prefix === 'agent') return { to: `${prefix}:${ref}`, kind: prefix, ref: ref ?? '' }
@@ -181,6 +183,17 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           selfDid,
           self => participant.installation !== undefined && participant.installation !== null && Option.getOrUndefined(self) !== participant.installation,
         )
+
+      /** The thread a turn runs in when it belongs to another installation: where a reply to an unknown message is pushed. */
+      const peerThreadOf = (invocation: Invocation) =>
+        Effect.gen(function* () {
+          const thread = invocation.scope.thread
+          if (thread === undefined) return Option.none<string>()
+          const parsed = ResourceIds.parseAny(thread)
+          if (parsed === undefined || parsed.kind !== 'thread') return Option.none<string>()
+          const self = Option.getOrUndefined(yield* selfDid)
+          return self !== undefined && parsed.owner !== self ? Option.some(thread) : Option.none<string>()
+        })
 
       /**
        * The durable read check, for what no live event reported (`wake: false`, a turn in another process, a restart): a
@@ -320,7 +333,11 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               const at = yield* Clock.currentTimeMillis
               if (run.state !== 'completed') return yield* store.failed({ id: input.mail.id, reason: `the remote run ended ${run.state}` })
               yield* store.read({ id: input.mail.id, runId: run.runId, at })
-              if (run.reply !== null && input.mail.replyTo === null)
+              // The agent may have answered with `agents.send { replyTo }` from inside the remote loop, which pushed the
+              // answer here (state `answered`); only synthesize an answer from the run's last text when nothing did.
+              const pushed = yield* store.get(input.mail.id)
+              const alreadyAnswered = Option.isSome(pushed) && pushed.value.state === 'answered'
+              if (run.reply !== null && input.mail.replyTo === null && !alreadyAnswered)
                 yield* send(
                   { replyTo: input.mail.id, body: run.reply, wake: true },
                   { id: input.mail.to, kind: 'agent' },
@@ -369,6 +386,96 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
         )
       }
 
+      /**
+       * A reply to a message this installation never sent: the message is a peer's, answered here in a thread the peer owns
+       * (a remote agent loop), so the answer is pushed back over federation (the same peer-call path a peer's own
+       * `agents.send` takes). The peer records it in the thread the mail came from and marks that mail answered.
+       */
+      const replyToPeer = (input: {
+        readonly input: typeof agentsSend.input.Type
+        readonly from: Participant
+        readonly invocation: Invocation
+        readonly thread: string
+      }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const at = yield* Clock.currentTimeMillis
+          // The thread resource the peer owns: the address and the capability's resource are the same id.
+          const to = input.thread
+          const depth = (yield* store.depthOfRun(input.invocation.correlationId)) + 1
+          const recordRefusal = (reason: string) =>
+            store.insert({
+              id: crypto.randomUUID(),
+              from: input.from,
+              fromThread: input.thread,
+              to,
+              toKind: 'thread',
+              agent: null,
+              body: input.input.body,
+              replyTo: input.input.replyTo ?? null,
+              depth,
+              state: 'refused',
+              reason,
+              at,
+            })
+          if (depth > maxDepth) {
+            const row = yield* recordRefusal(`loop: ${depth} hops exceed ${maxDepth}`)
+            return yield* refused(
+              'loop',
+              `this conversation reached ${depth} hops (limit ${maxDepth}): a message loop between agents is likely`,
+              'Stop messaging and end your turn with an answer for the person; raise plugins.builtin.agent-mail.config.maxDepth if the exchange is meant to go on.',
+              row.id,
+            )
+          }
+          const sent = yield* store.sentSince({ from: input.from.id, to, since: at - rateLimit.perSeconds * 1_000 })
+          if (sent >= rateLimit.max) {
+            const row = yield* recordRefusal(`rate limit: ${sent} messages to ${to} in ${rateLimit.perSeconds}s`)
+            return yield* refused(
+              'rateLimited',
+              `${input.from.id} sent ${sent} messages to ${to} in the last ${rateLimit.perSeconds} seconds (limit ${rateLimit.max})`,
+              'Wait for an answer before sending more, or raise plugins.builtin.agent-mail.config.rateLimit.',
+              row.id,
+            )
+          }
+          const pushed = input.input.replyTo === undefined ? { to, body: input.input.body } : { to, replyTo: input.input.replyTo, body: input.input.body }
+          const pushError = yield* Effect.option(Effect.flip(kernel.invoke(peersCall, { resource: input.thread, operation: agentsSend.id, input: pushed })))
+          const record = () =>
+            store.insert({
+              id: crypto.randomUUID(),
+              from: input.from,
+              fromThread: input.thread,
+              to,
+              toKind: 'thread',
+              agent: null,
+              body: input.input.body,
+              replyTo: input.input.replyTo ?? null,
+              depth,
+              state: 'queued',
+              reason: null,
+              at,
+            })
+          if (Option.isSome(pushError)) {
+            const detail = 'message' in pushError.value && typeof pushError.value.message === 'string' ? `: ${pushError.value.message}` : ''
+            const failed = yield* record().pipe(Effect.orElseSucceed(() => undefined))
+            if (failed !== undefined)
+              yield* store.failed({ id: failed.id, reason: `${pushError.value._tag}${detail}` }).pipe(Effect.orElseSucceed(() => undefined))
+            return yield* new MailFailure({
+              message: `pushing the answer to ${input.thread} failed: ${pushError.value._tag}${detail}`,
+              hint: 'the peer installation refused the answer; ask its owner to grant the thread again (peers.discover --accept), or answer in this installation instead',
+            })
+          }
+          const queued = yield* record()
+          return yield* store.delivered({
+            id: queued.id,
+            thread: input.thread,
+            agent: null,
+            messageId: null,
+            messageSeq: null,
+            runId: null,
+            at: yield* Clock.currentTimeMillis,
+          })
+        })
+
       const send = (
         input: typeof agentsSend.input.Type,
         from: Participant,
@@ -378,15 +485,23 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const kernel = yield* Kernel
           const at = yield* Clock.currentTimeMillis
           const original = input.replyTo === undefined ? Option.none<Mail>() : yield* store.get(input.replyTo)
-          if (input.replyTo !== undefined && Option.isNone(original))
+          if (input.replyTo !== undefined && Option.isNone(original)) {
+            const peer = yield* peerThreadOf(invocation)
+            if (Option.isSome(peer)) return yield* replyToPeer({ input, from, invocation, thread: peer.value })
             return yield* new MailNotFound({ id: input.replyTo, hint: 'List your messages with agents.read to find the id to answer.' })
+          }
           const addressed = input.to !== undefined ? parseAddress(input.to) : Option.isSome(original) ? yield* replyTarget(original.value) : undefined
+          const self = Option.getOrUndefined(yield* selfDid)
           // A peer messaging one of this installation's shared agents names it by resource id: here it is a local agent.
           const owned = addressed?.kind === 'remote' ? ResourceIds.parseAny(addressed.ref) : undefined
+          // A reply pushed back into a thread this installation owns arrives as that thread's resource id: use its id.
+          const ownedThread = addressed?.kind === 'thread' ? ResourceIds.parse(addressed.ref) : undefined
           const target =
-            owned !== undefined && Option.getOrUndefined(yield* selfDid) === owned.owner
+            owned !== undefined && self === owned.owner
               ? { to: `agent:${owned.id}`, kind: 'agent' as const, ref: owned.id }
-              : addressed
+              : ownedThread !== undefined && self === ownedThread.owner
+                ? { to: `thread:${ownedThread.thread}`, kind: 'thread' as const, ref: ownedThread.thread }
+                : addressed
           if (target === undefined)
             return yield* refused('unknownRecipient', 'a message needs `to` or `replyTo`', 'Pass `to` (agent:<id>, thread:<id>, run:<id>, human:<id>).')
 
@@ -618,6 +733,8 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             name: 'agent-mail',
             entries: [
               { operation: agentsSend.id, resourceKind: 'agent', resourceField: 'to', requires: 'agents.remote.run' },
+              // A peer a thread was granted to answers a message in it: `agents.send { to: thread:<resource>, replyTo }`.
+              { operation: agentsSend.id, resourceKind: 'thread', resourceField: 'to', requires: 'messages.send' },
               { operation: agentsRead.id },
               { operation: agentsMail.id },
             ],

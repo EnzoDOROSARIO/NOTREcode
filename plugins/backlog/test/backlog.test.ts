@@ -11,6 +11,7 @@ import { Effect, FileSystem, Path, type Scope } from 'effect'
 import {
   backlogClaim,
   backlogCreate,
+  backlogDone,
   backlogGet,
   backlogList,
   backlogMove,
@@ -432,6 +433,41 @@ describe('attempt workspace', () => {
 })
 
 describe('done governance', () => {
+  live('an attributed done names the real actor, the person it was done for and why; a non-person is still refused', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const person: Participant = { id: 'dana', kind: 'human' }
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Verified by an agent', status: 'todo' })
+          // The agent ran the verification; the item is done for the person accountable for it.
+          const moved = yield* kernel
+            .invoke(backlogDone, { id: item.id, status: 'done', onBehalfOf: person, reason: `verified task ${item.id}` })
+            .pipe(as(alice))
+          assert.strictEqual(moved.status, 'done')
+          assert.isNull(moved.claim, 'a done closes the item like any other done move')
+          const activity = (yield* kernel.invoke(backlogGet, { id: item.id })).activity.findLast(entry => entry.kind === 'moved')
+          assert.deepInclude(
+            activity,
+            { actor: alice, onBehalfOf: person, reason: `verified task ${item.id}` },
+            'the entry keeps the actor, the person it was done for, and the reason',
+          )
+          assert.include(activity?.text ?? '', 'on behalf of dana', 'and reads that way on a board')
+
+          const other = yield* kernel.invoke(backlogCreate, { title: 'Not for an agent', status: 'todo' })
+          const attributedToAgent = yield* Effect.flip(
+            kernel.invoke(backlogDone, { id: other.id, status: 'done', onBehalfOf: { id: 'agent:bob', kind: 'agent' }, reason: 'because' }).pipe(as(alice)),
+          )
+          assert.deepInclude(attributedToAgent, { _tag: 'TransitionRefused' }, 'an agent cannot stand in for itself')
+          const plain = yield* Effect.flip(kernel.invoke(backlogMove, { id: other.id, status: 'done' }).pipe(as(alice)))
+          assert.deepInclude(plain, { _tag: 'TransitionRefused' }, 'and an agent moving to done directly is still refused')
+          assert.strictEqual((yield* kernel.invoke(backlogGet, { id: other.id })).item.status, 'todo', 'nothing moved')
+        }),
+      )
+    }),
+  )
   live('moving an item to done while its review is pending refuses with a hint; acceptReview accepts it and the accept moves it', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

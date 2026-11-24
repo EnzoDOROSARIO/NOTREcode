@@ -92,6 +92,36 @@ export const peersDiscover = defineOperation({
 })
 
 /**
+ * A signed resource-free call to another installation: the operation must be in its `peers.operations` allowlist and no
+ * capability is involved. Signed as this installation's key, so an app-local participant can still ask. Discovery and
+ * pre-move probes reach peers this way; people never need it directly.
+ */
+export const peersAsk = defineOperation({
+  id: 'peers.ask',
+  kind: 'mutation',
+  description:
+    'Calls a resource-free peer operation on the installation at `url`, signed as this installation (no capability). The host must list the operation in peers.operations; the answer is untrusted JSON the caller verifies. Internal: discovery and pre-move probes use it. Runs only when the user asked.',
+  input: Schema.Struct({ url: HostUrl, operation: Schema.NonEmptyString, input: Schema.Json }),
+  output: Schema.Json,
+  error: PeerError,
+})
+
+/**
+ * Which of the given thread-setting keys the installation at the other end knows: a setting whose plugin is missing or
+ * older there is left behind by a move instead of refusing it. Resource-free and answered from the settings registry,
+ * never from values; `hosting.export` asks for it before a move. Internal: peers call it, people see its effect in the
+ * export preview.
+ */
+export const hostingProbe = defineOperation({
+  id: 'hosting.probe',
+  kind: 'query',
+  description:
+    'Which of the given thread-setting keys this installation knows, so a move can leave the rest behind instead of refusing. A peer calls it before a move; without the config plugin every key is unknown.',
+  input: Schema.Struct({ settings: Schema.Array(Schema.NonEmptyString) }),
+  output: Schema.Struct({ known: Schema.Array(Schema.String), unknown: Schema.Array(Schema.String) }),
+})
+
+/**
  * The host's gate for one peer request, after the envelope checks: the operation is allowlisted, the resource is named,
  * the capability covers it and is not revoked. Records the outcome in the share audit. Internal: the peer app calls it.
  */

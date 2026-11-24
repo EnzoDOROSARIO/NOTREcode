@@ -6,7 +6,8 @@ contribution and verification with the installation key. Closes VT6 in
 [plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendations-from-the-vision-intent-check-2026-11-24).
 
 A layer on [`@maocode/backlog`](../backlog/README.md), reached through the kernel only (`backlog.get/claim/release/
-comment/move/list`); the backlog plugin is unchanged.
+comment/move/list`, plus `backlog.done` for `doneWhen: verified`); the backlog plugin gains only that one attributed
+branch, never a task concept of its own.
 
 ## Operations
 
@@ -22,8 +23,11 @@ comment/move/list`); the backlog plugin is unchanged.
 | `tasks.cancel`     | mutation | `{ task, confirm: true }`: withdraw an open task and release the item; contributions and receipts stay. Destructive.                                                                                     |
 
 `doneWhen`: `review` (default) or `verified` (opt-in, people only, like backlog's `doneWhen: integrated`): a pass moves
-the item straight to done, as the person who published the task (the backlog's done rule asks for a person; that person
-chose this when publishing). An agent publishing with `verified` is refused `notAPerson`.
+the item straight to done, for the person who published the task (the backlog's done rule asks for a person; that person
+chose this when publishing). An agent publishing with `verified` is refused `notAPerson`. The move goes through
+`backlog.done`, the done rule's attributed branch: the activity names the agent that ran the verification as the actor,
+the publisher as `onBehalfOf`, and the reason (`verified task <id>`), so the log no longer pretends the person clicked it
+or forgets who did (see [the backlog README](../backlog/README.md#lifecycle)).
 
 `verification` is `{ _tag: 'Command', command, timeoutMs? }` (through `shell.run` in the workspace; exit 0 passes) or
 `{ _tag: 'Reviewer', agent, model? }` (a `Review · task b:<id>` thread with the contributions, `agent.run … wait`; the
@@ -37,12 +41,14 @@ Recorded CLI session: [apps/cli/artifacts/agents-send-tasks-session.txt](../../a
 
 ## Design decisions
 
-1. **A layer, not a backlog change.** Backlog claims stay exclusive (one holder per item: Paperclip's rule); the task
+1. **A layer, not a backlog rewrite.** Backlog claims stay exclusive (one holder per item: Paperclip's rule); the task
    holds that claim, and contributors hold their own leases on the task. So `backlog.start` cannot race the pool, and
-   the board keeps its single-holder invariant.
+   the board keeps its single-holder invariant. The only backlog addition is the done rule's attributed branch
+   (`backlog.done`).
 2. **The backlog's governance stays.** A verified task goes to the review column; a person (or an accepted review) moves
-   it to done, as for any item. Backlog updates after a verification are best effort: a failure logs a warning with the
-   fix, the verification is recorded either way.
+   it to done, as for any item. `doneWhen: verified` is the one attributed path: `backlog.done` records who really moved
+   it and for whom, and the done rule still checks a person (`onBehalfOf`). Backlog updates after a verification are best
+   effort: a failure logs a warning with the fix, the verification is recorded either way.
 3. **Receipts reuse the installation identity.** The same Ed25519 key pools and federation sign with
    (`loadInstallationIdentity`, `did:key`), over the canonical JSON of the receipt body; `verified` is recomputed on
    every read, so an edited row shows as unverified.
@@ -67,8 +73,10 @@ Off by default, like the backlog it needs: `mao plugins enable backlog`, then `m
    then passes once the flag file exists; the task is `completed`, the item in review with its claim released and two
    comments; late contributions are refused; four receipts verify and an edited one does not (fails with the
    signature check removed).
-2. `doneWhen: verified`: an agent may not choose it; alice's task, verified by an agent, ends in done with the move
-   recorded as alice (fails with the option ignored).
+2. `doneWhen: verified`: an agent may not choose it; alice's task, verified by an agent, ends in done with the activity
+   naming `agent:alpha` as the actor, `alice` as `onBehalfOf` and `verified task <id>` as the reason (fails before the
+   attributed branch: the move was recorded as alice with no actor and no reason); an agent still cannot mark the item
+   done directly, or attribute a done to itself.
 3. A reviewer agent (scripted) answers FAIL until a contribution adds the tests, then PASS; the panel is listed in
    `ui.contributions`.
 4. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts).
@@ -79,4 +87,4 @@ Off by default, like the backlog it needs: `mao plugins enable backlog`, then `m
 2. Contributions across installations: receipts are signed by this installation; a peer's contribution would need
    `tasks.contribute` in the federation allowlist and the peer's own signature.
 3. Automatic verification on the last contribution, or a trigger: verifying is an explicit call.
-4. Web panel screenshots (see agent-mail's "Not built" 4).
+4. Web panel screenshots (see agent-mail's "Not built" 2).
