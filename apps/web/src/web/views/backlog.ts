@@ -24,6 +24,8 @@ export const Model = Schema.Struct({
   comment: Schema.String,
   busy: Schema.Boolean,
   error: Schema.String,
+  /** A move to done of an item whose review is pending, waiting for the person to accept that review. */
+  confirming: Schema.NullOr(Schema.Struct({ id: Schema.String, status: Schema.String })),
 })
 export type Model = typeof Model.Type
 
@@ -47,6 +49,8 @@ export const Message = defineMessageUnion({
   Commented: {},
   Started: { id: Schema.String },
   Reconciled: {},
+  AcceptConfirmed: {},
+  AcceptCancelled: {},
 })
 export type Message = typeof Message.Type
 
@@ -108,6 +112,7 @@ export const Backlog = placeable(
           comment: '',
           busy: false,
           error: '',
+          confirming: null,
         },
         commands: [],
       }),

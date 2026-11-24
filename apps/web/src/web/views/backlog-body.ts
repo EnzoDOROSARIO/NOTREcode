@@ -48,10 +48,10 @@ const write = <A, E>(name: string, effect: Effect.Effect<A, E, KernelClient>) =>
     ),
   })
 
-const Move = (id: string, status: string) =>
+const Move = (id: string, status: string, acceptReview = false) =>
   write(
     'MoveItem',
-    KernelClient.use(client => client.invoke(backlogMove, { id, status })),
+    KernelClient.use(client => client.invoke(backlogMove, acceptReview ? { id, status, acceptReview } : { id, status })),
   )()
 const Create = (title: string) =>
   write(
@@ -78,7 +78,15 @@ const Enable = write(
   KernelClient.use(client => client.invoke(configSet, { key: 'backlog.enabled', value: true })),
 )
 
-const closedModel = (model: Model): Model => ({ ...model, open: false, selected: '', detail: null, dragging: '' })
+const closedModel = (model: Model): Model => ({ ...model, open: false, selected: '', detail: null, dragging: '', confirming: null })
+
+/** Done while the item's review waits for a decision asks first: the move accepts that review (`acceptReview`). */
+const moveOrConfirm = (model: Model, id: string, status: string): Update.Return<Model, Message, KernelClient> => {
+  const item = model.items.find(each => each.id === id)
+  const toDone = model.columns.find(column => column.id === status)?.category === 'done'
+  if (toDone && item?.attention === 'review') return { model: { ...model, dragging: '', confirming: { id, status } } }
+  return { model: { ...model, busy: true, dragging: '', confirming: null }, commands: [Move(id, status)] }
+}
 
 const update = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message, KernelClient>>(message, {
@@ -95,9 +103,9 @@ const update = (model: Model, message: Message) =>
     Selected: ({ id }) => ({ model: { ...model, selected: id, detail: null, comment: '' }, commands: [LoadDetail({ id })] }),
     ClosedSheet: () => ({ model: { ...model, selected: '', detail: null } }),
     LoadedDetail: ({ detail }) => (detail.item.id === model.selected ? { model: { ...model, detail } } : { model }),
-    Moved: ({ id, status }) => ({ model: { ...model, busy: true, dragging: '' }, commands: [Move(id, status)] }),
+    Moved: ({ id, status }) => moveOrConfirm(model, id, status),
     DragStarted: ({ id }) => ({ model: { ...model, dragging: id } }),
-    Dropped: ({ status }) => (model.dragging === '' ? { model } : { model: { ...model, busy: true, dragging: '' }, commands: [Move(model.dragging, status)] }),
+    Dropped: ({ status }) => (model.dragging === '' ? { model } : moveOrConfirm(model, model.dragging, status)),
     Drafted: ({ value }) => ({ model: { ...model, draft: value } }),
     Created: () => (model.draft.trim() === '' ? { model } : { model: { ...model, draft: '', busy: true }, commands: [Create(model.draft.trim())] }),
     CommentDrafted: ({ value }) => ({ model: { ...model, comment: value } }),
@@ -107,6 +115,11 @@ const update = (model: Model, message: Message) =>
         : { model: { ...model, comment: '', busy: true }, commands: [AddComment(model.selected, model.comment.trim()), LoadDetail({ id: model.selected })] },
     Started: ({ id }) => ({ model: { ...model, busy: true }, commands: [Start(id)] }),
     Reconciled: () => ({ model: { ...model, busy: true }, commands: [Reconcile()] }),
+    AcceptConfirmed: () =>
+      model.confirming === null
+        ? { model }
+        : { model: { ...model, busy: true, confirming: null }, commands: [Move(model.confirming.id, model.confirming.status, true)] },
+    AcceptCancelled: () => ({ model: { ...model, confirming: null } }),
   })
 
 const ActionStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
@@ -217,6 +230,43 @@ const styles = {
   text: css.class({ margin: 0, whiteSpace: 'pre-wrap', fontSize: 'sm' }),
   muted: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap' }),
+  confirm: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    flexWrap: 'wrap',
+    paddingBlock: 1,
+    paddingInline: 2,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    backgroundColor: 'bg-muted',
+    fontSize: 'sm',
+    phone: { paddingInline: 1 },
+  }),
+}
+
+const confirmBar = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const pending = model.confirming
+  if (pending === null) return h.div([h.Id('backlog-confirm'), h.Hidden(true)], [])
+  const item = model.items.find(each => each.id === pending.id)
+  return h.div(
+    [h.Id('backlog-confirm'), h.Class(classes(styles.confirm, phoneTargets)), h.Role('alertdialog'), h.AriaLabel('Accept the review')],
+    [
+      h.span([h.Class(styles.text)], [`b:${pending.id}${item === undefined ? '' : ` ${item.title}`}: accept the review and move to done?`]),
+      Button.view(
+        {
+          label: 'Accept and move',
+          style: PrimaryStyle,
+          disabled: model.busy,
+          onClick: Message.AcceptConfirmed(),
+          attributes: { button: [h.Id('backlog-accept-confirm')] },
+        },
+        h,
+      ),
+      Button.view({ label: 'Cancel', style: ActionStyle, onClick: Message.AcceptCancelled(), attributes: { button: [h.Id('backlog-accept-cancel')] } }, h),
+    ],
+  )
 }
 
 const cost = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
@@ -410,7 +460,11 @@ const board = (model: Model, h: HtmlBuilder<Message>): Html =>
       h.Role('dialog'),
       h.AriaModal(true),
       h.AriaLabel('Board'),
-      h.OnKeyDownPreventDefault(key => (key === 'Escape' ? Option.some(model.selected === '' ? Message.Closed() : Message.ClosedSheet()) : Option.none())),
+      h.OnKeyDownPreventDefault(key =>
+        key === 'Escape'
+          ? Option.some(model.confirming !== null ? Message.AcceptCancelled() : model.selected === '' ? Message.Closed() : Message.ClosedSheet())
+          : Option.none(),
+      ),
     ],
     [
       h.header(
@@ -442,6 +496,7 @@ const board = (model: Model, h: HtmlBuilder<Message>): Html =>
           ),
         ],
       ),
+      confirmBar(model, h),
       model.error === ''
         ? h.p([h.Id('backlog-error'), h.Hidden(true)], [])
         : h.p([h.Id('backlog-error'), h.Class(inlineError), h.Role('alert')], [model.error]),

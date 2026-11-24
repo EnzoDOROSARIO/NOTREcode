@@ -208,6 +208,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
                         reviewId: event.output.id,
                         decision,
                         note: event.output.note,
+                        integration: event.output.integration,
                       })
                       .pipe(logged('a review decision did not move its item'))
                   : Effect.void,

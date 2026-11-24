@@ -265,8 +265,15 @@ export const backlogUpdate = defineOperation({
 export const backlogMove = defineOperation({
   id: 'backlog.move',
   kind: 'mutation',
-  description: `Move an item to a column. ${userAsked} Only a person may move an item to a done column unless its last review was accepted; moving to a done or dropped column releases its claim and clears a tracker attention.`,
-  input: Schema.Struct({ id: Schema.String, status: ColumnId, expectedRevision: Schema.optionalKey(Count) }),
+  description: `Move an item to a column. ${userAsked} Only a person may move an item to a done column unless its last review was accepted; an item whose review is still pending moves to done only with \`acceptReview: true\`, which accepts that review (the accept then moves it, after integration when the board's doneWhen is integrated). Moving to a done or dropped column releases its claim and clears a tracker attention.`,
+  input: Schema.Struct({
+    id: Schema.String,
+    status: ColumnId,
+    expectedRevision: Schema.optionalKey(Count),
+    acceptReview: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Moving to done while the item has a pending review: accept that review (reviews.accept, people only) instead of refusing.',
+    }),
+  }),
   output: Item,
   error: WriteError,
 })

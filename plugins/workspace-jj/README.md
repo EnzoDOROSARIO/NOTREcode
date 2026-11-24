@@ -113,10 +113,12 @@ program.pipe(
    and diffs are always read from JJ, never cached, so a hand-run `jj` command and the operations never disagree.
 2. **`workspace.root` matches the thread per call.** A contribution's static `scope` must name a thread id when the
    plugin is set up, but threads appear at runtime; so the implementation runs at strength `normal` (above tools-core's
-   `default`), reads `CurrentInvocation.scope.thread`, and serves that thread's recorded directory when it still exists.
-   Otherwise it delegates to the previous (installation) implementation, which keeps a plain kernel working. A storage
-   failure is a defect rather than a fallback: silently returning the installation root would write this thread's files
-   into another thread's checkout.
+   `default`), reads `CurrentInvocation.scope.thread`, and serves that thread's recorded directory. A thread with no
+   record delegates to the previous (installation) implementation, which keeps a plain kernel working. A recorded
+   workspace whose folder is gone stays the root, so the file and shell tools refuse with a recovery hint
+   (`workspaces.remove` with `force`, then `workspaces.create`), and a storage failure is a defect: either fallback would
+   silently write this thread's files into the project checkout. Callers that act for a thread outside its own turn (the
+   agent loop's prompt assembly, `agent.context`) set `scope.thread` themselves.
 3. **Create is two steps, parent first.** JJ creates the destination itself but needs its parent to exist, so the
    plugin creates `<project>/../<project name>-threads` and then runs `jj workspace add`. `--name` is derived from the
    thread id (`thread-<id>`, reduced to path-safe characters) and a JJ workspace name is never reused across records,
@@ -156,8 +158,9 @@ program.pipe(
 
 ## Tests
 
-- `test/workspaces.test.ts` (in-process, no `jj`): records and queries, `workspace.root` per thread plus fallback
-  (including a record whose folder is gone), create guards before JJ runs, removal needing `confirm` and refusing a
+- `test/workspaces.test.ts` (in-process, no `jj`): records and queries, `workspace.root` per thread plus fallback for a
+  thread without a record, a record whose folder is gone staying the root (`fs.write` refuses with the recovery hint),
+  create guards before JJ runs, removal needing `confirm` and refusing a
   missing folder, boundary validation of the contracts, and auto-workspace: off by default, and a failed provisioning
   archives the thread, fails with the reason and a recovery hint, and records no workspace.
 - `test/recipe.test.ts` (in-process): slot allocation and reuse, resolved ports, the exported environment (`PORT`,

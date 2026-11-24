@@ -1,4 +1,4 @@
-import { Kernel } from '@maocode/kernel'
+import { CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
 import { instructionsResolve } from '@maocode/instructions/contracts'
 import { type Message, messagesList } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
@@ -26,15 +26,19 @@ export const threadMessages = (threadId: string) =>
 
 /**
  * The instruction files for the thread's workspace. Both operations are optional: without a workspace or instructions
- * plugin the agent runs on its own system prompt.
+ * plugin the agent runs on its own system prompt. The root is asked for in the thread's scope: a turn assembles its
+ * prompt under the run's caller (often scoped to the project only), and `agent.context` under whoever asks, yet both
+ * must read the AGENTS.md the thread's tools see.
  */
-const instructionsFor = Effect.gen(function* () {
-  const kernel = yield* Kernel
-  if (!(yield* registered(workspaceRoot.id)) || !(yield* registered(instructionsResolve.id))) return []
-  const root = yield* kernel.invoke(workspaceRoot, {})
-  const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.root })
-  return resolved.documents.map(document => ({ path: document.path, content: document.content }))
-})
+const instructionsFor = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    if (!(yield* registered(workspaceRoot.id)) || !(yield* registered(instructionsResolve.id))) return []
+    const invocation = yield* CurrentInvocation
+    const root = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: threadId } }))
+    const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.root })
+    return resolved.documents.map(document => ({ path: document.path, content: document.content }))
+  })
 
 /**
  * The system message: the agent's own prompt, then the instruction files, then the bounded memory digest. Memory sits
@@ -67,7 +71,7 @@ export const assemblePrompt = (input: {
 }) =>
   Effect.gen(function* () {
     const messages = input.messages ?? (yield* threadMessages(input.threadId))
-    const instructions = yield* instructionsFor
+    const instructions = yield* instructionsFor(input.threadId)
     const memory = input.memory.enabled
       ? yield* memoryForPrompt({ threadId: input.threadId, project: input.project, maxBytes: input.memory.maxBytes })
       : undefined

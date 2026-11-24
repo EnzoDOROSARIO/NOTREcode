@@ -48,16 +48,25 @@ todo ──backlog.start──▶ doing ──run stops──▶ review ──ac
 ```
 
 1. `backlog.start { id, agent?, model?, project?, instructions?, wait? }` claims the item for the agent (one winner under
-   concurrency), creates a thread titled `b:<id> <title>`, a JJ workspace when `project` is given and workspace-jj is
-   loaded, posts the prompt, runs `agent.run`, links thread/workspace/run as attempts and moves the item to doing.
+   concurrency), creates a thread titled `b:<id> <title>`, a JJ workspace when workspace-jj is loaded and there is a
+   project (`project`, else the caller's project scope, which the board and `mao` carry), posts the prompt, runs
+   `agent.run`, links thread/workspace/run as attempts and moves the item to doing. A workspace that workspace-jj's
+   `autoWorkspace` already made for the new thread is the attempt's (linked, not created twice). Every tool call of the
+   attempt, and the AGENTS.md its prompt reads, resolve inside that workspace (`workspace.root` per thread).
 2. The reviews plugin decides the gate through `reviews.mode` (a seam this plugin added: its default impl is the old
    rule chain). The backlog raises `off` to `reviewMode` (default `human`) for item attempt threads only.
-3. `reviews.open` → item to review, attention `review`, receipt recorded. `reviews.accept` → done, claim released.
+3. `reviews.open` → item to review, attention `review`, receipt recorded. `reviews.accept` → done, claim released;
+   with `doneWhen: integrated`, done only once the attempt workspace is on its base (the integration `reviews.accept`
+   ran, else `workspaces.integrate` as the accepting person), otherwise the item stays in review, attention `blocked`,
+   with the reason and what to run.
    `reviews.requestChanges` → doing. `reviews.reject` → todo, attention `blocked` with the reason.
 4. `backlog.reconcile` handles what no event announces: a run that completed ungated (→ review), failed or was cancelled
    (→ todo, flagged, unclaimed), expired claims (released), then every tracker source.
 
-A person can still move an item anywhere (`backlog.move`); that does not decide a pending review.
+A person can still move an item anywhere (`backlog.move`), except to done while its review is pending: that move is
+refused with a hint, or, with `acceptReview: true`, accepts the review (`reviews.accept`, people only) and returns the
+item the accept moved. Moving to done by hand after an accepted review needs no integration: it is the escape hatch
+for `doneWhen: integrated`.
 
 ## Tracker sync
 
@@ -82,6 +91,7 @@ flagged** (`attention: tracker`, with what to do); a person answers by moving th
 | `columns`        | inbox, todo, doing, review, done, dropped | Board columns with a category; todo, doing, review and done are required.                               |
 | `leaseMinutes`   | 120                                       | Claim length without renewal.                                                                           |
 | `reviewMode`     | `human`                                   | Gate for item runs no other rule gates; `off` lets them complete (reconcile then moves them to review). |
+| `doneWhen`       | `accepted`                                | `integrated`: an accept moves the item to done only after its workspace integrates; else it is flagged. |
 | `promptTemplate` | built in                                  | Used when the project has no `WORKFLOW.md`.                                                             |
 | `refs`           | `{ link: true, moveToDoing: true }`       | What a `b:<id>` in a thread message does.                                                               |
 | `sources`        | none                                      | Trackers; configuring one also turns the plugin on.                                                     |
@@ -103,22 +113,22 @@ subscription.
 
 ## Proof
 
-| Claim                                                                                            | Check                                                                                                                              |
-| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| start → review → accept → done with links, receipt, claim released; prompt is the item           | [test/backlog.test.ts](test/backlog.test.ts) `lifecycle`                                                                           |
-| reject → todo flagged; ungated run → reconcile moves to review (idempotent), never to done       | same file                                                                                                                          |
-| claim conflict (sequential and concurrent), holder renew, release rules, start refused           | same file `claims`                                                                                                                 |
-| `b:` parsing and minting; refs in messages link + move; agents cannot mark done                  | same file                                                                                                                          |
-| GitHub two-way sync against a fake `gh`, remote close flagged not applied, reopen push, deletion | [test/github-sync.system.test.ts](test/github-sync.system.test.ts) with [fixtures/fake-gh.mjs](test/fixtures/fake-gh.mjs)          |
-| Linear import/close with the secret resolved server-side; missing resolver reports the fix       | [test/linear-sync.test.ts](test/linear-sync.test.ts) (in-process GraphQL endpoint)                                                 |
-| Web board: turn on, add, keyboard move, comment, start → review, drag → done (desktop + phone)   | [apps/web/test/backlog.system.test.ts](../../apps/web/test/backlog.system.test.ts), screenshots `apps/web/artifacts/backlog-*.png` |
+| Claim                                                                                                                                                                                                             | Check                                                                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| start → review → accept → done with links, receipt, claim released; prompt is the item                                                                                                                            | [test/backlog.test.ts](test/backlog.test.ts) `lifecycle`                                                                                      |
+| reject → todo flagged; ungated run → reconcile moves to review (idempotent), never to done                                                                                                                        | same file                                                                                                                                     |
+| claim conflict (sequential and concurrent), holder renew, release rules, start refused                                                                                                                            | same file `claims`                                                                                                                            |
+| `b:` parsing and minting; refs in messages link + move; agents cannot mark done                                                                                                                                   | same file                                                                                                                                     |
+| Attempt tools (fs.write, fs.applyPatch, shell.run) and its AGENTS.md resolve in the attempt workspace, with `project`, from the caller's scope, and with autoWorkspace on; same for a plain auto-workspace thread | same file `attempt workspace` (real `jj`; the four placement tests failed before the fix); a non-JJ caller project runs in place and says why |
+| Done with a pending review refused with a hint; `acceptReview` accepts once; `doneWhen: integrated` lands on main or flags                                                                                        | same file `done governance`                                                                                                                   |
+| GitHub two-way sync against a fake `gh`, remote close flagged not applied, reopen push, deletion                                                                                                                  | [test/github-sync.system.test.ts](test/github-sync.system.test.ts) with [fixtures/fake-gh.mjs](test/fixtures/fake-gh.mjs)                     |
+| Linear import/close with the secret resolved server-side; missing resolver reports the fix                                                                                                                        | [test/linear-sync.test.ts](test/linear-sync.test.ts) (in-process GraphQL endpoint)                                                            |
+| Web board: turn on, add, keyboard move, comment, start → review, drag/select done → confirm accepting the review → done (desktop + phone)                                                                         | [apps/web/test/backlog.system.test.ts](../../apps/web/test/backlog.system.test.ts), screenshots `apps/web/artifacts/backlog-*.png`            |
 
 Breaking the review-mode finalize, the claim check or the "never mark done" rule fails 5 of these tests.
 
 ## Limits
 
-1. The agent's tools run in the runtime's configured workspace; the attempt's JJ workspace is linked and reviewed
-   (`workspaces.diff`), but pointing tools-core at it per thread is the workspace plugin's job, not done here.
-2. Board reads load every item (bounded by `limit`, max 1000): fine for a personal board, not for 100k items.
-3. GitHub sync reads at most 500 issues per source per pass and does not map labels back or sync assignees.
-4. `WORKFLOW.md` front matter (tracker, hooks, agent) is not read yet.
+1. Board reads load every item (bounded by `limit`, max 1000): fine for a personal board, not for 100k items.
+2. GitHub sync reads at most 500 issues per source per pass and does not map labels back or sync assignees.
+3. `WORKFLOW.md` front matter (tracker, hooks, agent) is not read yet.

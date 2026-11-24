@@ -553,9 +553,11 @@ export const workspaceContributions = ({
           const thread = (yield* CurrentInvocation).scope.thread
           if (thread !== undefined) {
             // Storage failures are defects here: `workspace.root` has no error channel, and silently falling back to the
-            // installation root would write this thread's files into another thread's checkout.
+            // installation root would write this thread's files into the project checkout. For the same reason a
+            // recorded workspace whose folder is gone stays the root: the file and shell tools then refuse with a
+            // recovery hint instead of editing the project.
             const workspace = yield* store.find(thread).pipe(Effect.orDie)
-            if (Option.isSome(workspace) && (yield* directoryExists(workspace.value.path))) return { root: workspace.value.path }
+            if (Option.isSome(workspace)) return { root: workspace.value.path }
           }
           if (Option.isNone(previous))
             return yield* Effect.die(new Error('workspace.root: no JJ workspace for this thread and no installation default is registered'))

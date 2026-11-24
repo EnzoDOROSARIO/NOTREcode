@@ -63,7 +63,9 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
 2. **The workspace root is an operation.** Tools call `workspace.root` through the kernel instead of reading a service,
    so a JJ workspace plugin gives each thread its own root by contributing one `impl`, without touching this package.
    Paths are refused when they leave the root lexically (`..`, foreign absolute paths) or through a symbolic link,
-   including a dangling one (checked on the nearest existing ancestor's real path).
+   including a dangling one (checked on the nearest existing ancestor's real path). A root that does not exist (a thread
+   workspace deleted by hand) fails every tool with an `FsFailure` naming the recovery (`workspaces.remove` with
+   `force`, then `workspaces.create`); the tools never fall back to another directory.
 3. **Read receipts per thread.** `fs.read` records the file's mtime and size for the calling thread (or participant
    outside a thread). `fs.write` / `fs.edit` on an existing file need a receipt that still matches, else `FileNotRead`
    (`never-read` / `changed-since-read`). Writes refresh the receipt. `fs.applyPatch` needs none: its context lines

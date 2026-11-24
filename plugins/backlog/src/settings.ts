@@ -28,6 +28,12 @@ export const BacklogSettings = Schema.Struct({
   leaseMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }))),
   /** The review gate an item run gets when no other rule gates it. Default `human`; `off` lets item runs complete ungated. */
   reviewMode: Schema.optionalKey(Schema.Literals(['off', 'human', 'agent', 'agent-then-human'])),
+  /**
+   * When accepting an item's review makes it done. `accepted` (default): the accept moves it. `integrated`: the accept
+   * moves it only once the attempt's JJ workspace is integrated onto its base (`workspaces.integrate`, or the integration
+   * `reviews.accept` already ran); otherwise the item stays in review, flagged, with what to fix.
+   */
+  doneWhen: Schema.optionalKey(Schema.Literals(['accepted', 'integrated'])),
   /** Prompt for a started item when the project has no WORKFLOW.md; `{{ref}}`, `{{title}}`, `{{body}}`, `{{tags}}`, `{{comments}}`. */
   promptTemplate: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
   /** `b:<id>` in a thread message links the item to the thread; `moveToDoing` also moves a todo item to doing. Default both on. */

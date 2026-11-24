@@ -1,11 +1,13 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type Participant } from '@maocode/kernel'
+import { Kernel, type Participant, withInvocation } from '@maocode/kernel'
+import type { ScriptedStep } from '@maocode/models'
 import { toolsList } from '@maocode/mcp/contracts'
-import { reviewsAccept, reviewsList, reviewsReject } from '@maocode/reviews/contracts'
+import { reviewsAccept, reviewsGet, reviewsList, reviewsReject } from '@maocode/reviews/contracts'
 import { runsGet } from '@maocode/runs'
 import { messagesList, messagesSend, threadsCreate, threadsList } from '@maocode/threads/contracts'
-import { Effect, type Scope } from 'effect'
+import { agentRun } from '@maocode/agent-loop/contracts'
+import { Effect, FileSystem, Path, type Scope } from 'effect'
 import {
   backlogClaim,
   backlogCreate,
@@ -19,7 +21,7 @@ import {
   backlogUpdate,
 } from '../src/contracts.ts'
 import { ItemRefs } from '../src/refs.ts'
-import { as, scratch, session, untilItem } from './harness.ts'
+import { as, assertOnMain, initRepo, scratch, session, untilItem } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)))
@@ -266,6 +268,259 @@ describe('lifecycle', () => {
           )
         }),
       )
+    }),
+  )
+})
+
+/**
+ * One scripted turn that writes a file with each tool family (fs.write, fs.applyPatch, shell.run whose cwd is the
+ * workspace root) and records the system prompt it was given, so a test can check which AGENTS.md the turn read.
+ */
+const writeEverywhere = (systems: Array<string>): ReadonlyArray<ScriptedStep> => [
+  request => {
+    systems.push(request.system ?? '')
+    return {
+      toolCalls: [
+        { name: 'fs_write', params: { path: 'written.txt', content: 'by fs.write\n' } },
+        { name: 'fs_applyPatch', params: { patch: '*** Begin Patch\n*** Add File: patched.txt\n+by fs.applyPatch\n*** End Patch' } },
+        { name: 'shell_run', params: { command: 'echo by shell.run > shelled.txt' } },
+      ],
+    }
+  },
+  { text: ['wrote three files'] },
+]
+const outputs = ['written.txt', 'patched.txt', 'shelled.txt']
+
+/** Every tool output is in `workspace`, none in `project`, and the turn read the workspace's AGENTS.md. */
+const assertInWorkspace = (input: { readonly workspace: string; readonly project: string; readonly systems: ReadonlyArray<string> }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    for (const file of outputs) {
+      assert.isTrue(yield* fs.exists(path.join(input.workspace, file)), `${file} is in the workspace`)
+      assert.isFalse(yield* fs.exists(path.join(input.project, file)), `${file} is not in the project root`)
+    }
+    assert.include(input.systems[0] ?? '', `Instructions from ${path.join(input.workspace, 'AGENTS.md')}`, 'the prompt reads the workspace AGENTS.md')
+  }).pipe(Effect.provide(NodeServices.layer))
+
+const jjLive = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
+  // Real `jj` processes (init, workspace add) and a full agent turn: a few seconds, not the 2 s unit default.
+  it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)), 20_000)
+
+describe('attempt workspace', () => {
+  jjLive('backlog.start runs every tool call and the prompt of the attempt in its JJ workspace, not the project root', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      const project = yield* initRepo(dirs.root)
+      const systems: Array<string> = []
+      yield* session(
+        { home: dirs.home, workspace: project, turns: writeEverywhere(systems), workspaces: { workspacesDirectory: path.join(dirs.root, 'threads') } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Write files', status: 'todo' })
+          const started = yield* kernel.invoke(backlogStart, { id: item.id, project, wait: true })
+          const workspace = started.workspace
+          if (workspace === null) return yield* Effect.die('backlog.start created no workspace')
+          assert.notStrictEqual(workspace, project)
+          yield* assertInWorkspace({ workspace, project, systems })
+        }),
+      )
+    }),
+  )
+
+  jjLive('without `project` the attempt takes the caller’s project, so the web and CLI start get a workspace too', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      const project = yield* initRepo(dirs.root)
+      const systems: Array<string> = []
+      yield* session(
+        { home: dirs.home, workspace: project, turns: writeEverywhere(systems), workspaces: { workspacesDirectory: path.join(dirs.root, 'threads') } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'From the board', status: 'todo' })
+          const started = yield* kernel
+            .invoke(backlogStart, { id: item.id, wait: true })
+            .pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project }, correlationId: 'board' }))
+          const workspace = started.workspace
+          if (workspace === null) return yield* Effect.die('backlog.start created no workspace from the caller’s project')
+          yield* assertInWorkspace({ workspace, project, systems })
+          const linked = (yield* kernel.invoke(backlogGet, { id: item.id })).item.links.filter(link => link.type === 'workspace')
+          assert.deepStrictEqual(
+            linked.map(link => link.target),
+            [workspace],
+          )
+        }),
+      )
+    }),
+  )
+
+  jjLive('a caller’s project that is not a JJ repository runs the attempt in place and says why; a named one fails the start', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['done'] }], workspaces: {} },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Plain folder', status: 'todo' })
+          const started = yield* kernel
+            .invoke(backlogStart, { id: item.id, wait: true })
+            .pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project: dirs.workspace }, correlationId: 'board' }))
+          assert.isNull(started.workspace)
+          const linked = (yield* kernel.invoke(backlogGet, { id: item.id })).activity.find(entry => entry.kind === 'linked')
+          assert.include(linked?.text ?? '', 'no JJ workspace')
+
+          const named = yield* kernel.invoke(backlogCreate, { title: 'Named folder', status: 'todo' })
+          const failed = yield* Effect.flip(kernel.invoke(backlogStart, { id: named.id, project: dirs.workspace, wait: true }))
+          assert.strictEqual(failed._tag, 'BacklogFailure')
+        }),
+      )
+    }),
+  )
+
+  jjLive('with autoWorkspace on, backlog.start links the workspace threads.create provisioned instead of failing', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      const project = yield* initRepo(dirs.root)
+      const threads = path.join(dirs.root, 'threads')
+      const systems: Array<string> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: project,
+          turns: writeEverywhere(systems),
+          workspaces: { workspacesDirectory: threads, autoWorkspace: { projectRoot: project } },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Auto', status: 'todo' })
+          const started = yield* kernel.invoke(backlogStart, { id: item.id, project, wait: true })
+          assert.strictEqual(started.workspace, path.join(threads, `thread-${started.threadId}`))
+          yield* assertInWorkspace({ workspace: started.workspace ?? '', project, systems })
+        }),
+      )
+    }),
+  )
+
+  jjLive('an auto-workspace thread runs every tool call and the prompt of its turn in its JJ workspace', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      const project = yield* initRepo(dirs.root)
+      const threads = path.join(dirs.root, 'threads')
+      const systems: Array<string> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: project,
+          turns: writeEverywhere(systems),
+          backlog: { reviewMode: 'off' },
+          workspaces: { workspacesDirectory: threads, autoWorkspace: { projectRoot: project } },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'plain' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'write the files' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+          yield* assertInWorkspace({ workspace: path.join(threads, `thread-${thread.id}`), project, systems })
+        }),
+      )
+    }),
+  )
+})
+
+describe('done governance', () => {
+  live('moving an item to done while its review is pending refuses with a hint; acceptReview accepts it and the accept moves it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['done'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Pending', status: 'todo' })
+          const started = yield* kernel.invoke(backlogStart, { id: item.id, wait: true })
+          const inReview = yield* untilItem(item.id, each => each.status === 'review')
+          const review = inReview.links.findLast(link => link.type === 'review')?.target ?? ''
+
+          const refused = yield* Effect.flip(kernel.invoke(backlogMove, { id: item.id, status: 'done' }))
+          assert.strictEqual(refused._tag, 'TransitionRefused', 'a person cannot skip a pending review either')
+          if (refused._tag === 'TransitionRefused') {
+            assert.include(refused.hint, 'acceptReview: true')
+            assert.include(refused.hint, `reviews.accept ${review}`)
+          }
+          assert.strictEqual((yield* kernel.invoke(backlogGet, { id: item.id })).item.status, 'review', 'the refusal moved nothing')
+
+          const moved = yield* kernel.invoke(backlogMove, { id: item.id, status: 'done', acceptReview: true })
+          assert.strictEqual(moved.status, 'done', 'the move returns the item the accept moved')
+          assert.isNull(moved.claim)
+          assert.strictEqual((yield* kernel.invoke(reviewsGet, { reviewId: review })).status, 'accepted')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).state, 'completed', 'the held run completes')
+          const reviews = (yield* kernel.invoke(backlogGet, { id: item.id })).activity.filter(entry => entry.kind === 'review').map(entry => entry.text)
+          assert.deepStrictEqual(reviews, [`opened ${review}`, `accepted ${review}`], 'the observed accept is not applied a second time')
+        }),
+      )
+    }),
+  )
+
+  live('doneWhen integrated: an accept whose attempt cannot be integrated keeps the item in review, flagged', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['done'] }], backlog: { doneWhen: 'integrated' }, workspaces: {} },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          // No project: the attempt has no JJ workspace, so there is nothing workspaces.integrate can land.
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Unlanded', status: 'todo' })
+          const started = yield* kernel.invoke(backlogStart, { id: item.id, wait: true })
+          yield* untilItem(item.id, each => each.status === 'review')
+          const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
+          if (review === undefined) return yield* Effect.die('no pending review')
+          yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
+          const flagged = yield* untilItem(item.id, each => each.attention === 'blocked')
+          assert.strictEqual(flagged.status, 'review')
+          assert.include(flagged.attentionNote ?? '', 'not integrated')
+          assert.include(flagged.attentionNote ?? '', 'WorkspaceNotFound')
+          assert.include(flagged.attentionNote ?? '', `move b:${item.id} to done`)
+          const done = yield* kernel.invoke(backlogMove, { id: item.id, status: 'done' })
+          assert.strictEqual(done.status, 'done', 'a person still closes it by hand once the review is decided')
+        }),
+      )
+    }),
+  )
+
+  jjLive('doneWhen integrated: accepting integrates the attempt workspace onto main, then the item is done', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      const project = yield* initRepo(dirs.root)
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: project,
+          turns: [{ toolCalls: [{ name: 'fs_write', params: { path: 'landed.txt', content: 'landed\n' } }] }, { text: ['wrote it'] }],
+          backlog: { doneWhen: 'integrated' },
+          workspaces: { workspacesDirectory: path.join(dirs.root, 'threads') },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Land it', status: 'todo' })
+          const started = yield* kernel.invoke(backlogStart, { id: item.id, project, wait: true })
+          yield* untilItem(item.id, each => each.status === 'review')
+          const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
+          if (review === undefined) return yield* Effect.die('no pending review')
+          yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
+          const done = yield* untilItem(item.id, each => each.status === 'done')
+          assert.strictEqual(done.attention, 'none')
+          const moved = (yield* kernel.invoke(backlogGet, { id: item.id })).activity.findLast(entry => entry.kind === 'moved')
+          assert.include(moved?.text ?? '', 'and integrated')
+          // The project working copy is not rebased by an integrate; main moved, so a new change on it has the file.
+          assert.isFalse(yield* fs.exists(path.join(project, 'landed.txt')))
+        }),
+      )
+      yield* assertOnMain(project, 'landed.txt')
     }),
   )
 })

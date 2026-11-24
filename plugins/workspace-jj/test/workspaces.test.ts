@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@maocode/kernel'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { fsWrite, workspaceRoot } from '@maocode/tools-core/contracts'
 import { threadsCreate, threadsList } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -28,7 +28,7 @@ describe('workspace records', () => {
     }).pipe(Effect.provide(services)),
   )
 
-  it.live("workspace.root serves the calling thread's workspace and falls back to the installation root", () =>
+  it.live("workspace.root serves the calling thread's workspace, even a missing one, and falls back to the installation root without one", () =>
     Effect.gen(function* () {
       const kernel = yield* workspaceKernel()
       const store = makeStore(yield* SqlClient.SqlClient)
@@ -36,10 +36,14 @@ describe('workspace records', () => {
       const path = yield* Path.Path
       const directory = yield* fs.makeTempDirectoryScoped()
       yield* store.insert({ thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', createdAt: 1 })
-      // A record whose folder is gone must not become a root.
-      yield* store.insert({ thread: 't2', project: '/project', name: 'thread-t2', path: path.join(directory, 'gone'), base: 'main', createdAt: 2 })
+      // A record whose folder is gone stays the root: falling back would let the thread's tools edit the project checkout.
+      const gone = path.join(directory, 'gone')
+      yield* store.insert({ thread: 't2', project: '/project', name: 'thread-t2', path: gone, base: 'main', createdAt: 2 })
       assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t1'))), { root: directory })
-      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t2'))), { root: installationRoot })
+      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t2'))), { root: gone })
+      const refused = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'x.txt', content: 'x' }).pipe(withInvocation(asThread('t2'))))
+      assert.strictEqual(refused._tag, 'FsFailure')
+      if (refused._tag === 'FsFailure') assert.include(refused.hint, 'workspaces.remove')
       assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t3'))), { root: installationRoot })
       assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}), { root: installationRoot })
     }).pipe(Effect.provide(services)),

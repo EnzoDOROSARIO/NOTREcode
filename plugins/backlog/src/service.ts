@@ -3,7 +3,8 @@ import { CurrentInvocation, Kernel } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability/contracts'
 import { runsGet } from '@maocode/runs'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { workspacesCreate } from '@maocode/workspace-jj/contracts'
+import { type Review, reviewsAccept } from '@maocode/reviews/contracts'
+import { workspacesCreate, workspacesGet, workspacesIntegrate } from '@maocode/workspace-jj/contracts'
 import { Clock, Effect, FileSystem, Option, Path, PubSub, Random, Semaphore } from 'effect'
 import { type BoardShape, BoardRules } from './board.ts'
 
@@ -44,6 +45,8 @@ const caller = Effect.map(
 )
 
 const minute = 60_000
+
+type Integration = NonNullable<Review['integration']>
 
 const messageOf = (error: { readonly _tag: string }): string => ('message' in error && typeof error.message === 'string' ? error.message : error._tag)
 const hintOf = (error: { readonly _tag: string }): string | undefined => ('hint' in error && typeof error.hint === 'string' ? error.hint : undefined)
@@ -281,7 +284,56 @@ export const makeBacklog = (options: BacklogOptions) =>
     const reviewAccepted = (item: Item) =>
       Effect.map(store.activity(item.id), activity => activity.findLast(entry => entry.kind === 'review')?.text.startsWith('accepted') === true)
 
-    const moveTo = (input: { readonly id: string; readonly status: string; readonly expectedRevision?: number }) =>
+    /** The review of the item's latest attempt when it still waits for a decision. */
+    const pendingReview = (item: Item) =>
+      Effect.map(store.activity(item.id), activity => {
+        const last = activity.findLast(entry => entry.kind === 'review')
+        const review = item.links.findLast(link => link.type === 'review')
+        return last !== undefined && review !== undefined && last.text === `opened ${review.target}` ? review.target : undefined
+      })
+
+    /** Reviews this plugin accepted for a `backlog.move`; their observed accept is already settled here. */
+    const settledByMove = new Set<string>()
+
+    const moveTo = (input: { readonly id: string; readonly status: string; readonly expectedRevision?: number; readonly acceptReview?: boolean }) =>
+      Effect.gen(function* () {
+        const item = yield* load(input.id)
+        yield* checkColumn(input.status)
+        const review = board.categoryOf(input.status) === 'done' ? yield* pendingReview(item) : undefined
+        if (review === undefined || !(yield* operationLoaded(reviewsAccept.id))) return yield* moveNow(input)
+        if (input.acceptReview !== true)
+          return yield* new TransitionRefused({
+            id: item.id,
+            message: `b:${item.id} has review ${review} waiting for a decision`,
+            hint: `decide the review first: accept it (reviews.accept ${review}, or backlog.move with acceptReview: true, which accepts it and lets the accept move the item), request changes or reject it`,
+          })
+        yield* checkRevision(item, input.expectedRevision)
+        // Accepting outside the write lock: the accept's own effects (integration) may take a while.
+        settledByMove.add(review)
+        const kernel = yield* Kernel
+        const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review }).pipe(
+          Effect.tapError(() => Effect.sync(() => settledByMove.delete(review))),
+          Effect.mapError(
+            error =>
+              new TransitionRefused({
+                id: item.id,
+                message: `accepting review ${review} failed: ${messageOf(error)}`,
+                hint: hintOf(error) ?? 'a person accepts the review (reviews.accept), then the item moves',
+              }),
+          ),
+        )
+        yield* onReviewDecided({
+          threadId: accepted.threadId,
+          runId: accepted.runId,
+          reviewId: accepted.id,
+          decision: 'accepted',
+          note: accepted.note,
+          integration: accepted.integration,
+        })
+        return yield* load(item.id)
+      })
+
+    const moveNow = (input: { readonly id: string; readonly status: string; readonly expectedRevision?: number }) =>
       serialized(
         Effect.gen(function* () {
           const actor = yield* caller
@@ -406,6 +458,42 @@ export const makeBacklog = (options: BacklogOptions) =>
 
     const operationLoaded = (id: string) => Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(Effect.option(kernel.operation(id)), Option.isSome))
 
+    /**
+     * The attempt's JJ workspace path, or null. A workspace that workspace-jj already provisioned for the new thread
+     * (its `autoWorkspace` wraps `threads.create`) is the attempt's: creating a second one would fail with
+     * WorkspaceExists, and ignoring it would leave the item without the workspace its tools run in.
+     */
+    const attemptWorkspace = (input: {
+      readonly thread: string
+      readonly project: { readonly path: string; readonly explicit: boolean } | undefined
+      readonly base: string | undefined
+      readonly wanted: boolean
+    }) =>
+      Effect.gen(function* () {
+        const none = (skipped: string | null) => ({ path: null, skipped })
+        if (!(yield* operationLoaded(workspacesCreate.id))) return none(null)
+        const kernel = yield* Kernel
+        const existing = yield* kernel.invoke(workspacesGet, { thread: input.thread }).pipe(
+          Effect.map(workspace => workspace.path),
+          Effect.catchTag('WorkspaceNotFound', () => Effect.succeed(null)),
+        )
+        if (existing !== null) return { path: existing, skipped: null }
+        const project = input.project
+        if (project === undefined || !input.wanted) return none(null)
+        const created = kernel.invoke(workspacesCreate, {
+          thread: input.thread,
+          project: project.path,
+          ...(input.base === undefined ? {} : { base: input.base }),
+        })
+        // A project named in the call must get its workspace. The caller's project scope is a default: a project that
+        // is not a JJ repository runs the attempt in place, and the item's activity says why.
+        if (project.explicit) return { path: (yield* created).path, skipped: null }
+        return yield* created.pipe(
+          Effect.map(workspace => ({ path: workspace.path, skipped: null })),
+          Effect.catch(error => Effect.succeed(none(`no JJ workspace in ${project.path} (${error._tag}): ${hintOf(error) ?? messageOf(error)}`))),
+        )
+      })
+
     const start = (input: typeof backlogStart.input.Type) =>
       Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -439,28 +527,28 @@ export const makeBacklog = (options: BacklogOptions) =>
               }),
             ).pipe(Effect.ignore),
           )
+        // The board and `mao backlog start` pass no project: the caller's project scope is the attempt's project.
+        const scoped = (yield* CurrentInvocation).scope.project
+        const project = input.project ?? scoped
+        const attemptProject =
+          input.project !== undefined ? { path: input.project, explicit: true } : scoped === undefined ? undefined : { path: scoped, explicit: false }
         return yield* releaseOnFailure(
           Effect.gen(function* () {
             const thread = yield* kernel.invoke(threadsCreate, {
               title: `b:${claimed.id} ${claimed.title}`.slice(0, 120),
-              ...(input.project === undefined ? {} : { project: input.project }),
+              ...(project === undefined ? {} : { project }),
             })
-            const workspace =
-              input.project !== undefined && input.workspace !== false && (yield* operationLoaded(workspacesCreate.id))
-                ? (yield* kernel.invoke(workspacesCreate, {
-                    thread: thread.id,
-                    project: input.project,
-                    ...(input.base === undefined ? {} : { base: input.base }),
-                  })).path
-                : null
-            const prompt = yield* promptFor(claimed, workspace ?? input.project, input.instructions)
+            const attempt = yield* attemptWorkspace({ thread: thread.id, project: attemptProject, base: input.base, wanted: input.workspace !== false })
+            const workspace = attempt.path
+            const prompt = yield* promptFor(claimed, workspace ?? project, input.instructions)
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: prompt }] })
             const at = yield* Clock.currentTimeMillis
             const linked = yield* serialized(
               Effect.gen(function* () {
                 let next = withLink(yield* load(claimed.id), { type: 'thread', target: thread.id, relation: 'attempt', at })
                 if (workspace !== null) next = withLink(next, { type: 'workspace', target: workspace, relation: 'attempt', at })
-                return yield* commit(next, { actor, kind: 'linked', text: `thread ${thread.id}${workspace === null ? '' : ` in ${workspace}`}` })
+                const where = workspace !== null ? ` in ${workspace}` : attempt.skipped === null ? '' : `; ${attempt.skipped}`
+                return yield* commit(next, { actor, kind: 'linked', text: `thread ${thread.id}${where}` })
               }),
             )
             if (linked.budgetMicros !== null && (yield* operationLoaded('budgets.set')))
@@ -545,16 +633,48 @@ export const makeBacklog = (options: BacklogOptions) =>
         )
       })
 
+    /**
+     * Whether the accepted attempt's work is on its base, for `doneWhen: integrated`. The integration `reviews.accept`
+     * already ran is reused; otherwise the thread workspace is integrated here, as the person who accepted.
+     */
+    const integrationOf = (threadId: string, given: Integration | null) =>
+      Effect.gen(function* () {
+        if (given !== null) return given
+        if (!(yield* operationLoaded(workspacesIntegrate.id)))
+          return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace-jj is not loaded, so nothing was integrated' } satisfies Integration
+        const kernel = yield* Kernel
+        const result = yield* Effect.result(kernel.invoke(workspacesIntegrate, { thread: threadId }))
+        if (result._tag === 'Failure')
+          return {
+            baseAdvanced: false,
+            upToDate: false,
+            conflicts: 0,
+            note: `workspaces.integrate failed (${result.failure._tag}): ${messageOf(result.failure)}`,
+          } satisfies Integration
+        return {
+          baseAdvanced: result.success.baseAdvanced,
+          upToDate: result.success.upToDate,
+          conflicts: result.success.conflicts.length,
+          note: result.success.note,
+        } satisfies Integration
+      })
+
     const onReviewDecided = (input: {
       readonly threadId: string
       readonly runId: string
       readonly reviewId: string
       readonly decision: 'accepted' | 'changes-requested' | 'rejected'
       readonly note: string | null
+      /** What `reviews.accept` integrated; null when it did not try. */
+      readonly integration: Integration | null
     }) =>
       Effect.gen(function* () {
         const actor = yield* caller
         const items = yield* ofThread(input.threadId)
+        if (items.length === 0) return
+        const integration =
+          input.decision === 'accepted' && (settings.doneWhen ?? 'accepted') === 'integrated' ? yield* integrationOf(input.threadId, input.integration) : null
+        const integrated = integration === null || integration.baseAdvanced || integration.upToDate
         yield* Effect.forEach(
           items,
           item =>
@@ -564,12 +684,30 @@ export const makeBacklog = (options: BacklogOptions) =>
                 Effect.gen(function* () {
                   const latest = yield* load(item.id)
                   yield* record(item.id, actor, 'review', `${input.decision} ${input.reviewId}${input.note === null ? '' : `: ${input.note}`}`)
-                  if (input.decision === 'accepted')
-                    return yield* move(latest, 'done', actor, `review ${input.reviewId} accepted by ${actor.id}`, {
-                      claim: null,
-                      attention: 'none',
-                      attentionNote: null,
-                    })
+                  if (input.decision === 'accepted' && integrated)
+                    return yield* move(
+                      latest,
+                      'done',
+                      actor,
+                      `review ${input.reviewId} accepted by ${actor.id}${integration === null ? '' : ' and integrated'}`,
+                      {
+                        claim: null,
+                        attention: 'none',
+                        attentionNote: null,
+                      },
+                    )
+                  if (input.decision === 'accepted') {
+                    const why =
+                      integration?.note ?? (integration !== null && integration.conflicts > 0 ? `${integration.conflicts} conflicts` : 'the base did not move')
+                    return yield* commit(
+                      {
+                        ...latest,
+                        attention: 'blocked',
+                        attentionNote: `accepted but not integrated: ${why}. Fix it, run workspaces.integrate for thread ${input.threadId}, then move b:${item.id} to done`,
+                      },
+                      { actor: backlogService, kind: 'attention', text: `review ${input.reviewId} accepted; waiting for integration` },
+                    )
+                  }
                   if (input.decision === 'changes-requested')
                     return yield* move(latest, 'doing', actor, `changes requested on ${input.reviewId}`, { attention: 'none', attentionNote: null })
                   return yield* move(latest, 'todo', actor, `review ${input.reviewId} rejected`, {
@@ -583,6 +721,10 @@ export const makeBacklog = (options: BacklogOptions) =>
           { discard: true },
         )
       })
+
+    /** The observed decision, unless `backlog.move` accepted that review and settled it itself. */
+    const onReviewObserved = (input: Parameters<typeof onReviewDecided>[0]) =>
+      Effect.suspend(() => (settledByMove.delete(input.reviewId) ? Effect.void : onReviewDecided(input)))
 
     /** `b:<id>` in a thread message: link the thread and (by default) move an open item to doing. */
     const onMessage = (input: { readonly thread: string; readonly text: string }) =>
@@ -698,7 +840,7 @@ export const makeBacklog = (options: BacklogOptions) =>
       release,
       start,
       onReviewOpened,
-      onReviewDecided,
+      onReviewDecided: onReviewObserved,
       onMessage,
       reconcileRuns,
     }
