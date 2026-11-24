@@ -99,7 +99,7 @@ An `impl` declares `strength: 'default' | 'normal' | 'force'` (omitted means `no
 3. Then an explicit `overrides` edge.
 4. A remaining tie at the same scope and strength is a `ResolutionError` (`ImplConflict`) naming both candidates; a generation that introduces one is rejected, and the previous generation stays live.
 
-`force` below the scope model's `forceFloor` is rejected (`ForceBelowFloor`; the core vocabulary sets it to `org`): force is an installation/org policy, not a per-project convenience. Two replacements in the same slot must `overrides` one another or move to different scopes.
+`force` below the scope model's `forceFloor` is rejected (`ForceBelowFloor`; the core vocabulary sets it to `org`): force is an installation/org policy, not a per-project convenience. Its earlier name `ForceBelowOrg` is still decoded from wire errors of older peers and mapped to `ForceBelowFloor` (`test/observability.test.ts`). Two replacements in the same slot must `overrides` one another or move to different scopes.
 
 ## Scopes and participants
 

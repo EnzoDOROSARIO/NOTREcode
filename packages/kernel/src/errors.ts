@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Schema, SchemaGetter } from 'effect'
 import { resolutionHint } from './hints.ts'
 
 /**
@@ -33,9 +33,20 @@ export const resolutionErrorKinds = [
   'SetupFailed',
 ] as const
 
+/**
+ * Older peers sent `ForceBelowOrg` before the scope model's generic `forceFloor` renamed it; a wire error from one still
+ * decodes (as `ForceBelowFloor`), so a mixed-version federation keeps reporting the same kind.
+ */
+const decodedResolutionErrorKind = Schema.Literals([...resolutionErrorKinds, 'ForceBelowOrg'] as const).pipe(
+  Schema.decodeTo(Schema.Literals(resolutionErrorKinds), {
+    decode: SchemaGetter.transform(kind => (kind === 'ForceBelowOrg' ? 'ForceBelowFloor' : kind)),
+    encode: SchemaGetter.transform(kind => kind),
+  }),
+)
+
 export class ResolutionError extends Schema.TaggedError<ResolutionError>()('ResolutionError', {
   operationId: Schema.String,
-  kind: Schema.Literals(resolutionErrorKinds),
+  kind: decodedResolutionErrorKind,
   involved: Schema.Array(Schema.String),
   message: Schema.String,
   hint,

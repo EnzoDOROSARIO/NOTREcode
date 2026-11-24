@@ -77,16 +77,18 @@ A call rejects with the error value itself, not a wrapper:
 
 ## Typed access to every exposed operation: `pnpm run sdk:gen`
 
-`src/generated/operations.ts` types every operation `tools.list` exposes (input and output as JSON, from their JSON Schemas), so `call('<id>', …)` is checked. The generator boots a fresh installation with the first-party built-ins, sorts by id and hoists object shapes used more than once (named after the property, or the `_tag`, that holds them), so the file is small (about 15 KB for 28 operations) and byte-stable. `--check` fails when the file is stale; a test does the same through the generator.
+`src/generated/operations.ts` types every operation `tools.list` exposes (input and output as JSON, from their JSON Schemas), so `call('<id>', …)` is checked. The generator boots a fresh installation with the first-party built-ins, sorts by id and hoists object shapes used more than once (named after the property, or the `_tag`, that holds them), so the file is small (about 15 KB for 28 operations) and byte-stable. It also exports `exposedOperationIds`, the ids `--augment` must skip. `--check` fails when the file is stale; a test does the same through the generator.
 
 A plugin author types their own operations without touching the SDK:
 
 ```sh
 # against an installation that loads the plugin (or --url ws://… with the token in $MAOCODE_TOKEN)
+pnpm run sdk:gen --home ~/.maocode --project . --augment --out src/maocode-operations.ts
+# narrower: only the plugin's own ids, when the installation exposes more than you want typed
 pnpm run sdk:gen --home ~/.maocode --project . --only 'notes.*' --augment --out src/maocode-operations.ts
 ```
 
-The `--augment` file adds the operations to `OperationRegistry` (`declare module '@maocode/sdk/registry'`), so `client.call('notes.list', …)` is typed in that project.
+The `--augment` file adds the operations to `OperationRegistry` (`declare module '@maocode/sdk/registry'`), so `client.call('notes.list', …)` is typed in that project. Ids the SDK's own generated registry already declares are skipped — re-declaring one would fail the consumer compile with `TS2430` — and both the file's header and the command's output list them (`skipped N operation ids that @maocode/sdk already exposes: …`), so a stale SDK or an unexpected id is visible instead of silently missing.
 
 ## Design decisions
 
@@ -103,8 +105,8 @@ The `--augment` file adds the operations to `OperationRegistry` (`declare module
 
 1. `test/local.test.ts`: a lazily booted local client creates a thread and runs scripted chats (`'new'` and an existing thread) with text deltas, `TurnFinished` and every reply streamed to `onEvent`; a call by id typed from the registry; typed errors (`ThreadNotFound` by contract, `OperationFailed` by id, `ResolutionError` for an unloaded operation) with hints; a broken `config.json` rejects the first call with its hint; compile-time checks of the typed overloads.
 2. `test/remote.system.test.ts` (loopback sockets): a server-profile runtime with a configured token; a refused token is `Unauthenticated` with its hint; the remote client's participant and thread provenance come from the token; a scripted chat over the socket; a `messages.watch` loop exits cleanly; `ThreadNotFound` decodes to the same class; an unexposed operation is `OperationDenied` with the `server.expose` hint.
-3. `test/codegen.test.ts`: sorting, hoisting, optional keys and quoting; augment mode; the checked-in registry equals the generator's output from a fresh installation, twice in a row.
-4. `test/augment-compile.system.test.ts`: an `--augment` file for a plugin's own operation (`notes.list`) compiles in a temp consumer project with tsrs and types `client.call('notes.list', …)`; a wrong input fails the compile.
+3. `test/codegen.test.ts`: sorting, hoisting, optional keys and quoting; augment mode and the skipped-ids header note; the checked-in registry equals the generator's output from a fresh installation, twice in a row.
+4. `test/augment-compile.system.test.ts`: an `--augment` file generated **without `--only`** compiles in a temp consumer project with tsrs and types `client.call('notes.list', …)` while the ids the SDK already exposes are skipped (a re-declaration would be `TS2430`); a wrong input fails the compile.
 5. `test/browser-entry.test.ts`: the `/client` entry's import graph (walked with `oxc-parser`) has no `node:` specifier, no Node-only package and no Node global, and every bare import is on the reviewed browser-safe list. `pnpm run verify:periodic --only sdk/browser-bundle` bundles the same entry with rolldown for the browser.
 
 ## Open
@@ -113,4 +115,4 @@ The `--augment` file adds the operations to `OperationRegistry` (`declare module
 2. `chat` has no approval loop: a turn that parks (`state: 'waiting'`) resolves with that state and an `ApprovalNeeded` event; approve with `runs.approve` and wait on `runs.watch`.
 3. Promise rejections lose the error type at compile time; the Effect surface keeps it.
 4. The generated registry covers unary exposed operations (what `tools.list` lists); streams are typed through contract objects only.
-5. The augment output compiles in a consumer project (`test/augment-compile.system.test.ts`), but only for a plugin's own operation: `--augment` without `--only` re-declares operations the SDK already exposes and fails with `TS2430` (recorded in [plans/17-verification-debt.md](../../plans/17-verification-debt.md) S4).
+5. `--augment` skips the ids the SDK's generated registry already declares and lists them in the file and the command output; its consumer-project compile is `test/augment-compile.system.test.ts`.

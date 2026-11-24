@@ -100,10 +100,16 @@ describe('sdk:gen --augment', () => {
         yield* fs.makeDirectory(root, { recursive: true })
 
         const client: MaocodeClient = yield* scoped(() => connectLocal({ home: dirs.home, project: null, plugins: [notesPlugin] }))
-        const augment = yield* Effect.promise(() => generateFromClient(client, { mode: 'augment', only: ['notes.*'] }))
+        // No `--only`: the generator must skip what `@maocode/sdk/registry` already declares, or the consumer's
+        // declaration merging fails with TS2430 on the first duplicated id.
+        const generated = yield* Effect.promise(() => generateFromClient(client, { mode: 'augment' }))
+        const augment = generated.source
         assert.include(augment, "declare module '@maocode/sdk/registry'")
         assert.include(augment, 'readonly "notes.list"')
-        assert.notInclude(augment, '"threads.list"', 'only the plugin’s own operations are augmented')
+        assert.notInclude(augment, 'readonly "threads.list"', 'an id the SDK already exposes is skipped, not re-declared')
+        assert.isTrue(generated.skipped.includes('threads.list'), 'the skip list names the ids the SDK already exposes')
+        assert.include(augment, '// Skipped ')
+        assert.include(augment, '"threads.list"', 'the header note lists the skipped ids')
 
         const directory = yield* project({ fs, path, root })
         yield* fs.writeFileString(path.join(directory, 'maocode-operations.ts'), augment)

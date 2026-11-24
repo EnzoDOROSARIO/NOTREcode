@@ -41,6 +41,13 @@ describe('sdk:gen', () => {
     assert.include(source, "declare module '@maocode/sdk/registry' {")
     assert.include(source, '  interface OperationRegistry {')
     assert.notInclude(source, 'ExposedOperations')
+    assert.notInclude(source, 'Skipped')
+  })
+
+  it('lists the ids it skipped in an augment header, so a collision is visible instead of TS2430', () => {
+    const source = generateOperations({ tools, mode: 'augment', skipped: ['threads.list'] })
+    assert.include(source, '// Skipped 1 operation id that @maocode/sdk already exposes: "threads.list".')
+    assert.notInclude(source, 'readonly "threads.list"', 'a skipped id must not be re-declared')
   })
 
   it.layer(NodeServices.layer)(it => {
@@ -54,10 +61,10 @@ describe('sdk:gen', () => {
           const client = yield* scoped(() => connectLocal(firstPartyOptions(dirs.home)))
           const first = yield* attempt(() => generateFromClient(client))
           const second = yield* attempt(() => generateFromClient(client))
-          assert.strictEqual(second, first, 'deterministic')
+          assert.strictEqual(second.source, first.source, 'deterministic')
           const file = path.join(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))), '..', 'src', 'generated', 'operations.ts')
-          assert.strictEqual(yield* fs.readFileString(file), first, 'stale: run `pnpm run sdk:gen` and commit the result')
-          assert.include(yield* attempt(() => generateFromClient(client, { only: ['threads.*'], mode: 'augment' })), "'@maocode/sdk/registry'")
+          assert.strictEqual(yield* fs.readFileString(file), first.source, 'stale: run `pnpm run sdk:gen` and commit the result')
+          assert.include((yield* attempt(() => generateFromClient(client, { only: ['threads.*'], mode: 'augment' }))).source, "'@maocode/sdk/registry'")
         }).pipe(Effect.scoped),
       // Boots a runtime with every first-party built-in to read tools.list.
       10_000,

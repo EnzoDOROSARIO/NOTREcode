@@ -112,18 +112,23 @@ const program = Effect.gen(function* () {
   })
   const client = yield* Effect.acquireRelease(open, opened => Effect.promise(() => opened.close()))
 
-  const source = yield* Effect.tryPromise({
+  const generated = yield* Effect.tryPromise({
     try: () => generateFromClient(client, { mode: args.augment ? 'augment' : 'module', only: args.only }),
     catch: failed('tools.list failed'),
   })
+  const source = generated.source
+  const note =
+    generated.skipped.length === 0
+      ? undefined
+      : `skipped ${generated.skipped.length} operation id${generated.skipped.length === 1 ? '' : 's'} that @maocode/sdk already exposes: ${generated.skipped.join(', ')}`
   const current = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
   if (args.check) {
-    if (current === source) return yield* Console.log(`${out} is current`)
+    if (current === source) return yield* Console.log(`${out} is current${note === undefined ? '' : ` (${note})`}`)
     return yield* new UsageError({ message: `${out} is stale`, hint: 'Run pnpm run sdk:gen and commit the result.' })
   }
-  if (current === source) return yield* Console.log(`${out} unchanged`)
+  if (current === source) return yield* Console.log(`${out} unchanged${note === undefined ? '' : ` (${note})`}`)
   yield* fs.writeFileString(out, source)
-  yield* Console.log(`wrote ${out} (${source.length} bytes)`)
+  yield* Console.log(`wrote ${out} (${source.length} bytes)${note === undefined ? '' : `; ${note}`}`)
 }).pipe(
   Effect.scoped,
   Effect.catchTag('UsageError', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))),

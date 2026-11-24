@@ -187,4 +187,18 @@ describe('wire error hints (P-12)', () => {
     assert.strictEqual(decoded._tag, 'OperationDenied')
     assert.isUndefined(decoded.hint)
   })
+
+  it('a legacy ForceBelowOrg wire error decodes as ForceBelowFloor and re-encodes under the current name', () => {
+    const decoded = Schema.decodeUnknownSync(WireError)({
+      _tag: 'ResolutionError',
+      operationId: 'threads.list',
+      kind: 'ForceBelowOrg',
+      involved: ['org-only'],
+      message: 'org-only uses strength force below org scope',
+    })
+    assert.strictEqual(decoded._tag, 'ResolutionError')
+    assert.strictEqual(decoded._tag === 'ResolutionError' ? decoded.kind : undefined, 'ForceBelowFloor')
+    const encoded = Schema.encodeSync(WireError)(decoded)
+    assert.strictEqual(encoded._tag === 'ResolutionError' ? encoded.kind : undefined, 'ForceBelowFloor')
+  })
 })
