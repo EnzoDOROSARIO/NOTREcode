@@ -30,6 +30,7 @@ import {
   MailRefused,
   type MailReply,
   operations,
+  type ReplyAddress,
   type RecipientKind,
 } from './contracts.ts'
 import { makeStore, type MailFilter, type NewMail, type Store } from './store.ts'
@@ -41,6 +42,8 @@ export interface AgentMailOptions {
   readonly rateLimit?: { readonly max: number; readonly perSeconds: number }
   /** How long delivery is followed for the `read` state after a wake (the recipient's turn may queue). Default 10 minutes. */
   readonly followMillis?: number
+  /** Answers one mail takes before a further one is refused (a peer must not flood a mailbox thread). Default 3. */
+  readonly maxAnswers?: number
 }
 
 const TurnInput = Schema.Struct({ agent: Schema.optionalKey(Schema.String) })
@@ -130,6 +133,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
     setup: Effect.gen(function* () {
       const store: Store = yield* makeStore
       const maxDepth = options.maxDepth ?? 6
+      const maxAnswers = options.maxAnswers ?? 3
       const rateLimit = options.rateLimit ?? { max: 20, perSeconds: 3_600 }
       const followFor = Duration.millis(options.followMillis ?? 600_000)
 
@@ -210,16 +214,27 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           return self !== undefined && parsed.owner !== self ? Option.some(thread) : Option.none<string>()
         })
 
-      /**
-       * A peer's mail may name where its answer goes: this installation's mailbox thread, plus the peer-signed grant that
-       * lets the answering agent write there. Accepting the grant now means the answer can be pushed later; a local caller
-       * cannot name a reply channel, and an invitation for anything but that thread is refused.
-       */
-      const acceptReply = (input: typeof agentsSend.input.Type, from: Participant) =>
+      /** A reply address is a peer's, never a local caller's: a local send answers through `replyTo` alone. */
+      const replyAddressOf = (input: typeof agentsSend.input.Type, from: Participant) =>
         Effect.gen(function* () {
           const reply = input.reply
-          if (reply === undefined) return Option.none<MailReply>()
-          if (!(yield* isForeign(from))) return Option.none<MailReply>()
+          if (reply === undefined) return Option.none<ReplyAddress>()
+          if (!(yield* isForeign(from)))
+            return yield* refused(
+              'notAllowed',
+              'a local message cannot carry a reply address',
+              'Drop `reply`: answer with `replyTo` (the answer goes to the thread it came from), or use `via: peer` for a shared agent.',
+            )
+          return Option.some(reply)
+        })
+
+      /**
+       * A peer's mail names where its answer goes: the sender's mailbox thread plus the peer-signed grant that lets the
+       * answering agent write there. Accepting the grant now means the answer can be pushed later; an invitation for
+       * anything but that thread, or one that does not verify, is refused.
+       */
+      const acceptReply = (reply: ReplyAddress) =>
+        Effect.gen(function* () {
           const kernel = yield* Kernel
           const parsed = ResourceIds.parseAny(reply.thread)
           if (parsed === undefined || parsed.kind !== 'thread')
@@ -238,7 +253,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           yield* kernel
             .invoke(capabilitiesAccept, invitation.value)
             .pipe(Effect.mapError(failure('capabilities.accept', 'The reply address invitation is invalid or expired; ask the sender for a fresh one.')))
-          return Option.some({ thread: reply.thread, mail: reply.mail ?? null } satisfies MailReply)
+          return { thread: reply.thread, mail: reply.mail ?? null } satisfies MailReply
         })
 
       /**
@@ -265,7 +280,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             .invoke(capabilitiesGrant, { resource: thread, grantee: described.did, operations: [...federatedOperations], ttlMs: 3_600_000 })
             .pipe(Effect.mapError(failure('capabilities.grant', 'Check the federation plugin and its key, then send again.')))
           const invitation = encodeInvitation(granted)
-          const sent = { to: input.mail.to, body: input.mail.body, reply: { thread, invitation, mail: input.mail.id } }
+          const sent = { to: input.mail.to, body: input.mail.body, reply: { thread, invitation, mail: input.mail.id, depth: input.mail.depth } }
           yield* kernel
             .invoke(peersCall, {
               resource: input.mail.to,
@@ -624,9 +639,14 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           if (target === undefined)
             return yield* refused('unknownRecipient', 'a message needs `to` or `replyTo`', 'Pass `to` (agent:<id>, thread:<id>, run:<id>, human:<id>).')
 
+          // A reply address is the sender's: refused for a local caller, and its claimed depth is bounded here too.
+          const replyAddress = yield* replyAddressOf(input, from)
+
           // Loop guard: a reply is one hop deeper than what it answers; a mail sent from a turn a mail woke, one deeper than that mail.
+          // A peer's mail also carries the depth of the mail it answers, and the deeper of the two is the one counted.
           const parentDepth = Option.isSome(original) ? original.value.depth : yield* store.depthOfRun(invocation.correlationId)
-          const depth = parentDepth + 1
+          const carried = Option.map(replyAddress, reply => reply.depth)
+          const depth = Option.isSome(carried) ? Math.max(parentDepth + 1, carried.value) : parentDepth + 1
           const recordRefusal = (reason: string) =>
             store.insert({
               id: crypto.randomUUID(),
@@ -661,6 +681,19 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               row.id,
             )
           }
+          // One mail takes a bounded number of answers: a peer must not flood the mailbox thread it answers into.
+          if (Option.isSome(original)) {
+            const answers = yield* store.answersTo(original.value.id)
+            if (answers >= maxAnswers) {
+              const row = yield* recordRefusal(`answers: ${answers} answers to ${original.value.id} already`)
+              return yield* refused(
+                'notAllowed',
+                `message ${original.value.id} already has ${answers} answers (limit ${maxAnswers})`,
+                'Send a new message instead of answering that one, or raise plugins.builtin.agent-mail.config.maxAnswers.',
+                row.id,
+              )
+            }
+          }
 
           // The recipient: its thread and agent.
           const resolved = yield* Effect.gen(function* () {
@@ -692,7 +725,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             return { thread: Option.none<string>(), agent: undefined }
           })
 
-          const reply = yield* acceptReply(input, from)
+          const reply = Option.isSome(replyAddress) ? Option.some(yield* acceptReply(replyAddress.value)) : Option.none<MailReply>()
           const record: NewMail = {
             id: crypto.randomUUID(),
             from,

@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
-import { CurrentInvocation, Kernel } from '@maocode/kernel'
+import { CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
@@ -310,6 +310,63 @@ describe('agent mail', () => {
             yield* kernel.invokeEncoded('ui.contributions', {}),
           )
           assert.deepInclude(panels, { _tag: 'PanelKind', id: 'agent-mail.messages' }, 'the web panel is a layout contribution')
+        }),
+      ),
+    // Boots the local runtime (SQLite, every built-in).
+    15_000,
+  )
+  it.live(
+    'a local message cannot carry a reply address: a peer’s reply channel is refused with a hint',
+    () =>
+      session(
+        { pingPong: false },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const refused = yield* Effect.flip(
+            kernel.invoke(agentsSend, {
+              to: 'agent:beta',
+              body: 'local',
+              reply: { thread: 'mao://did/thread/x', invitation: {}, mail: 'm', depth: 1 },
+            }),
+          )
+          assert.deepInclude(refused, { _tag: 'MailRefused', reason: 'notAllowed' })
+          assert.include(refused.hint, 'replyTo', 'the hint says what a local send does instead')
+        }),
+      ),
+    // Boots the local runtime (SQLite, every built-in).
+    15_000,
+  )
+
+  it.live(
+    'one mail takes at most three answers: a fourth is refused and recorded, so a peer cannot flood the mailbox thread',
+    () =>
+      session(
+        { pingPong: false },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const asked = yield* kernel.invoke(agentsSend, { to: 'agent:beta', body: 'flood me' })
+          // A peer installation's agent answers: a foreign participant, as a pushed answer arrives.
+          const asPeer = (n: number) =>
+            withInvocation({
+              participant: { id: `did:key:peer${n}`, kind: 'agent' as const, installation: 'did:key:other' },
+              scope: {},
+              correlationId: `peer-${n}`,
+            })
+          const answer = (n: number) => kernel.invoke(agentsSend, { replyTo: asked.id, body: `answer ${n}` }).pipe(asPeer(n))
+          yield* Effect.forEach([1, 2, 3], answer, { discard: true })
+          const fourth = yield* Effect.flip(answer(4))
+          assert.deepInclude(fourth, { _tag: 'MailRefused', reason: 'notAllowed' })
+          assert.include(fourth.message, '3 answers')
+          const answers = (yield* kernel.invoke(agentsRead, { box: 'all', limit: 20 })).filter(mail => mail.replyTo === asked.id)
+          assert.deepStrictEqual(
+            answers.map(mail => [mail.body, mail.state]),
+            [
+              ['answer 4', 'refused'],
+              ['answer 3', 'delivered'],
+              ['answer 2', 'delivered'],
+              ['answer 1', 'delivered'],
+            ],
+          )
         }),
       ),
     // Boots the local runtime (SQLite, every built-in).

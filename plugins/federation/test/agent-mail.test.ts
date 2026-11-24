@@ -5,7 +5,17 @@ import { builtin } from '@maocode/runtime'
 import { withInvocation } from '@maocode/kernel'
 import { messagesList, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Fiber, FileSystem, Option, Path, Schema, Stream } from 'effect'
-import { agentsShare, peersCall, peersDiscover } from '../src/contracts.ts'
+import {
+  agentsRemoteDescribe,
+  agentsShare,
+  capabilitiesGrant,
+  federatedOperations,
+  installationInfo,
+  Invitation,
+  peersCall,
+  peersDiscover,
+  ResourceIds,
+} from '../src/contracts.ts'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { startAgentInstallation } from './agent-installation.ts'
@@ -214,4 +224,49 @@ describe('agent mail across installations', () => {
     // Two installations and one agent turn on B.
     20_000,
   )
+  it.live(
+    "a reply address must grant the thread it names, and its claimed depth is bounded by the receiving installation",
+    () =>
+      Effect.gen(function* () {
+        const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['noted'] }] })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-agent-mail-a-' })
+        const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [agentMailPlugin()] })
+        const alice = yield* a.participant('alice')
+        const shared = yield* b.kernel.invoke(agentsShare, { agent: 'default', with: alice.id, scope: 'invoke' })
+        yield* a.kernel.invoke(peersDiscover, { url: b.url, accept: true }).pipe(as(alice))
+        const info = yield* a.kernel.invoke(installationInfo, {}).pipe(as(alice))
+        const mailbox = yield* a.kernel.invoke(threadsCreate, { title: 'mailbox' }).pipe(as(alice))
+        const other = yield* a.kernel.invoke(threadsCreate, { title: 'other' }).pipe(as(alice))
+        const mailboxResource = ResourceIds.of({ owner: info.did, thread: mailbox.id })
+        const otherResource = ResourceIds.of({ owner: info.did, thread: other.id })
+        const described = yield* a.kernel.invoke(agentsRemoteDescribe, { agent: shared.resource }).pipe(as(alice))
+        const grant = (resource: string) =>
+          a.kernel
+            .invoke(capabilitiesGrant, { resource, grantee: described.did, operations: [...federatedOperations], ttlMs: 3_600_000 })
+            .pipe(as(alice))
+        const encode = Schema.encodeSync(Schema.toCodecJson(Invitation))
+        const send = (reply: typeof Schema.Json.Type) =>
+          a.kernel
+            .invoke(peersCall, { resource: shared.resource, operation: 'agents.send', input: { to: shared.resource, body: 'answer me', reply } })
+            .pipe(as(alice))
+
+        // The invitation grants another thread than the one the reply names.
+        const wrongThread = yield* Effect.flip(send({ thread: mailboxResource, invitation: encode(yield* grant(otherResource)), mail: 'm', depth: 1 }))
+        assert.include(JSON.stringify(wrongThread), 'notAllowed', 'an invitation for another thread does not authorize the answer path')
+
+        // An invitation nobody signed decodes to nothing.
+        const forged = yield* Effect.flip(send({ thread: mailboxResource, invitation: { capability: {}, host: {} }, depth: 1 }))
+        assert.include(JSON.stringify(forged), 'notAllowed')
+
+        // A real grant, but the conversation claims a depth past this installation's maxDepth (6).
+        const deep = yield* Effect.flip(send({ thread: mailboxResource, invitation: encode(yield* grant(mailboxResource)), depth: 7 }))
+        assert.include(JSON.stringify(deep), 'MailRefused')
+        assert.include(JSON.stringify(deep), 'loop', "the receiver applies its own maxDepth to the peer's claimed depth")
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    // Two installations (runtime boot, loopback federation server) and two capability grants.
+    20_000,
+  )
+
 })

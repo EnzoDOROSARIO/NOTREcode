@@ -13,6 +13,8 @@ const AgentMailConfig = Schema.Struct({
   ),
   /** How long a woken recipient is followed for the `read` state. Default 600000 (10 minutes). */
   followMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 86_400_000 }))),
+  /** Answers one mail takes before a further one is refused, so a peer cannot flood a mailbox thread. Default 3. */
+  maxAnswers: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
 })
 
 const TaskCollabConfig = Schema.Struct({

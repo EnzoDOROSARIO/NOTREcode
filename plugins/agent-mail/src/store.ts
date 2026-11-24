@@ -241,6 +241,14 @@ export const makeStore = Effect.gen(function* () {
       Effect.mapError(storage('count mail')),
     )
 
+  /** How many live answers a mail already has (refused ones do not count): a mailbox thread takes a bounded number. */
+  const answersTo = (id: string) =>
+    sql`SELECT COUNT(*) AS count FROM agent_mail WHERE reply_to = ${id} AND state != 'refused'`.pipe(
+      Effect.flatMap(decodeCount),
+      Effect.map(rows => rows[0]?.count ?? 0),
+      Effect.mapError(storage('count answers')),
+    )
+
   /** The deepest mail a turn read (or is about to read): mail sent from that turn is one hop deeper. */
   const depthOfRun = (runId: string) =>
     Effect.flatMap(sql`SELECT * FROM agent_mail WHERE run_id = ${runId} AND state != 'refused' ORDER BY depth DESC LIMIT 1`, decodeRows).pipe(
@@ -274,7 +282,24 @@ export const makeStore = Effect.gen(function* () {
       Effect.map(Option.getOrElse(() => input.thread)),
     )
 
-  return { get, insert, delivered, read, answered, failed, unread, readInboxItems, readAllFor, sentSince, depthOfRun, list, mailbox, saveMailbox, changes }
+  return {
+    get,
+    insert,
+    delivered,
+    read,
+    answered,
+    failed,
+    unread,
+    readInboxItems,
+    readAllFor,
+    sentSince,
+    answersTo,
+    depthOfRun,
+    list,
+    mailbox,
+    saveMailbox,
+    changes,
+  }
 })
 
 export type Store = Effect.Success<typeof makeStore>

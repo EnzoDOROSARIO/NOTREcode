@@ -67,8 +67,11 @@ request context (the grant was already checked, like sharing's own host-side wor
 messages.send`): a peer a thread was granted to writes into it. A mail carries a **reply address** when its sender
 expects the answer pushed back: `reply: { thread, invitation, mail? }` — the sender's mailbox thread as an owner-keyed
 resource, the sender-signed `capabilities.grant` invitation for that thread (federation JSON, as usual), and the id of
-the sender's mail the answer belongs to. The receiving installation accepts the invitation (only from a peer, only for
-that thread) and keeps `{ thread, mail }` on the row (`mail.reply`); answering that message pushes the answer there.
+the sender's mail the answer belongs to, and the hop depth of that message. The receiving installation accepts the
+invitation (only from a peer, only for that thread, only if it verifies) and keeps `{ thread, mail }` on the row
+(`mail.reply`); answering that message pushes the answer there. The claimed depth is bounded by the receiver's own
+`maxDepth`, so a peer cannot carry a conversation past this installation's limit, and a local send carrying `reply` is
+refused (`notAllowed`): a reply address is a peer's, a local answer uses `replyTo`.
 `agents.send { via: 'peer' }` uses this for a shared agent: `loop` (default) runs its turn over a thread here, `peer`
 posts the mail in the peer's own mailbox and keeps the answer path.
 
@@ -93,6 +96,9 @@ tree.
    trigger fires, so it lives here rather than in `triggers.*`.
 2. **Rate.** At most `rateLimit.max` messages from one sender to one address per `rateLimit.perSeconds` (default 20 per
    hour; refusals do not count). The shape is triggers' `RateLimit`.
+3. **Answers.** One mail takes at most `maxAnswers` answers (default 3; refusals and failed pushes do not count), so a
+   peer cannot flood the mailbox thread it answers into. A further answer is refused `notAllowed` and recorded as a
+   `refused` row, with the fix in the hint.
 
 ## Configuration (`plugins.builtin.agent-mail.config`)
 
@@ -101,6 +107,7 @@ tree.
 | `maxDepth`     | 6                               | Hops per conversation before a send is refused as a loop.  |
 | `rateLimit`    | `{ max: 20, perSeconds: 3600 }` | Messages per sender → address per window.                  |
 | `followMillis` | 600000                          | How long a woken recipient is followed for the read state. |
+| `maxAnswers`   | 3                               | Answers one mail takes before a further one is refused.    |
 
 On by default (like delegation): it costs a migration and nothing else until someone sends; a message spends tokens only
 by waking a turn, which an agent or person asked for.
@@ -144,11 +151,16 @@ by waking a turn, which an agent or person asked for.
    carrying `reply: { thread, invitation, mail }`; the peer's loop answers in its own mailbox with
    `agents_send { replyTo }`, pushes the answer back to A's mailbox thread, and A's mail becomes `answered` with the
    answer as `replyTo` it (fails without the reply-address push: the answer never reaches A and the test times out).
-6. Read tracking: a `wake: false` message is `delivered` until a turn of the recipient runs, then `read` (fails with the
+6. Reply address rules: a local send carrying `reply` is refused `notAllowed` with a hint (fails when the check is
+   removed); one mail takes three answers and the fourth is refused and recorded (fails without the cap); on the
+   receiving installation an invitation for another thread, or one that does not verify, is refused, and a carried
+   depth past `maxDepth` is refused `loop` (each fails when its check is removed).
+7. Read tracking: a `wake: false` message is `delivered` until a turn of the recipient runs, then `read` (fails with the
    step check removed); a message to a person is `read` once its inbox item is marked read (fails with the tap removed).
-7. Budgets: alpha → beta → alpha is one `run`-window subject holding every model call (fails when the mail turn runs
+8. Budgets: alpha → beta → alpha is one `run`-window subject holding every model call (fails when the mail turn runs
    under another correlation id).
-8. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts) (`MAOCODE_SCREENSHOTS=1` records).
+9. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts) (`MAOCODE_SCREENSHOTS=1` records);
+   a two-installation `mao agents send --via peer` recording is listed in [plans/17](../../plans/17-verification-debt.md).
 
 ## Not built
 

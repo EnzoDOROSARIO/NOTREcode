@@ -26,6 +26,8 @@ export const ReplyAddress = Schema.Struct({
   thread: Schema.NonEmptyString.annotate({ description: "The sender's mailbox thread, as an owner-keyed `mao://…/thread/…` resource." }),
   invitation: Schema.Json.annotate({ description: 'The sender-signed `capabilities.grant` invitation for that thread (federation invitation JSON).' }),
   mail: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: "The id of the sender's mail this answers." }),
+  /** The hop depth of the mail this answers (1 for the first): the receiving installation applies its own maxDepth to it. */
+  depth: Count,
 })
 export type ReplyAddress = typeof ReplyAddress.Type
 
