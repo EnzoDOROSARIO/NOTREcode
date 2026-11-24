@@ -1,0 +1,32 @@
+{
+  "name": "@maocode/backlog",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./refs": "./src/refs.ts",
+    "./settings": "./src/settings.ts"
+  },
+  "dependencies": {
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/observability": "workspace:*",
+    "@maocode/reviews": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/workspace-jj": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/instructions": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/tools-core": "workspace:*"
+  }
+}

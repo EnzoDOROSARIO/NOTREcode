@@ -293,6 +293,20 @@ export const reviewsChanges = defineOperation({
   error: ReviewsFailure,
 })
 
+/**
+ * The seam that decides a run's gate. The default impl applies the configured rules (`resolveMode`); a plugin that owns a
+ * kind of work (the backlog's item runs) adds a `finalize` that raises the mode for its threads, without forking reviews.
+ */
+export const reviewsMode = defineOperation({
+  id: 'reviews.mode',
+  kind: 'query',
+  description:
+    'The review mode a run that just stopped gets: the thread setting, then trigger, delegation, agent, project and default rules, then any plugin finalize. Read-only.',
+  input: reviewsOpen.input,
+  output: Schema.Struct({ mode: ReviewMode }),
+  error: ReviewsFailure,
+})
+
 export const reviewOperations = [
   reviewsList,
   reviewsGet,
@@ -304,6 +318,7 @@ export const reviewOperations = [
   reviewsOpen,
   reviewsDecision,
   reviewsChanges,
+  reviewsMode,
 ]
 
 /** Extension part a gate posts to the thread, so a timeline draws the review card. */

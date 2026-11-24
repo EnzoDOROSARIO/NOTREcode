@@ -1,0 +1,508 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+const userAsked = 'Runs only when the user asked.'
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+/** `b:<id>` without the prefix: 4–5 lowercase Crockford base32 characters with at least one letter. */
+export const ItemId = Schema.String.check(
+  Schema.isPattern(/^(?=[0-9a-z]*[a-z])[0-9a-hjkmnp-tv-z]{4,5}$/u, { message: 'an item id is 4 or 5 base32 characters such as k3f9 (written b:k3f9)' }),
+)
+export type ItemId = typeof ItemId.Type
+
+const ColumnId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u, { message: 'a column id is lowercase letters, digits and "-"' }))
+
+/**
+ * What a column means to the lifecycle. Columns are configurable; the lifecycle moves items by category (the first
+ * column of the category), so renaming or splitting a column never breaks starting work or a review.
+ */
+export const ColumnCategory = Schema.Literals(['backlog', 'todo', 'doing', 'review', 'done', 'dropped'])
+export type ColumnCategory = typeof ColumnCategory.Type
+
+export const Column = Schema.Struct({ id: ColumnId, name: Schema.NonEmptyString, category: ColumnCategory })
+export type Column = typeof Column.Type
+
+/** Linear's set, in its order: `none`, then urgent (1) to low (4). */
+export const Priority = Schema.Literals(['none', 'urgent', 'high', 'medium', 'low'])
+export type Priority = typeof Priority.Type
+
+/**
+ * Why an item wants a person: `needs-input` (a question), `blocked` (a run failed or a review rejected it), `review` (a
+ * run is held in review), `tracker` (the tracker disagrees: closed, reopened or deleted there; never applied silently).
+ */
+export const Attention = Schema.Literals(['none', 'needs-input', 'blocked', 'review', 'tracker'])
+export type Attention = typeof Attention.Type
+
+export const Principal = Schema.Struct({ id: Schema.NonEmptyString, kind: Schema.NonEmptyString })
+export type Principal = typeof Principal.Type
+
+export const LinkType = Schema.Literals(['thread', 'run', 'review', 'workspace', 'item', 'url'])
+export type LinkType = typeof LinkType.Type
+
+/** `attempt`: a thread/run/workspace started for the item (several attempts per item are allowed). */
+export const LinkRelation = Schema.Literals(['attempt', 'discussed-in', 'depends-on', 'blocks', 'related'])
+export type LinkRelation = typeof LinkRelation.Type
+
+export const Link = Schema.Struct({
+  type: LinkType,
+  target: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(500)),
+  relation: LinkRelation,
+  at: Count,
+})
+export type Link = typeof Link.Type
+
+/** A lease: the holder owns the item until `until`; nobody else can claim or start it before then. */
+export const Claim = Schema.Struct({ holder: Principal, at: Count, until: Count })
+export type Claim = typeof Claim.Type
+
+/** The tracker issue an item mirrors. `state` and `version` are what the last sync saw, so a change on either side is detectable. */
+export const ExternalRef = Schema.Struct({
+  source: Schema.NonEmptyString,
+  key: Schema.NonEmptyString,
+  url: Schema.String,
+  state: Schema.Literals(['open', 'closed', 'missing']),
+  version: Schema.String,
+  syncedAt: Count,
+})
+export type ExternalRef = typeof ExternalRef.Type
+
+const Title = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
+const Body = Schema.String.check(Schema.isMaxLength(20_000))
+const Tag = Schema.String.check(
+  Schema.isPattern(/^[\p{L}\p{N}][\p{L}\p{N}._/-]{0,39}$/u, { message: 'a tag is a word of letters, digits, ".", "_", "/" or "-"' }),
+)
+const Tags = Schema.Array(Tag).check(Schema.isMaxLength(20))
+
+export const Item = Schema.Struct({
+  id: ItemId,
+  title: Title,
+  body: Body,
+  status: ColumnId,
+  priority: Priority,
+  tags: Tags,
+  assignee: Schema.NullOr(Principal),
+  parent: Schema.NullOr(ItemId),
+  attention: Attention,
+  attentionNote: Schema.NullOr(Schema.String),
+  links: Schema.Array(Link),
+  claim: Schema.NullOr(Claim),
+  external: Schema.NullOr(ExternalRef),
+  /** Spend cap for a run started on this item, in micro-dollars; set as a thread budget when budgets is loaded. */
+  budgetMicros: Schema.NullOr(Count),
+  /** +1 on every applied write; pass it back as `expectedRevision` to refuse a write over a change you did not see. */
+  revision: Count,
+  createdBy: Principal,
+  createdAt: Count,
+  updatedAt: Count,
+})
+export type Item = typeof Item.Type
+
+export const Comment = Schema.Struct({
+  id: Schema.String,
+  item: ItemId,
+  author: Principal,
+  body: Schema.String,
+  at: Count,
+  /** The tracker comment it mirrors (imported, or pushed by a sync); null for a comment no tracker has yet. */
+  externalId: Schema.NullOr(Schema.String),
+})
+export type Comment = typeof Comment.Type
+
+export const ActivityKind = Schema.Literals([
+  'created',
+  'updated',
+  'moved',
+  'claimed',
+  'released',
+  'started',
+  'review',
+  'linked',
+  'attention',
+  'synced',
+  'commented',
+])
+export type ActivityKind = typeof ActivityKind.Type
+
+export const Activity = Schema.Struct({ id: Schema.String, item: ItemId, at: Count, actor: Principal, kind: ActivityKind, text: Schema.String })
+export type Activity = typeof Activity.Type
+
+/** What one attempt spent, from `usage.report` on its thread when the run reached review or ended. */
+export const Receipt = Schema.Struct({
+  item: ItemId,
+  runId: Schema.String,
+  threadId: Schema.String,
+  calls: Count,
+  inputTokens: Count,
+  outputTokens: Count,
+  costMicros: Count,
+  at: Count,
+})
+export type Receipt = typeof Receipt.Type
+
+export const ItemDetail = Schema.Struct({
+  item: Item,
+  comments: Schema.Array(Comment),
+  activity: Schema.Array(Activity),
+  receipts: Schema.Array(Receipt),
+  /** Sum of the receipts. */
+  spent: Schema.Struct({ calls: Count, tokens: Count, costMicros: Count }),
+  children: Schema.Array(ItemId),
+})
+export type ItemDetail = typeof ItemDetail.Type
+
+export const Board = Schema.Struct({ columns: Schema.Array(Column), items: Schema.Array(Item) })
+export type Board = typeof Board.Type
+
+// ── Errors ────────────────────────────────────────────────────────────────────────────────────────────────
+
+export class ItemNotFound extends Schema.TaggedError<ItemNotFound>()('ItemNotFound', { id: Schema.String, hint: Schema.String }) {}
+
+export class ItemInvalid extends Schema.TaggedError<ItemInvalid>()('ItemInvalid', { message: Schema.String, hint: Schema.String }) {}
+
+/** Another participant holds the item. Paperclip's rule: do not retry, pick other work. */
+export class ClaimConflict extends Schema.TaggedError<ClaimConflict>()('ClaimConflict', {
+  id: ItemId,
+  holder: Principal,
+  until: Count,
+  hint: Schema.String,
+}) {}
+
+export class RevisionConflict extends Schema.TaggedError<RevisionConflict>()('RevisionConflict', {
+  id: ItemId,
+  expected: Count,
+  actual: Count,
+  hint: Schema.String,
+}) {}
+
+/** A move the lifecycle refuses: an agent marking work done without an accepted review, a start on finished work. */
+export class TransitionRefused extends Schema.TaggedError<TransitionRefused>()('TransitionRefused', {
+  id: ItemId,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class BacklogFailure extends Schema.TaggedError<BacklogFailure>()('BacklogFailure', { message: Schema.String, hint: Schema.String }) {}
+
+export class TrackerFailure extends Schema.TaggedError<TrackerFailure>()('TrackerFailure', {
+  source: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const ReadError = Schema.Union([ItemNotFound, BacklogFailure])
+const WriteError = Schema.Union([ItemNotFound, ItemInvalid, RevisionConflict, TransitionRefused, BacklogFailure])
+
+// ── Items ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const backlogList = defineOperation({
+  id: 'backlog.list',
+  kind: 'query',
+  description:
+    'The board: configured columns and the items, highest priority then most recently updated first. Filters: `status` (column ids), `tag`, `assignee` (participant id), `attention` (true: only items asking for a person), `ready` (true: open items whose `depends-on` items are all done and nobody claims), `search` (title and body, case-insensitive). Read-only.',
+  input: Schema.Struct({
+    status: Schema.optionalKey(Schema.Array(ColumnId)),
+    tag: Schema.optionalKey(Tag),
+    assignee: Schema.optionalKey(Schema.String),
+    attention: Schema.optionalKey(Schema.Boolean),
+    ready: Schema.optionalKey(Schema.Boolean),
+    search: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))),
+  }),
+  output: Board,
+  error: BacklogFailure,
+})
+
+export const backlogGet = defineOperation({
+  id: 'backlog.get',
+  kind: 'query',
+  description: 'One item (`b:<id>` or the bare id) with its comments, activity, receipts (what each attempt spent) and children. Read-only.',
+  input: Schema.Struct({ id: Schema.String }),
+  output: ItemDetail,
+  error: ReadError,
+})
+
+export const backlogCreate = defineOperation({
+  id: 'backlog.create',
+  kind: 'mutation',
+  description: `Add an item. ${userAsked} It lands in the first column (or \`status\`), created by the caller; \`b:<id>\` references in the body become item links.`,
+  input: Schema.Struct({
+    title: Title,
+    body: Schema.optionalKey(Body),
+    status: Schema.optionalKey(ColumnId),
+    priority: Schema.optionalKey(Priority),
+    tags: Schema.optionalKey(Tags),
+    assignee: Schema.optionalKey(Principal),
+    parent: Schema.optionalKey(Schema.String),
+    budgetMicros: Schema.optionalKey(Count),
+  }),
+  output: Item,
+  error: WriteError,
+})
+
+export const backlogUpdate = defineOperation({
+  id: 'backlog.update',
+  kind: 'mutation',
+  description: `Edit an item's fields; omitted fields stay. ${userAsked} \`null\` clears assignee, parent, attention note or budget; \`addLinks\` / \`removeLinks\` edit links by type and target. With \`expectedRevision\` a write over a change you did not see is refused.`,
+  input: Schema.Struct({
+    id: Schema.String,
+    title: Schema.optionalKey(Title),
+    body: Schema.optionalKey(Body),
+    priority: Schema.optionalKey(Priority),
+    tags: Schema.optionalKey(Tags),
+    assignee: Schema.optionalKey(Schema.NullOr(Principal)),
+    parent: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    attention: Schema.optionalKey(Attention),
+    attentionNote: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(500)))),
+    budgetMicros: Schema.optionalKey(Schema.NullOr(Count)),
+    addLinks: Schema.optionalKey(Schema.Array(Schema.Struct({ type: LinkType, target: Schema.NonEmptyString, relation: Schema.optionalKey(LinkRelation) }))),
+    removeLinks: Schema.optionalKey(Schema.Array(Schema.Struct({ type: LinkType, target: Schema.NonEmptyString }))),
+    expectedRevision: Schema.optionalKey(Count),
+  }),
+  output: Item,
+  error: WriteError,
+})
+
+export const backlogMove = defineOperation({
+  id: 'backlog.move',
+  kind: 'mutation',
+  description: `Move an item to a column. ${userAsked} Only a person may move an item to a done column unless its last review was accepted; moving to a done or dropped column releases its claim and clears a tracker attention.`,
+  input: Schema.Struct({ id: Schema.String, status: ColumnId, expectedRevision: Schema.optionalKey(Count) }),
+  output: Item,
+  error: WriteError,
+})
+
+export const backlogComment = defineOperation({
+  id: 'backlog.comment',
+  kind: 'mutation',
+  description: `Add a comment to an item as the caller. ${userAsked} A sync posts it to the item's tracker issue.`,
+  input: Schema.Struct({ id: Schema.String, body: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(20_000)) }),
+  output: Comment,
+  error: WriteError,
+})
+
+export const backlogRemove = defineOperation({
+  id: 'backlog.remove',
+  kind: 'mutation',
+  description: `Delete an item, its comments, activity and receipts. ${userAsked} Irreversible: \`confirm: true\` is required. The tracker issue is left as it is.`,
+  input: Schema.Struct({ id: Schema.String, confirm: Schema.Boolean }),
+  output: Schema.Struct({ removed: ItemId }),
+  error: WriteError,
+})
+
+// ── Claims and runs ───────────────────────────────────────────────────────────────────────────────────────
+
+export const backlogClaim = defineOperation({
+  id: 'backlog.claim',
+  kind: 'mutation',
+  description: `Take an item for \`holder\` (default: the caller) for \`leaseMinutes\` (default from config). ${userAsked} The same holder renews its lease; anyone else gets ClaimConflict until the lease ends: do not retry, pick other work (backlog.list ready: true).`,
+  input: Schema.Struct({
+    id: Schema.String,
+    holder: Schema.optionalKey(Principal),
+    leaseMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }))),
+  }),
+  output: Item,
+  error: Schema.Union([ClaimConflict, ...WriteError.members]),
+})
+
+export const backlogRelease = defineOperation({
+  id: 'backlog.release',
+  kind: 'mutation',
+  description: `Give up a claim. ${userAsked} Only the holder or a person can release it.`,
+  input: Schema.Struct({ id: Schema.String }),
+  output: Item,
+  error: Schema.Union([ClaimConflict, ...WriteError.members]),
+})
+
+export const StartResult = Schema.Struct({
+  item: Item,
+  threadId: Schema.String,
+  runId: Schema.String,
+  /** The JJ workspace directory the attempt works in; null without workspace-jj or a project. */
+  workspace: Schema.NullOr(Schema.String),
+  /** Where the attempt's review gate came from: always on for item runs unless config sets `reviewMode: off`. */
+  reviewMode: Schema.String,
+})
+export type StartResult = typeof StartResult.Type
+
+export const backlogStart = defineOperation({
+  id: 'backlog.start',
+  kind: 'mutation',
+  description: `Start work on an item: claim it for the agent, create a thread (and a JJ workspace when \`project\` is given and workspace-jj is loaded), post the item as the prompt (the project's WORKFLOW.md body is the template when present), run the agent, and move the item to the doing column. ${userAsked} Spends model tokens. The run ends in a review gate; accepting the review moves the item to done.`,
+  input: Schema.Struct({
+    id: Schema.String,
+    agent: Schema.optionalKey(Schema.NonEmptyString),
+    model: Schema.optionalKey(Schema.NonEmptyString),
+    /** Absolute path of the project's JJ repository; the attempt gets its own workspace there. */
+    project: Schema.optionalKey(Schema.NonEmptyString),
+    /** `false` keeps the attempt in the project directory even with workspace-jj loaded. Default true. */
+    workspace: Schema.optionalKey(Schema.Boolean),
+    base: Schema.optionalKey(Schema.NonEmptyString),
+    /** Added under the item text. */
+    instructions: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
+    wait: Schema.optionalKey(Schema.Boolean),
+  }),
+  output: StartResult,
+  error: Schema.Union([ClaimConflict, TrackerFailure, ...WriteError.members]),
+})
+
+export const ReconcileFlag = Schema.Struct({ id: ItemId, reason: Schema.String })
+export type ReconcileFlag = typeof ReconcileFlag.Type
+
+export const SyncReport = Schema.Struct({
+  source: Schema.String,
+  imported: Schema.Array(ItemId),
+  updated: Schema.Array(ItemId),
+  pushed: Schema.Array(Schema.Struct({ id: ItemId, change: Schema.String })),
+  /** Disagreements left for a person: closed or reopened on the tracker, deleted there, or edited on both sides. */
+  flagged: Schema.Array(ReconcileFlag),
+  error: Schema.NullOr(Schema.String),
+})
+export type SyncReport = typeof SyncReport.Type
+
+export const ReconcileReport = Schema.Struct({
+  /** Items whose run ended without a review (moved to review) or failed (flagged). */
+  runs: Schema.Array(ReconcileFlag),
+  /** Claims whose lease ended and whose run is not active. */
+  expired: Schema.Array(ItemId),
+  sources: Schema.Array(SyncReport),
+})
+export type ReconcileReport = typeof ReconcileReport.Type
+
+export const backlogReconcile = defineOperation({
+  id: 'backlog.reconcile',
+  kind: 'mutation',
+  description: `Bring the board in line with reality: items whose run failed or ended without a review get attention, expired claims are released, and every configured tracker is synced (backlog.sync). ${userAsked} Never marks an item done.`,
+  input: Schema.Struct({ sources: Schema.optionalKey(Schema.Boolean) }),
+  output: ReconcileReport,
+  error: BacklogFailure,
+})
+
+// ── Tracker sources ───────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * One tracker. `kind` selects the `backlog.tracker.*` implementation (built in: `github` through the `gh` CLI, `linear`
+ * through its GraphQL API); a plugin adds another kind with an impl matched on it.
+ */
+export const TrackerSource = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)),
+  kind: Schema.NonEmptyString,
+  /** github: `owner/repo`. */
+  repo: Schema.optionalKey(Schema.NonEmptyString),
+  /** linear: team key (`ENG`). */
+  team: Schema.optionalKey(Schema.NonEmptyString),
+  /** `secret:ALIAS` of the API token (linear). github uses the `gh` login. */
+  token: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^secret:[A-Za-z0-9_.-]+$/u))),
+  /** Executable for CLI trackers (`gh`); an absolute path avoids PATH lookups. */
+  command: Schema.optionalKey(Schema.NonEmptyString),
+  /** Arguments put before every call of `command` (a wrapper script, a profile flag). */
+  args: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** API endpoint override (linear: a self-hosted proxy, or a fake in tests). */
+  endpoint: Schema.optionalKey(Schema.NonEmptyString),
+  /** Only issues carrying every label. */
+  labels: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /** Create items for open issues the board does not have. Default true. */
+  importNew: Schema.optionalKey(Schema.Boolean),
+  /** Push status (close/reopen) and comments back. Default true. */
+  push: Schema.optionalKey(Schema.Boolean),
+})
+export type TrackerSource = typeof TrackerSource.Type
+
+export const TrackerComment = Schema.Struct({ id: Schema.String, author: Schema.String, body: Schema.String, at: Count })
+export type TrackerComment = typeof TrackerComment.Type
+
+export const TrackerIssue = Schema.Struct({
+  key: Schema.NonEmptyString,
+  url: Schema.String,
+  title: Schema.String,
+  body: Schema.String,
+  state: Schema.Literals(['open', 'closed']),
+  labels: Schema.Array(Schema.String),
+  /** Opaque change marker (GitHub `updatedAt`); a different value means the issue changed since the last sync. */
+  version: Schema.String,
+  comments: Schema.Array(TrackerComment),
+})
+export type TrackerIssue = typeof TrackerIssue.Type
+
+export const backlogTrackerFetch = defineOperation({
+  id: 'backlog.tracker.fetch',
+  kind: 'query',
+  description: 'Internal: the issues of one tracker source, open and closed. Implemented per source `kind`.',
+  input: Schema.Struct({ source: TrackerSource }),
+  output: Schema.Struct({ issues: Schema.Array(TrackerIssue) }),
+  error: TrackerFailure,
+  matchKey: input => input.source.kind,
+})
+
+export const TrackerChange = Schema.Union([
+  Schema.TaggedStruct('Comment', { body: Schema.String }),
+  Schema.TaggedStruct('SetState', { state: Schema.Literals(['open', 'closed']), comment: Schema.NullOr(Schema.String) }),
+])
+export type TrackerChange = typeof TrackerChange.Type
+
+export const backlogTrackerPush = defineOperation({
+  id: 'backlog.tracker.push',
+  kind: 'mutation',
+  description:
+    'Internal: write one change to a tracker issue (comment, close, reopen). Implemented per source `kind`; called by backlog.sync. Runs only when the user asked (a sync they started or scheduled).',
+  input: Schema.Struct({ source: TrackerSource, key: Schema.NonEmptyString, change: TrackerChange }),
+  /** The tracker's id of a created comment. */
+  output: Schema.Struct({ externalId: Schema.NullOr(Schema.String) }),
+  error: TrackerFailure,
+  matchKey: input => input.source.kind,
+})
+
+export const backlogSync = defineOperation({
+  id: 'backlog.sync',
+  kind: 'mutation',
+  description: `Two-way sync with the configured trackers (or one \`source\`): pushes local closes, reopens and comments, then imports new open issues, mirrors remote edits and comments, and flags (never applies) a remote close, reopen or deletion. ${userAsked}`,
+  input: Schema.Struct({ source: Schema.optionalKey(Schema.String) }),
+  output: Schema.Array(SyncReport),
+  error: Schema.Union([TrackerFailure, BacklogFailure]),
+})
+
+export const backlogSources = defineOperation({
+  id: 'backlog.sources',
+  kind: 'query',
+  description: 'The configured tracker sources and when each last synced. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ source: TrackerSource, lastSync: Schema.NullOr(Count), lastError: Schema.NullOr(Schema.String) })),
+  error: BacklogFailure,
+})
+
+/**
+ * `Subscribed` comes first, once the watch is listening: read the board after it and no change is missed. `Changed`:
+ * re-read the item (or drop it when removed).
+ */
+export const BacklogChange = Schema.Union([
+  Schema.TaggedStruct('Subscribed', {}),
+  Schema.TaggedStruct('Changed', { id: ItemId, revision: Count, removed: Schema.Boolean }),
+])
+export type BacklogChange = typeof BacklogChange.Type
+
+export const backlogWatch = defineOperation({
+  id: 'backlog.watch',
+  kind: 'subscription',
+  description: 'Item changes from now on, for live boards. Read-only.',
+  input: Schema.Struct({}),
+  output: BacklogChange,
+  error: BacklogFailure,
+})
+
+export const operations = [
+  backlogList,
+  backlogGet,
+  backlogCreate,
+  backlogUpdate,
+  backlogMove,
+  backlogComment,
+  backlogRemove,
+  backlogClaim,
+  backlogRelease,
+  backlogStart,
+  backlogReconcile,
+  backlogSync,
+  backlogSources,
+  backlogWatch,
+  backlogTrackerFetch,
+  backlogTrackerPush,
+]

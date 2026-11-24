@@ -26,6 +26,7 @@ import {
   ReviewsFailure,
   reviewsGet,
   reviewsList,
+  reviewsMode,
   reviewsOpen,
   reviewsReject,
   reviewsRequestChanges,
@@ -325,12 +326,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const existing = yield* store.find(id)
           if (Option.isSome(existing)) return { _tag: 'Gated', reviewId: id, event: reviewEvent(id) } satisfies GateOutcome
           if (yield* isReviewerThread(input.threadId)) return { _tag: 'Off' } satisfies GateOutcome
-          const mode = resolveMode(options, {
-            threadMode: Option.getOrUndefined(yield* threadMode(input.threadId)),
-            agent: input.agent,
-            startedBy: input.startedBy,
-            project: input.project,
-          })
+          const { mode } = yield* kernel.invoke(reviewsMode, input)
           if (mode === 'off') return { _tag: 'Off' } satisfies GateOutcome
           const messages = yield* RunChanges.messages(input.threadId, input.runId)
           const changes = yield* kernel.invoke(reviewsChanges, { threadId: input.threadId, runId: input.runId })
@@ -551,6 +547,19 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
 
       return [
         contribute(reviewsOpen).impl({ name: 'gate', run: open }),
+        contribute(reviewsMode).impl({
+          name: 'rules',
+          strength: 'default',
+          run: input =>
+            Effect.map(threadMode(input.threadId), thread => ({
+              mode: resolveMode(options, {
+                threadMode: Option.getOrUndefined(thread),
+                agent: input.agent,
+                startedBy: input.startedBy,
+                project: input.project,
+              }),
+            })),
+        }),
         contribute(reviewsDecision).impl({ name: 'store', run: input => Effect.map(load(input.reviewId), review => ({ status: review.status })) }),
         contribute(reviewsChanges).impl({
           name: 'default',
