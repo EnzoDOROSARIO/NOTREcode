@@ -16,7 +16,7 @@ export {
 } from './config.ts'
 export { clientOperations, exposureOf } from './exposure.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
-export { Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
+export { operationsExplain, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
 export { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from './secrets.ts'
 export { Runtime, runtimeLayer, type ProfileOptions, type RuntimeShape } from './profiles.ts'
 

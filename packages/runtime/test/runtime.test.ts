@@ -4,7 +4,7 @@ import { decisionsRecent } from '@maocode/observability'
 import { runsKinds, runsStart } from '@maocode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref } from 'effect'
-import { local, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
+import { clientOperations, local, operationsExplain, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, fixtureStep, platform, scratch, shoutPlugin } from './harness.ts'
 
 /** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
@@ -179,6 +179,28 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello]
       const off = yield* ids('off')
       assert.notInclude(off, 'hello.say')
       assert.notInclude(off, 'plugins.history')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('operations.explain is an operation: the plan of any operation for the caller, reachable by encoded clients', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'off', plugins: [shoutPlugin(noHold), denyShout] },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const plan = yield* kernel.invoke(operationsExplain, { operation: 'fixture.step' })
+          assert.strictEqual(plan.operationId, 'fixture.step')
+          assert.strictEqual(plan.impl.winner, 'fixture-shout/upper')
+          assert.isTrue(plan.steps.some(step => step.phase === 'admit' && step.plugin === 'deny-shout'))
+          const encoded = yield* kernel.invokeEncoded('operations.explain', { operation: 'threads.list' })
+          assert.deepInclude(encoded, { operationId: 'threads.list', direct: true })
+          const unknown = yield* Effect.flip(kernel.invokeEncoded('operations.explain', { operation: 'nope.nothing' }))
+          assert.strictEqual(unknown._tag, 'ResolutionError')
+          assert.include(clientOperations, 'operations.explain')
+        }),
+      })
     }).pipe(Effect.provide(platform)),
   )
 })

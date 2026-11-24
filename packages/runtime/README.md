@@ -15,12 +15,15 @@ The composition root every entry point uses (CLI, server, worker, tests): it rea
 | `loadConfig`, `mergeConfig`, `RuntimeConfig`, `InvalidConfig`                                                                       | Load + decode both files once; the pure merge; the effective config as a service for plugin setups; the error (with `file` and `hint`).                                       |
 | `Secrets`, `layerEnvSecrets`, `SecretNotFound`, `SecretsShape`                                                                      | `secret:ALIAS` → `Redacted<string>`. Every plugin uses this service (models, transport tokens, tools).                                                                        |
 | `runtimeInfo`, `RuntimeInfo`, `Profile`                                                                                             | The `runtime.info` operation and its output.                                                                                                                                  |
+| `operationsExplain`, `PlanExplanationSchema`                                                                                        | The `operations.explain` operation and its output Schema.                                                                                                                     |
 | `clientOperations`, `exposureOf`                                                                                                    | The `@default` client allowlist and its expansion. The server profile binds the transport with them; an entry point that binds its own transport uses the same list.          |
 | `withLocalParticipant`, `localInvocation`                                                                                           | The configured participant as a `CurrentInvocation` (project scope, fresh correlation id). Wrap local kernel calls with it.                                                   |
 
 ### Operation
 
 `runtime.info` (query, always loaded, exposed by the server): profile, home, project, the participant local calls run as, database file, plugin load mode and sources, enabled built-ins, approval mode, `bootMillis` and the server address. It carries no secret: tokens are references and are not listed.
+
+`operations.explain` (query, always loaded, exposed by the server): `{ operation, input? }` → the kernel's plan explanation for the caller in the current generation (winning impl, what it shadowed, each guard/decorator/observer with why it sits there, contributions skipped for this caller). It is how the CLI (`mao op run operations.explain '{"operation":"threads.list"}'`), the UI and agents see what a plugin changed; an unknown id fails with `ResolutionError`.
 
 `GET /health` on the server profile's address answers `{ "status": "ok" }` with 200 and needs no token (liveness only: no operation and no data).
 
@@ -73,7 +76,7 @@ Two files, both optional, decoded once at boot with unknown keys rejected:
 | `server.expose`                                                                   | `["@default"]`                            | installation only                                                            |
 | `secrets`: `{ ALIAS: "ENV_VAR" }`                                                 | `{}`                                      | installation only                                                            |
 
-The installation plugin directory `<home>/plugins` is always watched; the project's `.maocode/plugins` is watched when it exists at boot. `@default` in `server.expose` stands for the client operations (`threads.*`, `messages.*`, `presence.get`, the public `runs.*`, `plugins.*`, `usage.report`, `decisions.recent`, `runtime.info`); list more ids next to it. `ProfileOptions.server` overrides `server.host` / `server.port` for one process without editing the file (`mao serve --port`).
+The installation plugin directory `<home>/plugins` is always watched; the project's `.maocode/plugins` is watched when it exists at boot. `@default` in `server.expose` stands for the client operations (`threads.*`, `messages.*`, `presence.get`, the public `runs.*`, `plugins.*`, `usage.report`, `decisions.recent`, `runtime.info`, `operations.explain`); list more ids next to it. `ProfileOptions.server` overrides `server.host` / `server.port` for one process without editing the file (`mao serve --port`).
 
 Local calls (CLI commands, the dev app's own calls, and boot recovery) run as the configured `participant`, scoped to the project, with a fresh correlation id; server calls take their participant from the token that authenticated them. Both are visible in `runtime.info`.
 
