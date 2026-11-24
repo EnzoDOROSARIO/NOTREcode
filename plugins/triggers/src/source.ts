@@ -1,0 +1,86 @@
+import { contribute, type Contribution, type Kernel } from '@maocode/kernel'
+import { Effect, Schema, Stream } from 'effect'
+import { InvalidTrigger, type SourceEvent, type SourceFailed, triggersCheck, triggersSource, triggersSources } from './contracts.ts'
+import type { Json } from './template.ts'
+
+export interface SourceContext {
+  readonly triggerId: string
+  /** Where the previous run of this source stopped (the last handled event's `cursor`), or null on first start. */
+  readonly cursor: Json | null
+  readonly createdAt: number
+}
+
+export interface SourceDescription {
+  /** One line a human reads in `triggers.list` (`every 30 minutes`, `PR astahmer/maocode#12`). */
+  readonly summary: string
+  /** One-shot sources disable their trigger after the first fire unless the trigger says otherwise. */
+  readonly once?: boolean
+  /** Operation ids the source observes (the `operation` source); the triggers plugin taps them only while some trigger needs it. */
+  readonly operations?: ReadonlyArray<string>
+}
+
+export interface SourceDefinition<C> {
+  readonly type: string
+  readonly description: string
+  readonly config: Schema.Codec<C, unknown>
+  readonly describe: (config: C) => SourceDescription
+  /** A problem the Schema cannot express (exactly one of two fields, a bad regular expression), as a message. */
+  readonly validate?: (config: C) => string | null
+  readonly events: (config: C, context: SourceContext) => Stream.Stream<SourceEvent, SourceFailed, Kernel>
+}
+
+const toJson = Schema.decodeUnknownSync(Schema.Json)
+
+const configDocument = (schema: Schema.Codec<unknown, unknown>): Json => {
+  try {
+    return toJson(JSON.parse(JSON.stringify(Schema.toJsonSchemaDocument(schema))))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Registers a trigger source type: an `impl` of the internal `triggers.source` subscription and `triggers.check` query
+ * matched on `type`, plus its entry in `triggers.sources`. Put the result in a plugin's setup; two plugins registering
+ * one type is an `ImplConflict`, like run kinds.
+ */
+export const triggerSource = <C>(definition: SourceDefinition<C>): ReadonlyArray<Contribution> => {
+  const decode = Schema.decodeUnknownEffect(definition.config)
+  const invalid = (error: Schema.SchemaError) =>
+    new InvalidTrigger({
+      message: `invalid ${definition.type} source config: ${error.message}`,
+      hint: `Read the config Schema of ${definition.type} with triggers.sources, then fix source.config.`,
+    })
+  return [
+    contribute(triggersSource).impl({
+      name: definition.type,
+      match: { keys: [definition.type] },
+      run: input =>
+        Stream.unwrap(
+          Effect.map(Effect.mapError(decode(input.config), invalid), config =>
+            definition.events(config, { triggerId: input.triggerId, cursor: input.cursor, createdAt: input.createdAt }),
+          ),
+        ),
+    }),
+    contribute(triggersCheck).impl({
+      name: definition.type,
+      match: { keys: [definition.type] },
+      run: input =>
+        Effect.gen(function* () {
+          const config = yield* Effect.mapError(decode(input.config), invalid)
+          const problem = definition.validate?.(config) ?? null
+          if (problem !== null)
+            return yield* new InvalidTrigger({
+              message: `invalid ${definition.type} source config: ${problem}`,
+              hint: `Fix source.config; triggers.sources lists what ${definition.type} accepts.`,
+            })
+          const described = definition.describe(config)
+          return { summary: described.summary, once: described.once ?? false, operations: described.operations ?? [] }
+        }),
+    }),
+    contribute(triggersSources).finalize({
+      name: definition.type,
+      map: sources => Effect.succeed([...sources, { type: definition.type, description: definition.description, config: configDocument(definition.config) }]),
+    }),
+  ]
+}

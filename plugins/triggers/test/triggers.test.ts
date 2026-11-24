@@ -1,0 +1,316 @@
+import { assert, describe, it } from '@effect/vitest'
+import { runsGet, runsStart, runsWatch } from '@maocode/runs'
+import { Clock, Effect, Option, Queue, Ref, type Schema, Stream } from 'effect'
+import {
+  hmacHex,
+  macLayer,
+  triggersCreate,
+  triggersFire,
+  triggersGet,
+  triggersHistory,
+  triggersList,
+  triggersSource,
+  triggersWebhook,
+  type SourceEvent,
+} from '../src/index.ts'
+import { as, boot, type Recorded, scratch, secretValue, status, supervise } from './harness.ts'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+
+type Json = typeof Schema.Json.Type
+
+const recordAction = (note: Json = '{{event.data}}') => ({ _tag: 'Invoke' as const, operation: 'fixture.record', input: { note } })
+
+/** Pulls events from one source the way the supervisor does, so a test reads them in order. */
+const sourceEvents = (kernel: Effect.Success<ReturnType<typeof boot>>, type: string, config: Json) =>
+  Effect.gen(function* () {
+    const queue = yield* Queue.unbounded<SourceEvent>()
+    yield* Effect.forkScoped(
+      Stream.runForEach(kernel.stream(triggersSource, { triggerId: 'probe', type, config, cursor: null, createdAt: yield* Clock.currentTimeMillis }), event =>
+        Queue.offer(queue, event),
+      ),
+    )
+    return { next: Queue.take(queue) }
+  })
+
+describe('triggers', () => {
+  it.live('webhook: a valid HMAC fires, a bad signature is rejected, a replayed delivery is deduped, a stale timestamp refused', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const kernel = yield* boot({ db, calls })
+      const trigger = yield* as(
+        kernel.invoke(triggersCreate, {
+          name: 'deploy hook',
+          source: { type: 'webhook', config: { preset: 'generic', secret: 'secret:HOOK' } },
+          action: recordAction('{{event.data.payload.ref}}'),
+        }),
+      )
+      const body = JSON.stringify({ ref: 'main', summary: 'deploy finished' })
+      const now = yield* Clock.currentTimeMillis
+      const sign = (timestamp: number, payload: string) => Effect.provide(hmacHex(secretValue, `${timestamp}.${payload}`), macLayer)
+      const deliver = (headers: Record<string, string>, payload = body) => kernel.invoke(triggersWebhook, { id: trigger.id, headers, body: payload })
+
+      const valid = yield* deliver({
+        'X-Maocode-Timestamp': String(now),
+        'X-Maocode-Signature': `sha256=${yield* sign(now, body)}`,
+        'X-Maocode-Delivery': 'd-1',
+      })
+      assert.strictEqual(valid.status, 202)
+      assert.strictEqual(valid.fire?.outcome, 'fired')
+      assert.deepStrictEqual(
+        (yield* Ref.get(calls)).map(call => [call.note, call.participant]),
+        [['main', `trigger:${trigger.id}`]],
+        'the action runs as the trigger, with the templated payload',
+      )
+
+      const forged = yield* deliver({
+        'X-Maocode-Timestamp': String(now),
+        'X-Maocode-Signature': `sha256=${yield* sign(now, '{"ref":"evil"}')}`,
+        'X-Maocode-Delivery': 'd-2',
+      })
+      assert.strictEqual(forged.status, 401)
+      assert.strictEqual(forged.fire?.outcome, 'rejected')
+
+      const replay = yield* deliver({
+        'X-Maocode-Timestamp': String(now),
+        'X-Maocode-Signature': `sha256=${yield* sign(now, body)}`,
+        'X-Maocode-Delivery': 'd-1',
+      })
+      assert.strictEqual(replay.status, 200)
+      assert.strictEqual(replay.fire?.outcome, 'deduped')
+
+      const stale = now - 10 * 60_000
+      const late = yield* deliver({
+        'X-Maocode-Timestamp': String(stale),
+        'X-Maocode-Signature': `sha256=${yield* sign(stale, body)}`,
+        'X-Maocode-Delivery': 'd-3',
+      })
+      assert.strictEqual(late.status, 409)
+
+      assert.lengthOf(yield* Ref.get(calls), 1, 'only the valid delivery ran the action')
+      const history = yield* kernel.invoke(triggersHistory, { id: trigger.id })
+      assert.deepStrictEqual(history.map(fire => fire.outcome).toSorted(), ['deduped', 'fired', 'rejected', 'rejected'])
+      assert.strictEqual((yield* kernel.invoke(triggersGet, { id: trigger.id })).fires, 1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('webhook: the GitHub preset verifies X-Hub-Signature-256 and filters by event name', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const kernel = yield* boot({ db, calls })
+      const trigger = yield* as(
+        kernel.invoke(triggersCreate, {
+          name: 'PR merged',
+          source: { type: 'webhook', config: { preset: 'github', secret: 'secret:HOOK', events: ['pull_request.closed'] } },
+          where: [{ path: 'data.payload.pull_request.merged', equals: true }],
+          action: recordAction('{{event.summary}}'),
+        }),
+      )
+      const deliver = (event: string, payload: unknown, delivery: string) =>
+        Effect.gen(function* () {
+          const body = JSON.stringify(payload)
+          const signature = yield* Effect.provide(hmacHex(secretValue, body), macLayer)
+          return yield* kernel.invoke(triggersWebhook, {
+            id: trigger.id,
+            headers: { 'x-github-event': event, 'x-github-delivery': delivery, 'x-hub-signature-256': `sha256=${signature}` },
+            body,
+          })
+        })
+      const opened = yield* deliver('pull_request', { action: 'opened', repository: { full_name: 'astahmer/maocode' } }, 'g-1')
+      assert.match(opened.message, /^ignored/)
+      const closed = yield* deliver('pull_request', { action: 'closed', pull_request: { merged: false }, repository: { full_name: 'astahmer/maocode' } }, 'g-2')
+      assert.match(closed.message, /^filtered/)
+      const merged = yield* deliver('pull_request', { action: 'closed', pull_request: { merged: true }, repository: { full_name: 'astahmer/maocode' } }, 'g-3')
+      assert.strictEqual(merged.fire?.outcome, 'fired')
+      assert.deepStrictEqual(
+        (yield* Ref.get(calls)).map(call => call.note),
+        ['GitHub pull_request.closed on astahmer/maocode'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('poll: the first observation is a baseline, a change in the selected field is one event, other changes are none', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const kernel = yield* boot({ db, calls })
+      yield* Ref.set(status, { state: 'OPEN', checks: 3 })
+      const events = yield* sourceEvents(kernel, 'poll', { operation: 'fixture.status', every: '10 millis', select: 'state' })
+      const baseline = yield* events.next
+      assert.deepStrictEqual([baseline.checkpoint, baseline.cursor], [true, { last: 'OPEN' }])
+      // A change outside the selected field is not a change.
+      yield* Ref.set(status, { state: 'OPEN', checks: 4 })
+      yield* Ref.set(status, { state: 'MERGED', checks: 4 })
+      const changed = yield* events.next
+      assert.deepStrictEqual([changed.checkpoint, changed.data, changed.cursor], [undefined, { value: 'MERGED', previous: 'OPEN' }, { last: 'MERGED' }])
+      assert.match(changed.key ?? '', /^poll:[\da-f]{8}$/)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live(
+    'script: each stdout line is an event; JSON lines keep their key and summary',
+    () =>
+      Effect.gen(function* () {
+        const { db } = yield* scratch
+        const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+        const kernel = yield* boot({ db, calls })
+        const events = yield* sourceEvents(kernel, 'script', { command: `printf '%s\\n' '{"key":"build-7","summary":"build 7 green"}' 'plain line'` })
+        const first = yield* events.next
+        const second = yield* events.next
+        assert.deepStrictEqual([first.key, first.summary, first.data], ['script:build-7', 'build 7 green', { key: 'build-7', summary: 'build 7 green' }])
+        assert.deepStrictEqual([second.key, second.summary, second.data], [null, 'plain line', { line: 'plain line' }])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // One shell start (~0.5 s on the dev Mac).
+    5_000,
+  )
+
+  it.live('MCP event source: a notification on events.watch signals a run parked in awaitEvent', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const kernel = yield* boot({ db, calls })
+      const parked = yield* kernel.invoke(runsStart, { kind: 'fixture.await', input: { event: 'issue.updated' }, runId: 'await-1' })
+      assert.strictEqual(parked.state, 'waiting')
+      yield* as(
+        kernel.invoke(triggersCreate, {
+          name: 'github resource updated',
+          source: { type: 'event', config: { sources: ['mcp:github'], types: ['notifications/resources/updated'] } },
+          action: { _tag: 'Signal', event: 'issue.updated', data: { uri: '{{event.data.subject}}' } },
+        }),
+      )
+      const fires = yield* supervise(kernel)
+      // The supervisor subscribes asynchronously: publish until the source hears one (each publish is a distinct event).
+      const publish = kernel.invokeEncoded('events.publish', {
+        source: 'mcp:github',
+        type: 'notifications/resources/updated',
+        subject: 'repo://maocode/issues/1',
+      })
+      const fire = yield* Effect.raceFirst(fires.next, Effect.forever(Effect.andThen(publish, Effect.sleep('20 millis'))))
+      assert.strictEqual(fire.outcome, 'fired')
+      assert.deepStrictEqual(fire.result, { delivered: [{ runId: 'await-1', recorded: true, state: 'completed' }] })
+      const run = yield* kernel.invoke(runsGet, { runId: 'await-1' })
+      assert.deepInclude(run.output, { _tag: 'Received', data: { uri: 'repo://maocode/issues/1' } })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('loop protection: a trigger never fires on its own output, and a chain of triggers stops at maxDepth', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const kernel = yield* boot({ db, calls, triggers: { maxDepth: 1 } })
+      const echo = yield* as(
+        kernel.invoke(triggersCreate, {
+          name: 'echo',
+          source: { type: 'event', config: { sources: ['app'] } },
+          action: { _tag: 'Invoke', operation: 'events.publish', input: { source: 'app', type: 'echo' } },
+        }),
+      )
+      const fires = yield* supervise(kernel)
+      const publish = kernel.invokeEncoded('events.publish', { source: 'app', type: 'outside' })
+      const first = yield* Effect.raceFirst(fires.next, Effect.forever(Effect.andThen(publish, Effect.sleep('20 millis'))))
+      assert.deepStrictEqual([first.outcome, first.depth], ['fired', 0])
+      // The echo's own event comes back to it and is refused instead of fired again.
+      const looped = yield* fires.next.pipe(Effect.repeat({ until: fire => fire.outcome === 'loop' }))
+      assert.strictEqual(looped.triggerId, echo.id)
+      assert.match(looped.reason, /own fire/)
+      assert.strictEqual(looped.event.summary, 'app echo')
+
+      // a → b → c: b fires at depth 1, a's second hop would be depth 2 > maxDepth 1.
+      const ping = yield* as(
+        kernel.invoke(triggersCreate, {
+          name: 'ping',
+          source: { type: 'event', config: { sources: ['ping'] } },
+          action: { _tag: 'Invoke', operation: 'events.publish', input: { source: 'pong', type: 'hop' } },
+        }),
+      )
+      const pong = yield* as(
+        kernel.invoke(triggersCreate, {
+          name: 'pong',
+          source: { type: 'event', config: { sources: ['pong'] } },
+          action: { _tag: 'Invoke', operation: 'events.publish', input: { source: 'ping', type: 'hop' } },
+        }),
+      )
+      const start = kernel.invokeEncoded('events.publish', { source: 'ping', type: 'start' })
+      const pinged = yield* Effect.raceFirst(
+        fires.next.pipe(Effect.repeat({ until: fire => fire.triggerId === ping.id })),
+        Effect.forever(Effect.andThen(start, Effect.sleep('20 millis'))),
+      )
+      assert.strictEqual(pinged.depth, 0)
+      const ponged = yield* fires.next.pipe(Effect.repeat({ until: fire => fire.triggerId === pong.id }))
+      assert.deepStrictEqual([ponged.outcome, ponged.depth], ['fired', 1])
+      const stopped = yield* fires.next.pipe(Effect.repeat({ until: fire => fire.triggerId === ping.id && fire.outcome === 'loop' }))
+      assert.match(stopped.reason, /2 trigger hops \(max 1\)/)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('dedup, dry run, rate limit and history: every decision is recorded with its reason', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const kernel = yield* boot({ db, calls })
+      const trigger = yield* as(
+        kernel.invoke(triggersCreate, {
+          name: 'manual',
+          source: { type: 'timer', config: { every: '1h' } },
+          action: recordAction(),
+          dedupKey: 'order:{{event.data.order}}',
+          rateLimit: { max: 2, perSeconds: 3_600 },
+        }),
+      )
+      assert.deepInclude(trigger, { summary: 'every 1 hour', once: false, enabled: true, createdBy: 'alice' })
+      const fire = (order: number, dryRun = false) => kernel.invoke(triggersFire, { id: trigger.id, data: { order }, dryRun })
+      assert.strictEqual((yield* fire(1, true)).outcome, 'dryRun')
+      assert.strictEqual((yield* fire(1)).outcome, 'fired')
+      const again = yield* fire(1)
+      assert.deepStrictEqual([again.outcome, again.reason], ['deduped', 'dedup key order:1 already fired'])
+      assert.strictEqual((yield* fire(2)).outcome, 'fired')
+      const limited = yield* fire(3)
+      assert.strictEqual(limited.outcome, 'rateLimited')
+      assert.deepStrictEqual(
+        (yield* Ref.get(calls)).map(call => call.note),
+        [{ order: 1 }, { order: 2 }],
+      )
+      const listed = yield* kernel.invoke(triggersList, {})
+      assert.deepStrictEqual(
+        listed.map(entry => [entry.id, entry.fires]),
+        [[trigger.id, 2]],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('run source: a batched "all done" event once every listed run settled', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const kernel = yield* boot({ db, calls })
+      yield* kernel.invoke(runsStart, { kind: 'fixture.await', input: { event: 'a' }, runId: 'child-a' })
+      yield* kernel.invoke(runsStart, { kind: 'fixture.await', input: { event: 'b' }, runId: 'child-b' })
+      const trigger = yield* as(
+        kernel.invoke(triggersCreate, {
+          name: 'children done',
+          source: { type: 'run', config: { runIds: ['child-a', 'child-b'], all: true } },
+          action: recordAction('{{event.summary}}'),
+        }),
+      )
+      assert.isTrue(trigger.once, 'a batched run source is one-shot by default')
+      const fires = yield* supervise(kernel)
+      yield* kernel.invokeEncoded('runs.signal', { event: 'a' })
+      yield* kernel.invokeEncoded('runs.signal', { event: 'b' })
+      const fire = yield* fires.next
+      assert.strictEqual(fire.outcome, 'fired')
+      assert.deepStrictEqual(
+        (yield* Ref.get(calls)).map(call => call.note),
+        ['all 2 runs finished (2 completed)'],
+      )
+      const after = yield* kernel.invoke(triggersGet, { id: trigger.id })
+      assert.isFalse(after.enabled, 'once: disabled after the fire')
+      // Nothing else waits: the watch of either run sees completion exactly once.
+      const done = yield* kernel.stream(runsWatch, { runId: 'child-b' }).pipe(
+        Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+        Stream.runHead,
+      )
+      assert.isTrue(Option.isSome(done))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

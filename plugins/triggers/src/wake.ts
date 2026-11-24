@@ -1,0 +1,122 @@
+import { participantKinds } from '@maocode/threads/contracts'
+import type { TriggerSpec, WakeInput } from './contracts.ts'
+import { Durations } from './duration.ts'
+import type { Json } from './template.ts'
+
+export type Expanded = { readonly _tag: 'Spec'; readonly spec: TriggerSpec } | { readonly _tag: 'Invalid'; readonly message: string; readonly hint: string }
+
+const invalid = (message: string, hint: string): Expanded => ({ _tag: 'Invalid', message, hint })
+
+const terminalStates = ['completed', 'failed', 'cancelled']
+
+/** Every author kind except automations: a wake on another thread hears agents and people, never trigger posts. */
+const conversationalAuthors = participantKinds.filter(kind => kind !== 'automation')
+
+/**
+ * `wake <thread> on <source> <target> [flags]` → a trigger spec whose action wakes the thread's agent. Pure, so the CLI,
+ * the agent tool and tests share one expansion.
+ */
+export const expandWake = (input: WakeInput, threadId: string): Expanded => {
+  const target = input.target?.trim() ?? ''
+  const need = (what: string) => invalid(`wake on ${input.on} needs a target: ${what}`, `Pass target, e.g. ${examples[input.on]}.`)
+  const source = (type: string, config: Json, once?: boolean) => ({ type, config, once })
+  const pick = (): { readonly type: string; readonly config: Json; readonly once?: boolean | undefined } | Expanded => {
+    switch (input.on) {
+      case 'timer': {
+        if (input.every !== undefined) {
+          if (Durations.parse(input.every) === undefined) return invalid(`cannot read every "${input.every}" as a duration`, 'Use 30s, 5m, 2h or 1d.')
+          return source('timer', { every: input.every })
+        }
+        if (target === '') return need('a delay (30m) or an instant (ISO date)')
+        if (Durations.parse(target) !== undefined) return source('timer', { after: target }, true)
+        if (Durations.parseInstant(target) !== undefined) return source('timer', { at: target }, true)
+        return invalid(`cannot read "${target}" as a delay or an instant`, 'Use a delay like 30m / 2h, or an ISO date like 2026-12-01T09:00:00Z.')
+      }
+      case 'cron':
+        return target === '' ? need('a cron expression') : source('cron', { expression: target })
+      case 'run':
+        return target === ''
+          ? need('a run id')
+          : source('run', { runIds: target.split(',').map(id => id.trim()), states: input.event === undefined ? terminalStates : input.event.split(',') }, true)
+      case 'thread':
+        return target === ''
+          ? need('a thread id')
+          : source('thread', {
+              threadId: target,
+              // Waking on your own thread hears people only; another thread's agents are what you wait for.
+              authors: target === threadId ? ['human'] : conversationalAuthors,
+              ...(input.match === undefined ? {} : { match: input.match }),
+            })
+      case 'process':
+        return target === ''
+          ? need('a process name')
+          : source(
+              'process',
+              input.match === undefined ? { name: target, on: 'exit' } : { name: target, on: 'output', match: input.match },
+              input.match === undefined,
+            )
+      case 'tests':
+        return source('tests', input.event === undefined ? {} : { outcome: input.event }, true)
+      case 'event':
+        return target === ''
+          ? need('an event source like mcp:github')
+          : source('event', { sources: [target], ...(input.event === undefined ? {} : { types: input.event.split(',') }) })
+      case 'poll':
+        return target === '' ? need('a command whose output to watch') : source('poll', { command: target, every: input.every ?? '1m' })
+      case 'script':
+        return target === '' ? need('a command whose stdout lines wake you') : source('script', { command: target })
+      case 'pr': {
+        const parsed = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(target)
+        if (parsed === null) return invalid(`cannot read "${target}" as owner/repo#number`, 'Use e.g. astahmer/maocode#12.')
+        return source(
+          'github.pr',
+          {
+            repo: parsed[1] ?? '',
+            number: Number(parsed[2]),
+            every: input.every ?? '1m',
+            ...(input.event === undefined ? {} : { events: input.event.split(',') }),
+          },
+          input.event === undefined ? undefined : input.event.split(',').every(name => name === 'merged' || name === 'closed'),
+        )
+      }
+      case 'webhook': {
+        const preset = target === '' ? 'generic' : target
+        if (input.secret === undefined)
+          return invalid(
+            'wake on webhook needs a secret reference',
+            'Pass secret: "secret:GITHUB_WEBHOOK" and export MAOCODE_SECRET_GITHUB_WEBHOOK where the server runs.',
+          )
+        return source('webhook', { preset, secret: input.secret, ...(input.event === undefined ? {} : { events: input.event.split(',') }) })
+      }
+    }
+  }
+  const picked = pick()
+  if ('_tag' in picked) return picked
+  const once = input.once ?? picked.once
+  const spec: TriggerSpec = {
+    name: `wake ${threadId} on ${input.on}${target === '' ? '' : ` ${target}`}${input.event === undefined ? '' : ` (${input.event})`}`.slice(0, 120),
+    source: { type: picked.type, config: picked.config },
+    action: {
+      _tag: 'Wake',
+      threadId,
+      ...(input.message === undefined ? {} : { message: input.message }),
+      ...(input.agent === undefined ? {} : { agent: input.agent }),
+    },
+    ...(once === undefined ? {} : { once }),
+  }
+  return { _tag: 'Spec', spec }
+}
+
+const examples: Readonly<Record<WakeInput['on'], string>> = {
+  timer: '30m',
+  cron: '"0 9 * * 1-5"',
+  run: 'a run id from runs.list',
+  thread: 'a thread id',
+  process: 'web (a processes.start name)',
+  tests: '(no target)',
+  event: 'mcp:github',
+  poll: '"gh run list --limit 1 --json status"',
+  script: './check.sh',
+  pr: 'astahmer/maocode#12',
+  webhook: 'github',
+}

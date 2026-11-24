@@ -1,0 +1,324 @@
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { runsGet, runsList } from '@maocode/runs'
+import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { type Message, messagesList, messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
+import { triggersCreate, triggersDisable } from '@maocode/triggers/contracts'
+import { Clock, Effect, Option, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { agentChildren, agentDelegate, type Child, type ChildStatus, DelegationFailure, DelegationRefused, delegationReport, operations } from './contracts.ts'
+
+export interface DelegationOptions {
+  /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
+  readonly maxDepth?: number
+  /** Children one thread may have unreported at once. Default 6. */
+  readonly maxChildren?: number
+}
+
+const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-delegations',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`CREATE TABLE delegations (
+          child_thread TEXT PRIMARY KEY,
+          parent_thread TEXT NOT NULL,
+          run_id TEXT NOT NULL,
+          agent TEXT,
+          title TEXT NOT NULL,
+          task TEXT NOT NULL,
+          depth INTEGER NOT NULL,
+          trigger_id TEXT,
+          created_at INTEGER NOT NULL,
+          reported_at INTEGER
+        )`,
+        sql`CREATE INDEX delegations_parent ON delegations (parent_thread, created_at)`,
+      ),
+    ),
+  },
+]
+
+const Row = Schema.Struct({
+  child_thread: Schema.String,
+  parent_thread: Schema.String,
+  run_id: Schema.String,
+  agent: Schema.NullOr(Schema.String),
+  title: Schema.String,
+  task: Schema.String,
+  depth: Schema.Number,
+  trigger_id: Schema.NullOr(Schema.String),
+  reported_at: Schema.NullOr(Schema.Number),
+})
+type Row = typeof Row.Type
+const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
+
+const TurnInput = Schema.Struct({ agent: Schema.String, model: Schema.String })
+const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
+const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean })
+const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
+
+const failure = (what: string) => (error: { readonly _tag: string; readonly message?: string }) =>
+  new DelegationFailure({
+    message: `${what} failed: ${error._tag}${error.message === undefined ? '' : `: ${error.message}`}`,
+    hint: 'Check the plugin that provides it (threads, runs, agent-loop, triggers), then delegate again.',
+  })
+
+const textOf = (message: Message) =>
+  message.parts
+    .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
+    .join('\n')
+    .trim()
+
+/**
+ * Coordinator and subagents on the trigger primitive: `agent.delegate` starts one child thread + turn per task and creates
+ * one `run` trigger whose action (`delegation.report`) posts the children's results to the coordinator and runs it again.
+ * The coordinator's turn ends after delegating; nothing polls.
+ */
+export const delegationPlugin = (options: DelegationOptions = {}) =>
+  definePlugin({
+    id: 'delegation',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      yield* migrate({ plugin: 'delegation', migrations })
+      const sql = yield* SqlClient.SqlClient
+      const maxDepth = options.maxDepth ?? 2
+      const maxChildren = options.maxChildren ?? 6
+      const storage = (what: string) => (cause: unknown) =>
+        new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
+
+      const byParent = (parent: string) =>
+        Effect.flatMap(sql`SELECT * FROM delegations WHERE parent_thread = ${parent} ORDER BY created_at, child_thread`, decodeRows).pipe(
+          Effect.mapError(storage('read delegations')),
+        )
+      const byChild = (child: string) =>
+        Effect.map(
+          Effect.flatMap(sql`SELECT * FROM delegations WHERE child_thread = ${child}`, decodeRows).pipe(Effect.mapError(storage('read delegations'))),
+          rows => Option.fromUndefinedOr(rows[0]),
+        )
+      const byRuns = (runIds: ReadonlyArray<string>) =>
+        runIds.length === 0
+          ? Effect.succeed<ReadonlyArray<Row>>([])
+          : Effect.flatMap(sql`SELECT * FROM delegations WHERE ${sql.in('run_id', runIds)}`, decodeRows).pipe(Effect.mapError(storage('read delegations')))
+
+      /** The calling turn's agent and model: an agent's tool call carries its run id as the correlation id. */
+      const callerTurn = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const invocation = yield* CurrentInvocation
+        const run = yield* Effect.option(kernel.invoke(runsGet, { runId: invocation.correlationId }))
+        return Option.flatMap(run, detail => (detail.kind === 'agent.turn' ? decodeTurnInput(detail.input) : Option.none()))
+      })
+
+      const lastResult = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 50 })
+          const answer = page.messages.find(message => message.author.kind === 'agent' && textOf(message) !== '')
+          return answer === undefined ? null : textOf(answer)
+        }).pipe(Effect.orElseSucceed(() => null))
+
+      const delegate = (input: typeof agentDelegate.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const invocation = yield* CurrentInvocation
+          const parentId = input.threadId ?? invocation.scope.thread
+          if (parentId === undefined)
+            return yield* new DelegationRefused({ message: 'agent.delegate needs a coordinator thread', hint: 'Pass threadId, or call it from an agent turn.' })
+          const parent = yield* kernel.invoke(threadsGet, { thread: parentId }).pipe(Effect.mapError(failure(`threads.get ${parentId}`)))
+          const depth = Option.match(yield* byChild(parentId), { onNone: () => 0, onSome: row => row.depth }) + 1
+          if (depth > maxDepth)
+            return yield* new DelegationRefused({
+              message: `delegation depth ${depth} exceeds the limit ${maxDepth}`,
+              hint: 'Do this task yourself, or raise plugins.builtin.delegation.config.maxDepth.',
+            })
+          const open = (yield* byParent(parentId)).filter(row => row.reported_at === null).length
+          if (open + input.tasks.length > maxChildren)
+            return yield* new DelegationRefused({
+              message: `${open} children are still running and ${input.tasks.length} more would exceed ${maxChildren}`,
+              hint: 'Wait for the running children to report (end your turn), or raise maxChildren.',
+            })
+          const turn = yield* callerTurn
+          const at = yield* Clock.currentTimeMillis
+          const children: Array<Child> = []
+          // One child after the other: a failure stops before more threads and turns are created, and titles keep task order.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast creation
+          for (const [index, task] of input.tasks.entries()) {
+            const title = task.title ?? `${parent.title.slice(0, 80)} · subtask ${index + 1}`
+            const child = yield* kernel
+              .invoke(threadsCreate, parent.project === null ? { title } : { title, project: parent.project })
+              .pipe(Effect.mapError(failure('threads.create')))
+            if (input.workspace === 'isolated') {
+              if (parent.project === null)
+                return yield* new DelegationRefused({
+                  message: 'isolated workspaces need a project on the coordinator thread',
+                  hint: 'Use workspace: "shared".',
+                })
+              yield* kernel.invokeEncoded('workspaces.create', { thread: child.id, project: parent.project }).pipe(
+                Effect.mapError(
+                  error =>
+                    new DelegationFailure({
+                      message: `workspaces.create failed: ${error._tag}`,
+                      hint: 'Enable the workspace plugin, or use workspace: "shared".',
+                    }),
+                ),
+              )
+            }
+            yield* kernel.invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: task.task }] }).pipe(Effect.mapError(failure('messages.send')))
+            const agent = task.agent ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
+            const model = task.model ?? Option.getOrUndefined(Option.map(turn, value => value.model))
+            const started = yield* kernel
+              .invokeEncoded('agent.run', { threadId: child.id, ...(agent === undefined ? {} : { agent }), ...(model === undefined ? {} : { model }) })
+              .pipe(
+                Effect.flatMap(decodeAgentRun),
+                Effect.mapError(
+                  error =>
+                    new DelegationFailure({
+                      message: `agent.run failed: ${error._tag}`,
+                      hint: 'Check agents.list and the agent-loop plugin, then delegate again.',
+                    }),
+                ),
+              )
+            yield* sql`INSERT INTO delegations (child_thread, parent_thread, run_id, agent, title, task, depth, created_at)
+              VALUES (${child.id}, ${parentId}, ${started.runId}, ${agent ?? null}, ${title}, ${task.task}, ${depth}, ${at})`.pipe(
+              Effect.mapError(storage('record delegation')),
+            )
+            children.push({ threadId: child.id, runId: started.runId, agent: agent ?? null, title, depth })
+          }
+          const runIds = children.map(child => child.runId)
+          const each = input.wake === 'each'
+          const trigger = yield* kernel
+            .invoke(triggersCreate, {
+              name: `subagents of ${parentId} report back (${each ? 'each' : 'all'})`.slice(0, 120),
+              source: { type: 'run', config: { runIds, all: !each } },
+              action: { _tag: 'Invoke', operation: delegationReport.id, input: { parentThreadId: parentId, runIds: each ? ['{{event.data.runId}}'] : runIds } },
+              // One report per child (each) or per batch (all), whatever the rate of other triggers.
+              rateLimit: { max: Math.max(1, runIds.length), perSeconds: 60 },
+            })
+            .pipe(Effect.mapError(failure('triggers.create')))
+          yield* sql`UPDATE delegations SET trigger_id = ${trigger.id} WHERE ${sql.in('run_id', runIds)}`.pipe(Effect.mapError(storage('record delegation')))
+          return {
+            children,
+            triggerId: trigger.id,
+            note: `${children.length} subagent${children.length === 1 ? '' : 's'} started. End your turn now: you will be woken with ${each ? 'each result as it arrives' : 'all results once every child finished'}.`,
+          }
+        }).pipe(Effect.withSpan('agent delegate', { attributes: { tasks: input.tasks.length } }))
+
+      const report = (input: typeof delegationReport.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const rows = (yield* byRuns(input.runIds)).filter(row => row.parent_thread === input.parentThreadId)
+          if (rows.length === 0)
+            return yield* new DelegationRefused({
+              message: `no child of ${input.parentThreadId} has run ${input.runIds.join(', ')}`,
+              hint: 'List children with agent.children.',
+            })
+          const results = yield* Effect.forEach(rows, row =>
+            Effect.gen(function* () {
+              const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
+              const state = Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state })
+              const reason = Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(detail.reason)))
+              return { threadId: row.child_thread, runId: row.run_id, title: row.title, state, reason, text: yield* lastResult(row.child_thread) }
+            }),
+          )
+          const text = [
+            `Subagent result${results.length === 1 ? '' : 's'} (${results.length} reported):`,
+            ...results.map(
+              result =>
+                `\n### ${result.title} — ${result.state}${result.reason === null ? '' : ` (${result.reason})`}\nthread ${result.threadId}\n\n${(result.text ?? '(no answer)').slice(0, 6_000)}`,
+            ),
+          ].join('\n')
+          const message = yield* kernel
+            .invoke(messagesSend, {
+              thread: input.parentThreadId,
+              parts: [
+                { _tag: 'Text', text },
+                {
+                  _tag: 'Extension',
+                  kind: 'delegation.results',
+                  data: {
+                    children: results.map(result => ({
+                      threadId: result.threadId,
+                      runId: result.runId,
+                      state: result.state,
+                      text: (result.text ?? '').slice(0, 2_000),
+                    })),
+                  },
+                },
+              ],
+            })
+            .pipe(Effect.mapError(failure('messages.send')))
+          const at = yield* Clock.currentTimeMillis
+          const ids = rows.map(row => row.run_id)
+          yield* sql`UPDATE delegations SET reported_at = ${at} WHERE ${sql.in('run_id', ids)}`.pipe(Effect.mapError(storage('record report')))
+          // Once every child of a trigger reported, the trigger has nothing left to watch.
+          const triggerIds = [...new Set(rows.flatMap(row => (row.trigger_id === null ? [] : [row.trigger_id])))]
+          for (const triggerId of triggerIds) {
+            const siblings = (yield* byParent(input.parentThreadId)).filter(row => row.trigger_id === triggerId)
+            if (siblings.every(row => row.reported_at !== null)) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: triggerId }))
+          }
+          // Wake the coordinator with the agent and model it delegated from.
+          const [latest] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: input.parentThreadId, limit: 1 }).pipe(Effect.orElseSucceed(() => []))
+          const coordinator = latest === undefined ? Option.none() : yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId }))
+          const remembered = Option.flatMap(coordinator, detail => decodeTurnInput(detail.input))
+          const woken = yield* kernel
+            .invokeEncoded('agent.run', {
+              threadId: input.parentThreadId,
+              ...Option.match(remembered, { onNone: () => ({}), onSome: value => ({ agent: value.agent, model: value.model }) }),
+            })
+            .pipe(
+              Effect.flatMap(decodeAgentRun),
+              Effect.mapError(
+                error =>
+                  new DelegationFailure({
+                    message: `agent.run on the coordinator failed: ${error._tag}`,
+                    hint: 'Run the coordinator with agent.run; the results are in its thread.',
+                  }),
+              ),
+            )
+          return { messageId: message.id, runId: woken.runId, reported: ids }
+        }).pipe(Effect.withSpan('delegation report', { attributes: { parent: input.parentThreadId, children: input.runIds.length } }))
+
+      const children = (input: typeof agentChildren.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const invocation = yield* CurrentInvocation
+          const parentId = input.threadId ?? invocation.scope.thread
+          if (parentId === undefined) return yield* new DelegationRefused({ message: 'agent.children needs a thread', hint: 'Pass threadId.' })
+          const rows = yield* byParent(parentId)
+          return yield* Effect.forEach(rows, row =>
+            Effect.gen(function* () {
+              const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
+              const status: ChildStatus = {
+                threadId: row.child_thread,
+                runId: row.run_id,
+                agent: row.agent,
+                title: row.title,
+                depth: row.depth,
+                parentThreadId: row.parent_thread,
+                task: row.task,
+                state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
+                reported: row.reported_at !== null,
+                result: Option.match(Option.fromNullishOr(yield* lastResult(row.child_thread)), { onNone: () => null, onSome: text => text.slice(0, 2_000) }),
+                triggerId: row.trigger_id,
+              }
+              return status
+            }),
+          )
+        })
+
+      return [
+        contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
+        contribute(delegationReport).impl({ name: 'threads', run: report }),
+        contribute(agentChildren).impl({ name: 'threads', run: children }),
+        ...[
+          exposeTools({
+            name: 'delegation',
+            entries: [
+              { _tag: 'Tool', operation: agentDelegate.id },
+              { _tag: 'Tool', operation: agentChildren.id },
+            ],
+          }),
+        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+      ]
+    }),
+  })

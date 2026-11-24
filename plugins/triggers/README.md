@@ -1,0 +1,153 @@
+# @maocode/triggers
+
+The one wake primitive. A **trigger** is a **source** (what can happen) + an optional **where** filter + an **action**
+(what to do). Anything can wake an agent or start work: a timer or cron, a run reaching a state, a message in a thread,
+a managed process, `tests.run`, any `events.watch` event (MCP server notifications included), a webhook (GitHub, Linear,
+generic HMAC), a poll whose output changed, a custom script's stdout, a GitHub PR. Sources are contributions
+(`triggerSource`), so a plugin adds a new "something happened" without touching this one.
+
+Every fire goes through one pipeline — filter → loop check → dedup key → rate limit → action — and every decision is
+recorded with its reason (`triggers.history`). Durable: definitions, source cursors and the history live in SQLite; a
+restart resumes each source from its cursor, and timers are computed from the trigger's creation, so a `30m` timer
+created before a restart fires 30 minutes after it was created.
+
+Inspired by Gas City orders (trigger + formula, GC4/GC5), Orca's coordinator wake (OR2), Paperclip heartbeats as
+coalesced wakes (PC3), Symphony's tracker-driven runs (SY1–SY3) and Grok/OpenAI scheduled tasks; see
+[plans/15-inspiration.md](../../plans/15-inspiration.md).
+
+## Operations
+
+| Id                                             | Kind         | What                                                                                                                                                                                 |
+| ---------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `triggers.create`                              | mutation     | `{ name, source: { type, config }, where?, action, dedupKey?, rateLimit?, once?, enabled?, id? }`; the source validates its config (`triggers.check`). Idempotent on `id`.           |
+| `triggers.list` / `triggers.get`               | query        | Definitions with `summary` (what the source watches), `fires`, `lastFiredAt`; filter by `enabled` or by the thread a wake targets.                                                   |
+| `triggers.update`                              | mutation     | Any field; the source restarts (its cursor resets only when the source changed).                                                                                                     |
+| `triggers.enable` / `triggers.disable`         | mutation     | Reversible on/off; history stays.                                                                                                                                                    |
+| `triggers.remove`                              | mutation     | `{ id, confirm: true }` (no default); history stays.                                                                                                                                 |
+| `triggers.fire`                                | mutation     | A test event through the same pipeline; `dryRun: true` reports without acting.                                                                                                       |
+| `triggers.history`                             | query        | Fires newest first: `fired`, `failed`, `deduped`, `rateLimited`, `loop`, `rejected` (webhook signature), `dryRun`, `firing`; each with `reason`, `event`, `result`, `depth`.         |
+| `triggers.sources`                             | query        | Registered source types with their config JSON Schema.                                                                                                                               |
+| `triggers.run`                                 | subscription | The supervisor: runs every enabled trigger while subscribed and streams fires. One per process; a second subscriber only follows. `mao serve` keeps it open; `mao triggers run` too. |
+| `triggers.webhook`                             | mutation     | One HTTP delivery (`POST /hooks/<id>` on the server profile): verifies the HMAC with the trigger's `secret:ALIAS`, refuses replays, fires.                                           |
+| `wake.me`                                      | mutation     | Sugar for agents and the CLI: `{ threadId?, on, target?, event?, match?, every?, secret?, message?, agent?, once? }` → a trigger whose action wakes the thread's agent.              |
+| `triggers.source`, `triggers.check` (internal) | sub./query   | The source registry (an `impl` per type, matched on `type`).                                                                                                                         |
+
+Marked as exposed tools (CLI `mao tool`, MCP, agents' catalog) when the mcp plugin is loaded; `wake.me` is in the
+default agent's allowlist.
+
+### Sources
+
+| Type        | Config                                                                                                 | Event key (dedup)                     |
+| ----------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------- |
+| `timer`     | exactly one of `after` (`30m`), `at` (ISO / epoch ms), `every` (`1h`)                                  | `timer:<due>`                         |
+| `cron`      | `expression`, `tz?` (Effect `Cron`; only the latest missed occurrence fires)                           | `timer:<due>`                         |
+| `run`       | `runIds?` + `all?` (one batched "all done" event), `kind?`, `threadId?`, `states?` (default terminal)  | `run:<id>:<state>`, `runs:all:<ids>`  |
+| `thread`    | `threadId`, `authors?` (default `human`), `match?`, `mention?`                                         | `message:<id>`                        |
+| `process`   | `name`, `on: exit \| output`, `match?` (`processes.follow`)                                            | `process:<name>:<startedAt>:<status>` |
+| `operation` | `operation`, `outcome?` — any operation call finished (tapped only while watched)                      | `op:<id>:<correlation>:<at>`          |
+| `tests`     | `outcome?` (`passed`/`failed`/`any`) — `tests.run` finished                                            | `tests:<correlation>:<at>`            |
+| `event`     | `sources?` (`mcp:*`, `mcp:github`), `types?` — `events.watch`                                          | `event:<source>:<at>:<seq>`           |
+| `webhook`   | `preset: github \| linear \| generic`, `secret: secret:ALIAS`, `events?`, `toleranceSeconds?`          | `delivery:<id>`                       |
+| `poll`      | `command` or `operation` (+`input`), `every`, `select?` (JSON path), `fireOnStart?`                    | `poll:<fingerprint>`                  |
+| `script`    | `command` (long-running; each stdout line is an event, JSON lines keep `key`/`summary`)                | `script:<key>` or none                |
+| `github.pr` | `repo`, `number`, `every?`, `events?` (merged, closed, reopened, review, checks, comment, push), `gh?` | `pr:<repo>#<n>:<event>:<detail>`      |
+
+### Actions
+
+`Wake { threadId, message?, agent?, model? }` posts the (templated) message as the trigger and runs `agent.run` with the
+agent and model of the thread's last turn; a thread with an active turn joins it (the message is read at its next step:
+coalescing, PC3). `StartRun { kind, input }`, `Invoke { operation, input }`, `Signal { event, runId?, data? }` (delivers to
+a run parked in `awaitEvent`). Strings are templates: `{{event.summary}}`, `{{event.data.url}}`, `{{trigger.name}}`; a
+string that is exactly one placeholder keeps the JSON type.
+
+## Use
+
+```sh
+mao wake <thread> on timer 30m --message 'Check the deploy.'
+mao wake <thread> on pr astahmer/maocode#12 --event merged     # gh pr view, polled every minute
+mao wake <thread> on script ./check.sh                         # each stdout line wakes the agent
+mao wake <thread> on run <runId>                               # when that run completes/fails
+mao wake <thread> on thread <other thread>                     # when another thread's agent or a person posts
+mao wake <thread> on webhook github --secret secret:GH_HOOK --event pull_request.closed
+mao triggers list | show <id> | history [id] | sources | enable | disable | remove <id> --confirm
+mao triggers fire <id> [--data '{…}'] [--dry-run]               # test it through the real pipeline
+mao triggers run                                               # the supervisor in the foreground (mao serve runs it)
+```
+
+An agent schedules its own wake with the `wake_me` tool (`{ on: 'timer', target: '30m' }`) and ends its turn. Recorded
+session: [apps/cli/artifacts/wake.txt](../../apps/cli/artifacts/wake.txt).
+
+```ts
+import { triggersCreate } from '@maocode/triggers/contracts'
+
+yield *
+  kernel.invoke(triggersCreate, {
+    name: 'nightly check',
+    source: { type: 'cron', config: { expression: '0 3 * * *', tz: 'Europe/Paris' } },
+    action: { _tag: 'StartRun', kind: 'watchtower.weekly', input: {} },
+  })
+```
+
+Config as data: `.maocode/triggers/*.json` (one spec or a list) and `.maocode/triggers.json`, loaded at each generation
+start **only when the project is trusted** (`mao trust grant`); file triggers have ids `file:<path>[#n]` and vanish with
+their file.
+
+Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: `maxDepth` (3), `reconcileIntervalMillis`
+(5000), `restartDelayMillis` (5000), `supervise` (true: `mao serve` runs `triggers.run`), `webhooks: { enabled, path }`
+(on, `/hooks/`).
+
+## Design
+
+1. **One primitive, extensible sources.** A source is an `impl` of the internal `triggers.source` subscription matched on
+   its type (like run kinds), plus `triggers.check` (config decoding, summary, one-shot default) and a `triggers.sources`
+   entry. A plugin registers more with `triggerSource({ type, config, describe, events })`.
+2. **Supervisor = a subscription.** Nothing runs in one-shot CLI commands; `triggers.run` is opened by long-lived
+   entries. A process-wide semaphore keeps one supervisor across generations; the others follow its fires. It reconciles
+   on every local change and every `reconcileInterval` (another process's changes), restarts a source that ended or
+   failed with exponential backoff (recorded as a `failed` fire), and marks fires a crash left `firing` as failed so
+   their dedup key frees. A fire is uninterruptible once it starts, so an action that disables its own trigger still
+   records.
+3. **Durable cursors.** Each event carries the source's resume point; it is persisted after the event is handled
+   (`checkpoint` events only move it: a first observation, skipped messages). A restart resumes from it: messages after
+   the last seq, the run journal after the last cursor, the last observed poll value, the last timer instant.
+4. **At-least-once with dedup.** The fire row is inserted as `firing` under a partial unique index on
+   `(trigger, dedupKey)` for live fires; a duplicate key is `deduped`, a failed fire frees the key for a retry. The key
+   is the source's (`delivery:<id>`, `message:<id>`, `run:<id>:<state>`) or a template.
+5. **Loop protection.** Every fire records the subjects its action produced (`message:<id>`, `run:<id>`, a published
+   `event:<at>:<seq>`, its correlation id). An event about something this trigger produced is a `loop`, never a fire; an
+   event produced by another trigger fires at `depth + 1`, refused beyond `maxDepth`. The thread source also skips the
+   trigger's own posts and hears humans only by default; rate limits (default 30/hour) are the last guard.
+6. **Webhooks are verified, not trusted.** GitHub `X-Hub-Signature-256`, Linear `Linear-Signature` + `webhookTimestamp`,
+   generic `X-Maocode-Signature` over `<timestamp>.<body>`; HMAC-SHA256 through WebCrypto (`effect/crypto` `Mac`),
+   constant-time compare, stale timestamps `409`, replayed delivery ids `deduped`. Secrets are `secret:ALIAS`, resolved
+   server-side by the runtime's `Secrets`. Rejections are history rows with the reason.
+7. **Actions run as the trigger.** Participant `trigger:<id>` (kind `automation`) on behalf of the creator, correlation
+   `trigger:<id>:<fireId>`, so guards, approvals and provenance see an automation, not a person.
+8. **Pay only for what you use.** The `operation`/`tests` sources tap operations through `contributeEach` only for the
+   operations some trigger watches; creating one refreshes the kernel. No trigger, no supervisor work.
+
+## Tests
+
+`pnpm exec vitest run plugins/triggers` (in-process, real SQLite):
+
+1. `triggers.test.ts`: webhook generic HMAC (valid fires as the trigger with the templated payload, forged `401`
+   rejected, replayed delivery deduped, stale timestamp `409`, history), GitHub preset + event filter + `where`; poll
+   change detection (baseline, unselected change ignored, one event); script lines (JSON key/summary, plain line); MCP
+   event source signalling a run parked in `awaitEvent`; loop protection (own output → `loop`, a ping/pong chain stops at
+   `maxDepth`); dedup/dry run/rate limit/history; run source batched "all done" and `once`.
+2. `wake.test.ts`: `wake.me` on a 30-minute timer survives a restart (new runtime on the same home, `TestClock`), wakes
+   the agent with the message and disables itself; every `wake … on …` expansion and its invalid forms.
+3. Coordinator wake: `plugins/delegation/test`. CLI: `apps/cli/test/wake.test.ts` (records the artifact).
+
+## Open
+
+1. **One process supervises.** Two processes on one database each running `triggers.run` both fire non-keyed events
+   (dedup keys protect keyed ones); a lease (like runs Open 1) is the fix.
+2. The `event` source is live-only: the event hub's sequence restarts with the process, so events published while no
+   supervisor ran are not replayed.
+3. A `run` source without `runIds` starts "from now" on its first start; events between creation and that start are
+   missed (runs with `runIds` replay their own journal and miss nothing).
+4. `github.pr` polls `gh`; a GitHub webhook trigger with the `github` preset is the push alternative. No Linear poller.
+5. No web "Wake me when…" menu yet (CLI, MCP, agents and `mao tool wake.me` cover it).
+6. The `process` source needs the `processes` capability loaded in the supervising process; untested here (the supervisor
+   tests in `plugins/processes` cover `processes.follow`).

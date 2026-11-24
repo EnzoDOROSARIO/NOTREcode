@@ -1,0 +1,155 @@
+import { assert, describe, it } from '@effect/vitest'
+import { definePlugin, invoke, type KernelShape } from '@maocode/kernel'
+import { Effect, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
+import { awaitEvent, awaitTimer, runsCancel, runsGet, runsSignal, runsStart, runsWatch, runKind, WaitOutcome } from '../src/index.ts'
+import { activity } from '../src/index.ts'
+import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
+
+const AppendResult = Schema.Struct({ idempotencyKey: Schema.String, outcome: Schema.Literals(['appended', 'reconciled']) })
+
+/** `fixture.sleep` appends, sleeps durably, appends again; `fixture.event` waits for a named event (with an optional timeout). */
+const waitsPlugin = definePlugin({
+  id: 'fixture-waits',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    ...runKind({
+      kind: 'fixture.sleep',
+      description: 'Appends, waits for a durable timer, appends again.',
+      input: Schema.Struct({ path: Schema.String, minutes: Schema.Number }),
+      output: Schema.Struct({ firedAt: Schema.Number }),
+      run: input =>
+        Effect.gen(function* () {
+          const append = (line: string) =>
+            activity(`line:${line}`, ({ idempotencyKey }) => invoke(fixtureAppend, { path: input.path, line, idempotencyKey }), { output: AppendResult })
+          yield* append('before')
+          const fired = yield* awaitTimer({ duration: `${input.minutes} minutes` })
+          yield* append('after')
+          return fired
+        }),
+    }),
+    ...runKind({
+      kind: 'fixture.event',
+      description: 'Waits for an event, optionally with a timeout.',
+      input: Schema.Struct({ event: Schema.String, timeoutMinutes: Schema.optionalKey(Schema.Number) }),
+      output: WaitOutcome,
+      run: input =>
+        awaitEvent(input.event, input.timeoutMinutes === undefined ? { key: 'signal' } : { key: 'signal', timeout: `${input.timeoutMinutes} minutes` }),
+    }),
+  ]),
+})
+
+const plugins = [waitsPlugin]
+
+/** Completes once the run reaches a final or failed state, read from the journal's own event feed. */
+const settled = (kernel: KernelShape, runId: string) =>
+  kernel.stream(runsWatch, { runId }).pipe(
+    Stream.filter(event => event.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(event.event.state)),
+    Stream.runHead,
+    Effect.andThen(kernel.invoke(runsGet, { runId })),
+  )
+
+describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
+  it.effect('a timer survives a restart: the new process wakes the run when its deadline passes, the first activity does not re-run', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const parked = yield* restart({
+        db,
+        plugins,
+        use: session => session.kernel.invoke(runsStart, { kind: 'fixture.sleep', input: { path: file, minutes: 30 }, runId: 'sleep-1' }),
+      })
+      assert.strictEqual(parked.state, 'waiting')
+      assert.deepStrictEqual(parked.pendingWait, { key: 'wait:1', kind: 'timer', until: 30 * 60_000, event: null })
+
+      const woken = yield* restart({
+        db,
+        plugins,
+        use: session =>
+          Effect.gen(function* () {
+            const early = yield* session.kernel.invoke(runsGet, { runId: 'sleep-1' })
+            assert.strictEqual(early.state, 'waiting', 'nothing fires before the deadline')
+            yield* TestClock.adjust('30 minutes')
+            const run = yield* settled(session.kernel, 'sleep-1')
+            return { run, appended: session.appended() }
+          }),
+      })
+      assert.strictEqual(woken.run.state, 'completed')
+      assert.deepStrictEqual(woken.run.output, { firedAt: 30 * 60_000 })
+      assert.deepStrictEqual(woken.appended, ['after:appended'], 'the activity committed before the restart is not re-run')
+      assert.deepStrictEqual(yield* fileLines(file), ['sleep-1/line:before\tbefore', 'sleep-1/line:after\tafter'])
+      assert.deepStrictEqual(
+        woken.run.activities.map(entry => entry.name).toSorted(),
+        ['line:after', 'line:before', 'wait:1', 'wait:1:until'],
+        'the deadline and the outcome are journaled like activities',
+      )
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('an event wait resumes from another process with the delivered data; a redelivery records nothing', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const parked = yield* restart({
+        db,
+        plugins,
+        use: session => session.kernel.invoke(runsStart, { kind: 'fixture.event', input: { event: 'deploy.done' }, runId: 'event-1' }),
+      })
+      assert.deepInclude(parked, { state: 'waiting', pendingWait: { key: 'wait:signal', kind: 'event', until: null, event: 'deploy.done' } })
+
+      const delivered = yield* restart({
+        db,
+        plugins,
+        use: session =>
+          Effect.gen(function* () {
+            const other = yield* session.kernel.invoke(runsSignal, { event: 'other.event', data: 1 })
+            assert.deepStrictEqual(other.delivered, [], 'a run waits only for its own event')
+            const first = yield* session.kernel.invoke(runsSignal, { event: 'deploy.done', data: { url: 'https://example.test' } })
+            const again = yield* session.kernel.invoke(runsSignal, { event: 'deploy.done', runId: 'event-1', data: 'late' })
+            const run = yield* session.kernel.invoke(runsGet, { runId: 'event-1' })
+            return { first, again, run }
+          }),
+      })
+      assert.deepStrictEqual(delivered.first.delivered, [{ runId: 'event-1', key: 'wait:signal', recorded: true, state: 'completed' }])
+      assert.deepStrictEqual(delivered.again.delivered, [], 'the settled wait no longer listens')
+      assert.deepInclude(delivered.run.output, { _tag: 'Received', by: 'local', data: { url: 'https://example.test' } })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('an event wait with a timeout ends TimedOut when nothing arrives', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const run = yield* restart({
+        db,
+        plugins,
+        use: session =>
+          Effect.gen(function* () {
+            const parked = yield* session.kernel.invoke(runsStart, { kind: 'fixture.event', input: { event: 'never', timeoutMinutes: 5 }, runId: 'timeout-1' })
+            assert.strictEqual(parked.pendingWait?.until, 5 * 60_000)
+            yield* TestClock.adjust('5 minutes')
+            return yield* settled(session.kernel, 'timeout-1')
+          }),
+      })
+      assert.deepStrictEqual(run.output, { _tag: 'TimedOut', at: 5 * 60_000 })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('cancelling a waiting run settles it; its timer never fires', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const run = yield* restart({
+        db,
+        plugins,
+        use: session =>
+          Effect.gen(function* () {
+            yield* session.kernel.invoke(runsStart, { kind: 'fixture.sleep', input: { path: file, minutes: 1 }, runId: 'cancel-1' })
+            const cancelled = yield* session.kernel.invoke(runsCancel, { runId: 'cancel-1' })
+            yield* TestClock.adjust('2 minutes')
+            const after = yield* session.kernel.invoke(runsSignal, { event: 'unused' })
+            assert.deepStrictEqual(after.delivered, [])
+            return { cancelled, appended: session.appended() }
+          }),
+      })
+      assert.strictEqual(run.cancelled.run.state, 'cancelled')
+      assert.deepStrictEqual(run.appended, ['before:appended'])
+    }).pipe(Effect.provide(platform)),
+  )
+})

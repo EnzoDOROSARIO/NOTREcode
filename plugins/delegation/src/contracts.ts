@@ -1,0 +1,78 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+export const WorkspaceMode = Schema.Literals(['shared', 'isolated'])
+export const WakeMode = Schema.Literals(['all', 'each'])
+
+export const DelegateTask = Schema.Struct({
+  task: Schema.NonEmptyString.annotate({ description: 'What the subagent should do; posted as the first message of its thread.' }),
+  title: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
+  agent: Schema.optionalKey(Schema.String).annotate({ description: 'Agent id (agents.list). Default: the delegating agent.' }),
+  model: Schema.optionalKey(Schema.String),
+})
+export type DelegateTask = typeof DelegateTask.Type
+
+export const Child = Schema.Struct({
+  threadId: Schema.String,
+  runId: Schema.String,
+  agent: Schema.NullOr(Schema.String),
+  title: Schema.String,
+  depth: Schema.Int,
+})
+export type Child = typeof Child.Type
+
+export const ChildStatus = Schema.Struct({
+  ...Child.fields,
+  parentThreadId: Schema.String,
+  task: Schema.String,
+  state: Schema.String,
+  reported: Schema.Boolean,
+  /** The child's last agent message, clipped. */
+  result: Schema.NullOr(Schema.String),
+  triggerId: Schema.NullOr(Schema.String),
+})
+export type ChildStatus = typeof ChildStatus.Type
+
+export class DelegationRefused extends Schema.TaggedError<DelegationRefused>()('DelegationRefused', { message: Schema.String, hint: Schema.String }) {}
+
+export class DelegationFailure extends Schema.TaggedError<DelegationFailure>()('DelegationFailure', { message: Schema.String, hint: Schema.String }) {}
+
+const DelegationError = Schema.Union([DelegationRefused, DelegationFailure])
+
+export const agentDelegate = defineOperation({
+  id: 'agent.delegate',
+  kind: 'mutation',
+  description:
+    'Starts subagents: one child thread and agent turn per task, in the background. Returns at once; END YOUR TURN after calling it. You are woken with a message holding every child’s result (`wake: "all"`, default) or one message per child (`wake: "each"`). Check progress with agent.children. Runs only when the user or agent asked.',
+  input: Schema.Struct({
+    threadId: Schema.optionalKey(Schema.String).annotate({ description: 'The coordinator thread; defaults to the calling thread.' }),
+    tasks: Schema.NonEmptyArray(DelegateTask).check(Schema.isMaxLength(8)),
+    workspace: Schema.optionalKey(WorkspaceMode).annotate({
+      description: 'shared (default): children work in the same workspace; isolated: a JJ workspace per child (workspaces.create).',
+    }),
+    wake: Schema.optionalKey(WakeMode),
+  }),
+  output: Schema.Struct({ children: Schema.Array(Child), triggerId: Schema.String, note: Schema.String }),
+  error: DelegationError,
+})
+
+export const agentChildren = defineOperation({
+  id: 'agent.children',
+  kind: 'query',
+  description: 'The subagents a thread delegated to: their run state, whether they reported back, and their latest result.',
+  input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String) }),
+  output: Schema.Array(ChildStatus),
+  error: DelegationError,
+})
+
+export const delegationReport = defineOperation({
+  id: 'delegation.report',
+  kind: 'mutation',
+  description:
+    'Internal: posts the finished children’s results to their coordinator thread and wakes the coordinator agent. The trigger agent.delegate creates calls it. Runs only when a delegation trigger fired.',
+  input: Schema.Struct({ parentThreadId: Schema.String, runIds: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ messageId: Schema.String, runId: Schema.NullOr(Schema.String), reported: Schema.Array(Schema.String) }),
+  error: DelegationError,
+})
+
+export const operations = [agentDelegate, agentChildren, delegationReport]

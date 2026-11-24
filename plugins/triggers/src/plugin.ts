@@ -1,0 +1,631 @@
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { migrate } from '@maocode/storage-sqlite'
+import { threadsGet } from '@maocode/threads/contracts'
+import { Clock, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Schema, type Scope, Semaphore, Stream } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
+import {
+  type Fire,
+  InvalidTrigger,
+  operations,
+  type SourceEvent,
+  type Trigger,
+  TriggerNotFound,
+  TriggerSpec,
+  triggersCheck,
+  triggersCreate,
+  triggersDisable,
+  triggersEnable,
+  triggersFire,
+  triggersGet,
+  triggersHistory,
+  triggersList,
+  triggersRemove,
+  triggersRun,
+  triggersSource,
+  triggersSources,
+  triggersUpdate,
+  triggersWebhook,
+  type WebhookResult,
+  wakeMe,
+} from './contracts.ts'
+import { defaultMaxDepth, makePipeline } from './pipeline.ts'
+import { triggerSource } from './source.ts'
+import { commandSources } from './sources/commands.ts'
+import { eventSource, processSource, runSource, threadSource } from './sources/kernel.ts'
+import { cronSource, timerSource } from './sources/time.ts'
+import { makeStore, migrations, type StoredTrigger } from './store.ts'
+import { type Json, Template } from './template.ts'
+import { expandWake } from './wake.ts'
+import { macLayer, verifyDelivery, WebhookConfig } from './webhook.ts'
+
+export interface TriggersOptions {
+  /** Trigger hops one outside event may cause before a fire is refused as a loop. Default 3. */
+  readonly maxDepth?: number
+  /** How often the supervisor re-reads the trigger table for changes another process made. Default 5 seconds. */
+  readonly reconcileInterval?: Duration.Input
+  /** Pause before a source that ended (a script exited) starts again; doubles while it keeps failing, up to 5 minutes. */
+  readonly restartDelay?: Duration.Input
+  /** Resolves `secret:ALIAS` for webhook signatures, server-side. The runtime built-in passes its `Secrets` service. */
+  readonly resolveSecret?: (ref: string) => Effect.Effect<string, string>
+  /**
+   * Config-as-data: `<directory>/.maocode/triggers/*.json` and `.maocode/triggers.json`, loaded at each generation's start
+   * only when `trusted`. Read lazily, so a runtime entry can fill it from services its setup receives.
+   */
+  readonly project?: Effect.Effect<{ readonly directory: string; readonly trusted: boolean } | undefined>
+}
+
+const defaultRateLimit = { max: 30, perSeconds: 3_600 }
+
+const OperationConfig = Schema.Struct({
+  operation: Schema.NonEmptyString,
+  outcome: Schema.optionalKey(Schema.Literals(['succeeded', 'failed', 'any'])),
+})
+const TestsConfig = Schema.Struct({ outcome: Schema.optionalKey(Schema.Literals(['succeeded', 'failed', 'passed', 'any'])) })
+
+interface OperationEvent {
+  readonly operation: string
+  readonly outcome: 'succeeded' | 'failed'
+  readonly at: number
+  readonly correlationId: string
+  readonly input: Json
+  readonly output: Json
+}
+
+const toJson = Schema.decodeUnknownOption(Schema.Json)
+const asJson = (value: unknown): Json => Option.getOrElse(toJson(value), () => String(value))
+const decodeSpecs = Schema.decodeUnknownEffect(Schema.Union([TriggerSpec, Schema.Array(TriggerSpec)]))
+const decodeWebhookConfig = Schema.decodeUnknownEffect(WebhookConfig)
+const parseJsonText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
+
+/** `tests.run` output, read loosely: a passed/failed tally makes a useful summary when the fleet reports results. */
+const testsTally = (output: Json) => {
+  const results = Template.fieldOf(output, 'results')
+  if (!Array.isArray(results)) return null
+  const failed = results.filter((result: Json) => Template.fieldOf(result, 'exitCode') !== 0).length
+  return { total: results.length, failed }
+}
+
+const notFound = (id: string) => new TriggerNotFound({ id, hint: 'List triggers with triggers.list (mao triggers list).' })
+
+/**
+ * The one wake primitive. A trigger = source + filter + action; sources are contributions, so anything can wake an agent:
+ * a timer, a run finishing, a message, a process, tests, an MCP or plugin event, a webhook, a poll, a script, a PR.
+ */
+export const triggersPlugin = (options: TriggersOptions = {}) => {
+  // One supervisor per process across generations: a second `triggers.run` subscriber follows the first one's fires.
+  const supervisorLock = Semaphore.makeUnsafe(1)
+  const fires = Effect.runSync(PubSub.sliding<Fire>(1_024))
+  const changes = Effect.runSync(PubSub.sliding<void>(1))
+  const operationEvents = Effect.runSync(PubSub.sliding<OperationEvent>(1_024))
+  // Operations some trigger observes; the tap is contributed only for them, so an unwatched operation stays on its fast path.
+  const watchedOperations = new Set<string>()
+  const maxDepth = options.maxDepth ?? defaultMaxDepth
+
+  return definePlugin({
+    id: 'triggers',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      yield* migrate({ plugin: 'triggers', migrations })
+      const store = yield* makeStore
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const handle = yield* KernelHandle
+      const scope: Scope.Scope = yield* Effect.scope
+
+      for (const stored of yield* store.list({ enabled: true })) {
+        if (stored.trigger.source.type === 'tests') watchedOperations.add('tests.run')
+        if (stored.trigger.source.type === 'operation') {
+          const operation = Template.fieldOf(stored.trigger.source.config, 'operation')
+          if (typeof operation === 'string') watchedOperations.add(operation)
+        }
+      }
+
+      const notify = Effect.asVoid(PubSub.publish(changes, undefined))
+      const pipeline = makePipeline({
+        store,
+        publish: fire => Effect.asVoid(PubSub.publish(fires, fire)),
+        disabled: trigger =>
+          Effect.andThen(store.setEnabled(trigger.id, false), notify).pipe(
+            Effect.catchCause(cause =>
+              Effect.logWarning(`trigger ${trigger.id} fired once but could not be disabled; disable it with triggers.disable`, cause),
+            ),
+          ),
+        scope,
+        maxDepth,
+      })
+
+      const load = (id: string) => Effect.flatMap(store.get(id), Option.match({ onNone: () => Effect.fail(notFound(id)), onSome: Effect.succeed }))
+
+      /** Refreshes the kernel in the background when a trigger starts observing an operation nobody tapped yet. */
+      const watchOperations = (ids: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const fresh = ids.filter(id => !watchedOperations.has(id))
+          if (fresh.length === 0) return
+          for (const id of fresh) watchedOperations.add(id)
+          yield* Effect.forkIn(
+            Effect.flatMap(handle.ready, kernel => kernel.refresh()).pipe(
+              Effect.catchCause(cause => Effect.logWarning(`could not start observing ${fresh.join(', ')}; restart the runtime to apply`, cause)),
+            ),
+            scope,
+          )
+        })
+
+      const check = (source: Trigger['source']) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          return yield* kernel.invoke(triggersCheck, { type: source.type, config: source.config }).pipe(
+            Effect.catchTag('ResolutionError', () =>
+              Effect.flatMap(kernel.invoke(triggersSources, {}), known =>
+                Effect.fail(
+                  new InvalidTrigger({
+                    message: `no plugin registers trigger source ${source.type}`,
+                    hint: `Use one of ${known.map(entry => entry.type).join(', ')} (triggers.sources), or install the plugin that provides it.`,
+                  }),
+                ),
+              ),
+            ),
+          )
+        })
+
+      const validateRest = (spec: { readonly where?: Trigger['where'] | undefined; readonly action: Trigger['action'] }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const broken = (spec.where ?? []).find(condition => condition.matches !== undefined && Template.safeRegExp(condition.matches) === null)
+          if (broken !== undefined)
+            return yield* new InvalidTrigger({
+              message: `where.${broken.path}: /${broken.matches}/ is not a valid regular expression`,
+              hint: 'Fix the pattern.',
+            })
+          if (spec.action._tag === 'Wake' && !spec.action.threadId.includes('{{'))
+            yield* kernel.invoke(threadsGet, { thread: spec.action.threadId }).pipe(
+              Effect.mapError(
+                () =>
+                  new InvalidTrigger({
+                    message: `wake target thread ${spec.action._tag === 'Wake' ? spec.action.threadId : ''} does not exist`,
+                    hint: 'Pick a thread from threads.list.',
+                  }),
+              ),
+            )
+        })
+
+      const save = (input: typeof triggersCreate.input.Type, origin: { readonly origin: 'api' | 'file'; readonly file: string | null }) =>
+        Effect.gen(function* () {
+          const described = yield* check(input.source)
+          yield* validateRest(input)
+          const invocation = yield* CurrentInvocation
+          const at = yield* Clock.currentTimeMillis
+          const id = input.id ?? `trg_${crypto.randomUUID().slice(0, 8)}`
+          const existing = yield* store.get(id)
+          const trigger: Trigger = {
+            id,
+            name: input.name,
+            source: input.source,
+            where: input.where ?? [],
+            action: input.action,
+            dedupKey: input.dedupKey ?? null,
+            rateLimit: input.rateLimit ?? defaultRateLimit,
+            once: input.once ?? described.once,
+            enabled: input.enabled ?? true,
+            origin: origin.origin,
+            file: origin.file,
+            createdBy: Option.match(existing, { onNone: () => invocation.participant.id, onSome: stored => stored.trigger.createdBy }),
+            createdAt: Option.match(existing, { onNone: () => at, onSome: stored => stored.trigger.createdAt }),
+            updatedAt: at,
+            summary: described.summary,
+            fires: Option.match(existing, { onNone: () => 0, onSome: stored => stored.trigger.fires }),
+            lastFiredAt: Option.match(existing, { onNone: () => null, onSome: stored => stored.trigger.lastFiredAt }),
+          }
+          yield* store.put(trigger)
+          yield* watchOperations(described.operations)
+          yield* notify
+          return trigger
+        })
+
+      const setEnabled = (id: string, enabled: boolean) =>
+        Effect.gen(function* () {
+          yield* load(id)
+          yield* store.setEnabled(id, enabled)
+          yield* notify
+          return (yield* load(id)).trigger
+        })
+
+      // ── Sources that live in this plugin's process state ─────────────────────────────────────────────
+      const operationEventsFor = (operation: string, outcome: string) =>
+        Stream.fromPubSub(operationEvents).pipe(Stream.filter(event => event.operation === operation && (outcome === 'any' || event.outcome === outcome)))
+
+      const ownSources = [
+        ...triggerSource({
+          type: 'operation',
+          description: 'An operation call finished (succeeded or failed), e.g. fs.write, workspaces.integrate. Observed only while a trigger watches it.',
+          config: OperationConfig,
+          describe: config => ({ summary: `${config.operation} ${config.outcome ?? 'any'}`, operations: [config.operation] }),
+          events: config =>
+            operationEventsFor(config.operation, config.outcome ?? 'any').pipe(
+              Stream.map((event): SourceEvent => ({
+                key: `op:${event.operation}:${event.correlationId}:${event.at}`,
+                subject: `correlation:${event.correlationId}`,
+                summary: `${event.operation} ${event.outcome}`,
+                data: { operation: event.operation, outcome: event.outcome, input: event.input, output: event.output },
+              })),
+            ),
+        }),
+        ...triggerSource({
+          type: 'tests',
+          description: 'tests.run finished (the fleet test runner): any outcome, succeeded (passed) or failed.',
+          config: TestsConfig,
+          describe: config => ({ summary: `tests.run ${config.outcome ?? 'finishes'}`, operations: ['tests.run'] }),
+          events: config =>
+            operationEventsFor('tests.run', 'any').pipe(
+              Stream.map(event => ({ event, tally: testsTally(event.output) })),
+              Stream.filter(({ event, tally }) => {
+                const passed = event.outcome === 'succeeded' && (tally === null || tally.failed === 0)
+                const wanted = config.outcome ?? 'any'
+                return wanted === 'any' || (wanted === 'failed' ? !passed : passed)
+              }),
+              Stream.map(({ event, tally }): SourceEvent => ({
+                key: `tests:${event.correlationId}:${event.at}`,
+                subject: `correlation:${event.correlationId}`,
+                summary:
+                  tally === null
+                    ? `tests.run ${event.outcome}`
+                    : `tests.run ${tally.failed === 0 ? 'passed' : 'failed'}: ${tally.total - tally.failed}/${tally.total} files passed`,
+                data: { outcome: event.outcome, tally, output: event.output },
+              })),
+            ),
+        }),
+        ...triggerSource({
+          type: 'webhook',
+          description: 'An HTTP delivery to POST /hooks/<trigger id> on the server profile, verified with an HMAC secret (GitHub, Linear or generic preset).',
+          config: WebhookConfig,
+          describe: config => ({ summary: `webhook ${config.preset}${config.events === undefined ? '' : ` ${config.events.join(',')}`} at /hooks/<id>` }),
+          // Deliveries arrive through triggers.webhook, which fires the trigger directly; the source itself never emits.
+          events: () => Stream.never,
+        }),
+      ]
+
+      // ── Supervisor ───────────────────────────────────────────────────────────────────────────────────
+      const restartDelay = Duration.toMillis(Duration.fromInputUnsafe(options.restartDelay ?? '5 seconds'))
+      const reconcileEvery = Duration.fromInputUnsafe(options.reconcileInterval ?? '5 seconds')
+
+      const sourceFailure = (trigger: Trigger, message: string) =>
+        Effect.gen(function* () {
+          const at = yield* Clock.currentTimeMillis
+          const fire: Fire = {
+            id: crypto.randomUUID(),
+            triggerId: trigger.id,
+            triggerName: trigger.name,
+            at,
+            outcome: 'failed',
+            reason: `the ${trigger.source.type} source stopped: ${message}; it restarts with backoff`,
+            dedupKey: null,
+            event: { key: null, subject: null, summary: 'source failed', data: { error: message } },
+            result: null,
+            depth: 0,
+          }
+          yield* store.settle(fire)
+          yield* PubSub.publish(fires, fire)
+        })
+
+      const runTrigger = (kernel: KernelShape, initial: StoredTrigger) =>
+        Effect.gen(function* () {
+          let failures = 0
+          while (true) {
+            const stored = Option.getOrUndefined(yield* store.get(initial.trigger.id))
+            if (stored === undefined || !stored.trigger.enabled) return
+            const trigger = stored.trigger
+            let emitted = false
+            const outcome = yield* kernel
+              .stream(triggersSource, {
+                triggerId: trigger.id,
+                type: trigger.source.type,
+                config: trigger.source.config,
+                cursor: stored.cursor,
+                createdAt: trigger.createdAt,
+              })
+              .pipe(
+                Stream.runForEach(event =>
+                  Effect.gen(function* () {
+                    emitted = true
+                    yield* pipeline.handle({ trigger, event, mode: 'live' })
+                    if (event.cursor !== undefined) yield* store.saveCursor(trigger.id, event.cursor)
+                  }).pipe(
+                    // A fire runs to its record even when its own action disables or edits the trigger (which restarts this fiber).
+                    Effect.uninterruptible,
+                  ),
+                ),
+                Effect.provideService(Kernel, kernel),
+                Effect.result,
+              )
+            if (outcome._tag === 'Failure') {
+              failures = emitted ? 1 : failures + 1
+              const error = outcome.failure
+              yield* sourceFailure(trigger, 'hint' in error ? `${error.message} (${error.hint})` : String(error))
+            } else failures = 0
+            yield* Effect.sleep(Duration.millis(Math.min(300_000, restartDelay * 2 ** Math.max(0, failures - 1))))
+          }
+        }).pipe(Effect.withSpan('trigger source', { attributes: { triggerId: initial.trigger.id, source: initial.trigger.source.type } }))
+
+      const supervise = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const subscription = yield* PubSub.subscribe(changes)
+        yield* store.abandonFiring
+        const running = new Map<string, { readonly version: number; readonly fiber: Fiber.Fiber<void, unknown> }>()
+        const reconcile = Effect.gen(function* () {
+          const enabled = yield* store.list({ enabled: true })
+          const wanted = new Map(enabled.map(stored => [stored.trigger.id, stored]))
+          const stale = [...running].filter(([id, entry]) => wanted.get(id)?.trigger.updatedAt !== entry.version)
+          yield* Effect.forEach(
+            stale,
+            ([id, entry]) =>
+              Effect.andThen(
+                Fiber.interrupt(entry.fiber),
+                Effect.sync(() => running.delete(id)),
+              ),
+            { discard: true },
+          )
+          yield* Effect.forEach(
+            [...wanted].filter(([id]) => !running.has(id)),
+            ([id, stored]) => Effect.map(Effect.forkChild(runTrigger(kernel, stored)), fiber => running.set(id, { version: stored.trigger.updatedAt, fiber })),
+            { discard: true },
+          )
+        })
+        while (true) {
+          yield* reconcile
+          yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(reconcileEvery))
+        }
+      }).pipe(Effect.scoped, Effect.withSpan('triggers supervise'))
+
+      // ── Config-as-data ───────────────────────────────────────────────────────────────────────────────
+      const syncFiles = Effect.gen(function* () {
+        const project = options.project === undefined ? undefined : yield* options.project
+        if (project === undefined) return
+        if (!project.trusted) {
+          yield* Effect.logInfo(`project triggers in ${project.directory}/.maocode are not loaded: the project is not trusted (mao trust grant)`)
+          return
+        }
+        const directory = path.join(project.directory, '.maocode', 'triggers')
+        const listed = (yield* fs.exists(directory))
+          ? (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.json')).map(name => path.join(directory, name))
+          : []
+        const single = path.join(project.directory, '.maocode', 'triggers.json')
+        const files = [...listed.toSorted(), ...((yield* fs.exists(single)) ? [single] : [])]
+        const seen = new Set<string>()
+        for (const file of files) {
+          const relative = path.relative(project.directory, file)
+          const decoded = yield* Effect.result(Effect.flatMap(Effect.flatMap(fs.readFileString(file), parseJsonText), decodeSpecs))
+          if (decoded._tag === 'Failure') {
+            yield* Effect.logWarning(
+              `${relative} is not a trigger or a list of triggers; fix it (triggers.sources lists source configs): ${String(decoded.failure)}`,
+            )
+            continue
+          }
+          const specs = Array.isArray(decoded.success) ? decoded.success : [decoded.success]
+          for (const [index, spec] of specs.entries()) {
+            const id = `file:${relative}${specs.length === 1 ? '' : `#${index}`}`
+            seen.add(id)
+            const saved = yield* Effect.result(save({ ...spec, id }, { origin: 'file', file: relative }))
+            if (saved._tag === 'Failure') yield* Effect.logWarning(`${relative}${specs.length === 1 ? '' : ` #${index}`}: ${String(saved.failure)}`)
+          }
+        }
+        for (const stored of yield* store.list({ origin: 'file' })) if (!seen.has(stored.trigger.id)) yield* store.remove(stored.trigger.id)
+        yield* notify
+      }).pipe(withProjectParticipant)
+
+      yield* Effect.forkIn(
+        Effect.flatMap(handle.ready, kernel => Effect.provideService(syncFiles, Kernel, kernel)).pipe(
+          Effect.catchCause(cause => Effect.logWarning('project triggers could not be loaded; fix the files under .maocode/triggers', cause)),
+        ),
+        scope,
+      )
+
+      // ── Webhooks ─────────────────────────────────────────────────────────────────────────────────────
+      const webhook = (input: typeof triggersWebhook.input.Type) =>
+        Effect.gen(function* () {
+          const respond = (status: number, message: string, fire: Fire | null = null): WebhookResult => ({ status, message, fire })
+          const stored = Option.getOrUndefined(yield* store.get(input.id))
+          if (stored === undefined || stored.trigger.source.type !== 'webhook') return respond(404, `no webhook trigger ${input.id}`)
+          const trigger = stored.trigger
+          if (!trigger.enabled) return respond(409, `trigger ${input.id} is disabled; enable it with triggers.enable`)
+          const config = yield* decodeWebhookConfig(trigger.source.config).pipe(
+            Effect.mapError(error => new InvalidTrigger({ message: error.message, hint: 'Fix the webhook source config with triggers.update.' })),
+          )
+          if (options.resolveSecret === undefined)
+            return respond(500, 'this runtime resolves no secrets for webhooks; run it through the maocode runtime (mao serve)')
+          const secret = yield* Effect.result(options.resolveSecret(config.secret))
+          if (secret._tag === 'Failure') return respond(500, `cannot resolve ${config.secret}: ${secret.failure}`)
+          const now = yield* Clock.currentTimeMillis
+          const verdict = yield* verifyDelivery({ config, secret: secret.success, headers: input.headers, body: input.body, now }).pipe(
+            Effect.provide(macLayer),
+            Effect.orElseSucceed(() => ({ _tag: 'Rejected' as const, status: 500, reason: 'the signature could not be computed' })),
+          )
+          if (verdict._tag === 'Rejected') {
+            const fire: Fire = {
+              id: crypto.randomUUID(),
+              triggerId: trigger.id,
+              triggerName: trigger.name,
+              at: now,
+              outcome: 'rejected',
+              reason: verdict.reason,
+              dedupKey: null,
+              event: { key: null, subject: null, summary: `rejected delivery (${verdict.status})`, data: { headers: Object.keys(input.headers).toSorted() } },
+              result: null,
+              depth: 0,
+            }
+            yield* store.settle(fire)
+            yield* PubSub.publish(fires, fire)
+            return respond(verdict.status, verdict.reason, fire)
+          }
+          if (config.events !== undefined && !verdict.names.some(name => config.events?.includes(name) === true))
+            return respond(202, `ignored: ${verdict.names.join(' / ')} is not one of ${config.events.join(', ')}`)
+          const fired = yield* pipeline.handle({
+            trigger,
+            event: {
+              key: verdict.delivery === null ? null : `delivery:${verdict.delivery}`,
+              subject: null,
+              summary: verdict.summary,
+              data: Template.bounded(verdict.data, 16_000),
+            },
+            mode: 'live',
+          })
+          return Option.match(fired, {
+            onNone: () => respond(202, 'filtered: the event did not match the trigger’s where conditions'),
+            onSome: fire =>
+              respond(
+                fire.outcome === 'fired'
+                  ? 202
+                  : fire.outcome === 'deduped'
+                    ? 200
+                    : fire.outcome === 'rateLimited'
+                      ? 429
+                      : fire.outcome === 'failed'
+                        ? 500
+                        : 200,
+                `${fire.outcome}: ${fire.reason}`,
+                fire,
+              ),
+          })
+        })
+
+      return [
+        ...timerSource,
+        ...cronSource,
+        ...runSource,
+        ...threadSource,
+        ...eventSource,
+        ...processSource,
+        ...commandSources(spawner),
+        ...ownSources,
+        contribute(triggersSources).impl({ name: 'registry', run: () => Effect.succeed([]) }),
+        contribute(triggersCreate).impl({ name: 'store', run: input => save(input, { origin: 'api', file: null }) }),
+        contribute(triggersList).impl({
+          name: 'store',
+          run: input => Effect.map(store.list({ enabled: input.enabled, threadId: input.threadId }), rows => rows.map(row => row.trigger)),
+        }),
+        contribute(triggersGet).impl({ name: 'store', run: input => Effect.map(load(input.id), stored => stored.trigger) }),
+        contribute(triggersUpdate).impl({
+          name: 'store',
+          run: input =>
+            Effect.gen(function* () {
+              const current = (yield* load(input.id)).trigger
+              const dedupKey = input.dedupKey === undefined ? current.dedupKey : input.dedupKey
+              return yield* save(
+                {
+                  id: current.id,
+                  name: input.name ?? current.name,
+                  source: input.source ?? current.source,
+                  where: input.where ?? current.where,
+                  action: input.action ?? current.action,
+                  ...(dedupKey === null ? {} : { dedupKey }),
+                  rateLimit: input.rateLimit ?? current.rateLimit,
+                  once: input.once ?? current.once,
+                  enabled: current.enabled,
+                },
+                { origin: current.origin, file: current.file },
+              )
+            }),
+        }),
+        contribute(triggersEnable).impl({ name: 'store', run: input => setEnabled(input.id, true) }),
+        contribute(triggersDisable).impl({ name: 'store', run: input => setEnabled(input.id, false) }),
+        contribute(triggersRemove).impl({
+          name: 'store',
+          run: input =>
+            Effect.gen(function* () {
+              const existing = yield* store.get(input.id)
+              if (Option.isNone(existing)) return { removed: false, trigger: null }
+              yield* store.remove(input.id)
+              yield* notify
+              return { removed: true, trigger: existing.value.trigger }
+            }),
+        }),
+        contribute(triggersFire).impl({
+          name: 'pipeline',
+          run: input =>
+            Effect.gen(function* () {
+              const trigger = (yield* load(input.id)).trigger
+              const event: SourceEvent = { key: input.key ?? null, subject: null, summary: input.summary ?? 'test fire', data: input.data ?? {} }
+              const fired = yield* pipeline.handle({ trigger, event, mode: input.dryRun === true ? 'dryRun' : 'test' })
+              return yield* Option.match(fired, {
+                onNone: () => Effect.fail(new InvalidTrigger({ message: 'the test fire was not recorded', hint: 'Check the runtime log, then retry.' })),
+                onSome: Effect.succeed,
+              })
+            }),
+        }),
+        contribute(triggersHistory).impl({ name: 'store', run: input => store.history({ id: input.id, outcomes: input.outcomes, limit: input.limit ?? 50 }) }),
+        contribute(triggersRun).impl({
+          name: 'supervisor',
+          run: () => Stream.merge(Stream.fromPubSub(fires), Stream.fromEffect(supervisorLock.withPermit(supervise)).pipe(Stream.drain)),
+        }),
+        contribute(triggersWebhook).impl({ name: 'verify', run: webhook }),
+        contribute(wakeMe).impl({
+          name: 'expand',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const threadId = input.threadId ?? invocation.scope.thread
+              if (threadId === undefined)
+                return yield* new InvalidTrigger({
+                  message: 'wake.me needs a thread',
+                  hint: 'Pass threadId, or call it from an agent turn (its thread is the default).',
+                })
+              const expanded = expandWake(input, threadId)
+              if (expanded._tag === 'Invalid') return yield* new InvalidTrigger({ message: expanded.message, hint: expanded.hint })
+              const trigger = yield* save(expanded.spec, { origin: 'api', file: null })
+              return { trigger, summary: `${trigger.name}: ${trigger.summary}${trigger.once ? ' (once)' : ''} → wakes ${threadId}` }
+            }),
+        }),
+        // The observe tap exists only for operations a trigger watches (see watchOperations).
+        contributeEach({
+          select: operation => watchedOperations.has(operation.id),
+          build: operation => ({
+            phase: 'observe',
+            name: `watch-${operation.id}`,
+            tap: event =>
+              event._tag === 'Succeeded' || event._tag === 'Failed'
+                ? Effect.gen(function* () {
+                    const invocation = yield* CurrentInvocation
+                    const at = yield* Clock.currentTimeMillis
+                    const observed: OperationEvent = {
+                      operation: operation.id,
+                      outcome: event._tag === 'Succeeded' ? 'succeeded' : 'failed',
+                      at,
+                      correlationId: invocation.correlationId,
+                      input: Template.bounded(asJson(event.input), 2_000),
+                      output: Template.bounded(asJson(event._tag === 'Succeeded' ? event.output : event.error), 8_000),
+                    }
+                    yield* PubSub.publish(operationEvents, observed)
+                  })
+                : Effect.void,
+          }),
+        }),
+        // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
+        ...[
+          exposeTools({
+            name: 'triggers',
+            entries: [
+              ...[
+                triggersList,
+                triggersGet,
+                triggersHistory,
+                triggersSources,
+                triggersCreate,
+                triggersUpdate,
+                triggersEnable,
+                triggersDisable,
+                triggersFire,
+                wakeMe,
+              ].map(operation => ({ _tag: 'Tool' as const, operation: operation.id })),
+              { _tag: 'Tool' as const, operation: triggersRemove.id, destructive: true },
+            ],
+          }),
+        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+      ]
+    }),
+  })
+}
+
+/** Config files act as the project, not as whoever booted the runtime. */
+const withProjectParticipant = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, CurrentInvocation, { participant: { id: 'project', kind: 'service' }, scope: {}, correlationId: 'triggers:files' })

@@ -3,7 +3,7 @@ import { createActor, setup, type Snapshot } from 'xstate'
 import { restoreActor } from 'xstate/persist'
 import { ApprovalMode } from './approval.ts'
 
-export const runStates = ['queued', 'running', 'waitingApproval', 'paused', 'completed', 'failed', 'cancelled'] as const
+export const runStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused', 'completed', 'failed', 'cancelled'] as const
 export const RunState = Schema.Literals(runStates)
 export type RunState = typeof RunState.Type
 
@@ -11,18 +11,33 @@ export type RunState = typeof RunState.Type
 export const PendingApproval = Schema.Struct({ key: Schema.String, reason: Schema.String, onReject: Schema.optionalKey(ApprovalMode) })
 export type PendingApproval = typeof PendingApproval.Type
 
+/**
+ * A durable wait that is not a human decision: a timer (`until`, epoch millis) or a named event (`event`, delivered by
+ * `runs.signal`), optionally bounded by `until` as a timeout. Nothing in memory has to survive for it to fire.
+ */
+export const PendingWait = Schema.Struct({
+  key: Schema.String,
+  kind: Schema.Literals(['timer', 'event']),
+  until: Schema.NullOr(Schema.Number),
+  event: Schema.NullOr(Schema.String),
+})
+export type PendingWait = typeof PendingWait.Type
+
 const RunContext = Schema.Struct({
   runId: Schema.String,
   pendingApproval: Schema.NullOr(PendingApproval),
   /** Counts approval waits, so a second wait on the same key (after a retry) gets a fresh signal id. */
   approvalRequests: Schema.Number,
   reason: Schema.NullOr(Schema.String),
+  /** Optional so a v3 snapshot (written before durable waits existed) still decodes. */
+  pendingWait: Schema.optionalKey(Schema.NullOr(PendingWait)),
 })
 
 const noPayload = Schema.toStandardSchemaV1(Schema.Struct({}))
 const withReason = Schema.toStandardSchemaV1(Schema.Struct({ reason: Schema.String }))
 /** `onReject` is required here (nullable) so the event payload is complete; the persisted state omits it when absent. */
 const approvalRequested = Schema.toStandardSchemaV1(Schema.Struct({ key: Schema.String, reason: Schema.String, onReject: Schema.NullOr(ApprovalMode) }))
+const waitRequested = Schema.toStandardSchemaV1(PendingWait)
 
 /**
  * The run lifecycle only. Effect owns activities and their side effects; the machine owns which transitions are
@@ -40,6 +55,9 @@ export const runMachine = setup({
       reject: withReason,
       /** A rejection the body asked to handle: the run keeps running and the body reads the journaled decision. */
       rejectSoft: noPayload,
+      /** A timer or event wait: the run parks in `waiting` until `wake`. */
+      waitRequested,
+      wake: noPayload,
       pause: noPayload,
       resume: noPayload,
       finish: noPayload,
@@ -50,10 +68,10 @@ export const runMachine = setup({
   },
 }).createMachine({
   id: 'durable-run',
-  version: '3',
-  /** v3 only adds the optional `onReject` to a persisted wait, so a v2 snapshot resumes as-is after rePin. */
+  version: '4',
+  /** v3 only added the optional `onReject`, v4 the `waiting` state and the optional `pendingWait`: older snapshots resume as-is after rePin. */
   migrate: snapshot => snapshot,
-  context: ({ input }) => ({ runId: input.runId, pendingApproval: null, approvalRequests: 0, reason: null }),
+  context: ({ input }) => ({ runId: input.runId, pendingApproval: null, approvalRequests: 0, reason: null, pendingWait: null }),
   initial: 'queued',
   states: {
     queued: {
@@ -73,6 +91,10 @@ export const runMachine = setup({
             approvalRequests: context.approvalRequests + 1,
           },
         }),
+        waitRequested: ({ context, event }) => ({
+          target: 'waiting',
+          context: { ...context, pendingWait: { key: event.key, kind: event.kind, until: event.until, event: event.event } },
+        }),
         pause: { target: 'paused' },
         finish: { target: 'completed' },
         fail: ({ context, event }) => ({ target: 'failed', context: { ...context, reason: event.reason } }),
@@ -85,6 +107,12 @@ export const runMachine = setup({
         reject: ({ context, event }) => ({ target: 'failed', context: { ...context, pendingApproval: null, reason: event.reason } }),
         rejectSoft: ({ context }) => ({ target: 'running', context: { ...context, pendingApproval: null } }),
         cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, pendingApproval: null, reason: event.reason } }),
+      },
+    },
+    waiting: {
+      on: {
+        wake: ({ context }) => ({ target: 'running', context: { ...context, pendingWait: null } }),
+        cancel: ({ context, event }) => ({ target: 'cancelled', context: { ...context, pendingWait: null, reason: event.reason } }),
       },
     },
     paused: {
@@ -111,6 +139,7 @@ export interface LifecycleView {
   readonly pendingApproval: PendingApproval | null
   readonly approvalRequests: number
   readonly reason: string | null
+  readonly pendingWait: PendingWait | null
 }
 
 const PersistedView = Schema.Struct({ value: RunState, context: RunContext })
@@ -123,6 +152,7 @@ const view = (persisted: Snapshot<unknown>): LifecycleView => {
     pendingApproval: decoded.context.pendingApproval,
     approvalRequests: decoded.context.approvalRequests,
     reason: decoded.context.reason,
+    pendingWait: decoded.context.pendingWait ?? null,
   }
 }
 

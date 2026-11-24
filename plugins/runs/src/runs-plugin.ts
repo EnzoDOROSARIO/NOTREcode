@@ -1,6 +1,6 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Pin, type PinRef } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, KernelHandle, type Pin, type PinRef, withInvocation } from '@maocode/kernel'
 import { migrate } from '@maocode/storage-sqlite'
-import { type Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { ApprovalDecision } from './approval.ts'
 import {
   type RecoveryReport,
@@ -21,9 +21,12 @@ import {
   runsReject,
   runsResume,
   runsRetry,
+  runsSignal,
   runsStart,
   runsWatch,
+  type SignalDelivery,
   UnknownRunKind,
+  WaitOutcome,
 } from './contracts.ts'
 import { type Journal, makeJournal, migrations, type RunRow, type SignalRow } from './journal.ts'
 import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machine.ts'
@@ -33,6 +36,8 @@ import { CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 const StoredApproval = Schema.Union([Schema.Struct({ decision: ApprovalDecision }), Schema.Struct({ value: Schema.String })])
 const decodeStoredApproval = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredApproval))
 const encodeDecision = Schema.encodeEffect(Schema.fromJsonString(Schema.Struct({ decision: ApprovalDecision })))
+const decodeWaitOutcome = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ value: WaitOutcome })))
+const encodeWaitOutcome = Schema.encodeEffect(Schema.fromJsonString(Schema.Struct({ value: WaitOutcome })))
 const decisionOfStored = (stored: typeof StoredApproval.Type): ApprovalDecision =>
   'decision' in stored ? stored.decision : { _tag: 'Approved', by: stored.value }
 
@@ -47,12 +52,19 @@ const summary = (row: RunRow): RunSummary => {
     state: view.state,
     reason: view.reason,
     pendingApproval: view.pendingApproval,
+    pendingWait: view.pendingWait,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
 }
 
-const lifecycleEvent = (view: LifecycleView) => ({ _tag: 'Lifecycle' as const, state: view.state, reason: view.reason, pendingApproval: view.pendingApproval })
+const lifecycleEvent = (view: LifecycleView) => ({
+  _tag: 'Lifecycle' as const,
+  state: view.state,
+  reason: view.reason,
+  pendingApproval: view.pendingApproval,
+  pendingWait: view.pendingWait,
+})
 
 const conflict = (runId: string, state: RunSummary['state'], message: string) => new RunStateConflict({ runId, state, message })
 
@@ -63,9 +75,20 @@ const conflict = (runId: string, state: RunSummary['state'], message: string) =>
  */
 type ParkedPins = Map<string, Pin>
 
-const isParked = (state: RunSummary['state']) => state === 'waitingApproval' || state === 'paused'
+const isParked = (state: RunSummary['state']) => state === 'waitingApproval' || state === 'waiting' || state === 'paused'
 
-const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: Duration.Input, parkedPins: ParkedPins) => {
+/** Who a wake from the timer fiber is recorded as. */
+const timerParticipant = { id: 'runs:timer', kind: 'service' } as const
+
+const makeEngine = (options: {
+  readonly journal: Journal
+  readonly wake: PubSub.PubSub<void>
+  readonly timers: PubSub.PubSub<void>
+  readonly pollInterval: Duration.Input
+  readonly parkedPins: ParkedPins
+  readonly locks: Map<string, Semaphore.Semaphore>
+}) => {
+  const { journal, wake, pollInterval, parkedPins, locks } = options
   const releasePin = (runId: string) =>
     Effect.suspend(() => {
       const pin = parkedPins.get(runId)
@@ -109,6 +132,21 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
         }),
       )
 
+    const outcomeOf = (key: string) =>
+      Effect.flatMap(
+        journal.findActivity(runId, key),
+        Option.match({
+          onNone: () => Effect.succeedNone,
+          onSome: stored => Effect.map(Effect.orDie(decodeWaitOutcome(stored)), envelope => Option.some(envelope.value)),
+        }),
+      )
+
+    const commitOutcome = (key: string, outcome: WaitOutcome) =>
+      Effect.gen(function* () {
+        const result = yield* Effect.orDie(encodeWaitOutcome({ value: outcome }))
+        yield* journal.commitActivity({ runId, epoch, name: key, idempotencyKey: `${runId}/${key}`, result })
+      })
+
     const commitDecision = (key: string, decision: ApprovalDecision) =>
       Effect.gen(function* () {
         const result = yield* Effect.orDie(encodeDecision({ decision }))
@@ -139,6 +177,21 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
             }
           }
         }
+        const waiting = current.state === 'waiting' ? current.pendingWait : null
+        if (signal.kind === 'wake' && waiting !== null && waiting.key === signal.payload.key) {
+          if (Option.isNone(yield* outcomeOf(waiting.key))) {
+            const at = yield* Clock.currentTimeMillis
+            const outcome: WaitOutcome =
+              signal.payload.reason === 'event'
+                ? { _tag: 'Received', at, by: signal.payload.by, data: signal.payload.data ?? null }
+                : waiting.kind === 'event'
+                  ? { _tag: 'TimedOut', at }
+                  : { _tag: 'Fired', at }
+            yield* commitOutcome(waiting.key, outcome)
+          }
+          yield* transition({ type: 'wake' })
+          yield* journal.settleWait(runId, waiting.key)
+        }
         if (signal.kind === 'cancel') yield* transition({ type: 'cancel', reason: signal.payload.reason ?? 'cancelled' })
         if (signal.kind === 'pause') yield* transition({ type: 'pause' })
         yield* journal.consumeSignal({ runId, epoch, signalId: signal.signal_id })
@@ -148,6 +201,7 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
 
     const scope = (): RunScopeShape => {
       let approvals = 0
+      let waits = 0
       const boundary = Effect.andThen(
         drain,
         Effect.suspend(() => (view().state === 'running' ? Effect.void : Effect.fail(new RunSuspended()))),
@@ -169,6 +223,28 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
             // An approval delivered before the wait was persisted is applied here instead of being lost.
             yield* drain
             const decided = yield* decisionOf(key)
+            if (Option.isSome(decided)) return decided.value
+            return yield* new RunSuspended()
+          }),
+        nextWaitKey: Effect.sync(() => `wait:${++waits}`),
+        wait: (key, spec) =>
+          Effect.gen(function* () {
+            const already = yield* outcomeOf(key)
+            if (Option.isSome(already)) return already.value
+            yield* boundary
+            const now = yield* Clock.currentTimeMillis
+            // A deadline that already passed (a replay after a long restart, a timer of 0) settles without parking.
+            if (spec.until !== null && spec.until <= now) {
+              const outcome: WaitOutcome = spec.kind === 'timer' ? { _tag: 'Fired', at: now } : { _tag: 'TimedOut', at: now }
+              yield* commitOutcome(key, outcome)
+              return outcome
+            }
+            yield* journal.recordWait({ runId, key, kind: spec.kind, until: spec.until, event: spec.event })
+            yield* transition({ type: 'waitRequested', key, kind: spec.kind, until: spec.until, event: spec.event })
+            if (spec.until !== null) yield* PubSub.publish(options.timers, undefined)
+            // An event delivered before the wait was persisted is applied here instead of being lost.
+            yield* drain
+            const decided = yield* outcomeOf(key)
             if (Option.isSome(decided)) return decided.value
             return yield* new RunSuspended()
           }),
@@ -204,7 +280,6 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
       return {}
     }).pipe(Effect.withSpan('run drive', { attributes: { runId: input.runId, epoch: input.epoch } }))
 
-  const locks = new Map<string, Semaphore.Semaphore>()
   /** One driver per run in this process; across processes the claim epoch fences a superseded driver. */
   const exclusive = <A, E, R>(runId: string, effect: Effect.Effect<A, E, R>) =>
     Effect.suspend(() => {
@@ -279,7 +354,7 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
       return { recorded, run: yield* kick(input.runId) }
     })
 
-  const watch = (input: { readonly runId?: string; readonly after?: number }) =>
+  const watch = (input: { readonly runId?: string; readonly after?: number; readonly fromNow?: boolean }) =>
     Stream.unwrap(
       Effect.gen(function* () {
         // Subscribe before the first read, so an event committed in between still wakes the watcher.
@@ -296,7 +371,8 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
             yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(pollInterval))
             return [[], Option.some(after)] as const
           })
-        return Stream.paginate(input.after ?? 0, page)
+        const start = input.after ?? (input.fromNow === true ? yield* journal.latestSeq : 0)
+        return Stream.paginate(start, page)
       }),
     )
 
@@ -371,7 +447,63 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
       return detail
     })
 
-  return { drive, exclusive, advance, kick, answer, watch, recover, start, get, load, caller }
+  /** One `wake` signal per wait: the first of the deadline and the event wins, a redelivery records nothing. */
+  const wakeWait = (
+    wait: { readonly runId: string; readonly key: string },
+    payload: { readonly by: string; readonly reason: 'timer' | 'event'; readonly data?: typeof Schema.Json.Type },
+  ) =>
+    Effect.gen(function* () {
+      const recorded = yield* journal.recordSignal({
+        runId: wait.runId,
+        signalId: `wake:${wait.key}`,
+        kind: 'wake',
+        payload:
+          payload.data === undefined
+            ? { key: wait.key, by: payload.by, reason: payload.reason }
+            : { key: wait.key, by: payload.by, reason: payload.reason, data: payload.data },
+      })
+      const run = yield* kick(wait.runId)
+      const delivery: SignalDelivery = { runId: wait.runId, key: wait.key, recorded, state: run.state }
+      return delivery
+    })
+
+  const signal = (input: typeof runsSignal.input.Type) =>
+    Effect.gen(function* () {
+      const by = yield* caller
+      const waits = yield* journal.waitingFor({ event: input.event, runId: input.runId })
+      const delivered = yield* Effect.forEach(waits, wait =>
+        wakeWait({ runId: wait.run_id, key: wait.key }, input.data === undefined ? { by, reason: 'event' } : { by, reason: 'event', data: input.data }),
+      )
+      return { delivered }
+    }).pipe(Effect.withSpan('runs signal', { attributes: { event: input.event } }))
+
+  /**
+   * The timer fiber: fires every due wait, then sleeps until the next deadline (or `pollInterval`, to see waits another
+   * process parked). A new wait in this process wakes it at once. Driven by `Clock`, so tests move time with `TestClock`.
+   */
+  const timerLoop = Effect.gen(function* () {
+    const subscription = yield* PubSub.subscribe(options.timers)
+    const ceiling = Duration.toMillis(Duration.fromInputUnsafe(pollInterval))
+    while (true) {
+      const now = yield* Clock.currentTimeMillis
+      const due = yield* journal.dueWaits({ now, limit: 100 })
+      yield* Effect.forEach(
+        due,
+        wait =>
+          wakeWait({ runId: wait.run_id, key: wait.key }, { by: timerParticipant.id, reason: 'timer' }).pipe(
+            Effect.withSpan('run timer fire', { attributes: { runId: wait.run_id, key: wait.key } }),
+            Effect.catchCause(cause => Effect.logWarning(`timer wait ${wait.key} of run ${wait.run_id} failed to wake it; inspect it with runs.get`, cause)),
+          ),
+        { concurrency: 8, discard: true },
+      )
+      if (due.length === 100) continue
+      const next = yield* journal.nextDue
+      const delay = Option.match(next, { onNone: () => ceiling, onSome: at => Math.max(0, Math.min(ceiling, at - now)) })
+      yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(Duration.millis(delay)))
+    }
+  }).pipe(Effect.scoped, withInvocation({ participant: timerParticipant, scope: {}, correlationId: 'runs:timer' }))
+
+  return { drive, exclusive, advance, kick, answer, watch, recover, start, get, load, caller, signal, timerLoop }
 }
 
 export interface RunsOptions {
@@ -383,6 +515,8 @@ export interface RunsOptions {
 /** The durable runs engine. Its setup needs a `SqlClient` (see `@maocode/storage-sqlite`) and migrates its own tables. */
 export const runsPlugin = (options: RunsOptions = {}) => {
   const parkedPins: ParkedPins = new Map()
+  // Shared by every generation, so the old and the new timer fiber never drive one run at once during a reload.
+  const locks = new Map<string, Semaphore.Semaphore>()
   return definePlugin({
     id: 'runs',
     version: options.version ?? '0.2.0',
@@ -399,6 +533,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsWatch,
       runsKinds,
       runsRecover,
+      runsSignal,
       runsDrive,
       runsBody,
     ],
@@ -406,7 +541,15 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       yield* migrate({ plugin: 'runs', migrations })
       const wake = yield* PubSub.sliding<void>(1)
       const journal = yield* makeJournal({ onEvent: Effect.asVoid(PubSub.publish(wake, undefined)) })
-      const engine = makeEngine(journal, wake, options.pollInterval ?? '1 second', parkedPins)
+      const timers = yield* PubSub.sliding<void>(1)
+      const engine = makeEngine({ journal, wake, timers, pollInterval: options.pollInterval ?? '1 second', parkedPins, locks })
+      // The timer fiber lives as long as this generation; it reaches the kernel once it is live.
+      const handle = yield* KernelHandle
+      yield* Effect.forkScoped(
+        Effect.flatMap(handle.ready, kernel => Effect.provideService(engine.timerLoop, Kernel, kernel)).pipe(
+          Effect.catchCause(cause => Effect.logWarning('the runs timer fiber stopped; durable timers fire again after a restart', cause)),
+        ),
+      )
       return [
         contribute(runsKinds).impl({ name: 'registry', run: () => Effect.succeed([]) }),
         contribute(runsStart).impl({ name: 'journal', run: engine.start }),
@@ -463,6 +606,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         }),
         contribute(runsWatch).impl({ name: 'journal', run: engine.watch }),
         contribute(runsRecover).impl({ name: 'journal', run: engine.recover }),
+        contribute(runsSignal).impl({ name: 'journal', run: engine.signal }),
       ]
     }),
   })

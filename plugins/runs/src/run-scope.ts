@@ -1,6 +1,6 @@
 import { Context, Effect, Option, Schema } from 'effect'
 import { type ApprovalDecision, ApprovalMode } from './approval.ts'
-import type { JournalError, StaleEpoch } from './contracts.ts'
+import type { JournalError, StaleEpoch, WaitOutcome } from './contracts.ts'
 import { describe, isRunControl, type RunControl } from './run-control.ts'
 
 /** The driver's side of a run body: journal access fenced on the drive's claim. Built by the runs plugin per drive. */
@@ -18,6 +18,15 @@ export interface RunScopeShape {
    * resumes the body when it waits with `onReject: 'return'`; otherwise it fails the run and this suspends.
    */
   readonly approval: (key: string, reason: string, onReject: ApprovalMode) => Effect.Effect<ApprovalDecision, RunControl>
+  readonly nextWaitKey: Effect.Effect<string>
+  /**
+   * Persists a timer or event wait and suspends (`waiting`); returns the journaled outcome once the deadline passed or
+   * `runs.signal` delivered the event. A deadline already in the past returns without parking.
+   */
+  readonly wait: (
+    key: string,
+    spec: { readonly kind: 'timer' | 'event'; readonly until: number | null; readonly event: string | null },
+  ) => Effect.Effect<WaitOutcome, RunControl>
 }
 
 export class RunScope extends Context.Service<RunScope, RunScopeShape>()('maocode/runs/RunScope') {}

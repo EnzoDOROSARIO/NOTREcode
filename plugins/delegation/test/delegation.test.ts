@@ -1,0 +1,172 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
+import { CurrentInvocation, Kernel } from '@maocode/kernel'
+import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
+import type { ModelRequest } from '@maocode/models/contracts'
+import { builtin, builtinPlugins, local } from '@maocode/runtime'
+import { messagesList, messagesSend, type Message, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
+import { type Fire, triggersHistory, triggersPlugin, triggersRun } from '@maocode/triggers'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
+import { agentChildren, agentDelegate, delegationPlugin } from '../src/index.ts'
+
+const NoConfig = Schema.Struct({})
+
+const contentOf = (request: ModelRequest) =>
+  request.messages
+    .map(message => (message.role === 'user' ? message.content : message.role === 'tool' ? JSON.stringify(message.content) : JSON.stringify(message)))
+    .join('\n')
+
+/**
+ * One stateless script for every agent: workers answer their task, the coordinator delegates, ends its turn, and once
+ * the results message arrives it summarizes both. Children run concurrently, so the reply depends only on the request.
+ */
+const router = (request: ModelRequest) => {
+  const text = contentOf(request)
+  if (request.system?.includes('WORKER') === true) {
+    if (text.includes('count apples')) return { text: ['apples: 3'] }
+    if (text.includes('count pears')) return { text: ['pears: 5'] }
+    return { text: ['nothing to do'] }
+  }
+  if (text.includes('Subagent results')) {
+    const found = [...text.matchAll(/(apples|pears): \d/g)].map(match => match[0])
+    return { text: [`Summary: ${[...new Set(found)].toSorted().join(', ')}`] }
+  }
+  if (request.messages.at(-1)?.role === 'tool') return { text: ['Delegated to two subagents; ending my turn until they report.'] }
+  return {
+    toolCalls: [
+      {
+        name: 'agent_delegate',
+        params: {
+          tasks: [
+            { task: 'Task: count apples', agent: 'worker', title: 'apples' },
+            { task: 'Task: count pears', agent: 'worker', title: 'pears' },
+          ],
+        },
+      },
+    ],
+  }
+}
+
+const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 40 }, () => router)
+
+const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
+  const extra = [
+    builtin({
+      id: 'models',
+      description: 'Scripted models.',
+      enabledByDefault: true,
+      config: NoConfig,
+      plugins: () => [modelsPlugin(), scriptedModels({ turns })],
+    }),
+    builtin({
+      id: 'agent-loop',
+      description: 'Native agent loop.',
+      enabledByDefault: true,
+      config: NoConfig,
+      plugins: () => [
+        agentLoopPlugin({
+          defaultModel: 'scripted/default',
+          agents: [
+            { id: 'coordinator', systemPrompt: 'COORDINATOR: split the work, delegate, summarize.', tools: ['agent.delegate', 'agent.children'] },
+            { id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] },
+          ],
+        }),
+      ],
+    }),
+  ]
+  const runtime = local({
+    project: null,
+    pluginLoad: 'off',
+    builtins: [...builtinPlugins.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin()],
+  })
+  const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
+}
+
+const alice = { participant: { id: 'alice', kind: 'human' as const }, scope: {}, correlationId: 'test' }
+
+const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+
+describe('coordinator and subagents', () => {
+  it.live(
+    'the coordinator delegates, ends its turn, and is woken once both scripted subagents finished, seeing both results',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const fires = yield* Queue.unbounded<Fire>()
+            yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'fruit inventory' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Count the apples and the pears, in parallel.' }] })
+            const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            assert.strictEqual(first.state, 'completed', 'the delegating turn ends; it does not wait for the children')
+
+            // The batched trigger fires once both children's turns completed, and its action wakes the coordinator.
+            const fire = yield* Queue.take(fires).pipe(Effect.repeat({ until: each => each.outcome === 'fired' }))
+            assert.match(fire.reason, /^run: all 2 runs finished \(2 completed\)/)
+
+            const summary = yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => message.author.kind === 'agent' && textOf(message).startsWith('Summary:')),
+              Stream.runHead,
+              Effect.map(Option.getOrThrow),
+            )
+            assert.strictEqual(textOf(summary), 'Summary: apples: 3, pears: 5')
+
+            const transcript = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 })).messages
+            const results = transcript.find(message => textOf(message).startsWith('Subagent results'))
+            assert.strictEqual(results?.author.kind, 'automation', 'the report is posted by the trigger, not by a person')
+            const reported = results === undefined ? '' : textOf(results)
+            assert.include(reported, '### apples — completed')
+            assert.include(reported, '### pears — completed')
+
+            const children = yield* kernel.invoke(agentChildren, { threadId: thread.id })
+            assert.deepStrictEqual(children.map(child => [child.title, child.state, child.reported, child.result, child.depth]).toSorted(), [
+              ['apples', 'completed', true, 'apples: 3', 1],
+              ['pears', 'completed', true, 'pears: 5', 1],
+            ])
+            const history = yield* kernel.invoke(triggersHistory, { id: fire.triggerId })
+            assert.deepStrictEqual(
+              history.map(entry => entry.outcome),
+              ['fired'],
+              'one wake for the batch',
+            )
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs four scripted agent turns.
+    15_000,
+  )
+
+  it.live(
+    'delegation depth and fan-out are bounded',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'too much' })
+            const task = (index: number) => ({ task: `Task: nothing ${index}`, agent: 'worker' })
+            const tooMany = yield* Effect.flip(
+              kernel.invoke(agentDelegate, {
+                threadId: thread.id,
+                tasks: [task(0), ...Array.from({ length: 6 }, (_, index) => task(index + 1))],
+              }),
+            )
+            assert.strictEqual(tooMany._tag, 'DelegationRefused')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+})

@@ -1,15 +1,22 @@
 import { defineOperation, PlanDrift } from '@maocode/kernel'
-import { Schema } from 'effect'
-import { PendingApproval, runMachine, RunState } from './run-machine.ts'
+import { Effect, Schema } from 'effect'
+import { PendingApproval, PendingWait, runMachine, RunState } from './run-machine.ts'
 
-export { PendingApproval, RunState }
+export { PendingApproval, PendingWait, RunState }
 
-export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', { runId: Schema.String, message: Schema.String }) {}
+export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', {
+  runId: Schema.String,
+  message: Schema.String,
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('List runs with runs.list and pass an existing runId.'))),
+}) {}
 
 export class UnknownRunKind extends Schema.TaggedError<UnknownRunKind>()('UnknownRunKind', {
   kind: Schema.String,
   known: Schema.Array(Schema.String),
   message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Use one of the kinds in `known` (runs.kinds), or enable the plugin that registers this kind.')),
+  ),
 }) {}
 
 /** The run is not in a state that accepts the request (retry while running, approve with nothing pending, …). */
@@ -17,17 +24,37 @@ export class RunStateConflict extends Schema.TaggedError<RunStateConflict>()('Ru
   runId: Schema.String,
   state: RunState,
   message: Schema.String,
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed('Read the run with runs.get and send a request its current state accepts.'))),
 }) {}
 
-export class JournalError extends Schema.TaggedError<JournalError>()('JournalError', { operation: Schema.String, message: Schema.String }) {}
+export class JournalError extends Schema.TaggedError<JournalError>()('JournalError', {
+  operation: Schema.String,
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed('Check that the runs database under MAOCODE_HOME is writable; runs.recover resumes stranded runs from their journal.'),
+    ),
+  ),
+}) {}
 
 /** A driver whose claim was superseded (another process resumed the run) tried to write. Fencing, not a lease. */
-export class StaleEpoch extends Schema.TaggedError<StaleEpoch>()('StaleEpoch', { runId: Schema.String, epoch: Schema.Number, message: Schema.String }) {}
+export class StaleEpoch extends Schema.TaggedError<StaleEpoch>()('StaleEpoch', {
+  runId: Schema.String,
+  epoch: Schema.Number,
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Another process resumed this run and drives it now; watch it with runs.watch instead of driving it here.')),
+  ),
+}) {}
 
 /** A run body failed outside the engine's control flow; the run moves to `failed` with this as its reason. */
-export class RunBodyFailed extends Schema.TaggedError<RunBodyFailed>()('RunBodyFailed', { message: Schema.String }) {}
+export class RunBodyFailed extends Schema.TaggedError<RunBodyFailed>()('RunBodyFailed', {
+  message: Schema.String,
+  hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Read the run's reason (runs.get), fix the cause, then retry it with runs.retry."))),
+}) {}
 
 /** Control flow inside a run body: the run parked (approval wait, pause, cancel) and its state is in the journal. */
+// audit-justified error-hint: control flow inside a run body, caught by the engine and never shown to a person
 export class RunSuspended extends Schema.TaggedError<RunSuspended>()('RunSuspended', {}) {}
 
 const RunError = Schema.Union([RunNotFound, UnknownRunKind, RunStateConflict, PlanDrift, JournalError, StaleEpoch])
@@ -41,6 +68,8 @@ export const RunSummary = Schema.Struct({
   state: RunState,
   reason: Schema.NullOr(Schema.String),
   pendingApproval: Schema.NullOr(PendingApproval),
+  /** The timer or event a `waiting` run waits for. */
+  pendingWait: Schema.NullOr(PendingWait),
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
 })
@@ -56,7 +85,13 @@ export const RunDetail = Schema.Struct({
 export type RunDetail = typeof RunDetail.Type
 
 export const RunEventBody = Schema.Union([
-  Schema.TaggedStruct('Lifecycle', { state: RunState, reason: Schema.NullOr(Schema.String), pendingApproval: Schema.NullOr(PendingApproval) }),
+  Schema.TaggedStruct('Lifecycle', {
+    state: RunState,
+    reason: Schema.NullOr(Schema.String),
+    pendingApproval: Schema.NullOr(PendingApproval),
+    /** Optional: events journaled before durable waits existed have none. */
+    pendingWait: Schema.optionalKey(Schema.NullOr(PendingWait)),
+  }),
   Schema.TaggedStruct('Activity', {
     name: Schema.String,
     idempotencyKey: Schema.String,
@@ -172,8 +207,38 @@ export const runsWatch = defineOperation({
   kind: 'subscription',
   description:
     'Lifecycle and activity events of one run (or of all runs), oldest first, then live. Pass the last `cursor` you saw as `after` to resume without gaps or repeats.',
-  input: Schema.Struct({ runId: Schema.optionalKey(Schema.String), after: Schema.optionalKey(Schema.Number) }),
+  input: Schema.Struct({
+    runId: Schema.optionalKey(Schema.String),
+    after: Schema.optionalKey(Schema.Number),
+    /** Without `after`: skip the journal's past and start with the next event. */
+    fromNow: Schema.optionalKey(Schema.Boolean),
+  }),
   output: RunEvent,
+  error: RunError,
+})
+
+/** How a durable wait ended, journaled under its key so a replay returns it instead of waiting again. */
+export const WaitOutcome = Schema.Union([
+  Schema.TaggedStruct('Fired', { at: Schema.Number }),
+  Schema.TaggedStruct('Received', { at: Schema.Number, by: Schema.String, data: Schema.Json }),
+  Schema.TaggedStruct('TimedOut', { at: Schema.Number }),
+])
+export type WaitOutcome = typeof WaitOutcome.Type
+
+export const SignalDelivery = Schema.Struct({ runId: Schema.String, key: Schema.String, recorded: Schema.Boolean, state: RunState })
+export type SignalDelivery = typeof SignalDelivery.Type
+
+export const runsSignal = defineOperation({
+  id: 'runs.signal',
+  kind: 'mutation',
+  description:
+    'Delivers a named event to runs parked in awaitEvent(event): one run (`runId`) or every run waiting for it. Each wait takes one delivery, so a redelivery returns `recorded: false`; a run not waiting for the event is skipped. Runs only when the user or an automation asked.',
+  input: Schema.Struct({
+    event: Schema.NonEmptyString,
+    runId: Schema.optionalKey(Schema.String),
+    data: Schema.optionalKey(Schema.Json),
+  }),
+  output: Schema.Struct({ delivered: Schema.Array(SignalDelivery) }),
   error: RunError,
 })
 

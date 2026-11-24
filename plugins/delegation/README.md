@@ -1,0 +1,48 @@
+# @maocode/delegation
+
+Coordinator and subagents on the [trigger primitive](../triggers/README.md). A coordinator agent calls `agent.delegate`
+with a list of tasks; each task becomes a child thread with its own agent turn, started in the background. The
+coordinator's turn **ends** (no busy waiting, no polling); one `run` trigger watches the children's runs and, when they
+finish, posts their results to the coordinator thread and runs the coordinator again. Orca's "the coordinator starts
+workers and ends its turn; the runtime wakes it when a worker reports" (OR2), DSH's subagent completion notices.
+
+## Operations
+
+| Id                  | Kind     | What                                                                                                                                                                                                                        |
+| ------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent.delegate`    | mutation | `{ threadId?, tasks: [{ task, title?, agent?, model? }] (1–8), workspace?: shared \| isolated, wake?: all \| each }` → `{ children: [{ threadId, runId, agent, title, depth }], triggerId, note }`. Returns at once.        |
+| `agent.children`    | query    | `{ threadId? }` → each child: run state, `reported`, latest result (its last agent message), depth, trigger.                                                                                                                |
+| `delegation.report` | mutation | Internal (the trigger's action): `{ parentThreadId, runIds }` posts one `Subagent results` message (text per child + `Extension delegation.results`), disables the trigger once every child reported, runs the coordinator. |
+
+`agent.delegate` and `agent.children` are exposed tools and in the default agent's allowlist (agent-loop
+`optionalDefaultTools`); a configured agent lists them in `tools`.
+
+## How a delegation runs
+
+1. The coordinator thread is the caller's thread (`threadId` defaults to the invocation's thread scope). The child agent
+   and model default to the caller's own turn (an agent's tool call carries its run id as correlation id).
+2. Per task: `threads.create` (same project; `workspace: 'isolated'` also calls `workspaces.create` for a JJ workspace),
+   `messages.send` (the task, authored by the coordinator agent), `agent.run` (forked).
+3. One trigger: `source: { type: 'run', config: { runIds, all: true } }` for `wake: 'all'` (one batched event once every
+   child is completed, failed or cancelled), or per child for `wake: 'each'`; action `Invoke delegation.report`.
+4. The report posts as the trigger (participant `trigger:<id>`, kind `automation`), so the coordinator reads it as
+   input; `agent.run` on a thread with an active turn joins it, so a fast child never starts a second coordinator turn.
+
+Bounds: `maxDepth` (2: a coordinator's children are depth 1, theirs 2) and `maxChildren` (6 unreported children per
+thread); both refuse with `DelegationRefused` and a hint. Runtime built-in `delegation`
+(`plugins.builtin.delegation.config`). The supervisor (`triggers.run`) must run for the wake: `mao serve` or
+`mao triggers run`.
+
+## Tests
+
+`pnpm exec vitest run plugins/delegation`: a scripted coordinator delegates two scripted workers, its first turn
+completes without waiting, the batched trigger fires once (`all 2 runs finished (2 completed)`), the coordinator is
+woken and its summary contains both results; `agent.children` reports both as reported with their answers; fan-out is
+refused past `maxChildren`.
+
+## Open
+
+1. A child that needs approval parks in `waitingApproval`; the batch waits for it (the inbox shows the approval). A
+   `waitingApproval` wake per child is possible with `wake: 'each'` and a custom trigger, not offered by default.
+2. Only the first turn of each child is tracked; a child that keeps working in later turns is reported after its first.
+3. Remote delegation (a child on another installation or worker) is not wired: `agent.run` is local.

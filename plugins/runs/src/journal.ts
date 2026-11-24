@@ -54,6 +54,23 @@ export const migrations: ReadonlyArray<Migration> = [
       `CREATE INDEX run_events_run ON run_events (run_id, seq)`,
     ),
   },
+  {
+    id: '002-waits',
+    run: statements(
+      `CREATE TABLE run_waits (
+        run_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        due_at INTEGER,
+        event TEXT,
+        created_at INTEGER NOT NULL,
+        settled_at INTEGER,
+        PRIMARY KEY (run_id, key)
+      ) WITHOUT ROWID`,
+      `CREATE INDEX run_waits_due ON run_waits (settled_at, due_at)`,
+      `CREATE INDEX run_waits_event ON run_waits (event, settled_at)`,
+    ),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -72,10 +89,16 @@ const RunRow = Schema.Struct({
 })
 export type RunRow = typeof RunRow.Type
 
-const SignalKind = Schema.Literals(['approve', 'reject', 'cancel', 'pause'])
+const SignalKind = Schema.Literals(['approve', 'reject', 'cancel', 'pause', 'wake'])
 export type SignalKind = typeof SignalKind.Type
 /** `reason` is absent when a rejection did not give one; approve, cancel and pause always set one. */
-export const SignalPayload = Schema.Struct({ key: Schema.NullOr(Schema.String), by: Schema.String, reason: Schema.optionalKey(Schema.String) })
+/** `data` is what a `wake` signal carries to the waiting body (the event payload); other kinds have none. */
+export const SignalPayload = Schema.Struct({
+  key: Schema.NullOr(Schema.String),
+  by: Schema.String,
+  reason: Schema.optionalKey(Schema.String),
+  data: Schema.optionalKey(Schema.Json),
+})
 const SignalRow = Schema.Struct({ signal_id: Schema.String, kind: SignalKind, payload: Schema.fromJsonString(SignalPayload) })
 export type SignalRow = typeof SignalRow.Type
 const EventRow = Schema.Struct({ seq: Schema.Number, run_id: Schema.String, at: Schema.Number, body: Schema.fromJsonString(RunEventBody) })
@@ -89,6 +112,16 @@ const decodeEpoch = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struc
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
 const encodeBody = Schema.encodeEffect(Schema.fromJsonString(RunEventBody))
 const encodePayload = Schema.encodeEffect(Schema.fromJsonString(SignalPayload))
+const WaitRow = Schema.Struct({
+  run_id: Schema.String,
+  key: Schema.String,
+  kind: Schema.String,
+  due_at: Schema.NullOr(Schema.Number),
+  event: Schema.NullOr(Schema.String),
+})
+export type WaitRow = typeof WaitRow.Type
+const decodeWaits = Schema.decodeUnknownEffect(Schema.Array(WaitRow))
+const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ due: Schema.NullOr(Schema.Number) })))
 
 export interface NewRun {
   readonly runId: string
@@ -260,6 +293,8 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           ),
         ),
 
+      latestSeq: query('latestSeq')(Effect.map(Effect.flatMap(sql`SELECT COALESCE(MAX(seq), 0) AS due FROM run_events`, decodeDue), rows => rows[0]?.due ?? 0)),
+
       /** At-least-once delivery collapses here: a signal id is recorded once. */
       recordSignal: (options: { readonly runId: string; readonly signalId: string; readonly kind: SignalKind; readonly payload: typeof SignalPayload.Type }) =>
         query('recordSignal')(
@@ -277,6 +312,63 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           Effect.flatMap(
             sql`SELECT signal_id, kind, payload FROM run_signals WHERE run_id = ${runId} AND consumed_at IS NULL ORDER BY received_at, signal_id`,
             decodeSignals,
+          ),
+        ),
+
+      /** Records a parked wait; idempotent on `(run, key)`, so a replayed suspension does not duplicate it. */
+      recordWait: (wait: {
+        readonly runId: string
+        readonly key: string
+        readonly kind: string
+        readonly until: number | null
+        readonly event: string | null
+      }) =>
+        query('recordWait')(
+          Effect.flatMap(
+            now,
+            at => sql`INSERT OR IGNORE INTO run_waits (run_id, key, kind, due_at, event, created_at)
+              VALUES (${wait.runId}, ${wait.key}, ${wait.kind}, ${wait.until}, ${wait.event}, ${at})`,
+          ),
+        ),
+
+      settleWait: (runId: string, key: string) =>
+        query('settleWait')(
+          Effect.flatMap(now, at => sql`UPDATE run_waits SET settled_at = ${at} WHERE run_id = ${runId} AND key = ${key} AND settled_at IS NULL`),
+        ),
+
+      /** Open waits of runs still parked in `waiting` whose deadline passed. */
+      dueWaits: (options: { readonly now: number; readonly limit: number }) =>
+        query('dueWaits')(
+          Effect.flatMap(
+            sql`SELECT w.run_id, w.key, w.kind, w.due_at, w.event FROM run_waits w JOIN runs r ON r.run_id = w.run_id
+              WHERE w.settled_at IS NULL AND r.state = 'waiting' AND w.due_at IS NOT NULL AND w.due_at <= ${options.now}
+              ORDER BY w.due_at LIMIT ${options.limit}`,
+            decodeWaits,
+          ),
+        ),
+
+      /** The earliest open deadline, so the timer fiber sleeps exactly until it. */
+      nextDue: query('nextDue')(
+        Effect.map(
+          Effect.flatMap(
+            sql`SELECT MIN(w.due_at) AS due FROM run_waits w JOIN runs r ON r.run_id = w.run_id
+              WHERE w.settled_at IS NULL AND r.state = 'waiting' AND w.due_at IS NOT NULL`,
+            decodeDue,
+          ),
+          rows => Option.fromNullishOr(rows[0]?.due),
+        ),
+      ),
+
+      /** Runs parked on `event`, optionally one run. */
+      waitingFor: (options: { readonly event: string; readonly runId?: string | undefined }) =>
+        query('waitingFor')(
+          Effect.flatMap(
+            options.runId === undefined
+              ? sql`SELECT w.run_id, w.key, w.kind, w.due_at, w.event FROM run_waits w JOIN runs r ON r.run_id = w.run_id
+                  WHERE w.settled_at IS NULL AND r.state = 'waiting' AND w.event = ${options.event} ORDER BY w.created_at LIMIT 1000`
+              : sql`SELECT w.run_id, w.key, w.kind, w.due_at, w.event FROM run_waits w JOIN runs r ON r.run_id = w.run_id
+                  WHERE w.settled_at IS NULL AND r.state = 'waiting' AND w.event = ${options.event} AND w.run_id = ${options.runId}`,
+            decodeWaits,
           ),
         ),
 
