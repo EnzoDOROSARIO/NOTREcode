@@ -5,7 +5,7 @@ How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) s
 ## The five axioms
 
 1. **Everything is a plugin.** Every capability, interface, policy and implementation is replaceable. First-party plugins get no privileged extension API.
-2. **Everything is an operation.** Every meaningful behavior, reads and UI interactions included, is a typed, discoverable, configurable operation that can be composed without modifying its source or callers.
+2. **Everything is an operation.** Every meaningful behavior, reads and user-meaningful UI actions included, is a typed, discoverable, configurable operation that can be composed without modifying its source or callers. Local view state (an open popover, a draft) is not an operation: that would be ceremony.
 3. **Local-capable, distributed-capable, durable-capable, multiplayer-capable.** Complexity is opt-in, never imposed: going from local to distributed, personal to multiplayer or ephemeral to durable is a composition change, not a rewrite.
 4. **Everything shareable, nothing implicitly shared.** Ownership, autonomy, security and portability are preserved; sharing is explicit and permissioned.
 5. **Maximize capabilities, minimize mandatory complexity.** Never trade long-term correctness for short-term convenience, and never build for a use case nobody has.
@@ -22,7 +22,8 @@ How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) s
 8. **The system can extend itself.** Authorized agents can discover, create, test, configure and activate new capabilities through the harness itself.
 9. **Uniform semantics, specialized execution.** One programming model; optimized implementations per environment (laptop, VPS, Durable Object, serverless, browser).
 10. **Compatibility at the boundaries.** Existing ecosystems (DSH, MCP, Claude/Codex hooks, other harnesses) enter through adapters; their limitations never shape the core.
-11. **No privileged first-party behavior, no special cases.** The CLI, the UI, the agent loop, storage and automations use the same extension model as third-party plugins.
+11. **No privileged first-party behavior, no special cases.** The CLI, the UI, the agent loop, storage and automations use the same extension model as third-party plugins. The kernel and the security floor (trust, approvals, exposure allowlists) are the deliberate exception: mandatory, and no plugin can bypass them.
+12. **A capability the user has, the agent gets**, subject to the same permissions; and anything exposed is reachable on every channel.
 
 ## Distribution, ownership and state
 
@@ -47,6 +48,7 @@ How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) s
 2. **Every side effect is accountable.** Who initiated it, under whose authority, what it consumed and what it produced.
 3. **Observable by default.** Operations, decisions, executions, failures and resource use are inspectable and attributable; automatic behavior is never hidden magic.
 4. **Explicit over implicit.** Dependencies, permissions, side effects, ownership and execution guarantees are declared.
+5. **Credentials are references, never values.** Secrets are named (`secret:ALIAS`), resolved where they are used, and never sent to clients, remote workers, logs or traces by default.
 
 ## Performance
 
@@ -65,10 +67,11 @@ How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) s
 1. **Build for the long term, not hypothetical needs.** No shortcut that becomes a foundation; no abstraction, layer or dependency without a real problem it solves.
 2. **Reuse before reinventing.** Adopt proven solutions unless they conflict with a requirement; requirements win over technology choices.
 3. **Make invalid states unrepresentable.** Strong types, validated contracts, explicit state transitions.
-4. **Correctness is verifiable.** Every guarantee is backed by a test that can fail; every user-visible feature ships with proof (tests, screenshots or recorded output).
-5. **Interoperability over lock-in.** Open, versioned contracts and portable data formats.
-6. **No artificial limitations.** A restriction needs a technical, security or policy reason.
-7. **Simple to use, powerful to extend.** The simplest installation is trivial; advanced compositions need no change to the foundation.
+4. **Every error says how to recover.** A warning or failure names what to change or do next; no dead ends.
+5. **Correctness is verifiable.** Every guarantee is backed by a test that can fail; every user-visible feature ships with proof (tests, screenshots or recorded output).
+6. **Interoperability over lock-in.** Open, versioned contracts and portable data formats.
+7. **No artificial limitations.** A restriction needs a technical, security or policy reason.
+8. **Simple to use, powerful to extend.** The simplest installation is trivial; advanced compositions need no change to the foundation.
 
 ## Shared vocabulary
 
