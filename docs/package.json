@@ -1,0 +1,26 @@
+{
+  "name": "@maocode/docs",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node src/main.ts build",
+    "check": "node src/main.ts check"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/conformance": "workspace:*",
+    "@maocode/host": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/plugin-manager": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:",
+    "marked": "18.2.1"
+  },
+  "devDependencies": {
+    "@maocode/cli": "workspace:*"
+  }
+}
