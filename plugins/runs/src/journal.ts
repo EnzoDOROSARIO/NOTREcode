@@ -71,6 +71,10 @@ export const migrations: ReadonlyArray<Migration> = [
       `CREATE INDEX run_waits_event ON run_waits (event, settled_at)`,
     ),
   },
+  {
+    id: '003-lease',
+    run: statements(`ALTER TABLE runs ADD COLUMN owner TEXT`, `ALTER TABLE runs ADD COLUMN lease_until INTEGER`),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -86,6 +90,9 @@ const RunRow = Schema.Struct({
   output: Schema.NullOr(Schema.fromJsonString(Schema.Json)),
   created_at: Schema.Number,
   updated_at: Schema.Number,
+  /** The process driving the run and until when; both null when no process drives it. */
+  owner: Schema.NullOr(Schema.String),
+  lease_until: Schema.NullOr(Schema.Number),
 })
 export type RunRow = typeof RunRow.Type
 
@@ -207,14 +214,36 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           ),
         ),
 
-      /** Takes ownership of a run for one drive. Every later drive write is fenced on the returned epoch. */
-      claim: (runId: string) =>
+      /**
+       * Takes ownership of a run for one drive, leased to `owner` for `leaseMillis`. Every later drive write is fenced on
+       * the returned epoch. `respectLease`: `None` while another owner's lease is live (recovery must not take it).
+       */
+      claim: (options: { readonly runId: string; readonly owner: string; readonly leaseMillis: number; readonly respectLease: boolean }) =>
         query('claim')(
-          Effect.flatMap(now, at => sql`UPDATE runs SET epoch = epoch + 1, updated_at = ${at} WHERE run_id = ${runId} RETURNING epoch`).pipe(
-            Effect.flatMap(decodeEpoch),
-            Effect.map(rows => rows[0].epoch),
+          Effect.gen(function* () {
+            const at = yield* now
+            const free = options.respectLease ? sql`(lease_until IS NULL OR lease_until <= ${at} OR owner = ${options.owner})` : sql`1 = 1`
+            const rows = yield* sql`UPDATE runs SET epoch = epoch + 1, updated_at = ${at}, owner = ${options.owner}, lease_until = ${at + options.leaseMillis}
+              WHERE run_id = ${options.runId} AND ${free} RETURNING epoch`
+            if (rows.length === 0) return Option.none<number>()
+            return Option.some((yield* decodeEpoch(rows))[0].epoch)
+          }),
+        ),
+
+      /** Extends the lease of the drive holding `epoch`; false once a newer claim superseded it. */
+      heartbeat: (options: { readonly runId: string; readonly epoch: number; readonly leaseMillis: number }) =>
+        query('heartbeat')(
+          Effect.flatMap(now, at =>
+            Effect.map(
+              sql`UPDATE runs SET lease_until = ${at + options.leaseMillis} WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING run_id`,
+              rows => rows.length > 0,
+            ),
           ),
         ),
+
+      /** The drive holding `epoch` ended (parked, finished or interrupted): any process may take the run at once. */
+      releaseLease: (options: { readonly runId: string; readonly epoch: number }) =>
+        query('releaseLease')(sql`UPDATE runs SET owner = NULL, lease_until = NULL WHERE run_id = ${options.runId} AND epoch = ${options.epoch}`),
 
       /** The lifecycle snapshot and its event land together or not at all. */
       saveSnapshot: (snapshot: Snapshot) =>

@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
-import { Deferred, Effect, Fiber, Layer, Queue, Ref, Stream } from 'effect'
+import { Clock, Deferred, Effect, Fiber, Layer, Option, Queue, Ref, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { migrate } from '@maocode/storage-sqlite'
 import { makeJournal, migrations } from '../src/journal.ts'
 import { RunLifecycle } from '../src/run-machine.ts'
@@ -21,7 +22,7 @@ import {
   runsStart,
   runsWatch,
 } from '../src/index.ts'
-import { approvalPlugin, fileLines, fixtureAppend, linesPlugin, platform, restart, scratch } from './fixtures.ts'
+import { approvalPlugin, clockAhead, fileLines, fixtureAppend, linesPlugin, platform, restart, scratch } from './fixtures.ts'
 
 const lines = (file: string, ...values: ReadonlyArray<string>) => ({ kind: 'fixture.lines', input: { path: file, lines: values }, runId: 'run-1' })
 
@@ -358,7 +359,7 @@ describe.concurrent('durable runs across in-process restarts', () => {
       )
       yield* Deferred.succeed(release, undefined)
       assert.strictEqual(first._tag, 'recovered', 'recovery claimed the run and drove it a second time')
-      if (first._tag === 'recovered') assert.deepStrictEqual(first.report, { resumed: [], drifted: [], failed: [] })
+      if (first._tag === 'recovered') assert.deepStrictEqual(first.report, { resumed: [], drifted: [], failed: [], leased: [] })
       const outcome = yield* Fiber.join(started)
       assert.strictEqual(outcome._tag === 'Success' ? outcome.success.state : `${outcome.failure._tag}`, 'completed')
       assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])
@@ -487,12 +488,76 @@ describe.concurrent('runs operations', () => {
           snapshot: RunLifecycle.initial('run-1').persisted,
           pin: { identity: 'x', plugins: [] },
         })
-        const stale = yield* journal.claim('run-1')
-        const fresh = yield* journal.claim('run-1')
+        const claim = (owner: string) => Effect.map(journal.claim({ runId: 'run-1', owner, leaseMillis: 1_000, respectLease: false }), Option.getOrThrow)
+        const stale = yield* claim('a')
+        const fresh = yield* claim('b')
         const error = yield* Effect.flip(journal.commitActivity({ runId: 'run-1', epoch: stale, name: 'a', idempotencyKey: 'k', result: '{}' }))
         assert.strictEqual(error._tag, 'StaleEpoch')
         yield* journal.commitActivity({ runId: 'run-1', epoch: fresh, name: 'a', idempotencyKey: 'k', result: '{}' })
       }).pipe(Effect.provide(node({ filename: db })))
     }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('a lease: a live one keeps recovery out, a heartbeat extends it, a release or its lapse lets another owner claim', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      yield* Effect.gen(function* () {
+        yield* migrate({ plugin: 'runs', migrations })
+        const journal = yield* makeJournal({ onEvent: Effect.void })
+        yield* journal.createRun({
+          runId: 'run-1',
+          kind: 'k',
+          threadId: null,
+          input: null,
+          snapshot: RunLifecycle.initial('run-1').persisted,
+          pin: { identity: 'x', plugins: [] },
+        })
+        const recover = (owner: string) => journal.claim({ runId: 'run-1', owner, leaseMillis: 100, respectLease: true })
+        const epoch = Option.getOrThrow(yield* journal.claim({ runId: 'run-1', owner: 'a', leaseMillis: 100, respectLease: false }))
+        assert.isTrue(Option.isNone(yield* recover('b')), 'a live lease of another owner')
+
+        yield* TestClock.adjust('60 millis')
+        assert.isTrue(yield* journal.heartbeat({ runId: 'run-1', epoch, leaseMillis: 100 }))
+        yield* TestClock.adjust('60 millis')
+        assert.isTrue(Option.isNone(yield* recover('b')), 'the heartbeat moved the lease past the first deadline')
+        assert.isTrue(Option.isSome(yield* recover('a')), 'the owner itself may claim again')
+
+        yield* TestClock.adjust('101 millis')
+        const taken = yield* recover('b')
+        assert.isTrue(Option.isSome(taken), 'the lease lapsed')
+        assert.isFalse(yield* journal.heartbeat({ runId: 'run-1', epoch, leaseMillis: 100 }), 'a superseded driver cannot extend it')
+
+        yield* journal.releaseLease({ runId: 'run-1', epoch: Option.getOrThrow(taken) })
+        assert.isTrue(Option.isSome(yield* recover('c')), 'released: free at once')
+      }).pipe(Effect.provide(node({ filename: db })))
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('recovery in another process skips a run whose lease is live and takes it once the lease lapsed', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('B')
+      // Process A drives run-1 and blocks inside activity B; its heartbeat would come long after this test.
+      const services = yield* Layer.build(node({ filename: db }))
+      const driver = yield* makeKernel([runsPlugin({ lease: 1_000, heartbeat: 3_600_000 }), linesPlugin(), held.plugin]).pipe(Effect.provideContext(services))
+      const driving = yield* Effect.forkChild(driver.invoke(runsStart, lines(file, 'A', 'B')))
+      yield* held.reached
+
+      // Process B: its own connection, so its own lease owner. Same plugin ids, so the pin matches.
+      const idle = yield* gate('none')
+      const other = yield* Layer.build(node({ filename: db }))
+      const recovering = yield* makeKernel([runsPlugin({ lease: 1_000 }), linesPlugin(), idle.plugin]).pipe(Effect.provideContext(other))
+      const early = yield* recovering.invoke(runsRecover, {})
+      assert.deepStrictEqual([early.resumed, early.leased.map(lease => lease.runId)], [[], ['run-1']])
+
+      // A clock past the lease: process A stopped heartbeating (as after a crash), so B takes the run and finishes it.
+      const late = yield* recovering.invoke(runsRecover, {}).pipe(Effect.provideService(Clock.Clock, yield* clockAhead(2_000)))
+      assert.deepStrictEqual(
+        late.resumed.map(run => [run.runId, run.state]),
+        [['run-1', 'completed']],
+      )
+      yield* Fiber.interrupt(driving)
+      assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

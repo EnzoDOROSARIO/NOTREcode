@@ -18,8 +18,12 @@ describe('criterion 5: kill and restart the harness without losing committed pro
         const path = yield* Path.Path
         const cli = yield* buildCli
         const where = yield* installation()
-        // full-auto: the shell runs without parking, so the kill lands inside the tool activity itself.
-        yield* where.writeConfig({ approvals: { mode: 'full-auto' } })
+        // full-auto: the shell runs without parking, so the kill lands inside the tool activity itself. A 100 ms run
+        // lease: the killed process's lease lapses while `runs list` boots, so the next boot's recovery may take the run.
+        yield* where.writeConfig({
+          approvals: { mode: 'full-auto' },
+          plugins: { builtin: { runs: { config: { leaseMillis: 100, heartbeatMillis: 20 } } } },
+        })
         const script = path.join(where.root, 'turns.json')
         const sideLog = path.join(where.project, 'side.log')
         const release = path.join(where.project, 'release')

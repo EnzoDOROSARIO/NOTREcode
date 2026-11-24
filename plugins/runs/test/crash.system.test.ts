@@ -1,9 +1,9 @@
 import { assert, layer } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
-import { Context, Effect, Layer, Path, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { recoverRuns } from '../src/index.ts'
-import { fileLines, platform, restart, scratch } from './fixtures.ts'
+import { clockAhead, fileLines, platform, restart, scratch } from './fixtures.ts'
 
 const WorkerEvent = Schema.Struct({
   id: Schema.String,
@@ -71,11 +71,20 @@ class CrashedWorker extends Context.Service<
 
 const appended = (events: ReadonlyArray<WorkerEvent>) => events.filter(event => event.type === 'appended').map(event => `${event.key}:${event.outcome}`)
 
-/** Recovers the journal at boot of a fresh kernel, like the runtime does, and lists what that lifetime appended. */
+/**
+ * Recovers the journal at boot of a fresh kernel, like the runtime does, and lists what that lifetime appended. The
+ * killed worker's lease is still live at first, so recovery leaves the run; past the lease (default 15 s) it takes it.
+ */
 const recover = (db: string) =>
   restart({
     db,
-    use: session => Effect.map(recoverRuns().pipe(Effect.provideService(Kernel, session.kernel)), report => ({ report, appended: session.appended() })),
+    use: session =>
+      Effect.gen(function* () {
+        const early = yield* recoverRuns().pipe(Effect.provideService(Kernel, session.kernel))
+        assert.deepStrictEqual([early.resumed, early.leased.map(lease => lease.runId)], [[], ['run-1']], 'the crashed driver still held its lease')
+        const report = yield* recoverRuns().pipe(Effect.provideService(Kernel, session.kernel), Effect.provideService(Clock.Clock, yield* clockAhead(15_001)))
+        return { report, appended: session.appended() }
+      }),
   })
 
 /** Boots Node, the kernel and sqlite in a child: longer than the 2 s default, still one process for the file. */

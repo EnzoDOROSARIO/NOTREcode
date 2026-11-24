@@ -83,15 +83,27 @@ const isParked = (state: RunSummary['state']) => state === 'waitingApproval' || 
  * resolves the builtins again, so the next generation carries a new `runsPlugin()` whose drivers, recovery and timer
  * fiber must still exclude the previous generation's in-flight driver. A held lock is a live driver in this process.
  */
-const driverLocks = new WeakMap<SqlClient.SqlClient, Map<string, Semaphore.Semaphore>>()
+const driverLocks = new WeakMap<SqlClient.SqlClient, ProcessDrivers>()
 
-const locksOf = (sql: SqlClient.SqlClient) => {
+/**
+ * This process's drivers on one database: the per-run locks and the lease owner id. Every generation shares them, so a
+ * reload never makes this process look like another one to its own leases.
+ */
+interface ProcessDrivers {
+  readonly locks: Map<string, Semaphore.Semaphore>
+  readonly owner: string
+}
+
+const driversOf = (sql: SqlClient.SqlClient) => {
   const existing = driverLocks.get(sql)
   if (existing !== undefined) return existing
-  const created = new Map<string, Semaphore.Semaphore>()
+  const created: ProcessDrivers = { locks: new Map(), owner: crypto.randomUUID() }
   driverLocks.set(sql, created)
   return created
 }
+
+/** What `advance` did: drove the run, or (recovery only) left it to the live driver of another process. */
+type Advanced = { readonly _tag: 'Advanced'; readonly run: RunSummary } | { readonly _tag: 'Leased'; readonly owner: string; readonly until: number }
 
 /** Who a wake from the timer fiber is recorded as. */
 const timerParticipant = { id: 'runs:timer', kind: 'service' } as const
@@ -103,9 +115,12 @@ const makeEngine = (options: {
   readonly pollInterval: Duration.Input
   readonly timerPollInterval: Duration.Input
   readonly parkedPins: ParkedPins
-  readonly locks: Map<string, Semaphore.Semaphore>
+  readonly drivers: ProcessDrivers
+  readonly leaseMillis: number
+  readonly heartbeatMillis: number
 }) => {
-  const { journal, wake, pollInterval, timerPollInterval, parkedPins, locks } = options
+  const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis } = options
+  const { locks, owner } = options.drivers
   const releasePin = (runId: string) =>
     Effect.suspend(() => {
       const pin = parkedPins.get(runId)
@@ -309,20 +324,49 @@ const makeEngine = (options: {
   /** `None` when a driver in this process holds the run: it is live, not stranded. */
   const exclusiveIfFree = <A, E, R>(runId: string, effect: Effect.Effect<A, E, R>) => Effect.suspend(() => lockOf(runId).withPermitsIfAvailable(1)(effect))
 
+  const advanced = (run: RunSummary): Advanced => ({ _tag: 'Advanced', run })
+
+  /** Keeps the claim's lease live while this process drives; stops once a newer claim superseded it. */
+  const heartbeat = (runId: string, epoch: number) =>
+    Effect.gen(function* () {
+      while (true) {
+        yield* Effect.sleep(Duration.millis(heartbeatMillis))
+        if (!(yield* journal.heartbeat({ runId, epoch, leaseMillis }))) return
+      }
+    }).pipe(Effect.catchCause(cause => Effect.logWarning(`run ${runId} lost its lease heartbeat; another process may recover it`, cause)))
+
   /**
    * Claims the run, applies `event` and pending signals, then drives it if it is running. `steal: false` leaves a
    * `running` run alone: another driver (here or in another process) owns it and drains signals at its next boundary.
+   * `respectLease` (recovery) answers `Leased` while another process's lease on it is live.
    */
-  const advance = (runId: string, request: { readonly event?: 'resume' | 'retry'; readonly rePin: boolean; readonly steal: boolean }) =>
+  const advanceOrLeased = (
+    runId: string,
+    request: { readonly event?: 'resume' | 'retry'; readonly rePin: boolean; readonly steal: boolean; readonly respectLease?: boolean },
+  ) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const row = yield* load(runId)
       const state = RunLifecycle.read(row.snapshot).state
       if (request.event === 'retry' && state !== 'failed') return yield* conflict(runId, state, `run ${runId} is ${state}; only a failed run can be retried`)
-      if (RunLifecycle.isFinal(state) || (!request.steal && state === 'running')) return summary(row)
+      if (RunLifecycle.isFinal(state) || (!request.steal && state === 'running')) return advanced(summary(row))
+      // A run another process drives is not stranded, whatever its plan: checked before drift, then again by the claim.
+      if (
+        request.respectLease === true &&
+        row.owner !== null &&
+        row.owner !== owner &&
+        row.lease_until !== null &&
+        row.lease_until > (yield* Clock.currentTimeMillis)
+      )
+        return { _tag: 'Leased', owner: row.owner, until: row.lease_until } satisfies Advanced
       // An explicit resume or retry on drifted plugins fails before it changes anything.
       if (request.event !== undefined && !request.rePin) yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) })
-      const epoch = yield* journal.claim(runId)
+      const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: request.respectLease === true })
+      if (Option.isNone(claimed)) return { _tag: 'Leased', owner: row.owner ?? 'unknown', until: row.lease_until ?? 0 } satisfies Advanced
+      const epoch = claimed.value
+      // Interrupted or done, the drive gives the run up at once; only a crash leaves the lease to lapse.
+      yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
+      yield* Effect.forkScoped(heartbeat(runId, epoch))
       const cursor = makeCursor(row, epoch)
       if (request.event !== undefined) yield* cursor.transition({ type: request.event })
       yield* cursor.drain
@@ -334,8 +378,14 @@ const makeEngine = (options: {
       }
       const after = yield* load(runId)
       yield* settlePin(after)
-      return summary(after)
+      return advanced(summary(after))
     }).pipe(Effect.scoped)
+
+  /** Every caller but recovery takes the run regardless of leases: an explicit resume supersedes the old driver by epoch. */
+  const advance = (runId: string, request: { readonly event?: 'resume' | 'retry'; readonly rePin: boolean; readonly steal: boolean }) =>
+    Effect.flatMap(advanceOrLeased(runId, request), result =>
+      result._tag === 'Advanced' ? Effect.succeed(result.run) : Effect.die(`run ${runId} was leased although the lease was not respected`),
+    )
 
   /** After a signal: applies it at once to a parked run; a running run applies it at its next activity boundary. */
   const kick = (runId: string) =>
@@ -408,8 +458,8 @@ const makeEngine = (options: {
         Effect.gen(function* () {
           const row = yield* load(listed.run_id)
           const state = RunLifecycle.read(row.snapshot).state
-          if (row.epoch !== listed.epoch || (state !== 'queued' && state !== 'running')) return Option.none<RunSummary>()
-          return Option.some(yield* advance(listed.run_id, { event: 'resume', rePin: false, steal: true }))
+          if (row.epoch !== listed.epoch || (state !== 'queued' && state !== 'running')) return Option.none<Advanced>()
+          return Option.some(yield* advanceOrLeased(listed.run_id, { event: 'resume', rePin: false, steal: true, respectLease: true }))
         }),
       ),
       Option.flatten,
@@ -422,7 +472,15 @@ const makeEngine = (options: {
         stranded,
         row =>
           resumeStranded(row).pipe(
-            Effect.map(Option.match({ onNone: () => ({ _tag: 'live' as const }), onSome: run => ({ _tag: 'resumed' as const, run }) })),
+            Effect.map(
+              Option.match({
+                onNone: () => ({ _tag: 'live' as const }),
+                onSome: (result: Advanced) =>
+                  result._tag === 'Advanced'
+                    ? { _tag: 'resumed' as const, run: result.run }
+                    : { _tag: 'leased' as const, lease: { runId: row.run_id, owner: result.owner, until: result.until } },
+              }),
+            ),
             Effect.catch(error =>
               Effect.succeed(
                 error._tag === 'PlanDrift'
@@ -437,6 +495,7 @@ const makeEngine = (options: {
         resumed: results.flatMap(result => (result._tag === 'resumed' ? [result.run] : [])),
         drifted: results.flatMap(result => (result._tag === 'drifted' ? [result.drift] : [])),
         failed: results.flatMap(result => (result._tag === 'failed' ? [result.failure] : [])),
+        leased: results.flatMap(result => (result._tag === 'leased' ? [result.lease] : [])),
       }
       return report
     }).pipe(Effect.withSpan('runs recover'))
@@ -566,6 +625,13 @@ export interface RunsOptions {
    * timer only delays a wake, while the poll cost is paid on every idle tick.
    */
   readonly timerPollInterval?: Duration.Input
+  /**
+   * How long a claim stays this process's without a heartbeat (milliseconds, default 15 000). Recovery in another
+   * process skips a run whose lease is live and takes it once it lapsed, so after a crash a run waits at most this long.
+   */
+  readonly lease?: number
+  /** How often a driving process extends its lease (milliseconds, default 5000). Keep it well under `lease`. */
+  readonly heartbeat?: number
   readonly version?: string
 }
 
@@ -597,7 +663,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const wake = yield* PubSub.sliding<void>(1)
       const journal = yield* makeJournal({ onEvent: Effect.asVoid(PubSub.publish(wake, undefined)) })
       const timers = yield* PubSub.sliding<void>(1)
-      const locks = locksOf(yield* SqlClient.SqlClient)
+      const drivers = driversOf(yield* SqlClient.SqlClient)
       const engine = makeEngine({
         journal,
         wake,
@@ -605,7 +671,9 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         pollInterval: options.pollInterval ?? '1 second',
         timerPollInterval: options.timerPollInterval ?? '30 seconds',
         parkedPins,
-        locks,
+        drivers,
+        leaseMillis: options.lease ?? 15_000,
+        heartbeatMillis: options.heartbeat ?? 5_000,
       })
       // The timer fiber lives as long as this generation; it reaches the kernel once it is live.
       const handle = yield* KernelHandle

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { contribute, defineOperation, definePlugin, invoke, type KernelShape, makeKernel, type Plugin } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
-import { Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
+import { Clock, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { activity, type ApprovalDecision, awaitApproval, runKind, runsPlugin } from '../src/index.ts'
 
@@ -192,3 +192,15 @@ export const fileLines = (path: string) =>
   })
 
 export const platform = NodeServices.layer
+
+/** The current clock moved `millis` ahead: what another process sees once a crashed driver's lease lapsed, without waiting. */
+export const clockAhead = (millis: number) =>
+  Effect.map(Clock.Clock, (base): Clock.Clock => ({
+    currentTimeMillisUnsafe: () => base.currentTimeMillisUnsafe() + millis,
+    currentTimeMillis: Effect.sync(() => base.currentTimeMillisUnsafe() + millis),
+    currentTimeNanosUnsafe: () => base.currentTimeNanosUnsafe() + BigInt(millis) * 1_000_000n,
+    currentTimeNanos: Effect.sync(() => base.currentTimeNanosUnsafe() + BigInt(millis) * 1_000_000n),
+    monotonicTimeNanosUnsafe: () => base.monotonicTimeNanosUnsafe(),
+    monotonicTimeNanos: base.monotonicTimeNanos,
+    sleep: duration => base.sleep(duration),
+  }))

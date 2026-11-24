@@ -256,6 +256,8 @@ export const RecoveryReport = Schema.Struct({
   resumed: Schema.Array(RunSummary),
   drifted: Schema.Array(Schema.Struct({ runId: Schema.String, added: Schema.Array(Schema.String), removed: Schema.Array(Schema.String) })),
   failed: Schema.Array(Schema.Struct({ runId: Schema.String, error: Schema.String })),
+  /** Runs another process still drives: their lease is live, so recovery left them; it takes them once the lease lapses. */
+  leased: Schema.Array(Schema.Struct({ runId: Schema.String, owner: Schema.String, until: Schema.Number })),
 })
 export type RecoveryReport = typeof RecoveryReport.Type
 
