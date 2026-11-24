@@ -1,0 +1,112 @@
+import type { Connection } from '@maocode/sdk/client'
+import { Effect, Fiber, Queue, Stream } from 'effect'
+import * as Terminal from 'effect/Terminal'
+import type * as Commands from './app/commands.ts'
+import { type Model, type Msg, TuiModel } from './app/model.ts'
+import { darkTheme, monoTheme, type Theme } from './app/theme.ts'
+import { Update } from './app/update.ts'
+import { type Frame, view } from './app/view.ts'
+import { makeInputDecoder } from './input/keys.ts'
+import { type Cursor, Paint } from './render/paint.ts'
+import type { Screen } from './render/screen.ts'
+import type { ColorDepth } from './render/style.ts'
+
+export interface TuiOptions {
+  /** Where every call goes: `connectLocal(...).effect`, `connect(url, { token })` then `.effect`, or `kernelConnection`. */
+  readonly connection: Connection
+  /** Color depth of the terminal. `none` also switches to the monochrome theme. */
+  readonly color: ColorDepth
+  /** SGR mouse reporting (wheel scrolls, clicks focus and open threads). Off by default: it disables the terminal's own selection. */
+  readonly mouse?: boolean
+  readonly theme?: Theme
+  /** Every frame drawn, with the model it shows and the bytes written (tests, recordings, startup measurement). */
+  readonly onFrame?: (frame: Frame, model: Model, bytes: string) => Effect.Effect<void>
+}
+
+/**
+ * The full-screen TUI: an Elm-style loop over `effect/Terminal`. Input, resizes, kernel answers and subscription events
+ * are messages; `Update.apply` (pure) turns each batch into a model and commands; `view` (pure) draws the model into a cell
+ * grid; `Paint.frame` writes only the cells that changed since the last frame. Every read and write is a kernel operation
+ * through `connection`, so the same TUI drives a local runtime or a remote server.
+ */
+export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal.Terminal> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const terminal = yield* Terminal.Terminal
+      const connection = options.connection
+      const mouse = options.mouse ?? false
+      const theme = options.theme ?? (options.color === 'none' ? monoTheme : darkTheme)
+      // Bounded: a flood of deltas makes producers wait for the loop (which drains everything per frame) instead of growing memory.
+      const inbox = yield* Queue.bounded<Msg>(4096)
+      const emit = (msg: Msg) => Effect.asVoid(Queue.offer(inbox, msg))
+
+      const columns = yield* terminal.columns
+      const rows = yield* terminal.rows
+      let model = TuiModel.initial({ width: columns > 0 ? columns : 80, height: rows > 0 ? rows : 24, channel: connection.channel })
+
+      yield* Effect.acquireRelease(terminal.display(Paint.enter({ mouse })).pipe(Effect.ignore), () =>
+        terminal.display(Paint.exit({ mouse })).pipe(Effect.ignore),
+      )
+
+      const decode = makeInputDecoder()
+      const input = yield* terminal.readInput
+      yield* Stream.fromQueue(input).pipe(
+        Stream.runForEach(entry => Effect.forEach(decode(entry), event => emit({ _tag: 'Input', event }), { discard: true })),
+        Effect.andThen(emit({ _tag: 'InputEnded' })),
+        Effect.forkScoped,
+      )
+      const sizes = yield* terminal.size
+      yield* Stream.fromQueue(sizes).pipe(
+        Stream.runForEach(size => (size.columns > 0 && size.rows > 0 ? emit({ _tag: 'Resized', width: size.columns, height: size.rows }) : Effect.void)),
+        Effect.forkScoped,
+      )
+
+      const running = new Map<string, Fiber.Fiber<void>>()
+      const reconcile = (subscriptionStream: typeof Commands.subscriptionStream) =>
+        Effect.gen(function* () {
+          const wanted = TuiModel.subscriptions(model)
+          const keys = new Set(wanted.map(subscription => subscription.key))
+          const stale = [...running].filter(([key]) => !keys.has(key))
+          for (const [key] of stale) running.delete(key)
+          yield* Effect.forEach(stale, ([, fiber]) => Fiber.interrupt(fiber), { concurrency: 'unbounded', discard: true })
+          const fresh = wanted.filter(subscription => !running.has(subscription.key))
+          const forked = yield* Effect.forEach(fresh, subscription => Effect.forkScoped(Stream.runForEach(subscriptionStream(connection, subscription), emit)))
+          fresh.forEach((subscription, index) => {
+            const fiber = forked[index]
+            if (fiber !== undefined) running.set(subscription.key, fiber)
+          })
+        })
+
+      let previous: Screen | undefined
+      let previousCursor: Cursor = null
+      const render = Effect.gen(function* () {
+        const frame = view(model, theme)
+        const bytes = Paint.frame({ previous, next: frame.screen, depth: options.color, cursor: frame.cursor, previousCursor })
+        if (bytes !== '') yield* terminal.display(bytes).pipe(Effect.ignore)
+        previous = frame.screen
+        previousCursor = frame.cursor
+        if (options.onFrame !== undefined) yield* options.onFrame(frame, model, bytes)
+      })
+
+      yield* render
+      // The kernel contracts and the transport load after the first frame: drawing never waits for them.
+      const commands = yield* Effect.promise(() => import('./app/commands.ts'))
+      const runCommand = commands.runCommand
+      const subscriptionStream = commands.subscriptionStream
+      yield* Effect.forkScoped(runCommand(connection, { _tag: 'Connect' }, emit))
+
+      while (!model.quit) {
+        const batch = yield* Queue.takeAll(inbox)
+        for (const msg of batch) {
+          // A resize can reflow what the terminal shows: repaint everything instead of trusting the last frame.
+          if (msg._tag === 'Resized') previous = undefined
+          const next = Update.apply(model, msg)
+          model = next.model
+          for (const command of next.commands) yield* Effect.forkScoped(runCommand(connection, command, emit))
+        }
+        if (model.quit) break
+        yield* reconcile(subscriptionStream)
+        yield* render
+      }
+    }),
+  )

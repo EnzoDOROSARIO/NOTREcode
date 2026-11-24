@@ -1034,7 +1034,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\btui\b/i, /^mini\b/i, /\bterminal ui\b/i, /\binteractive mode\b/i],
     operations: ['tui.'],
     curated: {
-      maocode: no('C11: missing'),
+      maocode: partial('apps/tui (`@maocode/tui`); `mao tui` not wired yet (C11)'),
       t3code: no('web/desktop app'),
       opencode: yes('packages/tui, `mini`'),
       dsh: no('web GUI'),

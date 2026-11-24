@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeStdio from '@effect/platform-node/NodeStdio'
+import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
+import { Host } from '@maocode/host'
+import type { Connection } from '@maocode/sdk/client'
+import { Console, Deferred, Effect, Layer, Stdio, Stream } from 'effect'
+import * as Terminal from 'effect/Terminal'
+import { parseArguments, type TuiArguments, usage } from './arguments.ts'
+import { runTui } from './runtime.ts'
+
+/**
+ * A connection whose target loads on the first call. The first frame draws before the runtime (or the socket) exists,
+ * so startup feels instant; `@maocode/sdk`'s local runtime is imported only when it is used.
+ */
+const lazyConnection = (channel: 'local' | 'remote', load: () => Promise<Connection>): Connection => {
+  const loaded = Effect.runSync(Effect.cached(Effect.promise(load)))
+  return {
+    channel,
+    participant: Effect.flatMap(loaded, connection => connection.participant),
+    invoke: (operation, input) => Effect.flatMap(loaded, connection => connection.invoke(operation, input)),
+    stream: (operation, input) => Stream.unwrap(Effect.map(loaded, connection => connection.stream(operation, input))),
+    invokeEncoded: (operationId, input) => Effect.flatMap(loaded, connection => connection.invokeEncoded(operationId, input)),
+    streamEncoded: (operationId, input) => Stream.unwrap(Effect.map(loaded, connection => connection.streamEncoded(operationId, input))),
+    close: Effect.flatMap(loaded, connection => connection.close),
+  }
+}
+
+const connectionFor = (options: TuiArguments): Connection => {
+  const url = options.url
+  if (url !== undefined)
+    return lazyConnection('remote', () =>
+      import('@maocode/sdk/client').then(sdk => sdk.connect(url, { token: options.token ?? '' })).then(client => client.effect),
+    )
+  const local: { home?: string; project?: string } = {}
+  if (options.home !== undefined) local.home = options.home
+  if (options.project !== undefined) local.project = options.project
+  return lazyConnection('local', () => import('@maocode/sdk').then(sdk => sdk.localConnection(local)))
+}
+
+const run = (options: TuiArguments) =>
+  Effect.gen(function* () {
+    const connection = connectionFor(options)
+    const ready = yield* Deferred.make<void>()
+    const timings: Record<string, number> = {}
+    const tui = runTui({
+      connection,
+      color: options.color,
+      mouse: options.mouse,
+      onFrame: (_frame, model) =>
+        Effect.gen(function* () {
+          timings['firstFrameMs'] ??= performance.now()
+          if (model.connection === 'connecting') return
+          timings['connectedMs'] ??= performance.now()
+          yield* Deferred.succeed(ready, undefined)
+        }),
+    })
+    if (!options.measure) return yield* tui.pipe(Effect.ensuring(connection.close))
+    // `--measure`: start, draw until connected, leave, and report how long each took (bench/startup.ts reads it).
+    yield* Effect.raceFirst(tui, Deferred.await(ready)).pipe(Effect.ensuring(connection.close))
+    yield* Console.error(JSON.stringify(timings))
+  })
+
+const program = Effect.gen(function* () {
+  const host = yield* Host
+  const parsed = parseArguments(yield* (yield* Stdio.Stdio).args, yield* host.env)
+  if (parsed._tag === 'Help') return yield* Console.log(usage)
+  if (parsed._tag === 'Invalid') {
+    yield* Console.error(`${parsed.message}\n\n${usage}`)
+    return yield* host.setExitCode(2)
+  }
+  return yield* run(parsed.options)
+})
+
+// Esc, Ctrl+C and Ctrl+D are keys the TUI handles, so the terminal's input never ends on them.
+const terminalLayer = Layer.effect(
+  Terminal.Terminal,
+  NodeTerminal.make(() => false),
+)
+NodeRuntime.runMain(program.pipe(Effect.provide(Layer.mergeAll(terminalLayer, NodeStdio.layer))))

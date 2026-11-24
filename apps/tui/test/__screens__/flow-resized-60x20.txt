@@ -1,0 +1,20 @@
+┌─ Say hello ─────────────────────────────────── ↑ 9 ──────┐
+│ default                                                  │
+│  Touching it.                                            │
+│  ▸ demo.touch name=notes.txt                           ✓ │
+│  Touched.                                                │
+│                                                          │
+│ you                                                      │
+│  Wait for the gate                                       │
+│  ▸ demo.wait                                           ✓ │
+│                                                          │
+│ you · steer next-step · applied                          │
+│  Then say bye                                            │
+│                                                          │
+│ default                                                  │
+│  Bye.                                                    │
+└──────────────────────────────────────────────────────────┘
+┌─ message · enter sends · ctrl+j newline ─────────────────┐
+│                                                          │
+└──────────────────────────────────────────────────────────┘
+ local  ✓ done  default  ctrl+k palette · ctrl+o model · ct…

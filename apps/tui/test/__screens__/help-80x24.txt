@@ -1,0 +1,24 @@
+┌─ threads 4 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│  Fi┌─ keys ─────────────────────────────────────────────────────────────┐    │
+│  Po│ ctrl+k / ctrl+p     palette: actions and every exposed operation   │    │
+│  Bu│ ctrl+o              choose agent or model                          │    │
+│  Wh│ ctrl+n              new thread                                     │    │
+│    │ ctrl+f, /           search threads                                 │    │
+│    │ ctrl+b              toggle sidebar                                 │    │
+│    │ ctrl+t              inbox                                          │    │
+│    │ tab / shift+tab     move focus                                     │    │
+│    │ enter               send; while running: steer at the next step    │    │
+│    │ meta+enter, ctrl+s  steer now (interrupts the model call)          │    │
+│    │ ctrl+j              newline in the composer                        │    │
+│    │ a / r               approve / reject a pending call                │    │
+│    │ ↑↓ enter            select and expand tool rows                    │    │
+│    │ pgup / pgdn         scroll the timeline                            │    │
+│    │ ctrl+c              interrupt the run, clear, or quit              │    │
+│    │ ctrl+q              quit                                           │    │
+│    └────────────────────────────────────────────────────────────────────┘    │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus

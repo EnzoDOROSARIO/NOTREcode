@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Say hello ──────────────────────────────────────────┐
+│/ search              ││ you                                                  │
+│● Say hello           ││  Say hello                                           │
+│                      ││                                                      │
+│                      ││ default                                              │
+│                      ││  Hello from the agent.                               │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus

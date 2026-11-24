@@ -1,0 +1,35 @@
+{
+  "name": "@maocode/tui",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "bin": {
+    "maocode-tui": "./src/main.ts"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "bench:startup": "node bench/startup.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/budgets": "workspace:*",
+    "@maocode/host": "workspace:*",
+    "@maocode/inbox": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/reviews": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/sdk": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "rolldown": "catalog:"
+  }
+}

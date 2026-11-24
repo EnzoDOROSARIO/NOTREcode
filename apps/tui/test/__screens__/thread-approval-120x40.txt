@@ -1,0 +1,40 @@
+┌─ threads 4 ──────────────────┐┌─ Fix the flaky watcher test ─────────────────────────────────────────────────────────┐
+│/ search                      ││ you                                                                                  │
+│● Fix the flaky watcher test  ││  The watcher test fails one run in ten. Find out why.                                │
+│  Port the inbox to the TUI   ││                                                                                      │
+│  Budget alerts for nightly r…││ default                                                                              │
+│  Why is startup slow on Linu…││  Reading the test and the watcher.                                                   │
+│                              ││  ▸ fs.read path=packages/runtime/test/watcher.test.ts                              ✓ │
+│                              ││  ▾ shell.run command=pnpm exec vitest run watcher --run                            ✓ │
+│                              ││    input                                                                             │
+│                              ││    {                                                                                 │
+│                              ││      "command": "pnpm exec vitest run watcher --run"                                 │
+│                              ││    }                                                                                 │
+│                              ││    output                                                                            │
+│                              ││    {                                                                                 │
+│                              ││      "exitCode": 1,                                                                  │
+│                              ││      "stdout": "1 failed | 12 passed"                                                │
+│                              ││    }                                                                                 │
+│                              ││  The watcher races its first event with the ready line. Fix:                         │
+│                              ││                                                                                      │
+│                              ││   ts                                                                                 │
+│                              ││   yield* Deferred.await(ready) // wait for the child's ready line                    │
+│                              ││   const event = yield* Queue.take(events)                                            │
+│                              ││                                                                                      │
+│                              ││  1. wait on the signal, not a sleep                                                  │
+│                              ││  2. keep the 2 s default timeout                                                     │
+│                              ││                                                                                      │
+│                              ││ you                                                                                  │
+│                              ││  Apply the fix.                                                                      │
+│                              ││  ▸ fs.edit path=packages/runtime/test/watcher.test.ts search=sleep        ⏸ approval │
+│                              ││                                                                                      │
+│                              ││ ⏸ Approval needed                                                                    │
+│                              ││ fs.edit changes the workspace and the approval mode is ask.                          │
+│                              ││ [a] approve  [r] reject  [esc] later                                                 │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ⏸ approval  default  budget 42%  ✉ 3 !1                  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus

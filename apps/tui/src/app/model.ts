@@ -1,0 +1,203 @@
+import type { AgentEvent, AgentInfo } from '@maocode/agent-loop/contracts'
+import type { BudgetStatus } from '@maocode/budgets/contracts'
+import type { AttentionItem, InboxCounts } from '@maocode/inbox/contracts'
+import type { ToolDescriptor } from '@maocode/mcp/contracts'
+import type { ModelInfo } from '@maocode/models/contracts'
+import type { ReviewSummary } from '@maocode/reviews/contracts'
+import type { RunState, RunSummary } from '@maocode/runs/contracts'
+import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } from '@maocode/threads/contracts'
+import type { InputEvent } from '../input/keys.ts'
+import { emptyLive, type LiveStep, type SteerStatus } from './timeline.ts'
+
+export type Focus = 'sidebar' | 'timeline' | 'composer' | 'card'
+
+export type SteerMode = 'next-step' | 'now'
+
+/** A field the user types into: the composer, the palette query, the sidebar search, an operation's JSON input. */
+export interface Field {
+  readonly text: string
+  /** Caret position in UTF-16 units, always on a grapheme boundary the editor produced. */
+  readonly caret: number
+}
+
+export const emptyField: Field = { text: '', caret: 0 }
+
+/** Local view state of the overlays; none of it is an operation (PRINCIPLES: a draft or an open popover is not). */
+export type Overlay =
+  | { readonly _tag: 'None' }
+  | { readonly _tag: 'Palette'; readonly query: Field; readonly index: number }
+  | { readonly _tag: 'Picker'; readonly query: Field; readonly index: number }
+  | { readonly _tag: 'Inbox'; readonly index: number }
+  | { readonly _tag: 'Help' }
+  | { readonly _tag: 'OpForm'; readonly tool: ToolDescriptor; readonly input: Field; readonly confirming: boolean; readonly error: string }
+  | { readonly _tag: 'OpResult'; readonly operation: string; readonly text: string; readonly isError: boolean; readonly scroll: number }
+
+export interface ActiveRun {
+  readonly runId: string
+  readonly state: RunState
+  readonly step: number
+}
+
+/** Features whose plugin the connection does not offer; the UI hides them instead of failing (degrade gracefully). */
+export type Feature = 'inbox' | 'budgets' | 'reviews' | 'models' | 'agents' | 'tools' | 'search'
+
+export interface Model {
+  readonly width: number
+  readonly height: number
+  readonly connection: 'connecting' | 'ready' | 'failed'
+  readonly channel: 'local' | 'remote'
+  /** The banner: what went wrong and how to recover. Empty when nothing did. */
+  readonly error: string
+  /** A short transient line in the status bar ("approved", "steer queued"). */
+  readonly notice: string
+  readonly me: string
+  readonly threads: ReadonlyArray<Thread>
+  readonly sidebar: { readonly index: number; readonly searching: boolean; readonly query: Field; readonly hits: ReadonlyArray<ThreadSearchHit> }
+  readonly showSidebar: boolean | null
+  /** The open thread; null is a new-thread draft. */
+  readonly selected: string | null
+  readonly messages: ReadonlyArray<Message>
+  readonly live: LiveStep
+  readonly toolStatus: Readonly<Record<string, 'running' | 'approval' | 'done' | 'failed'>>
+  readonly steers: Readonly<Record<string, SteerStatus>>
+  readonly run: ActiveRun | null
+  /** The last run's outcome, shown in the status bar once it ended. */
+  readonly lastRun: { readonly state: RunState; readonly reason: string | null } | null
+  readonly pending: { readonly runId: string; readonly key: string; readonly reason: string } | null
+  readonly review: ReviewSummary | null
+  readonly focus: Focus
+  readonly composer: Field
+  readonly timeline: { readonly scroll: number; readonly selected: number | null; readonly follow: boolean; readonly expanded: ReadonlyArray<string> }
+  readonly agents: ReadonlyArray<AgentInfo>
+  readonly models: ReadonlyArray<ModelInfo>
+  readonly choice: { readonly agent: string | null; readonly model: string | null }
+  readonly tools: ReadonlyArray<ToolDescriptor> | null
+  readonly inbox: InboxCounts | null
+  readonly inboxItems: ReadonlyArray<AttentionItem>
+  readonly budget: BudgetStatus | null
+  readonly overlay: Overlay
+  readonly unavailable: ReadonlyArray<Feature>
+  readonly quit: boolean
+}
+
+const initialModel = (options: { readonly width: number; readonly height: number; readonly channel: 'local' | 'remote' }): Model => ({
+  width: options.width,
+  height: options.height,
+  connection: 'connecting',
+  channel: options.channel,
+  error: '',
+  notice: '',
+  me: '',
+  threads: [],
+  sidebar: { index: 0, searching: false, query: emptyField, hits: [] },
+  showSidebar: null,
+  selected: null,
+  messages: [],
+  live: emptyLive,
+  toolStatus: {},
+  steers: {},
+  run: null,
+  lastRun: null,
+  pending: null,
+  review: null,
+  focus: 'composer',
+  composer: emptyField,
+  timeline: { scroll: 0, selected: null, follow: false, expanded: [] },
+  agents: [],
+  models: [],
+  choice: { agent: null, model: null },
+  tools: null,
+  inbox: null,
+  inboxItems: [],
+  budget: null,
+  overlay: { _tag: 'None' },
+  unavailable: [],
+  quit: false,
+})
+
+/** What happened: input, kernel answers and subscription events. `update` is the only place they change the model. */
+export type Msg =
+  | { readonly _tag: 'Input'; readonly event: InputEvent }
+  | { readonly _tag: 'Resized'; readonly width: number; readonly height: number }
+  /** The terminal's input closed (stdin ended): nothing can be typed any more, so the TUI quits. */
+  | { readonly _tag: 'InputEnded' }
+  | { readonly _tag: 'Connected'; readonly me: string }
+  | { readonly _tag: 'ConnectFailed'; readonly message: string }
+  | { readonly _tag: 'Threads'; readonly event: ThreadsEvent }
+  | { readonly _tag: 'SearchHits'; readonly query: string; readonly hits: ReadonlyArray<ThreadSearchHit> }
+  | { readonly _tag: 'Messages'; readonly thread: string; readonly event: MessagesEvent }
+  | { readonly _tag: 'Agent'; readonly thread: string; readonly event: AgentEvent }
+  | { readonly _tag: 'RunFound'; readonly thread: string; readonly run: RunSummary | null }
+  | { readonly _tag: 'RunStarted'; readonly thread: string; readonly runId: string }
+  | { readonly _tag: 'RunState'; readonly runId: string; readonly state: RunState; readonly reason: string | null }
+  | { readonly _tag: 'RunRead'; readonly run: RunSummary }
+  | { readonly _tag: 'ThreadCreated'; readonly thread: Thread }
+  | { readonly _tag: 'Steered'; readonly mode: SteerMode; readonly runId: string; readonly delivered: 'next-step' | 'new-run' }
+  | { readonly _tag: 'Failed'; readonly message: string }
+  | { readonly _tag: 'Unavailable'; readonly feature: Feature }
+  | { readonly _tag: 'AgentsLoaded'; readonly agents: ReadonlyArray<AgentInfo> }
+  | { readonly _tag: 'ModelsLoaded'; readonly models: ReadonlyArray<ModelInfo> }
+  | { readonly _tag: 'ToolsLoaded'; readonly tools: ReadonlyArray<ToolDescriptor> }
+  | { readonly _tag: 'InboxChanged' }
+  | { readonly _tag: 'InboxLoaded'; readonly counts: InboxCounts }
+  | { readonly _tag: 'InboxItems'; readonly items: ReadonlyArray<AttentionItem> }
+  | { readonly _tag: 'BudgetLoaded'; readonly budget: BudgetStatus | null }
+  | { readonly _tag: 'ReviewLoaded'; readonly thread: string; readonly review: ReviewSummary | null }
+  | { readonly _tag: 'Invoked'; readonly operation: string; readonly text: string; readonly isError: boolean }
+  | { readonly _tag: 'Notice'; readonly text: string }
+
+/** What `update` asks the runtime to do. Each runs one or more kernel operations and answers with messages. */
+export type Command =
+  | { readonly _tag: 'Connect' }
+  | { readonly _tag: 'SearchThreads'; readonly query: string }
+  | { readonly _tag: 'CreateThread'; readonly title: string; readonly text: string }
+  | { readonly _tag: 'SendAndRun'; readonly thread: string; readonly text: string; readonly agent: string | null; readonly model: string | null }
+  | { readonly _tag: 'Steer'; readonly runId: string; readonly text: string; readonly mode: SteerMode }
+  | { readonly _tag: 'Interrupt'; readonly runId: string }
+  | { readonly _tag: 'Approve'; readonly runId: string; readonly key: string }
+  | { readonly _tag: 'Reject'; readonly runId: string; readonly key: string }
+  | { readonly _tag: 'ReadRun'; readonly runId: string }
+  | { readonly _tag: 'FindRun'; readonly thread: string }
+  | { readonly _tag: 'LoadAgents' }
+  | { readonly _tag: 'LoadModels' }
+  | { readonly _tag: 'LoadTools' }
+  | { readonly _tag: 'LoadInbox' }
+  | { readonly _tag: 'LoadInboxItems' }
+  | { readonly _tag: 'MarkRead'; readonly id: string }
+  | { readonly _tag: 'LoadBudget'; readonly thread: string | null }
+  | { readonly _tag: 'LoadReview'; readonly thread: string }
+  | { readonly _tag: 'DecideReview'; readonly reviewId: string; readonly decision: 'accept' | 'changes' | 'reject' }
+  | { readonly _tag: 'Invoke'; readonly operation: string; readonly input: string }
+
+/** A long-lived kernel stream the model wants open; the runtime diffs the set by key after every update. */
+export type Subscription =
+  | { readonly _tag: 'Threads'; readonly key: 'threads' }
+  | { readonly _tag: 'Messages'; readonly key: string; readonly thread: string }
+  | { readonly _tag: 'AgentEvents'; readonly key: string; readonly thread: string }
+  | { readonly _tag: 'Run'; readonly key: string; readonly runId: string }
+  | { readonly _tag: 'Inbox'; readonly key: 'inbox' }
+
+const activeRunStates: ReadonlyArray<RunState> = ['queued', 'running', 'waiting', 'waitingApproval', 'paused']
+
+const isActive = (state: RunState) => activeRunStates.includes(state)
+
+/** The streams the current model needs: the thread list and inbox once connected, the open thread's, the run's. */
+const subscriptions = (model: Model): ReadonlyArray<Subscription> => {
+  if (model.connection !== 'ready') return []
+  const wanted: Array<Subscription> = [{ _tag: 'Threads', key: 'threads' }]
+  if (!model.unavailable.includes('inbox')) wanted.push({ _tag: 'Inbox', key: 'inbox' })
+  if (model.selected !== null) {
+    wanted.push({ _tag: 'Messages', key: `messages:${model.selected}`, thread: model.selected })
+    wanted.push({ _tag: 'AgentEvents', key: `events:${model.selected}`, thread: model.selected })
+  }
+  if (model.run !== null) wanted.push({ _tag: 'Run', key: `run:${model.run.runId}`, runId: model.run.runId })
+  return wanted
+}
+
+/** The initial model, run-state helpers and the subscriptions a model needs. */
+export class TuiModel {
+  static readonly initial = initialModel
+  static readonly isActive = isActive
+  static readonly activeRunStates = activeRunStates
+  static readonly subscriptions = subscriptions
+}

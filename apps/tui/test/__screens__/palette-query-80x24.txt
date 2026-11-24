@@ -1,0 +1,24 @@
+┌─ threads 4 ──────────┐┌─ Fix the flaky watcher test ────────────── ↑ 17 ─────┐
+│/ search              ││  The watcher races its first event with the          │
+│● Fix the flaky watch…││  ready line. Fix:                                    │
+│ ┌─ palette ────────────────────────────────────────────────────────────────┐ │
+│ │ › thr                                                                    │ │
+│ │ › New thread                     ctrl+n                                  │'│
+│ │   Search threads                 ctrl+f                                  │ │
+│ │   threads.list                   One page of threads, most recently upd… │ │
+│ │   threads.rename                 Rename a thread.                        │ │
+│ │   Fix the flaky watcher test     thread                                  │ │
+│ │   Budget alerts for nightly runs thread                                  │ │
+│ │   runs.list                      Runs, most recently updated first, fil… │ │
+│ │   Why is startup slow on Linux?  thread                                  │ │
+│ │   Port the inbox to the TUI      thread                                  │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││ ⏸ Approval needed                                    │
+│                      ││ fs.edit changes the workspace and the approval       │
+│                      ││ mode is ask.                                         │
+│                      ││ [a] approve  [r] reject  [esc] later                 │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ⏸ approval  default  budget 42%  ✉ 3 !1  ctrl+k palette · ctrl+o model …
