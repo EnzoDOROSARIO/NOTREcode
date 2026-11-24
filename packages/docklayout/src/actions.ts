@@ -1,0 +1,126 @@
+import { Result, Schema } from 'effect'
+import { keyBindings } from './keys.ts'
+import { DropTarget } from './layout/schema.ts'
+import { GroupAction, KeyCommand, Message } from './model.ts'
+import { Params } from './registry.ts'
+
+/**
+ * What a user can do to the layout, as data: each action is a name, a Schema input and the layout Messages it sends,
+ * so an agent drives the layout exactly as a click or a key would (the shell lifts them into its own Message and the
+ * WebMCP bridge registers each as `page.<name>`, plugins/webmcp). Same shape as `PageAction` in
+ * `@maocode/webmcp/contracts`, declared here so the layout does not depend on that plugin. The keyboard commands come
+ * from `keyBindings`, so a command added there is an action without another declaration.
+ */
+export interface LayoutAction {
+  readonly name: string
+  readonly title: string
+  readonly description: string
+  readonly input: Schema.Top
+  readonly readOnly?: boolean
+  readonly destructive?: boolean
+  readonly messages: (input: unknown) => ReadonlyArray<Message> | string
+}
+
+const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(options: {
+  readonly name: string
+  readonly title: string
+  readonly description: string
+  readonly input: S
+  readonly destructive?: boolean
+  readonly messages: (input: S['Type']) => ReadonlyArray<Message>
+}): LayoutAction => {
+  const decode = Schema.decodeUnknownResult(options.input)
+  return {
+    name: options.name,
+    title: options.title,
+    description: options.description,
+    input: options.input,
+    ...(options.destructive === undefined ? {} : { destructive: options.destructive }),
+    messages: input => Result.match(decode(input), { onFailure: error => error.message, onSuccess: options.messages }),
+  }
+}
+
+const PanelId = Schema.String.annotate({ description: 'A panel id from page.state (`p1`, `p2`…).' })
+const GroupId = Schema.String.annotate({ description: 'A group id from page.state (`g1`, `g2`…).' })
+
+const commandList = keyBindings.map(binding => `\`${binding.command}\` (${binding.title}, ${binding.keys})`).join(', ')
+
+export const layoutActions: ReadonlyArray<LayoutAction> = [
+  action({
+    name: 'layout.open',
+    title: 'Open a panel',
+    description:
+      'Opens a panel of a registered kind (page.state lists them: `thread` with `params.threadId`, `usage`, `traces`, plugin kinds) in the focused group, or focuses it when that instance is already open. `to` places it (a tab position, a group edge, the layout edge, floating, a dock); `replace: true` shows it in the focused panel of the same kind instead of a new tab.',
+    input: Schema.Struct({
+      kind: Schema.String,
+      params: Schema.optionalKey(Params),
+      title: Schema.optionalKey(Schema.String),
+      to: Schema.optionalKey(DropTarget),
+      replace: Schema.optionalKey(Schema.Boolean),
+    }),
+    messages: input => [
+      Message.OpenedPanel({
+        kind: input.kind,
+        params: input.params ?? {},
+        ...(input.title === undefined ? {} : { title: input.title }),
+        ...(input.to === undefined ? {} : { to: input.to }),
+        ...(input.replace === undefined ? {} : { replace: input.replace }),
+      }),
+    ],
+  }),
+  action({
+    name: 'layout.close',
+    title: 'Close a panel',
+    description: 'Closes one panel (its tab), as its close button does. A thread is not archived: it only leaves the layout.',
+    input: Schema.Struct({ panel: PanelId }),
+    messages: input => [Message.ClosedTab({ panel: input.panel })],
+  }),
+  action({
+    name: 'layout.activate',
+    title: 'Show a panel',
+    description: 'Selects a panel in its group and focuses that group, as clicking its tab does.',
+    input: Schema.Struct({ panel: PanelId }),
+    messages: input => [Message.ActivatedTab({ panel: input.panel, focus: true })],
+  }),
+  action({
+    name: 'layout.focusGroup',
+    title: 'Focus a group',
+    description: 'Makes a group the focused one: where the next panel opens and the commands apply.',
+    input: Schema.Struct({ group: GroupId }),
+    messages: input => [Message.FocusedGroup({ group: input.group })],
+  }),
+  action({
+    name: 'layout.command',
+    title: 'Run a layout command',
+    description: `Runs a keyboard command on the focused group, or on \`panel\` (selected and focused first): ${commandList}.`,
+    input: Schema.Struct({ command: KeyCommand, panel: Schema.optionalKey(PanelId) }),
+    messages: input => [
+      ...(input.panel === undefined ? [] : [Message.ActivatedTab({ panel: input.panel, focus: true })]),
+      Message.Pressed({ command: input.command }),
+    ],
+  }),
+  action({
+    name: 'layout.group',
+    title: 'Act on a group',
+    description:
+      "Runs one of a group's menu actions: `splitRight`, `splitDown`, `float`, `dock`, `maximize`, `close` (closes every panel in it), `toLeft` / `toRight` (move its tab into a side dock), `toMain`.",
+    input: Schema.Struct({ group: GroupId, action: GroupAction }),
+    messages: input => [Message.ChoseGroupAction({ group: input.group, action: input.action })],
+  }),
+  action({
+    name: 'layout.preset.apply',
+    title: 'Apply a saved layout',
+    description: 'Replaces the arrangement with a saved preset (`docklayout.presets.list` names them); the previous one is not kept.',
+    input: Schema.Struct({ name: Schema.String }),
+    messages: input => [Message.ChosePreset({ name: input.name })],
+  }),
+  action({
+    name: 'layout.reset',
+    title: 'Reset the layout',
+    description:
+      'Replaces the arrangement with the default one: every panel but the default closes. Destructive: call it only when the user asked, with `confirm: true`.',
+    input: Schema.Struct({ confirm: Schema.Literal(true) }),
+    destructive: true,
+    messages: () => [Message.ResetLayout()],
+  }),
+]
