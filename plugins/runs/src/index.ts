@@ -34,6 +34,8 @@ export {
   runsReplay,
   runsFork,
   runsPrune,
+  runsStorage,
+  RunStorage,
   RunForked,
   JournaledStep,
   PlanDriftReport,

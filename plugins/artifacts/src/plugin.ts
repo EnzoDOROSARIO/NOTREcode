@@ -1,6 +1,6 @@
 import { contribute, CurrentInvocation, definePlugin, invoke, localParticipant, type Participant, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { runsFork, runsPrune } from '@maocode/runs/contracts'
+import { runsFork, runsPrune, runsStorage } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { makeResolver } from '@maocode/tools-core/workspace'
 import { allowListOf, checkUrl } from '@maocode/web-tools/address-guard'
@@ -389,6 +389,20 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               Effect.tap(next(input), output =>
                 Effect.forEach(output.pruned, runId => release(`run:${runId}`), { discard: true }).pipe(
                   Effect.catchCause(cause => Effect.logWarning('artifacts: releasing the prompt texts of pruned runs failed; artifacts.prune retries', cause)),
+                ),
+              ),
+          }),
+        ),
+        whenLoaded(
+          contribute(runsStorage).around({
+            name: 'held-by-runs',
+            wrap: next => input =>
+              Effect.flatMap(next(input), storage =>
+                entries.heldBy('run:').pipe(
+                  Effect.map(held => ({ runs: storage.runs, settled: storage.settled, heldArtifacts: held.artifacts, heldBytes: held.bytes })),
+                  Effect.catchCause(cause =>
+                    Effect.as(Effect.logWarning('artifacts: measuring what run records hold failed; runs.storage reports 0 bytes', cause), storage),
+                  ),
                 ),
               ),
           }),

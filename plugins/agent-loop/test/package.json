@@ -1,0 +1,15 @@
+{
+  "name": "@maocode/agent-loop-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/config": "workspace:*",
+    "@maocode/goals": "workspace:*",
+    "@maocode/inbox": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/workspace-jj": "workspace:*"
+  }
+}

@@ -37,6 +37,11 @@ export const HealthReportInput = Schema.Struct({
   error: Schema.optionalKey(Schema.String),
   /** `recovered` closes a failing streak (the next failure counts from 1 and may notify again). Default `failed`. */
   status: Schema.optionalKey(Schema.Literals(['failed', 'recovered'])),
+  /**
+   * For a check that measured a condition rather than a transient failure (storage past a threshold): the first report
+   * notifies at once, whatever `notifyAfter`, and a streak still failing notifies again once this long passed.
+   */
+  notifyEveryMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
 })
 export type HealthReportInput = typeof HealthReportInput.Type
 

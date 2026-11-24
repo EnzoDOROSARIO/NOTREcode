@@ -74,14 +74,17 @@ export const healthPlugin = (options: HealthOptions = {}) => {
       const findOne = SqlSchema.findAll({ Request: Schema.String, Result: Row, execute: key => sql`SELECT ${columns} FROM health_entries WHERE key = ${key}` })
       const toEntry = (row: typeof Row.Type) => decodeEntry(row).pipe(Effect.mapError(error => toStoreError(error)))
 
-      const notify = (entry: HealthEntry) =>
+      const notify = (entry: HealthEntry, windowed: boolean) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           if (Option.isNone(yield* Effect.option(kernel.operation('notifications.send')))) return false
+          // A windowed check reports a measured condition: its title is the problem and its detail is the measurement.
+          const title = windowed ? `${entry.source}: ${entry.problem}` : `${entry.source} keeps failing (${entry.count}×)`
+          const detail = windowed && entry.lastError !== null ? `${entry.lastError}\n\n` : ''
           yield* kernel.invokeEncoded('notifications.send', {
             participant: { id: participant.id, kind: participant.kind, installation: null },
-            title: `${entry.source} keeps failing (${entry.count}×)`.slice(0, 200),
-            body: `${entry.problem}\n\n${entry.hint}\n\nSee every background failure with \`mao health list\`.`.slice(0, 2_000),
+            title: title.slice(0, 200),
+            body: `${windowed ? '' : `${entry.problem}\n\n`}${detail}${entry.hint}\n\nSee every background failure with \`mao health list\`.`.slice(0, 2_000),
             source: { kind: 'health', id: entry.key },
           })
           return true
@@ -134,8 +137,11 @@ export const healthPlugin = (options: HealthOptions = {}) => {
               count = excluded.count, first_at = excluded.first_at, last_at = excluded.last_at, last_error = excluded.last_error, notified_at = excluded.notified_at`
           yield* sql`DELETE FROM health_entries WHERE key NOT IN (SELECT key FROM health_entries ORDER BY last_at DESC LIMIT ${maxEntries})`
           const entry = yield* toEntry(next)
-          if (recovered || notifyAfter === 0 || entry.count < notifyAfter || entry.notifiedAt !== null) return { entry, notified: false }
-          const notified = yield* notify(entry)
+          const every = input.notifyEveryMillis
+          const due =
+            every === undefined ? entry.count >= notifyAfter && entry.notifiedAt === null : entry.notifiedAt === null || at - entry.notifiedAt >= every
+          if (recovered || notifyAfter === 0 || !due) return { entry, notified: false }
+          const notified = yield* notify(entry, every !== undefined)
           if (!notified) return { entry, notified }
           yield* sql`UPDATE health_entries SET notified_at = ${at} WHERE key = ${key}`
           return { entry: { ...entry, notifiedAt: at }, notified }

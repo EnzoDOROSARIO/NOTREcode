@@ -161,6 +161,7 @@ const WaitHistoryRow = Schema.Struct({ ...WaitRow.fields, created_at: Schema.Num
 export type WaitHistoryRow = typeof WaitHistoryRow.Type
 const decodeWaitHistory = Schema.decodeUnknownEffect(Schema.Array(WaitHistoryRow))
 const decodeCount = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ count: Schema.Number })))
+const decodeSize = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ runs: Schema.Number, settled: Schema.NullOr(Schema.Number) })))
 const decodeRecords = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ name: Schema.String, at: Schema.Number, data: Schema.fromJsonString(Schema.Json) })),
 )
@@ -528,16 +529,32 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           }),
         ),
 
-      /** Settled top-level runs (no saga pending or running) last updated before `before`, oldest first. */
-      prunable: (options: { readonly before: number; readonly limit: number }) =>
+      /**
+       * Settled top-level runs (no saga pending or running) last updated before `before`, oldest first, leaving out the
+       * `keepLatest` most recently updated settled ones.
+       */
+      prunable: (options: { readonly before: number; readonly keepLatest: number; readonly limit: number }) =>
         query('prunable')(
           Effect.flatMap(
             sql`SELECT * FROM runs WHERE parent_run_id IS NULL AND state IN ('completed', 'failed', 'cancelled')
               AND (compensation IS NULL OR compensation IN ('done', 'failed')) AND updated_at < ${options.before}
+              AND run_id NOT IN (SELECT run_id FROM runs WHERE parent_run_id IS NULL AND state IN ('completed', 'failed', 'cancelled')
+                ORDER BY updated_at DESC, run_id DESC LIMIT ${options.keepLatest})
               ORDER BY updated_at LIMIT ${options.limit}`,
             decodeRuns,
           ),
         ),
+
+      /** Every run row, and the settled top-level ones `runs.prune` could delete. */
+      size: query('size')(
+        Effect.map(
+          Effect.flatMap(
+            sql`SELECT COUNT(*) AS runs, SUM(CASE WHEN parent_run_id IS NULL AND state IN ('completed', 'failed', 'cancelled') THEN 1 ELSE 0 END) AS settled FROM runs`,
+            decodeSize,
+          ),
+          ([row]) => ({ runs: row.runs, settled: row.settled ?? 0 }),
+        ),
+      ),
 
       /** Deletes one run and everything journaled for it. */
       deleteRun: (runId: string) =>

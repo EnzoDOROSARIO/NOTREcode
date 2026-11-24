@@ -7,6 +7,7 @@ import { TestClock } from 'effect/testing'
 import { HttpServerResponse } from 'effect/http'
 import { artifactsGet, artifactsList, artifactsOpen, artifactsPrune, artifactsPut, artifactsRemove } from '../src/contracts.ts'
 import { sniffMediaType } from '../src/sniff.ts'
+import { runsPlugin, runsStorage } from '@maocode/runs'
 import { alice, artifactsKernel, httpStub, pngBase64, pngBytes, scratch } from './harness.ts'
 
 const failureOf = <A, E>(exit: Exit.Exit<A, E>) => {
@@ -168,6 +169,23 @@ describe('artifacts retention', () => {
       yield* kernel.invoke(artifactsOpen, { id: stored.id, token: handle.token })
       yield* TestClock.adjust('11 seconds')
       assert.strictEqual(failureOf(yield* Effect.exit(kernel.invoke(artifactsOpen, { id: stored.id, token: handle.token })))._tag, 'ArtifactHandleInvalid')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('runs.storage counts the artifacts run records hold, once each, and none of the others', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir, providers: [runsPlugin({ storageWarning: false })] })
+      yield* kernel.invoke(artifactsPut, { text: 'prompt', holder: 'run:a' })
+      yield* kernel.invoke(artifactsPut, { text: 'prompt', holder: 'run:b' })
+      yield* kernel.invoke(artifactsPut, { text: 'other prompt', holder: 'run:b' })
+      yield* kernel.invoke(artifactsPut, { text: 'unrelated tool output' })
+      assert.deepStrictEqual(yield* kernel.invoke(runsStorage, {}), {
+        runs: 0,
+        settled: 0,
+        heldArtifacts: 2,
+        heldBytes: 'prompt'.length + 'other prompt'.length,
+      })
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

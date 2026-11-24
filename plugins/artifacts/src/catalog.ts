@@ -61,6 +61,7 @@ const decodeCreatedBy = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.
 const decodeArtifact = Schema.decodeUnknownEffect(Artifact)
 const decodeTotal = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ total: Schema.NullOr(Schema.Number) })))
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ artifact_id: Schema.String })))
+const decodeHeld = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ count: Schema.Number, bytes: Schema.NullOr(Schema.Number) })))
 const decodeKey = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ key: Schema.Uint8Array })))
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -139,6 +140,15 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
     sql`SELECT SUM(size) AS total FROM artifacts`.pipe(
       Effect.flatMap(decodeTotal),
       Effect.map(rows => rows[0]?.total ?? 0),
+      Effect.mapError(storageFailure),
+    ),
+
+  /** Distinct artifacts some holder starting with `prefix` keeps, and their bytes (a range on the holder index). */
+  heldBy: (prefix: string) =>
+    sql`SELECT COUNT(*) AS count, SUM(size) AS bytes FROM artifacts WHERE id IN (
+        SELECT artifact_id FROM artifact_holders WHERE holder >= ${prefix} AND holder < ${`${prefix}\uffff`})`.pipe(
+      Effect.flatMap(decodeHeld),
+      Effect.map(rows => ({ artifacts: rows[0]?.count ?? 0, bytes: rows[0]?.bytes ?? 0 })),
       Effect.mapError(storageFailure),
     ),
 

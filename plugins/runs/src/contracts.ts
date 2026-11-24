@@ -585,14 +585,37 @@ export const runsPrune = defineOperation({
   id: 'runs.prune',
   kind: 'mutation',
   description:
-    'Deletes settled runs (completed, failed or cancelled, no saga pending) with their journal, records and child runs: the runs named in `runIds`, or every one last updated more than `olderThanDays` ago. What they held (a recorded system prompt) is released and deleted once nothing else holds it. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+    'Deletes settled runs (completed, failed or cancelled, no saga pending) with their journal, records and child runs: the runs named in `runIds`, or every one last updated more than `olderThanDays` ago except the `keepLatest` most recent settled ones. What they held (a recorded system prompt) is released and deleted once nothing else holds it. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
   input: Schema.Struct({
     runIds: Schema.optionalKey(Schema.Array(Schema.String)),
     olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+    /** Without `runIds`: the most recently updated settled top-level runs kept whatever their age. Default 0. */
+    keepLatest: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     confirm: Schema.Literal(true).annotate({ description: 'Required: the runs, their journal and their records are deleted for good.' }),
   }),
   output: Schema.Struct({ pruned: Schema.Array(Schema.String) }),
   error: RunError,
+})
+
+export const RunStorage = Schema.Struct({
+  /** Every run row, child runs included. */
+  runs: Schema.Int,
+  /** Settled top-level runs: what `runs.prune` can delete. */
+  settled: Schema.Int,
+  /** Artifacts held by run records (`run:<id>` holders) and their bytes; zero without the artifacts plugin. */
+  heldArtifacts: Schema.Int,
+  heldBytes: Schema.Int,
+})
+export type RunStorage = typeof RunStorage.Type
+
+export const runsStorage = defineOperation({
+  id: 'runs.storage',
+  kind: 'query',
+  description:
+    'How much the run journal holds: run rows, settled runs runs.prune could delete, and the artifacts (recorded system prompts) run records keep alive with their bytes.',
+  input: Schema.Struct({}),
+  output: RunStorage,
+  error: JournalError,
 })
 
 /** Internal: drives a claimed run on its pin. Its version names the lifecycle machine, so a machine change is drift too. */

@@ -48,6 +48,7 @@ import {
   runsFork,
   runsForkInput,
   runsPrune,
+  runsStorage,
   type RunForked,
   type RunTreeEntry,
   type SignalDelivery,
@@ -56,6 +57,7 @@ import {
   WaitOutcome,
 } from './contracts.ts'
 import { describe } from './run-control.ts'
+import { retentionLoop, type RunsRetention, type RunsStorageWarning, storageCheckLoop } from './housekeeping.ts'
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
 import { journalOrder, replayRun } from './replay.ts'
@@ -1097,7 +1099,11 @@ const makeEngine = (options: {
     Effect.gen(function* () {
       const rows =
         input.runIds === undefined
-          ? yield* journal.prunable({ before: (yield* Clock.currentTimeMillis) - (input.olderThanDays ?? 30) * dayMillis, limit: 1000 })
+          ? yield* journal.prunable({
+              before: (yield* Clock.currentTimeMillis) - (input.olderThanDays ?? 30) * dayMillis,
+              keepLatest: input.keepLatest ?? 0,
+              limit: 1000,
+            })
           : yield* Effect.forEach(input.runIds, load)
       for (const row of rows) {
         const state = RunLifecycle.read(row.snapshot).state
@@ -1159,6 +1165,16 @@ export interface RunsOptions {
    * `node plugins/runs/bench/records.ts 200`, Apple M4, load ≈ 68), against seconds per model call; off stores nothing.
    */
   readonly records?: boolean
+  /**
+   * Prune settled runs daily (first sweep a minute after boot) through `runs.prune`. Off by default: nothing is deleted
+   * unless asked, and no fiber runs.
+   */
+  readonly retention?: RunsRetention
+  /**
+   * Measure the run journal daily and warn in the inbox (through `health.report`, once per `warnEvery`) when it passes
+   * a threshold. On by default; `false` turns it off.
+   */
+  readonly storageWarning?: RunsStorageWarning | false
   readonly version?: string
 }
 
@@ -1192,6 +1208,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsFork,
       runsForkInput,
       runsPrune,
+      runsStorage,
       runsDrive,
       runsBody,
     ],
@@ -1220,6 +1237,11 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           Effect.catchCause(cause => Effect.logWarning('the runs timer fiber stopped; durable timers fire again after a restart', cause)),
         ),
       )
+      const housekeeping = [
+        ...(options.retention === undefined ? [] : [retentionLoop(options.retention)]),
+        ...(options.storageWarning === false ? [] : [storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention })]),
+      ]
+      for (const loop of housekeeping) yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(loop, Kernel, kernel)))
       return [
         contribute(runsKinds).impl({ name: 'registry', run: () => Effect.succeed([]) }),
         contribute(runsStart).impl({ name: 'journal', run: engine.start }),
@@ -1286,6 +1308,10 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsReplay).impl({ name: 'journal', run: engine.replay }),
         contribute(runsFork).impl({ name: 'journal', run: engine.fork }),
         contribute(runsPrune).impl({ name: 'journal', run: engine.prune }),
+        contribute(runsStorage).impl({
+          name: 'journal',
+          run: () => Effect.map(journal.size, size => ({ runs: size.runs, settled: size.settled, heldArtifacts: 0, heldBytes: 0 })),
+        }),
       ]
     }),
   })

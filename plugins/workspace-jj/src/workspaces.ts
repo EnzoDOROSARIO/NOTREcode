@@ -372,8 +372,9 @@ export const workspaceContributions = ({
         Effect.gen(function* () {
           const workspace = yield* store.get(input.thread)
           yield* requireDirectory(workspace)
-          // No snapshot: a run record reads this every model step, and the working copy is snapshotted by the tools anyway.
-          const line = yield* jj.text(['log', '--ignore-working-copy', '--no-graph', '-r', '@', '-T', String.raw`change_id ++ "\t" ++ commit_id`], {
+          // Snapshots first: the file tools write without telling JJ, so without it the commit id is the one before the
+          // turn's edits (plugins/agent-loop/test/workspace-revision.system.test.ts). Measured +10 to 40 ms on this repository.
+          const line = yield* jj.text(['log', '--no-graph', '-r', '@', '-T', String.raw`change_id ++ "\t" ++ commit_id`], {
             cwd: workspace.path,
           })
           const [changeId = '', commitId = ''] = line.split('\t')

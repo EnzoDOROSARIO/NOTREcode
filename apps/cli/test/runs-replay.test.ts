@@ -56,9 +56,16 @@ describe('mao runs record / replay / diff-records / fork / prune', () => {
         const fork = yield* mao(['runs', 'fork', first, '--through', '4'], true, noModel)
         assert.isTrue(fork.success, `${fork.output}${fork.failure?.message ?? ''} ${fork.failure?.hint ?? ''}`)
         assert.match(fork.stdout, /^forked \S+ through step 4 → \S+ · completed/)
-        const pruned = yield* mao(['runs', 'prune', '--older-than-days', '0', '--yes'])
+        const storage = yield* mao(['runs', 'storage'])
+        assert.isTrue(storage.success, storage.output)
+        assert.match(storage.stdout, /^runs 3 \(3 settled, prunable\) · held artifacts [1-9]\d* \([1-9]\d* bytes\)/)
+        // The fork is the newest settled run: --keep-latest 1 keeps it and the prompt texts it holds.
+        const pruned = yield* mao(['runs', 'prune', '--older-than-days', '0', '--keep-latest', '1', '--yes'])
         assert.isTrue(pruned.success, `${pruned.output}${pruned.failure?.message ?? ''} ${pruned.failure?.hint ?? ''}`)
         assert.include(pruned.stdout, `pruned  ${first}`)
+        assert.include(pruned.stdout, `pruned  ${second}`)
+        const left = yield* mao(['runs', 'storage'])
+        assert.match(left.stdout, /^runs 1 \(1 settled, prunable\) · held artifacts [1-9]\d* \([1-9]\d* bytes\)/)
 
         let text = transcript.join('\n')
         text = text

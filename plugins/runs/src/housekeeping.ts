@@ -1,0 +1,145 @@
+import { Kernel, withInvocation } from '@maocode/kernel'
+import { Cause, Duration, Effect, Option } from 'effect'
+import { type RunStorage, runsPrune, runsStorage } from './contracts.ts'
+
+/** `runs.retention`: settled runs older than `olderThanDays` (default 30) are pruned daily, except the `keepLatest` newest. */
+export interface RunsRetention {
+  readonly olderThanDays?: number
+  readonly keepLatest?: number
+}
+
+/** `runs.storageWarning`: when the run journal passes either threshold, the inbox is told once per `warnEvery`. */
+export interface RunsStorageWarning {
+  /** Run rows, child runs included. Default 10 000. */
+  readonly maxRuns?: number
+  /** Bytes of artifacts (recorded system prompts) run records hold. Default 512 MiB. */
+  readonly maxHeldBytes?: number
+  /** How often the journal is measured. Default 1 day. */
+  readonly checkEvery?: Duration.Input
+  /** How often a storage still past the threshold notifies again. Default 7 days. */
+  readonly warnEvery?: Duration.Input
+}
+
+const housekeeper = { id: 'runs:housekeeping', kind: 'service' } as const
+
+/** Background work waits this long after boot, so a one-shot CLI command never pays for it. */
+const startAfter = Duration.minutes(1)
+
+const retentionEvery = Duration.days(1)
+
+const healthSource = { retention: 'runs.retention', storage: 'runs.storage' } as const
+
+const mebibyte = 1024 * 1024
+
+const asMegabytes = (bytes: number) => `${Math.round(bytes / mebibyte)} MiB`
+
+/** What a retention prunes, with `runs.prune`'s own defaults filled in. */
+const effective = (retention: RunsRetention) => ({ olderThanDays: retention.olderThanDays ?? 30, keepLatest: retention.keepLatest ?? 0 })
+
+/** Suggested to a user who configured no retention: a month, and the 100 newest runs whatever their age. */
+const suggested = { olderThanDays: 30, keepLatest: 100 }
+
+/** The prune a user would run by hand: what the configured retention does, else the suggestion. */
+const pruneCommand = (retention: RunsRetention | undefined) => {
+  const prune = retention === undefined ? suggested : effective(retention)
+  return `mao runs prune --older-than-days ${prune.olderThanDays} --keep-latest ${prune.keepLatest} --yes`
+}
+
+/**
+ * Calls `health.report` by id: the runs plugin does not depend on observability, and without the health plugin the
+ * finding stays in the log.
+ */
+const reportHealth = (input: {
+  readonly source: string
+  readonly problem: string
+  readonly hint: string
+  readonly status: 'failed' | 'recovered'
+  readonly error?: string
+  readonly notifyEveryMillis?: number
+}) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    if (Option.isNone(yield* Effect.option(kernel.operation('health.report')))) {
+      if (input.status === 'failed') yield* Effect.logWarning(`${input.problem}. ${input.hint}`)
+      return
+    }
+    yield* kernel.invokeEncoded('health.report', input)
+  }).pipe(Effect.catchCause(cause => Effect.logWarning(`runs: reporting ${input.source} to health failed`, cause)))
+
+/** One `runs.prune` with the configured retention, through the kernel so the artifacts plugin releases what the runs held. */
+const sweep = (retention: RunsRetention) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const prune = effective(retention)
+    const pruned = yield* kernel.invoke(runsPrune, { olderThanDays: prune.olderThanDays, keepLatest: prune.keepLatest, confirm: true })
+    yield* Effect.annotateCurrentSpan({ pruned: pruned.pruned.length })
+    yield* reportHealth({ source: healthSource.retention, problem: 'the daily run prune failed', hint: pruneHint(retention), status: 'recovered' })
+  }).pipe(
+    Effect.catchCause(cause =>
+      reportHealth({
+        source: healthSource.retention,
+        problem: 'the daily run prune failed',
+        hint: pruneHint(retention),
+        status: 'failed',
+        error: Cause.pretty(cause),
+      }),
+    ),
+    Effect.withSpan('runs retention sweep'),
+  )
+
+const pruneHint = (retention: RunsRetention) =>
+  `Run \`${pruneCommand(retention)}\` to see the refusal; a run still live or with a saga pending is never pruned. The next sweep runs in a day.`
+
+/** Applies `runs.retention` once a minute after boot, then daily. Exists only when retention is configured. */
+export const retentionLoop = (retention: RunsRetention) =>
+  Effect.andThen(Effect.sleep(startAfter), Effect.forever(Effect.andThen(sweep(retention), Effect.sleep(retentionEvery)))).pipe(
+    withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:retention' }),
+  )
+
+const thresholds = (warning: RunsStorageWarning) => ({
+  maxRuns: warning.maxRuns ?? 10_000,
+  maxHeldBytes: warning.maxHeldBytes ?? 512 * mebibyte,
+})
+
+/** What is past the threshold, in words; `null` when nothing is. */
+const storageFinding = (storage: RunStorage, warning: RunsStorageWarning) => {
+  const limits = thresholds(warning)
+  const over = [
+    ...(storage.runs > limits.maxRuns ? [`${storage.runs} runs (limit ${limits.maxRuns})`] : []),
+    ...(storage.heldBytes > limits.maxHeldBytes ? [`${asMegabytes(storage.heldBytes)} of recorded prompts (limit ${asMegabytes(limits.maxHeldBytes)})`] : []),
+  ]
+  return over.length === 0 ? null : `run storage holds ${over.join(' and ')}; ${storage.settled} settled runs can be pruned`
+}
+
+const storageHint = (retention: RunsRetention | undefined) =>
+  retention === undefined
+    ? `Run \`${pruneCommand(retention)}\` to delete settled runs, or prune daily with \`mao config set runs.retention '{"olderThanDays":30,"keepLatest":100}'\`. Raise runs.storageWarning to silence this.`
+    : `Run \`${pruneCommand(retention)}\` now, or lower runs.retention (it prunes daily). Raise runs.storageWarning to silence this.`
+
+const check = (options: { readonly warning: RunsStorageWarning; readonly retention: RunsRetention | undefined }) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const storage = yield* kernel.invoke(runsStorage, {})
+    yield* Effect.annotateCurrentSpan({ runs: storage.runs, heldBytes: storage.heldBytes })
+    const finding = storageFinding(storage, options.warning)
+    const hint = storageHint(options.retention)
+    yield* finding === null
+      ? reportHealth({ source: healthSource.storage, problem: 'run storage is past its warning threshold', hint, status: 'recovered' })
+      : reportHealth({
+          source: healthSource.storage,
+          problem: 'run storage is past its warning threshold',
+          hint,
+          status: 'failed',
+          error: finding,
+          notifyEveryMillis: Duration.toMillis(options.warning.warnEvery ?? '7 days'),
+        })
+  }).pipe(
+    Effect.catchCause(cause => Effect.logWarning('runs: measuring run storage failed; the next check retries', cause)),
+    Effect.withSpan('runs storage check'),
+  )
+
+/** Measures the run journal a minute after boot, then every `checkEvery`; reports to health, which notifies once per `warnEvery`. */
+export const storageCheckLoop = (options: { readonly warning: RunsStorageWarning; readonly retention: RunsRetention | undefined }) =>
+  Effect.andThen(Effect.sleep(startAfter), Effect.forever(Effect.andThen(check(options), Effect.sleep(options.warning.checkEvery ?? '1 day')))).pipe(
+    withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:storage' }),
+  )

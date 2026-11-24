@@ -96,7 +96,12 @@ $ mao runs fork <run-a> --through 4
 forked <run-a> through step 4 → <id> · completed
 thread <id>
 
-$ mao runs prune --older-than-days 0 --yes
+$ mao runs storage
+runs 3 (3 settled, prunable) · held artifacts 1 (244 bytes)
+
+$ mao runs prune --older-than-days 0 --keep-latest 1 --yes
 pruned  <run-a>
 pruned  <run-b>
-pruned  <id>
+
+$ mao runs storage
+runs 1 (1 settled, prunable) · held artifacts 1 (244 bytes)
