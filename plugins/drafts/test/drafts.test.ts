@@ -1,0 +1,137 @@
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel } from '@maocode/kernel'
+import { Effect } from 'effect'
+import { TestClock } from 'effect/testing'
+import { draftsGet, draftsList, draftsRemove } from '../src/contracts.ts'
+import { draftsPlugin, makeDraftsPlugin } from '../src/index.ts'
+import { alice, bob, clientFrom, createDraft, database, getDraft, push, removeDraft } from './harness.ts'
+
+describe('shared drafts', () => {
+  it.effect('creates a draft with a derived title, its references and its CRDT state', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(5_000)
+      const kernel = yield* makeKernel([draftsPlugin])
+      const created = yield* createDraft(kernel, {
+        text: 'Review the diff.\nCheck the edges.',
+        thread: 'thread-1',
+        message: 'message-9',
+      })
+
+      assert.strictEqual(created.draft.title, 'Review the diff.', 'a draft without a title is labelled from its first line')
+      assert.strictEqual(created.draft.thread, 'thread-1', 'the thread is a reference field, stored by id')
+      assert.strictEqual(created.draft.message, 'message-9', 'the message is a reference field, stored by id')
+      assert.strictEqual(created.draft.createdBy, 'alice')
+      assert.strictEqual(created.draft.characters, 'Review the diff.\nCheck the edges.'.length)
+      assert.strictEqual(created.seq, 0)
+      assert.strictEqual(created.text, 'Review the diff.\nCheck the edges.')
+
+      // The state a channel returns is a real Yjs document: a client opens it and reads the body and the title.
+      const client = clientFrom(created.state)
+      assert.strictEqual(client.text(), 'Review the diff.\nCheck the edges.')
+      assert.strictEqual(client.title(), 'Review the diff.')
+      client.close()
+
+      const read = yield* getDraft(kernel, created.draft.id)
+      assert.deepStrictEqual(read.draft, created.draft)
+      assert.strictEqual(read.text, created.text)
+      yield* TestClock.setTime(6_000)
+      const late = yield* getDraft(kernel, created.draft.id)
+      assert.strictEqual(late.draft.updatedAt, 5_000, 'reading a draft does not move its timestamp')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('labels an empty draft and lists drafts newest first, by thread and by search', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000)
+      const kernel = yield* makeKernel([draftsPlugin])
+      const first = yield* createDraft(kernel, { text: 'Shared release plan', thread: 'thread-1' })
+      yield* TestClock.setTime(2_000)
+      const second = yield* createDraft(kernel, { title: 'Deploy checklist', text: 'Run the smoke tests.', thread: 'thread-2' })
+
+      const all = yield* kernel.invoke(draftsList, {})
+      assert.deepStrictEqual(
+        all.drafts.map(draft => draft.id),
+        [second.draft.id, first.draft.id],
+        'most recently edited first',
+      )
+
+      const byThread = yield* kernel.invoke(draftsList, { thread: 'thread-2' })
+      assert.deepStrictEqual(
+        byThread.drafts.map(draft => draft.title),
+        ['Deploy checklist'],
+      )
+
+      const found = yield* kernel.invoke(draftsList, { search: 'checklist' })
+      assert.deepStrictEqual(
+        found.drafts.map(draft => draft.id),
+        [second.draft.id],
+        'search matches the title',
+      )
+      const none = yield* kernel.invoke(draftsList, { search: 'nothing matches this' })
+      assert.deepStrictEqual(none.drafts, [])
+
+      const empty = yield* createDraft(kernel, {})
+      assert.strictEqual(empty.draft.title, 'Shared draft')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('removes a draft, after which it is not found', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([draftsPlugin])
+      const created = yield* createDraft(kernel, { text: 'Throwaway' })
+      const removed = yield* removeDraft(kernel, created.draft.id)
+      assert.strictEqual(removed.removed.id, created.draft.id)
+
+      const after = yield* kernel.invoke(draftsGet, { draftId: created.draft.id }).pipe(Effect.flip)
+      assert.strictEqual(after._tag, 'DraftNotFound')
+      const listed = yield* kernel.invoke(draftsList, {})
+      assert.deepStrictEqual(listed.drafts, [])
+      // A removal is explicit: the contract refuses anything but `confirm: true`.
+      const unconfirmed = yield* kernel.invokeEncoded(draftsRemove.id, { draftId: created.draft.id, confirm: false }).pipe(Effect.flip)
+      assert.strictEqual(unconfirmed._tag, 'InvalidInput', 'a removal without confirm is refused by the contract')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('applies an edit and refuses one past the character bound', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeDraftsPlugin({ maxCharacters: 100 })])
+      const created = yield* createDraft(kernel, { text: 'short' })
+      const client = clientFrom(created.state)
+      client.append(' and edited')
+      yield* push(kernel, created.draft.id, client)
+
+      const read = yield* getDraft(kernel, created.draft.id)
+      assert.strictEqual(read.text, 'short and edited')
+      assert.strictEqual(read.seq, 1, 'one update is one log position')
+
+      client.append('x'.repeat(120))
+      const tooLarge = yield* push(kernel, created.draft.id, client).pipe(Effect.flip)
+      assert.strictEqual(tooLarge._tag, 'DraftTooLarge')
+      const unchanged = yield* getDraft(kernel, created.draft.id)
+      assert.strictEqual(unchanged.text, 'short and edited', 'the refused edit changed nothing')
+      assert.strictEqual(unchanged.seq, 1, 'the refused edit did not take a log position')
+      client.close()
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('renames through the CRDT, so a co-editor sees the new title', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([draftsPlugin])
+      const created = yield* createDraft(kernel, { text: 'Draft body' })
+      const editor = clientFrom(created.state)
+      editor.rename('Better title')
+      yield* push(kernel, created.draft.id, editor, bob)
+
+      const read = yield* getDraft(kernel, created.draft.id)
+      assert.strictEqual(read.draft.title, 'Better title', 'the title travels as a CRDT value, in the same update stream')
+      const listed = yield* kernel.invoke(draftsList, { search: 'better' })
+      assert.deepStrictEqual(
+        listed.drafts.map(draft => draft.id),
+        [created.draft.id],
+        'the mirrored column follows the CRDT title',
+      )
+      editor.close()
+      assert.strictEqual(alice.participant.id, 'alice')
+    }).pipe(Effect.provide(database)),
+  )
+})

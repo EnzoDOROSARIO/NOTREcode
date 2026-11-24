@@ -1,0 +1,236 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+/**
+ * Shared drafts: a document several people and agents edit at once. The content is a CRDT (Yjs, `document.ts`), so two
+ * editors that never saw each other's writes merge without a conflict; this file is the wire contract, and its bytes are
+ * always base64 so every channel stays JSON.
+ *
+ * Adopted, not built: Yjs (MIT, 13.6.33) because it is pure TypeScript (no WASM, no async load), has one binary update
+ * format with a trivial merge, and fits the Effect + Schema codebase as a value object. Automerge was rejected: its WASM
+ * build doubles the install size and its API is asynchronous, for a feature that needs neither. See the README and
+ * plans/09-decisions.md.
+ */
+
+/** A draft's body is one Yjs text. Named so a later plugin can add another type without renaming this one. */
+export const draftTextName = 'text'
+
+/** The Yjs map holding the draft's label, so a co-editor renames it through the same update stream as the body. */
+export const draftMetaName = 'meta'
+
+/** The map key the title lives under. */
+export const draftTitleKey = 'title'
+
+/** Characters one draft holds. A shared prompt or plan is small; past this a write is refused and nothing changes. */
+export const maxDraftCharacters = 200_000
+
+/** Decoded bytes one `drafts.update` may carry; updates are deltas, not whole documents. */
+export const maxUpdateBytes = 8 * 1024 * 1024
+
+/** Base64 of `maxUpdateBytes`, checked before the bytes are decoded: a channel never hands the plugin a huge string. */
+export const maxUpdateBase64Length = Math.ceil(maxUpdateBytes / 3) * 4 + 4
+
+/** Updates a draft's log keeps before it is compacted into a snapshot. The log is a re-read window, not a history. */
+export const defaultMaxLogUpdates = 64
+
+/** Rows `drafts.list` returns at most. */
+export const maxListLimit = 200
+
+const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+const DraftId = Schema.String.check(Schema.isUUID())
+export type DraftId = typeof DraftId.Type
+
+/** A title labels a draft in a list; the CRDT owns the body, not the label. Trimmed at the boundary. */
+const DraftTitle = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
+export type DraftTitle = typeof DraftTitle.Type
+
+/** A reference to something else (a thread, a message): the id only, never a copy of its content. */
+const DraftReference = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
+
+/** Base64 of a Yjs update: a full state (`encodeStateAsUpdate`) or a delta a client produced from one. */
+const DraftBytes = Schema.String.check(Schema.isMaxLength(maxUpdateBase64Length))
+
+/** One shared draft's metadata. The body lives in the CRDT; `drafts.get` returns it with the state. */
+export const DraftSummary = Schema.Struct({
+  id: DraftId,
+  title: DraftTitle,
+  /** The thread this draft belongs to, or null: a reference, not a copy. */
+  thread: Schema.NullOr(DraftReference),
+  /** The message this draft was started from (a shared prompt or plan), or null: a reference, not a copy. */
+  message: Schema.NullOr(DraftReference),
+  /** The participant id that created it, kept as a reference. */
+  createdBy: Schema.String,
+  createdAt: Millis,
+  updatedAt: Millis,
+  /** Body characters, kept as a column so listing never materializes a document. */
+  characters: Count,
+  /** The newest log position applied to this draft. It is the watch cursor. */
+  seq: Count,
+  /** Every log row at or below this position is folded into the stored snapshot. */
+  compactedThrough: Count,
+})
+export type DraftSummary = typeof DraftSummary.Type
+
+/** A draft and its content: the whole state, so a client can open a Yjs document offline and start editing. */
+export const DraftDocument = Schema.Struct({
+  draft: DraftSummary,
+  text: Schema.String,
+  state: DraftBytes,
+  seq: Count,
+})
+export type DraftDocument = typeof DraftDocument.Type
+
+/** One element of `drafts.watch`. `seq` is the resume cursor; a client reconnects with the last one it saw. */
+export const DraftEvent = Schema.Union([
+  Schema.TaggedStruct('Snapshot', {
+    draft: DraftSummary,
+    text: Schema.String,
+    state: DraftBytes,
+    seq: Count,
+  }),
+  Schema.TaggedStruct('Updated', {
+    /** The draft's id: the watcher already holds the metadata from its snapshot. */
+    draftId: Schema.String,
+    /** The label after the delta, so a rename reaches a watcher on the same stream as the body. */
+    title: DraftTitle,
+    /** The delta to apply to the client's document. */
+    update: DraftBytes,
+    /** The whole body after the delta, so a terminal watcher does not need a CRDT to read it. */
+    text: Schema.String,
+    seq: Count,
+  }),
+  Schema.TaggedStruct('Removed', { draftId: Schema.String }),
+])
+export type DraftEvent = typeof DraftEvent.Type
+
+export class DraftNotFound extends Schema.TaggedError<DraftNotFound>()('DraftNotFound', {
+  draftId: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class DraftInputInvalid extends Schema.TaggedError<DraftInputInvalid>()('DraftInputInvalid', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class DraftTooLarge extends Schema.TaggedError<DraftTooLarge>()('DraftTooLarge', {
+  characters: Schema.Int,
+  limit: Schema.Int,
+  hint: Schema.String,
+}) {}
+
+export class DraftLimitReached extends Schema.TaggedError<DraftLimitReached>()('DraftLimitReached', {
+  drafts: Schema.Int,
+  limit: Schema.Int,
+  hint: Schema.String,
+}) {}
+
+export class DraftStorageFailure extends Schema.TaggedError<DraftStorageFailure>()('DraftStorageFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const WriteError = Schema.Union([DraftInputInvalid, DraftTooLarge, DraftLimitReached, DraftStorageFailure])
+/** An edit names a draft that may be gone, so a missing one is a contract error of its own. */
+const UpdateError = Schema.Union([DraftInputInvalid, DraftTooLarge, DraftNotFound, DraftStorageFailure])
+
+export const draftsList = defineOperation({
+  id: 'drafts.list',
+  kind: 'query',
+  description:
+    'List shared drafts, most recently edited first, with their log position (the `drafts.watch` cursor). `search` keeps drafts whose id, title and body hold every character of the query in order (case-insensitive); `thread` keeps the drafts linked to one thread; `limit` caps the rows (default 50). Read-only.',
+  input: Schema.Struct({
+    search: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+    thread: Schema.optionalKey(DraftReference),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxListLimit }))),
+  }),
+  output: Schema.Struct({ drafts: Schema.Array(DraftSummary) }),
+  error: DraftStorageFailure,
+})
+
+export const draftsGet = defineOperation({
+  id: 'drafts.get',
+  kind: 'query',
+  description:
+    'Read one shared draft: its metadata, its whole text and its CRDT state as base64. Apply the state to a Yjs document (`Y.applyUpdate`) to edit it offline, then send each `doc.on("update")` delta to `drafts.update`. Read-only.',
+  input: Schema.Struct({ draftId: DraftId }),
+  output: DraftDocument,
+  error: Schema.Union([DraftNotFound, DraftStorageFailure]),
+})
+
+export const draftsCreate = defineOperation({
+  id: 'drafts.create',
+  kind: 'mutation',
+  description:
+    'Create a shared draft from an optional starting text, optionally linked to a thread and a message (a shared prompt or plan: references, not copies). Runs only when the user asked. The title defaults to the first line of the text and is a CRDT value like the body, so a co-editor can rename it with an update. Returns the draft with its whole state, ready to open as a Yjs document. Past the draft count or character bound nothing is created.',
+  input: Schema.Struct({
+    /** Omit to label the draft from the first line of `text`. */
+    title: Schema.optionalKey(DraftTitle),
+    text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(maxDraftCharacters))),
+    /** The thread this draft belongs to. */
+    thread: Schema.optionalKey(DraftReference),
+    /** The message this draft was started from. */
+    message: Schema.optionalKey(DraftReference),
+  }),
+  output: DraftDocument,
+  error: WriteError,
+})
+
+export const draftsUpdate = defineOperation({
+  id: 'drafts.update',
+  kind: 'mutation',
+  description:
+    'Apply one edit to a shared draft: a CRDT update as base64, the bytes of a Yjs `doc.on("update")` delta produced from the state `drafts.get` or `drafts.watch` returned. The body and the title are both in the document, so a rename travels the same way. Runs only when the user asked. Concurrent editors never conflict: the update merges with what is stored, in any arrival order. Returns the new log position; past the character bound nothing changes.',
+  input: Schema.Struct({ draftId: DraftId, update: DraftBytes }),
+  output: Schema.Struct({
+    draft: DraftSummary,
+    seq: Count,
+    /** Log rows the automatic compaction folded into the snapshot after this edit. */
+    compacted: Count,
+  }),
+  error: UpdateError,
+})
+
+export const draftsSnapshot = defineOperation({
+  id: 'drafts.snapshot',
+  kind: 'mutation',
+  description:
+    'Compact one shared draft now: fold the update log into a snapshot and drop the folded rows. Runs only when the user asked; the plugin also compacts on its own once the log passes its bound, so this is for a caller that knows nobody will reconnect in the meantime. Returns the compacted state, usable as a fresh base.',
+  input: Schema.Struct({ draftId: DraftId }),
+  output: Schema.Struct({
+    draft: DraftSummary,
+    text: Schema.String,
+    state: DraftBytes,
+    seq: Count,
+    compactedThrough: Count,
+    removedUpdates: Count,
+  }),
+  error: Schema.Union([DraftNotFound, DraftStorageFailure]),
+})
+
+export const draftsRemove = defineOperation({
+  id: 'drafts.remove',
+  kind: 'mutation',
+  description:
+    'Delete one shared draft and its log. Runs only when the user asked. Irreversible: `confirm: true` is required. Watchers of that draft end with a `Removed` event.',
+  input: Schema.Struct({ draftId: DraftId, confirm: Schema.Literal(true) }),
+  output: Schema.Struct({ removed: DraftSummary }),
+  error: Schema.Union([DraftNotFound, DraftStorageFailure]),
+})
+
+export const draftsWatch = defineOperation({
+  id: 'drafts.watch',
+  kind: 'subscription',
+  description:
+    'Follow one shared draft live: a snapshot (whole state, base64) first, then one delta per edit, in log order. Reconnect with the last `seq` you saw (`after`) to resume without gaps or duplicates; a watcher that fell past the retained log gets a fresh snapshot instead. Ends with `Removed` when the draft is deleted.',
+  input: Schema.Struct({ draftId: DraftId, after: Schema.optionalKey(Count) }),
+  output: DraftEvent,
+  error: Schema.Union([DraftNotFound, DraftStorageFailure]),
+  // A reload restarts from the last seq and re-sends the snapshot, so new contributions apply without replaying.
+  onGenerationChange: 'restart',
+  resume: { cursor: event => (event._tag === 'Removed' ? undefined : String(event.seq)), from: (input, cursor) => ({ ...input, after: Number(cursor) }) },
+})
+
+export const operations = [draftsList, draftsGet, draftsCreate, draftsUpdate, draftsSnapshot, draftsRemove, draftsWatch]
