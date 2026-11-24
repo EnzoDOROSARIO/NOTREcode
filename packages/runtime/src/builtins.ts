@@ -3,9 +3,11 @@ import { budgetsPlugin, type DecisionRing, decisionsPlugin, tracingPlugin, usage
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect, type FileSystem, type Path, Schema } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
-import { invalidConfig, type MaocodeConfig, type RuntimeConfig } from './config.ts'
+import { invalidConfig, type MaocodeConfig, participantKinds, type RuntimeConfig } from './config.ts'
 import type { FederationMount } from './federation-mount.ts'
+import { drainObserversOnClose } from './observers.ts'
 import type { Secrets } from './secrets.ts'
 import type { TrustStore } from './trust.ts'
 
@@ -20,6 +22,7 @@ export type RuntimeServices =
   | RuntimeConfig
   | FederationMount
   | TrustStore
+  | ChildProcessSpawner.ChildProcessSpawner
 
 /** A built-in plugin as data: its config Schema is decoded once at boot, from `plugins.builtin.<id>.config`. */
 export interface BuiltinPlugin {
@@ -29,17 +32,25 @@ export interface BuiltinPlugin {
   readonly resolve: (config: Schema.Json) => Effect.Effect<ReadonlyArray<Plugin<RuntimeServices>>, Schema.SchemaError>
 }
 
-export const builtin = <A>(options: {
+type BuiltinOptions<A> = {
   readonly id: string
   readonly description: string
   readonly enabledByDefault: boolean
   readonly config: Schema.Codec<A, unknown>
-  readonly plugins: (config: A) => ReadonlyArray<Plugin<RuntimeServices>>
-}): BuiltinPlugin => ({
+} & (
+  | { readonly plugins: (config: A) => ReadonlyArray<Plugin<RuntimeServices>> }
+  /** Imported only when the entry is enabled, so a boot that leaves it off never evaluates its module. */
+  | { readonly load: (config: A) => Promise<ReadonlyArray<Plugin<RuntimeServices>>> }
+)
+
+export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => ({
   id: options.id,
   description: options.description,
   enabledByDefault: options.enabledByDefault,
-  resolve: config => Effect.map(Schema.decodeUnknownEffect(options.config)(config, { onExcessProperty: 'error', errors: 'all' }), options.plugins),
+  resolve: config =>
+    Effect.flatMap(Schema.decodeUnknownEffect(options.config)(config, { onExcessProperty: 'error', errors: 'all' }), decoded =>
+      'load' in options ? Effect.promise(() => options.load(decoded)) : Effect.succeed(options.plugins(decoded)),
+    ),
 })
 
 const NoConfig = Schema.Struct({})
@@ -58,6 +69,21 @@ const BudgetsConfig = Schema.Struct({
   ),
 })
 
+const InboxConfig = Schema.Struct({
+  /** Participants `@name` mentions resolve to before they post in a thread. */
+  directory: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ id: Schema.NonEmptyString, kind: Schema.Literals(participantKinds), name: Schema.optionalKey(Schema.String) })),
+  ),
+  /** OS notifications for inbox rows. Off by default: a popup interrupts the user and spawns a process. */
+  desktopNotifications: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.Boolean,
+      command: Schema.optionalKey(Schema.NonEmptyString),
+      kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['needsApproval', 'failed', 'finished', 'mentioned', 'notification']))),
+    }),
+  ),
+})
+
 /**
  * The plugins a runtime loads unless config says otherwise. Later steps (models, tools, agent loop, …) append an
  * entry here or pass `builtins: [...builtinPlugins, entry]` to a profile; no code path changes.
@@ -70,6 +96,24 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     enabledByDefault: true,
     config: RunsConfig,
     plugins: config => [runsPlugin(config.pollIntervalMillis === undefined ? {} : { pollInterval: config.pollIntervalMillis })],
+  }),
+  // After threads and runs: the inbox observes runs.* and messages.send, so both must be in the same generation.
+  builtin({
+    id: 'inbox',
+    description: 'Attention inbox: approvals, failures, finished runs, mentions and notifications per participant.',
+    enabledByDefault: true,
+    config: InboxConfig,
+    load: async config => {
+      const inbox = await import('@maocode/inbox')
+      const desktop = config.desktopNotifications
+      // Its rows are written by detached observe taps: a closing runtime lets them finish before storage closes.
+      return [
+        drainObserversOnClose(config.directory === undefined ? inbox.inboxPlugin : inbox.makeInboxPlugin({ directory: config.directory }), {
+          timeout: '2 seconds',
+        }),
+        ...(desktop?.enabled === true ? [inbox.desktopNotificationsPlugin(desktop)] : []),
+      ]
+    },
   }),
   builtin({ id: 'usage', description: 'usage.record and usage.report over SQLite.', enabledByDefault: true, config: NoConfig, plugins: () => [usagePlugin] }),
   builtin({

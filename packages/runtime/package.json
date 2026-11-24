@@ -11,6 +11,7 @@
     "@effect/platform-node": "catalog:",
     "@maocode/federation": "workspace:*",
     "@maocode/fleet": "workspace:*",
+    "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/plugin-host": "workspace:*",

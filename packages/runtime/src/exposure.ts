@@ -35,6 +35,12 @@ export const clientOperations: ReadonlyArray<string> = [
   'plugins.outcomes',
   'usage.report',
   'decisions.recent',
+  // Per caller: a participant only ever lists, watches or marks its own rows.
+  'inbox.list',
+  'inbox.watch',
+  'inbox.counts',
+  'inbox.markRead',
+  'inbox.markAllRead',
 ]
 
 /** `server.expose` with `@default` expanded, in list order, deduplicated. Entry points that bind the transport use this. */
