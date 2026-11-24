@@ -1,5 +1,6 @@
 import { testsRun } from '@maocode/fleet/contracts'
 import { Effect } from 'effect'
+import { cliErrors } from '../errors.ts'
 import { Output } from '../output.ts'
 import { formats } from '../format.ts'
 import { invokeServer, serverTarget } from '../remote.ts'
@@ -42,9 +43,12 @@ export const run = (options: TestsRunOptions) =>
         )
         yield* out.line(yield* formats.compactJson(result))
         const failed = result.results.filter(entry => entry.exitCode !== 0)
+        // The results are already on stdout; failing here makes `main` exit 1 like any other failed command.
         if (failed.length > 0)
-          yield* out.status(`${failed.length} file(s) failed: ${failed.map(entry => entry.path).join(', ')}; stdout and stderr are in the JSON above`)
-        if (failed.length > 0) globalThis.process.exitCode = 1
+          return yield* cliErrors.failure(
+            `${failed.length} test file(s) failed: ${failed.map(entry => entry.path).join(', ')}`,
+            'Their stdout and stderr are in the JSON printed above; fix them and run `mao tests run` again.',
+          )
       }),
     { pluginLoad: 'off' },
   )

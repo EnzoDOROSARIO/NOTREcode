@@ -1,5 +1,6 @@
 import { AgentLoopSettings, agentLoopPlugin } from '@maocode/agent-loop'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
+import { withConfigBuiltin } from '@maocode/config/builtin'
 import { builtin, builtinPlugins, type BuiltinPlugin } from '@maocode/runtime'
 import { Schema } from 'effect'
 
@@ -21,7 +22,8 @@ const agentLoopSettings = (options: { readonly scriptedTurns: ReadonlyArray<Scri
  */
 export const webBuiltins = (options: { readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined }): ReadonlyArray<BuiltinPlugin> => {
   const settings = agentLoopSettings(options)
-  return [
+  // `config` comes last: its settings registry covers every entry before it.
+  return withConfigBuiltin([
     ...builtinPlugins,
     builtin({
       id: 'models',
@@ -40,5 +42,5 @@ export const webBuiltins = (options: { readonly scriptedTurns: ReadonlyArray<Scr
       config: AgentLoopSettings,
       plugins: config => [agentLoopPlugin({ ...settings, ...config })],
     }),
-  ]
+  ])
 }

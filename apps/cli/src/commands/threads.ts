@@ -16,6 +16,7 @@ import {
 import { Effect, FileSystem, Schema } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
+import { messageText } from '../message-text.ts'
 import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { readInput } from '../stdin.ts'
@@ -83,25 +84,7 @@ const show = (thread: string) =>
             yield* out.line(`${found.id}\t${found.title}`)
             yield* out.line(`created ${formats.isoTime(found.createdAt)} · updated ${formats.isoTime(found.updatedAt)} · project ${found.project ?? '(none)'}`)
             if (page.messages.length === 0) return yield* out.line('no messages yet.')
-            for (const message of page.messages) {
-              const text = message.parts
-                .map(part => {
-                  switch (part._tag) {
-                    case 'Text':
-                      return part.text
-                    case 'ToolCall':
-                      return `[tool ${part.tool}]`
-                    case 'ToolResult':
-                      return `[${part.isError ? 'tool error' : 'tool result'} ${part.callId}]`
-                    case 'AttachmentRef':
-                      return `[attachment ${part.name ?? part.uri}]`
-                    case 'Extension':
-                      return `[${part.kind}]`
-                  }
-                })
-                .join(' ')
-              yield* out.line(`${message.seq}\t${message.author.kind}:${message.author.id}\t${text}`)
-            }
+            for (const message of page.messages) yield* out.line(messageText.line(message))
             if (page.next !== null) yield* out.line(`(${page.messages.length} shown; more messages follow)`)
           }),
         )

@@ -12,8 +12,8 @@ const verdictLabel = (verdict: { readonly _tag: string; readonly reason?: string
   verdict.reason === undefined ? verdict._tag : `${verdict._tag}: ${verdict.reason}`
 
 /**
- * The guard verdicts the current process recorded. The decisions ring lives in memory, so a fresh `mao` invocation
- * sees an empty one: the command is for a process that ran calls itself (`mao serve`, the REPL's `/decisions`).
+ * The guard verdicts this installation recorded: the runtime persists them in SQLite (`sqlDecisionRing`), so a fresh
+ * `mao decisions` also lists what `mao serve`, the REPL or another command recorded.
  */
 const recent = (limit: number | undefined) =>
   withCoreRuntime(({ kernel }) =>
@@ -23,9 +23,7 @@ const recent = (limit: number | undefined) =>
       yield* render(
         found,
         found.entries.length === 0
-          ? out.line(
-              'no guard verdicts in this process; they are recorded when a call is asked, deferred or denied. Run the command from `mao serve` or the REPL, then read `/decisions`.',
-            )
+          ? out.line('no guard verdicts yet; one is recorded whenever a call is asked, deferred or denied, by any mao process on this installation.')
           : Effect.forEach(
               found.entries,
               entry =>

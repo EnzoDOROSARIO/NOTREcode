@@ -46,7 +46,11 @@ describe('local profile', () => {
             approvals: 'ask',
             server: null,
           })
-          assert.deepStrictEqual(info.plugins, { load: 'off', sources: [], builtin: ['threads', 'runs', 'inbox', 'usage', 'decisions'] })
+          assert.deepStrictEqual(info.plugins, {
+            load: 'off',
+            sources: [],
+            builtin: ['threads', 'runs', 'inbox', 'mcp', 'usage', 'decisions', 'plugin-manager'],
+          })
           assert.isNumber(info.bootMillis)
 
           const thread = yield* kernel.invoke(threadsCreate, { title: 'boot' })

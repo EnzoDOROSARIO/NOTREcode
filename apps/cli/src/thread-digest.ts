@@ -1,0 +1,291 @@
+import type { RunSummary } from '@maocode/runs'
+import type { Message, Thread } from '@maocode/threads/contracts'
+import { Option, Schema } from 'effect'
+import { formats } from './format.ts'
+
+/**
+ * A thread digest: who took part, one line per turn, tool and file counts, the final state and what needs attention.
+ * Derived only from the thread, its messages and its newest run, with no model call, so the same thread always gives
+ * the same digest (plan 13 open question 3, decided as a read composition). Pure: the command does the reads.
+ */
+
+export interface DigestParticipant {
+  readonly participant: string
+  readonly messages: number
+}
+
+export interface DigestTurn {
+  /** 1-based position in the thread. */
+  readonly index: number
+  readonly fromSeq: number
+  readonly toSeq: number
+  /** Who opened the turn; `null` when the thread starts with agent messages. */
+  readonly author: string | null
+  readonly prompt: string | null
+  readonly toolCalls: number
+  readonly toolErrors: number
+  /** Tool names in call order, deduplicated. */
+  readonly tools: ReadonlyArray<string>
+  /** The last text the agent wrote in the turn. */
+  readonly answer: string | null
+}
+
+export interface DigestToolCount {
+  readonly tool: string
+  readonly calls: number
+  readonly errors: number
+}
+
+export interface DigestFile {
+  readonly path: string
+  readonly tools: ReadonlyArray<string>
+}
+
+export interface DigestRun {
+  readonly runId: string
+  readonly state: RunSummary['state']
+  readonly reason: string | null
+  readonly pendingApproval: string | null
+}
+
+export interface ThreadDigest {
+  readonly thread: {
+    readonly id: string
+    readonly title: string
+    readonly project: string | null
+    readonly createdAt: number
+    readonly updatedAt: number
+    readonly archived: boolean
+  }
+  readonly participants: ReadonlyArray<DigestParticipant>
+  readonly turns: ReadonlyArray<DigestTurn>
+  readonly tools: ReadonlyArray<DigestToolCount>
+  readonly files: ReadonlyArray<DigestFile>
+  readonly state: {
+    readonly messages: number
+    readonly lastSeq: number | null
+    readonly lastAt: number | null
+    readonly lastAuthor: string | null
+    readonly run: DigestRun | null
+    /** Tool calls that never got a result (a crash, an interrupt, or a call still running). */
+    readonly unansweredCalls: number
+  }
+  /** Deterministic heuristics, each with the command that acts on it. */
+  readonly attention: ReadonlyArray<string>
+  /** More messages exist than the digest read. */
+  readonly truncated: boolean
+}
+
+const excerptLength = 80
+
+/** One line, at most `excerptLength` characters: digests are read on a terminal. */
+const excerpt = (text: string): string => {
+  const flat = text.replace(/\s+/gu, ' ').trim()
+  return flat.length <= excerptLength ? flat : `${flat.slice(0, excerptLength - 1)}…`
+}
+
+const who = (message: Message) => `${message.author.kind}:${message.author.id}`
+
+const textOf = (message: Message): string =>
+  message.parts
+    .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
+    .join(' ')
+    .trim()
+
+/** The path-shaped fields file tools take; any tool whose input names a file counts as touching it. */
+const PathInput = Schema.Struct({
+  path: Schema.optionalKey(Schema.String),
+  file_path: Schema.optionalKey(Schema.String),
+  filePath: Schema.optionalKey(Schema.String),
+  paths: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+const decodePathInput = Schema.decodeUnknownOption(PathInput)
+
+const pathsOf = (input: typeof Schema.Json.Type): ReadonlyArray<string> =>
+  Option.match(decodePathInput(input), {
+    onNone: () => [],
+    onSome: fields =>
+      [fields.path, fields.file_path, fields.filePath, ...(fields.paths ?? [])].filter((each): each is string => each !== undefined && each.length > 0),
+  })
+
+const toolCallsIn = (messages: ReadonlyArray<Message>) => messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'ToolCall' ? [part] : [])))
+
+/** Turns open at each message from someone other than an agent (a person, a bot, a webhook); agent messages continue it. */
+const splitTurns = (messages: ReadonlyArray<Message>): ReadonlyArray<ReadonlyArray<Message>> => {
+  const turns: Array<Array<Message>> = []
+  for (const message of messages) {
+    const current = turns.at(-1)
+    if (current === undefined || message.author.kind !== 'agent') turns.push([message])
+    else current.push(message)
+  }
+  return turns
+}
+
+const summarizeTurn = (messages: ReadonlyArray<Message>, index: number): DigestTurn => {
+  const [first] = messages
+  const opener = first !== undefined && first.author.kind !== 'agent' ? first : undefined
+  const calls = toolCallsIn(messages).map(call => call.tool)
+  const errors = messages.flatMap(message => message.parts.filter(part => part._tag === 'ToolResult' && part.isError)).length
+  const answer = messages
+    .filter(message => message.author.kind === 'agent')
+    .map(textOf)
+    .findLast(text => text.length > 0)
+  const prompt = opener === undefined ? '' : textOf(opener)
+  return {
+    index,
+    fromSeq: first?.seq ?? 0,
+    toSeq: messages.at(-1)?.seq ?? 0,
+    author: opener === undefined ? null : who(opener),
+    prompt: opener === undefined ? null : excerpt(prompt.length === 0 ? '(no text)' : prompt),
+    toolCalls: calls.length,
+    toolErrors: errors,
+    tools: [...new Set(calls)],
+    answer: answer === undefined ? null : excerpt(answer),
+  }
+}
+
+const countBy = <A>(items: ReadonlyArray<A>, key: (item: A) => string): ReadonlyArray<readonly [string, number]> => {
+  const counts = new Map<string, number>()
+  for (const item of items) counts.set(key(item), (counts.get(key(item)) ?? 0) + 1)
+  return [...counts.entries()]
+}
+
+const activeStates: ReadonlyArray<RunSummary['state']> = ['queued', 'running', 'waitingApproval', 'paused']
+
+export interface DigestInput {
+  readonly thread: Thread
+  readonly messages: ReadonlyArray<Message>
+  /** The thread's most recently updated run, if any. */
+  readonly run: RunSummary | undefined
+  readonly truncated: boolean
+}
+
+export const digestThread = (input: DigestInput): ThreadDigest => {
+  const { messages, thread } = input
+  const calls = toolCallsIn(messages)
+  const results = new Map(messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'ToolResult' ? [[part.callId, part] as const] : []))))
+  const tools = countBy(calls, call => call.tool)
+    .map(([tool, count]) => ({
+      tool,
+      calls: count,
+      errors: calls.filter(call => call.tool === tool && results.get(call.callId)?.isError === true).length,
+    }))
+    .toSorted((left, right) => right.calls - left.calls || left.tool.localeCompare(right.tool))
+  const fileTools = new Map<string, Set<string>>()
+  for (const call of calls) for (const path of pathsOf(call.input)) fileTools.set(path, (fileTools.get(path) ?? new Set<string>()).add(call.tool))
+  const files = [...fileTools.entries()]
+    .map(([path, used]) => ({ path, tools: [...used].toSorted() }))
+    .toSorted((left, right) => left.path.localeCompare(right.path))
+  const turnMessages = splitTurns(messages)
+  const turns = turnMessages.map((turn, index) => summarizeTurn(turn, index + 1))
+  const last = messages.at(-1)
+  const run =
+    input.run === undefined
+      ? null
+      : {
+          runId: input.run.runId,
+          state: input.run.state,
+          reason: input.run.reason,
+          pendingApproval: input.run.pendingApproval === null ? null : input.run.pendingApproval.reason,
+        }
+  const unansweredCalls = calls.filter(call => !results.has(call.callId)).length
+  const active = run !== null && activeStates.includes(run.state)
+  const attention: Array<string> = []
+  if (run?.state === 'waitingApproval')
+    attention.push(`run ${run.runId} waits for approval (${run.pendingApproval ?? 'a tool call'}): mao runs approve ${run.runId}`)
+  if (run?.state === 'paused') attention.push(`run ${run.runId} is paused: mao runs resume ${run.runId}`)
+  if (run?.state === 'failed') attention.push(`run ${run.runId} failed${run.reason === null ? '' : ` (${excerpt(run.reason)})`}: mao runs retry ${run.runId}`)
+  if (!active && unansweredCalls > 0) attention.push(`${unansweredCalls} tool call(s) never got a result: mao runs show ${run?.runId ?? '<run>'}`)
+  const lastTurn = turns.at(-1)
+  if (lastTurn !== undefined && lastTurn.toolErrors > 0) attention.push(`the last turn had ${lastTurn.toolErrors} failed tool call(s)`)
+  const lastTurnCalls = toolCallsIn(turnMessages.at(-1) ?? [])
+  for (const [signature, count] of countBy(lastTurnCalls, call => `${call.tool} ${JSON.stringify(call.input)}`))
+    if (count >= 3) attention.push(`the same call repeated ${count}× in the last turn: ${excerpt(signature)}`)
+  if (!active && last !== undefined && last.author.kind !== 'agent')
+    attention.push(`seq ${last.seq} from ${who(last)} has no answer yet: mao chat ${thread.id} "<text>" starts a turn`)
+  return {
+    thread: {
+      id: thread.id,
+      title: thread.title,
+      project: thread.project,
+      createdAt: thread.createdAt,
+      updatedAt: thread.updatedAt,
+      archived: thread.archivedAt !== null,
+    },
+    participants: countBy(messages, who).map(([participant, count]) => ({ participant, messages: count })),
+    turns,
+    tools,
+    files,
+    state: {
+      messages: messages.length,
+      lastSeq: last?.seq ?? null,
+      lastAt: last?.at ?? null,
+      lastAuthor: last === undefined ? null : who(last),
+      run,
+      unansweredCalls,
+    },
+    attention,
+    truncated: input.truncated,
+  }
+}
+
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
+
+const turnLine = (turn: DigestTurn): string => {
+  const range = turn.fromSeq === turn.toSeq ? `seq ${turn.fromSeq}` : `seq ${turn.fromSeq}–${turn.toSeq}`
+  const opener = turn.author === null ? 'agent' : `${turn.author}: "${turn.prompt ?? ''}"`
+  const tools =
+    turn.toolCalls === 0
+      ? ''
+      : ` → ${plural(turn.toolCalls, 'tool call')} (${turn.tools.join(', ')})${turn.toolErrors === 0 ? '' : `, ${turn.toolErrors} failed`}`
+  const answer = turn.answer === null ? '' : ` → "${turn.answer}"`
+  return `${turn.index}. ${range} · ${opener}${tools}${answer}`
+}
+
+/** The digest as Markdown; sections with nothing to say are left out. */
+export const digestMarkdown = (digest: ThreadDigest): string => {
+  const { thread, state } = digest
+  const header = [
+    `# ${thread.title}`,
+    '',
+    [
+      `\`${thread.id}\``,
+      `project ${thread.project ?? '(none)'}`,
+      `created ${formats.isoTime(thread.createdAt)}`,
+      `updated ${formats.isoTime(thread.updatedAt)}`,
+      ...(thread.archived ? ['archived'] : []),
+    ].join(' · '),
+  ]
+  const section = (title: string, lines: ReadonlyArray<string>) => (lines.length === 0 ? [] : ['', `## ${title}`, '', ...lines])
+  const run = state.run
+  const stateLines = [
+    run === null ? '- no run yet' : `- run \`${run.runId}\`: ${run.state}${run.reason === null ? '' : ` (${excerpt(run.reason)})`}`,
+    state.lastSeq === null || state.lastAt === null
+      ? '- no messages yet'
+      : `- ${plural(state.messages, 'message')}, last seq ${state.lastSeq} by ${state.lastAuthor ?? '?'} at ${formats.isoTime(state.lastAt)}`,
+    ...(digest.truncated ? ['- truncated: only the oldest messages were read'] : []),
+  ]
+  return [
+    ...header,
+    ...section(
+      'Participants',
+      digest.participants.map(each => `- ${each.participant}: ${plural(each.messages, 'message')}`),
+    ),
+    ...section('Turns', digest.turns.map(turnLine)),
+    ...section(
+      'Tools',
+      digest.tools.length === 0
+        ? []
+        : ['| tool | calls | errors |', '| --- | ---: | ---: |', ...digest.tools.map(each => `| ${each.tool} | ${each.calls} | ${each.errors} |`)],
+    ),
+    ...section(
+      'Files touched',
+      digest.files.map(file => `- ${file.path} (${file.tools.join(', ')})`),
+    ),
+    ...section('State', stateLines),
+    ...section(
+      'Attention',
+      digest.attention.map(line => `- ${line}`),
+    ),
+  ].join('\n')
+}

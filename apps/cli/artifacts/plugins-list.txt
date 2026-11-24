@@ -1,0 +1,23 @@
+$ mao plugins list
+● threads         builtin   0.2.0           Threads, messages and presence.
+● runs            builtin   0.2.0           Durable runs: journal, approvals, pins, recovery at boot.
+● inbox           builtin   0.1.0           Attention inbox: approvals, failures, finished runs, mentions and notifications per participant.
+● mcp             builtin   1.0.0+811c9dc5  Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint.
+● usage           builtin   1.0.0           usage.record and usage.report over SQLite.
+● decisions       builtin   1.0.0           decisions.recent: the last guard refusals.
+● plugin-manager  builtin   0.1.0           Install, update, remove, enable, disable and configure plugins and packs, with a lockfile and guided onboarding.
+○ tracing         builtin   -               One span per operation call.
+○ budgets         builtin   -               Spend budgets as an admit guard.
+● models          builtin   1.0.0           Language-model access and provider plugins; accounts come from plugins.builtin.models.config.accounts.
+● tools           builtin   1.0.0           File and shell tools, scoped to the project (or the thread workspace when workspace-jj records one).
+● instructions    builtin   1.0.0           AGENTS.md, CLAUDE.md and rule discovery for the project.
+● memory          builtin   0.1.0           Durable notes, ranked search and prompt-ready digests.
+● workspace       builtin   0.1.0           One JJ workspace per thread; file and shell tools resolve inside it.
+● checkpoints     builtin   0.1.0           A checkpoint at every agent turn start; rewind files and conversation together.
+● processes       builtin   0.1.0           Long-running processes (dev servers, watchers) under a detached supervisor that survives restarts.
+● code-intel      builtin   0.1.0           Format-on-write and language-server diagnostics on file edits; code.diagnostics and code.symbols.
+● agent-loop      builtin   0.2.0           The native agent loop (agent.run and the agent.turn run kind).
+● watchtower      builtin   0.1.0           Watches related harnesses and keeps the feature map and COMPARISON.md current (watchtower.* and the watchtower.weekly run kind).
+● config          builtin   0.1.0           Settings registry: config.get/set/unset/diff/search/schema, export and import.
+● greeter         installed 1.0.0           Greets people.
+19 of 21 enabled; `mao plugins info <id>` for details

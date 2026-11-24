@@ -1,0 +1,9 @@
+/* The only authored CSS: at-rules the preset's flat globals cannot express. Everything else is `yumcss:css`. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

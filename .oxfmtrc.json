@@ -3,5 +3,11 @@
   "printWidth": 160,
   "semi": false,
   "singleQuote": true,
-  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "**/pnpm-lock.yaml", "tooling/antislop/**"]
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/node_modules/**",
+    "**/pnpm-lock.yaml",
+    "tooling/antislop/**",
+    "packages/sdk/src/generated/**"
+  ]
 }

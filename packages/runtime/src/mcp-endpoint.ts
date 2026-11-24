@@ -1,0 +1,23 @@
+import { Schema } from 'effect'
+import type { MaocodeConfig } from './config.ts'
+
+export const McpConfig = Schema.Struct({
+  connectTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))),
+  retainEvents: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
+  /** Mark the harness's own reads, `threads.create`, `messages.send` and the live lists as exposed tools and resources. */
+  defaultExposures: Schema.optionalKey(Schema.Boolean),
+  /** MCP callers' writes: `ask` (default) asks before every mutation unless `approvals.mode` is `full-access`; `guards` leaves it to the other guards. */
+  callerWrites: Schema.optionalKey(Schema.Literals(['ask', 'guards'])),
+  /** The Streamable HTTP MCP endpoint on the server profile, authenticated by `server.tokens`. Off by default. */
+  http: Schema.optionalKey(Schema.Struct({ enabled: Schema.Boolean, path: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\/[\w/-]*$/))) })),
+})
+
+/** The MCP endpoint path the server profile mounts, or `undefined` when the `mcp` built-in or its `http` endpoint is off. */
+export const mcpEndpoint = (config: MaocodeConfig): `/${string}` | undefined => {
+  const entry = config.plugins.builtin['mcp']
+  if (entry?.enabled === false) return undefined
+  const decoded = Schema.decodeUnknownOption(McpConfig)(entry?.config ?? {})
+  if (decoded._tag === 'None' || decoded.value.http?.enabled !== true) return undefined
+  const path = decoded.value.http.path ?? '/mcp'
+  return path.startsWith('/') ? `/${path.slice(1)}` : '/mcp'
+}

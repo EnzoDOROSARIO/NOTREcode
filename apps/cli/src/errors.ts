@@ -81,7 +81,7 @@ const messageOf = (value: unknown): string => {
 const codeOfTag = (tag: string | undefined): ErrorCode => {
   if (tag === undefined) return 'operation_failed'
   if (tag.endsWith('NotFound')) return 'not_found'
-  if (tag === 'InvalidConfig') return 'config_invalid'
+  if (tag === 'InvalidConfig' || tag === 'PluginConfigInvalid') return 'config_invalid'
   if (tag === 'GenerationRejected') return 'not_applied'
   return 'operation_failed'
 }

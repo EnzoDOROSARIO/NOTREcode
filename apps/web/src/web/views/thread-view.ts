@@ -14,11 +14,13 @@ import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
 import { Button, Recipes } from 'foldkit-mixins-ui'
+import { classes, inlineError, phoneTargets, srOnly, truncate } from '../design/common.ts'
+import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { markdownView } from '../markdown.ts'
+import { markdownView, prose } from '../markdown.ts'
 import { type Item, timelineItems, type ToolRow } from '../timeline.ts'
 
 const LiveToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
@@ -283,29 +285,169 @@ const statusWords = {
   idle: 'Not run',
 } satisfies Record<ToolRow['status'], string>
 
+const toolDotBase = { flex: 'none', width: '7px', height: '7px', borderRadius: 'round' } as const
+
+const toolDots = {
+  idle: css.class(toolDotBase, { backgroundColor: 'fg-subtle' }),
+  done: css.class(toolDotBase, { backgroundColor: 'success' }),
+  failed: css.class(toolDotBase, { backgroundColor: 'danger' }),
+  approval: css.class(toolDotBase, { backgroundColor: 'warning' }),
+  running: css.class(toolDotBase, { backgroundColor: 'accent', animation: 'pulse 1.4s ease-in-out infinite' }),
+} satisfies Record<ToolRow['status'], string>
+
+const styles = {
+  timeline: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
+  author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  turnUser: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', alignSelf: 'flex-end', maxWidth: 'min(85%, 600px)' }),
+  bubble: css.class({
+    paddingBlock: 1,
+    paddingInline: 1.75,
+    borderRadius: 'xl',
+    backgroundColor: 'bg-muted',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  }),
+  turnAgent: css.class({ minWidth: 0 }),
+  /** The blinking caret after the last block of an answer that is still streaming. */
+  liveCaret: css.class({
+    '& > :last-child::after': {
+      content: '""',
+      display: 'inline-block',
+      width: '7px',
+      height: '1em',
+      marginLeft: 0.25,
+      verticalAlign: '-0.15em',
+      borderRadius: 'px',
+      backgroundColor: 'fg-muted',
+      animation: 'pulse 1s steps(2, start) infinite',
+    },
+  }),
+  notice: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', textAlign: 'center' }),
+  tool: css.class({ '& + &': { marginTop: '-1.5' } }),
+  toolHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    maxWidth: '100%',
+    minHeight: '32px',
+    marginLeft: '-1',
+    paddingBlock: 0.25,
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '& > svg': { color: 'fg-subtle', transition: 'transform 0.15s' },
+    '&[aria-expanded="true"] > svg': { transform: 'rotate(90deg)' },
+    phone: { minHeight: '44px' },
+  }),
+  toolName: css.class({ flex: 'none', color: 'fg', fontWeight: 'medium' }),
+  toolArgs: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs' }),
+  toolBody: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    marginTop: 0.5,
+    marginRight: 0,
+    marginBottom: 1,
+    $raw: { marginLeft: '3px' },
+    paddingLeft: 2,
+    borderLeftWidth: '1px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'border',
+  }),
+  toolPre: css.class({
+    maxHeight: '320px',
+    margin: 0,
+    paddingBlock: 1,
+    paddingInline: 1.25,
+    overflow: 'auto',
+    borderRadius: 'md',
+    backgroundColor: 'bg-code',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    lineHeight: 'tight',
+    whiteSpace: 'pre-wrap',
+    wordBreak: 'break-word',
+  }),
+  toolError: css.class({ color: 'danger-ink' }),
+  composer: css.class({
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 1,
+    paddingBlock: 1,
+    paddingRight: 1,
+    paddingLeft: 2,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'xl',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'raised',
+    _focusWithin: { borderColor: 'fg-subtle' },
+  }),
+  composerInput: css.class({
+    flex: 1,
+    boxSizing: 'border-box',
+    minHeight: '36px',
+    maxHeight: '40dvh',
+    paddingBlock: 0.75,
+    paddingInline: 0,
+    border: 0,
+    outline: 'none',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    lineHeight: 'tight',
+    resize: 'none',
+    fieldSizing: 'content',
+    _placeholder: { color: 'fg-subtle' },
+  }),
+  composerBar: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 0.5 }),
+  send: css.class({
+    borderRadius: 'full',
+    borderColor: 'transparent',
+    backgroundColor: 'fg',
+    color: 'bg',
+    '&[aria-disabled="true"]': { backgroundColor: 'bg-muted', color: 'fg-subtle', opacity: 1 },
+  }),
+  interrupt: css.class({ borderRadius: 'full', borderColor: 'border-strong' }),
+}
+
 const toolView = (row: ToolRow & { readonly key: string }, open: boolean, h: HtmlBuilder<Message>): Html => {
   const bodyId = `tool-${row.callId}`
   return h.keyed('div')(
     row.key,
-    [h.Class('tool'), h.DataAttribute('status', row.status)],
+    [h.Class(styles.tool), h.DataAttribute('part', 'tool'), h.DataAttribute('status', row.status)],
     [
       h.button(
-        [h.Class('tool-head'), h.AriaExpanded(open), h.AriaControls(bodyId), h.OnClick(Message.ToggledTool({ callId: row.callId }))],
         [
-          h.span([h.Class('tool-dot'), h.Title(statusWords[row.status])], [h.span([h.Class('sr-only')], [statusWords[row.status]])]),
-          h.span([h.Class('tool-name')], [Format.toolLabel(row.tool)]),
-          h.span([h.Class('tool-args')], [Format.summarizeInput(row.input)]),
-          icon('chevron', h),
+          h.Class(styles.toolHead),
+          h.DataAttribute('part', 'tool-head'),
+          h.AriaExpanded(open),
+          h.AriaControls(bodyId),
+          h.OnClick(Message.ToggledTool({ callId: row.callId })),
+        ],
+        [
+          h.span([h.Class(toolDots[row.status]), h.Title(statusWords[row.status])], [h.span([h.Class(srOnly)], [statusWords[row.status]])]),
+          h.span([h.Class(styles.toolName)], [Format.toolLabel(row.tool)]),
+          h.span([h.Class(classes(styles.toolArgs, truncate))], [Format.summarizeInput(row.input)]),
+          icon('chevron', h, '2xs'),
         ],
       ),
       open
         ? h.div(
-            [h.Id(bodyId), h.Class('tool-body')],
+            [h.Id(bodyId), h.Class(styles.toolBody), h.DataAttribute('part', 'tool-body')],
             [
-              h.pre([h.Class('tool-pre')], [Format.prettyJson(row.input)]),
+              h.pre([h.Class(styles.toolPre)], [Format.prettyJson(row.input)]),
               ...(row.result === undefined
                 ? []
-                : [h.pre([h.Class(row.result.isError ? 'tool-pre is-error' : 'tool-pre')], [Format.prettyJson(row.result.output)])]),
+                : [h.pre([h.Class(classes(styles.toolPre, row.result.isError && styles.toolError))], [Format.prettyJson(row.result.output)])]),
             ],
           )
         : h.div([h.Id(bodyId), h.Hidden(true)], []),
@@ -318,25 +460,28 @@ const itemView = (model: Model, item: Item, h: HtmlBuilder<Message>): Html => {
     case 'User':
       return h.keyed('div')(
         item.key,
-        [h.Class('turn-user')],
-        [...(item.author === undefined ? [] : [h.p([h.Class('author')], [item.author])]), h.div([h.Class('bubble')], [item.text])],
+        [h.Class(styles.turnUser), h.DataAttribute('turn', 'user')],
+        [...(item.author === undefined ? [] : [h.p([h.Class(styles.author)], [item.author])]), h.div([h.Class(styles.bubble)], [item.text])],
       )
     case 'Prose':
       return h.keyed('div')(
         item.key,
-        [h.Class(item.live ? 'turn-agent is-live' : 'turn-agent'), ...(item.live ? [h.Id('thread-streaming'), h.AriaBusy(true)] : [])],
-        [...(item.author === undefined ? [] : [h.p([h.Class('author')], [item.author])]), h.div([h.Class('prose')], markdownView(item.text, h))],
+        [h.Class(styles.turnAgent), h.DataAttribute('turn', 'agent'), ...(item.live ? [h.Id('thread-streaming'), h.AriaBusy(true)] : [])],
+        [
+          ...(item.author === undefined ? [] : [h.p([h.Class(styles.author)], [item.author])]),
+          h.div([h.Class(classes(prose, item.live && styles.liveCaret))], markdownView(item.text, h)),
+        ],
       )
     case 'Tool':
       return toolView(item, model.expanded.includes(item.callId), h)
     case 'Notice':
-      return h.keyed('p')(item.key, [h.Class('notice')], [item.text])
+      return h.keyed('p')(item.key, [h.Class(styles.notice)], [item.text])
   }
 }
 
 const timelineView = (model: Model, h: HtmlBuilder<Message>): Html =>
   h.div(
-    [h.Id('messages'), h.Class('timeline'), h.Role('log'), h.AriaLabel('Conversation')],
+    [h.Id('messages'), h.Class(styles.timeline), h.Role('log'), h.AriaLabel('Conversation')],
     itemsOf(model).map(item => itemView(model, item, h)),
   )
 
@@ -345,15 +490,15 @@ const StopStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral', shape
 
 const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
   h.div(
-    [h.Class('composer-wrap')],
+    [],
     [
-      model.error === '' ? h.p([h.Id('thread-error')], []) : h.p([h.Id('thread-error'), h.Class('inline-error'), h.Role('alert')], [model.error]),
+      model.error === '' ? h.p([h.Id('thread-error')], []) : h.p([h.Id('thread-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
       h.form(
-        [h.Id('composer'), h.Class('composer'), h.OnSubmit(Message.Submitted())],
+        [h.Id('composer'), h.Class(styles.composer), h.OnSubmit(Message.Submitted())],
         [
           h.textarea([
             h.Id('message-draft'),
-            h.Class('composer-input'),
+            h.Class(styles.composerInput),
             h.AriaLabel('Message'),
             h.Placeholder(model.threadId === '' ? 'Start a new thread' : 'Reply'),
             h.Rows(1),
@@ -364,17 +509,17 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
             ),
           ]),
           h.div(
-            [h.Class('composer-bar')],
+            [h.Class(classes(styles.composerBar, phoneTargets))],
             model.busy
               ? [
                   Button.view(
                     {
                       label: 'Stop',
-                      icon: icon('stop', h),
+                      icon: icon('stop', h, '2xs'),
                       style: StopStyle,
                       disabled: model.runId === '',
                       onClick: Message.Interrupt(),
-                      attributes: { button: [h.Id('interrupt'), h.Class('composer-action')] },
+                      attributes: { button: [h.Id('interrupt'), h.Class(styles.interrupt)] },
                     },
                     h,
                   ),
@@ -385,7 +530,7 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
                       type: 'submit',
                       style: SendStyle,
                       disabled: model.draft.trim() === '' || model.runId === '',
-                      attributes: { button: [h.Id('send'), h.Class('composer-action')] },
+                      attributes: { button: [h.Id('send'), h.Class(styles.send)] },
                     },
                     h,
                   ),
@@ -398,7 +543,7 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
                       type: 'submit',
                       style: SendStyle,
                       disabled: model.draft.trim() === '',
-                      attributes: { button: [h.Id('send'), h.Class('composer-action')] },
+                      attributes: { button: [h.Id('send'), h.Class(styles.send)] },
                     },
                     h,
                   ),

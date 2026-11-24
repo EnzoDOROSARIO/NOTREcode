@@ -1,0 +1,13 @@
+$ mao packs install coding-default --yes
+installed pack coding-default
+  enabled models, tools, instructions, memory, workspace, checkpoints, agent-loop
+  configured checkpoints
+  <tmp>/home/config.json: plugins.builtin.models.enabled = true
+  <tmp>/home/config.json: plugins.builtin.tools.enabled = true
+  <tmp>/home/config.json: plugins.builtin.instructions.enabled = true
+  <tmp>/home/config.json: plugins.builtin.memory.enabled = true
+  <tmp>/home/config.json: plugins.builtin.workspace.enabled = true
+  <tmp>/home/config.json: plugins.builtin.checkpoints.enabled = true
+  <tmp>/home/config.json: plugins.builtin.checkpoints.config = {"eachTurn":true}
+  <tmp>/home/config.json: plugins.builtin.agent-loop.enabled = true
+  generation 3: no plugin changed

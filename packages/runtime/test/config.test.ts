@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Exit, Layer } from 'effect'
-import { builtinPlugins, InvalidConfig, loadConfig, local, mergeConfig } from '../src/index.ts'
+import { builtinPlugins, exposureOf, InvalidConfig, loadConfig, local, mergeConfig } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const join = (...segments: ReadonlyArray<string>) => segments.join('/')
@@ -172,4 +172,15 @@ describe('config merge', () => {
       assert.include(invalid.hint, 'plugins.builtin.budgets.enabled to false')
     }).pipe(Effect.provide(platform)),
   )
+})
+
+describe('exposure groups', () => {
+  it('a client token gets plugin installs and reverts only through @admin', () => {
+    const plain = exposureOf(['@default'])
+    assert.include(plain, 'plugins.list')
+    assert.notInclude(plain, 'plugins.install')
+    assert.notInclude(plain, 'plugins.revert')
+    const admin = exposureOf(['@default', '@admin'])
+    assert.includeMembers(admin, ['plugins.install', 'plugins.remove', 'plugins.revert', 'packs.install'])
+  })
 })

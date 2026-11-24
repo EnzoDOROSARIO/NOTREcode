@@ -6,6 +6,8 @@ import { defineMessageUnion } from 'foldkit/message'
 import type { HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
+import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
+import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 
@@ -62,10 +64,38 @@ interface Inputs {
   readonly titles: Readonly<Record<string, string>>
 }
 
+const usageTable = css.class({
+  width: '100%',
+  borderCollapse: 'collapse',
+  fontSize: 'md',
+  fontVariantNumeric: 'tabular-nums',
+  '& th, & td': {
+    paddingBlock: 1,
+    paddingRight: 0,
+    paddingLeft: 2,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    textAlign: 'right',
+  },
+  '& th:first-child': {
+    maxWidth: 0,
+    width: '55%',
+    paddingLeft: 0,
+    overflow: 'hidden',
+    fontWeight: 'normal',
+    textAlign: 'left',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  '& thead th': { color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' },
+  '& tr:last-child > *': { borderBottomWidth: 0 },
+})
+
 const groupRow = (group: UsageGroup, label: string, h: HtmlBuilder<Message>) =>
   h.keyed('tr')(
     group.key ?? 'none',
-    [h.Class('usage-row')],
+    [],
     [
       h.th([h.Scope('row')], [label]),
       h.td([], [String(group.calls)]),
@@ -83,12 +113,12 @@ const table = (options: {
 }) => {
   const h = options.h
   return h.div(
-    [h.Class('usage-block')],
+    [],
     [
       options.groups.length === 0
-        ? h.p([h.Id(`${options.id}-empty`), h.Class('settings-empty')], [`No model calls recorded per ${options.heading.toLowerCase()} yet.`])
+        ? h.p([h.Id(`${options.id}-empty`), h.Class(settingsNote)], [`No model calls recorded per ${options.heading.toLowerCase()} yet.`])
         : h.table(
-            [h.Id(options.id), h.Class('usage-table')],
+            [h.Id(options.id), h.Class(usageTable)],
             [
               h.thead(
                 [],
@@ -116,7 +146,7 @@ const table = (options: {
 
 const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
   h.section(
-    [h.Id('usage'), h.Class('settings-panel')],
+    [h.Id('usage'), h.Class(settingsPanel)],
     [
       table({
         id: 'usage-by-thread',
@@ -126,7 +156,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
         h,
       }),
       table({ id: 'usage-by-model', heading: 'Model', groups: model.byModel, label: group => group.key ?? 'Unknown', h }),
-      model.error === '' ? h.p([h.Id('usage-error')], []) : h.p([h.Id('usage-error'), h.Class('inline-error'), h.Role('alert')], [model.error]),
+      model.error === '' ? h.p([h.Id('usage-error')], []) : h.p([h.Id('usage-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
     ],
   ),
 )

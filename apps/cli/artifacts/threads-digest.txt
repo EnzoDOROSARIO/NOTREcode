@@ -1,0 +1,28 @@
+$ mao threads digest <thread>
+# Write notes.md
+
+`<thread>` · project <project> · created <time> · updated <time>
+
+## Participants
+
+- human:local: 1 message
+- agent:agent:default: 3 messages
+
+## Turns
+
+1. seq 1–4 · human:local: "Write notes.md" → 1 tool call (fs.write) → "Wrote notes.md."
+
+## Tools
+
+| tool | calls | errors |
+| --- | ---: | ---: |
+| fs.write | 1 | 0 |
+
+## Files touched
+
+- notes.md (fs.write)
+
+## State
+
+- run `<run>`: completed
+- 4 messages, last seq 4 by agent:agent:default at <time>

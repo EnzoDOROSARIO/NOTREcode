@@ -6,6 +6,8 @@ import { defineView } from 'foldkit/submodel'
 import type { HtmlBuilder } from 'foldkit/html'
 import { Bundle } from 'foldkit-bundle'
 import { Button, Recipes } from 'foldkit-mixins-ui'
+import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
+import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 
@@ -102,16 +104,63 @@ const subscriptions = () =>
 
 const RevertStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
 
+const pillBase = { paddingBlock: 0, $raw: { paddingInline: '7px' }, borderRadius: 'full', fontSize: '2xs', fontWeight: 'medium' } as const
+
+const pills = {
+  active: css.class(pillBase, { backgroundColor: 'success-subtle', color: 'success-ink' }),
+  other: css.class(pillBase, { backgroundColor: 'bg-muted', color: 'fg-muted' }),
+}
+
+const styles = {
+  facts: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'max-content 1fr',
+    rowGap: 0.5,
+    columnGap: 2,
+    margin: 0,
+    fontSize: 'md',
+    '& dt': { color: 'fg-muted' },
+    '& dd': { margin: 0, fontVariantNumeric: 'tabular-nums' },
+  }),
+  checkboxRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    minHeight: '36px',
+    fontSize: 'md',
+    cursor: 'pointer',
+    '& input': { width: '16px', height: '16px', margin: 0, accentColor: 'accent' },
+  }),
+  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
+  row: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1.5,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  rowText: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, fontSize: 'md' }),
+  status: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1, fontWeight: 'medium' }),
+}
+
 const entryView = (entry: HistoryEntry, h: HtmlBuilder<Message>) =>
   h.keyed('li')(
     entry.id,
-    [h.Class('settings-row plugin-entry')],
+    [h.Class(styles.row)],
     [
       h.div(
-        [h.Class('settings-row-text')],
+        [h.Class(styles.rowText)],
         [
-          h.span([h.Class('plugin-status')], [`Version ${entry.id}`, h.span([h.Class('pill'), h.DataAttribute('status', entry.status)], [entry.status])]),
-          ...(entry.reason === undefined ? [] : [h.span([h.Class('plugin-reason')], [entry.reason])]),
+          h.span(
+            [h.Class(styles.status)],
+            [
+              `Version ${entry.id}`,
+              h.span([h.Class(entry.status === 'active' ? pills.active : pills.other), h.DataAttribute('status', entry.status)], [entry.status]),
+            ],
+          ),
+          ...(entry.reason === undefined ? [] : [h.span([h.Class(settingsNote)], [entry.reason])]),
         ],
       ),
       Button.view(
@@ -129,10 +178,10 @@ const entryView = (entry: HistoryEntry, h: HtmlBuilder<Message>) =>
 
 const view = defineView<Model, Message>((model, h) =>
   h.section(
-    [h.Id('plugins'), h.Class('settings-panel')],
+    [h.Id('plugins'), h.Class(settingsPanel)],
     [
       h.dl(
-        [h.Class('settings-facts')],
+        [h.Class(styles.facts)],
         [
           h.dt([], ['Generation']),
           h.dd([h.Id('plugin-generation')], [String(model.generation)]),
@@ -140,22 +189,20 @@ const view = defineView<Model, Message>((model, h) =>
         ],
       ),
       h.label(
-        [h.Class('checkbox-row'), h.For('restore-files')],
+        [h.Class(styles.checkboxRow), h.For('restore-files')],
         [
           h.input([h.Type('checkbox'), h.Id('restore-files'), h.Checked(model.restoreFiles), h.OnClick(Message.ToggleRestoreFiles())]),
           'Restore plugin files on disk when reverting',
         ],
       ),
       model.entries.length === 0
-        ? h.p([h.Id('plugins-empty'), h.Class('settings-empty')], ['No plugin versions loaded from the home plugin directory.'])
+        ? h.p([h.Id('plugins-empty'), h.Class(settingsNote)], ['No plugin versions loaded from the home plugin directory.'])
         : h.ul(
-            [h.Id('plugin-history'), h.Class('settings-list')],
+            [h.Id('plugin-history'), h.Class(styles.list)],
             model.entries.map(entry => entryView(entry, h)),
           ),
-      model.lastOutcome === null
-        ? h.p([h.Id('plugin-outcome')], [])
-        : h.p([h.Id('plugin-outcome'), h.Class('settings-note')], [outcomeText(model.lastOutcome)]),
-      model.error === '' ? h.p([h.Id('plugins-error')], []) : h.p([h.Id('plugins-error'), h.Class('inline-error'), h.Role('alert')], [model.error]),
+      model.lastOutcome === null ? h.p([h.Id('plugin-outcome')], []) : h.p([h.Id('plugin-outcome'), h.Class(settingsNote)], [outcomeText(model.lastOutcome)]),
+      model.error === '' ? h.p([h.Id('plugins-error')], []) : h.p([h.Id('plugins-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
     ],
   ),
 )

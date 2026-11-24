@@ -5,6 +5,8 @@ import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
 import { Button, Recipes } from 'foldkit-mixins-ui'
+import { classes, inlineError, phoneTargets } from '../design/common.ts'
+import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 
@@ -84,6 +86,35 @@ const subscriptions = () =>
 const ApproveStyle = Recipes.Button.style({ size: 'sm' })
 const RejectStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
 
+const styles = {
+  runControl: css.class({ marginTop: 1.5, _empty: { display: 'none' } }),
+  approval: css.class({
+    display: 'grid',
+    gap: 1,
+    paddingBlock: 1.75,
+    paddingInline: 2,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'raised',
+  }),
+  title: css.class({ margin: 0, fontWeight: 'medium' }),
+  args: css.class({
+    justifySelf: 'start',
+    maxWidth: '100%',
+    $raw: { padding: '3px 8px' },
+    borderRadius: 'sm',
+    backgroundColor: 'bg-code',
+    fontFamily: 'mono',
+    fontSize: 'sm',
+    overflowWrap: 'anywhere',
+  }),
+  reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  actions: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1, marginTop: 0.5 }),
+}
+
 interface Inputs {
   /** The call the run is parked on, read from the thread view by the shell; absent until its event arrives. */
   readonly call: { readonly tool: string; readonly summary: string } | null
@@ -91,23 +122,23 @@ interface Inputs {
 
 const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
   const pending = model.pendingApproval
-  const failure = model.state === 'failed' && model.reason !== '' ? [h.p([h.Id('run-reason'), h.Class('inline-error'), h.Role('alert')], [model.reason])] : []
-  const error = model.error === '' ? [] : [h.p([h.Id('run-error'), h.Class('inline-error'), h.Role('alert')], [model.error])]
-  if (pending === null) return h.div([h.Id('run-control'), h.Class('run-control')], [...failure, ...error])
+  const failure = model.state === 'failed' && model.reason !== '' ? [h.p([h.Id('run-reason'), h.Class(inlineError), h.Role('alert')], [model.reason])] : []
+  const error = model.error === '' ? [] : [h.p([h.Id('run-error'), h.Class(inlineError), h.Role('alert')], [model.error])]
+  if (pending === null) return h.div([h.Id('run-control'), h.Class(styles.runControl)], [...failure, ...error])
   return h.div(
-    [h.Id('run-control'), h.Class('run-control')],
+    [h.Id('run-control'), h.Class(styles.runControl)],
     [
       h.div(
-        [h.Id('approval'), h.Class('approval'), h.Role('group'), h.AriaLabelledBy('approval-title')],
+        [h.Id('approval'), h.Class(styles.approval), h.Role('group'), h.AriaLabelledBy('approval-title')],
         [
           h.p(
-            [h.Id('approval-title'), h.Class('approval-title')],
+            [h.Id('approval-title'), h.Class(styles.title)],
             inputs.call === null ? ['Allow this tool call?'] : ['Allow ', h.strong([], [inputs.call.tool]), '?'],
           ),
-          ...(inputs.call === null || inputs.call.summary === '' ? [] : [h.code([h.Id('approval-args'), h.Class('approval-args')], [inputs.call.summary])]),
-          h.p([h.Id('approval-reason'), h.Class('approval-reason')], [pending.reason]),
+          ...(inputs.call === null || inputs.call.summary === '' ? [] : [h.code([h.Id('approval-args'), h.Class(styles.args)], [inputs.call.summary])]),
+          h.p([h.Id('approval-reason'), h.Class(styles.reason)], [pending.reason]),
           h.div(
-            [h.Class('approval-actions')],
+            [h.Class(classes(styles.actions, phoneTargets))],
             [
               Button.view(
                 { label: 'Reject', style: RejectStyle, busy: model.answering, onClick: Message.Reject(), attributes: { button: [h.Id('reject')] } },

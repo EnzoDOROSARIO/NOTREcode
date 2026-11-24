@@ -15,10 +15,13 @@ import {
   type ScriptedStep,
 } from '@maocode/models'
 import { CodeIntelSettings } from '@maocode/code-intel/contracts'
+import { withConfigBuiltin } from '@maocode/config/builtin'
 import { builtin, builtinPlugins, local, RuntimeConfig, server, type BuiltinPlugin, type RuntimeServices } from '@maocode/runtime'
 import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { approvalOperations, shellMutations } from '@maocode/tools-core/contracts'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
+import { WatchtowerOptions, WeeklyOptions } from '@maocode/watchtower/options'
+import { watchtowerOperations } from '@maocode/watchtower/contracts'
 import { Effect, type FileSystem, Layer, type Path, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { FetchHttpClient } from 'effect/http'
@@ -27,7 +30,19 @@ import type { ChildProcessSpawner } from 'effect/process'
 import { contextEnvPlugin } from './context-env.ts'
 
 /** Optional capabilities, each a built-in entry the CLI can turn on. Runs/threads/usage/decisions always come from the runtime. */
-export const capabilities = ['models', 'tools', 'instructions', 'memory', 'workspace', 'checkpoints', 'processes', 'code-intel', 'agent-loop'] as const
+export const capabilities = [
+  'models',
+  'tools',
+  'instructions',
+  'memory',
+  'workspace',
+  'checkpoints',
+  'processes',
+  'code-intel',
+  'agent-loop',
+  'config',
+  'watchtower',
+] as const
 export type Capability = (typeof capabilities)[number]
 
 const NoConfig = Schema.Struct({})
@@ -36,8 +51,8 @@ const NoConfig = Schema.Struct({})
 const bunSqlite = (filename: string) =>
   Layer.unwrap(Effect.promise(() => import('@maocode/storage-sqlite/bun')).pipe(Effect.map(module => module.bun({ filename }))))
 
-const platformSqlite: ((filename: string) => Layer.Layer<SqlClient.SqlClient, unknown>) | undefined =
-  globalThis.process.versions.bun === undefined ? undefined : bunSqlite
+// Bun defines its `Bun` global in `bun run` and in a compiled binary alike; Node never does.
+const platformSqlite: ((filename: string) => Layer.Layer<SqlClient.SqlClient, unknown>) | undefined = 'Bun' in globalThis ? bunSqlite : undefined
 
 /** The platform services the entry point provides once (`NodeServices.layer`); plugins that spawn or read files need them. */
 export type PlatformServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
@@ -238,6 +253,35 @@ const agentLoopEntry = (options: EntryOptions): BuiltinPlugin =>
     ],
   })
 
+const WatchtowerConfig = Schema.Struct({ ...WatchtowerOptions.fields, weekly: Schema.optionalKey(WeeklyOptions) })
+
+/**
+ * Watchtower and its weekly run kind (`watchtower.weekly`) under one id, so `plugins.builtin.watchtower.config` holds both
+ * (`weekly` is the run's options). Imported only when enabled; a scan reads git and `--help` output, never on its own.
+ */
+const watchtowerEntry = (options: EntryOptions): BuiltinPlugin =>
+  builtin({
+    id: 'watchtower',
+    description: 'Watches related harnesses and keeps the feature map and COMPARISON.md current (watchtower.* and the watchtower.weekly run kind).',
+    enabledByDefault: options.enabled,
+    config: WatchtowerConfig,
+    load: async config => {
+      const { watchtowerPlugin, watchtowerWeeklyPlugin } = await import('@maocode/watchtower')
+      const { weekly, ...settings } = config
+      // The git cache lives under the installation home the runtime resolved, unless the config names another one.
+      const plugin = definePlugin({
+        id: 'watchtower',
+        version: '0.1.0',
+        operations: watchtowerOperations,
+        setup: Effect.gen(function* () {
+          const runtimeConfig = yield* RuntimeConfig
+          return yield* watchtowerPlugin({ home: runtimeConfig.home, ...settings }).setup
+        }),
+      })
+      return [withSetupServices<RuntimeConfig | SqlClient.SqlClient, PlatformServices>(plugin, options.platform), watchtowerWeeklyPlugin(weekly ?? {})]
+    },
+  })
+
 export interface CliBuiltinsOptions {
   readonly project: string
   readonly enabled: ReadonlySet<Capability>
@@ -259,18 +303,23 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
     scriptedTurns: options.scriptedTurns,
     autoWorkspace: options.autoWorkspace,
   }
-  return [
-    ...builtinPlugins,
-    modelsEntry({ ...entry, enabled: options.enabled.has('models') }),
-    toolsEntry({ ...entry, enabled: options.enabled.has('tools') }),
-    instructionsEntry({ ...entry, enabled: options.enabled.has('instructions') }),
-    memoryEntry({ ...entry, enabled: options.enabled.has('memory') }),
-    workspaceEntry({ ...entry, enabled: options.enabled.has('workspace') }),
-    checkpointsEntry({ ...entry, enabled: options.enabled.has('checkpoints') }),
-    processesEntry({ ...entry, enabled: options.enabled.has('processes') }),
-    codeIntelEntry({ ...entry, enabled: options.enabled.has('code-intel') }),
-    agentLoopEntry({ ...entry, enabled: options.enabled.has('agent-loop') }),
-  ]
+  // `config` comes last: its settings registry covers every entry before it.
+  return withConfigBuiltin(
+    [
+      ...builtinPlugins,
+      modelsEntry({ ...entry, enabled: options.enabled.has('models') }),
+      toolsEntry({ ...entry, enabled: options.enabled.has('tools') }),
+      instructionsEntry({ ...entry, enabled: options.enabled.has('instructions') }),
+      memoryEntry({ ...entry, enabled: options.enabled.has('memory') }),
+      workspaceEntry({ ...entry, enabled: options.enabled.has('workspace') }),
+      checkpointsEntry({ ...entry, enabled: options.enabled.has('checkpoints') }),
+      processesEntry({ ...entry, enabled: options.enabled.has('processes') }),
+      codeIntelEntry({ ...entry, enabled: options.enabled.has('code-intel') }),
+      agentLoopEntry({ ...entry, enabled: options.enabled.has('agent-loop') }),
+      watchtowerEntry({ ...entry, enabled: options.enabled.has('watchtower') }),
+    ],
+    { enabledByDefault: options.enabled.has('config') },
+  )
 }
 
 export interface CliRuntimeOptions {

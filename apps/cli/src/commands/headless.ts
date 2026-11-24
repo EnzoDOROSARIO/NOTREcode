@@ -16,7 +16,7 @@ import { titleOf } from './chat.ts'
 const outputFormats = ['text', 'json', 'stream-json'] as const
 type OutputFormat = (typeof outputFormats)[number]
 
-const permissionModes = ['ask', 'auto-edit', 'full-auto'] as const
+const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
 type PermissionMode = (typeof permissionModes)[number]
 
 export interface HeadlessOptions {

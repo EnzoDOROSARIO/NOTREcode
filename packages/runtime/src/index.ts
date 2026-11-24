@@ -1,8 +1,11 @@
 import { type ProfileOptions, runtimeLayer } from './profiles.ts'
 
-export { builtin, builtinPlugins, type BuiltinPlugin, type RuntimeServices } from './builtins.ts'
+export { builtin, builtinPlugins, type BuiltinManifest, type BuiltinPlugin, type RuntimeServices } from './builtins.ts'
+export { OnboardingCheck, OnboardingPrompt, OnboardingStep, Permission, PluginManifest } from './manifest.ts'
+export { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
 export {
   ApprovalMode,
+  ApprovalModes,
   ConfiguredParticipant,
   FederationSettings,
   FleetSettings,
@@ -20,7 +23,7 @@ export {
   ServerToken,
   TrustSettings,
 } from './config.ts'
-export { clientOperations, exposureOf } from './exposure.ts'
+export { adminExposure, adminOperations, clientOperations, exposureOf } from './exposure.ts'
 export type { MountedApp, MountedRoute } from './server.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
 export { operationsExplain, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'

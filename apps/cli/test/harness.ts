@@ -1,9 +1,9 @@
 import { NodeServices } from '@effect/platform-node'
-import { Cause, ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Path, Queue, type Scope, Stdio, Stream, Terminal } from 'effect'
+import { Cause, Config, ConfigProvider, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, type Scope, Stdio, Stream, Terminal } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
-import { bufferedOutput } from '../src/output.ts'
+import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
 
 export interface Scratch {
   readonly root: string
@@ -126,6 +126,74 @@ export const runCliIn = (options: CliRunOptions): Effect.Effect<CliResult> =>
       exitCode,
     }
   })
+
+/**
+ * Recorded CLI output (golden rule 9): `apps/cli/artifacts/<name>.txt`, written only with `MAOCODE_SCREENSHOTS=1` so a
+ * normal run never rewrites the committed samples. Ids, temp paths and timestamps become placeholders.
+ */
+export const recordOutput = (options: {
+  readonly name: string
+  readonly command: string
+  readonly text: string
+  readonly replace: ReadonlyArray<readonly [string, string]>
+}) =>
+  Effect.gen(function* () {
+    const enabled = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_SCREENSHOTS')).pipe(Effect.orElseSucceed(() => Option.none())))
+    if (enabled !== '1') return
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
+    yield* fs.makeDirectory(directory, { recursive: true })
+    const normalized = options.replace
+      .reduce((text, [from, to]) => text.replaceAll(from, to), options.text)
+      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
+    yield* fs.writeFileString(path.join(directory, `${options.name}.txt`), `$ ${options.command}\n${normalized}`)
+  })
+
+export interface CliStream {
+  /** The next complete stdout line; waits for the command to print it. */
+  readonly nextLine: Effect.Effect<string>
+  /** Interrupts the command (what Ctrl-C does through `main`) and returns what it wrote on stderr. */
+  readonly stop: Effect.Effect<{ readonly stderr: string }>
+}
+
+/**
+ * Starts a long-running command (a tail, a watch) in the background of the caller's scope. The test reads its stdout
+ * line by line, acts in between (posts a message), and stops it: signals, never timers.
+ */
+export const startCli = (options: CliRunOptions): Effect.Effect<CliStream, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const lines = yield* Queue.unbounded<string>()
+    const stderr = yield* Ref.make('')
+    const partial = yield* Ref.make('')
+    const write = (text: string) =>
+      Effect.gen(function* () {
+        const [complete, rest] = splitLines((yield* Ref.get(partial)) + text)
+        yield* Ref.set(partial, rest)
+        yield* Queue.offerAll(lines, complete)
+      })
+    const output: OutputShape = {
+      write,
+      line: text => write(`${text ?? ''}\n`),
+      status: text => Ref.update(stderr, current => `${current}${text ?? ''}\n`),
+      diagnostic: text => Ref.update(stderr, current => current + text),
+    }
+    const fiber = yield* Effect.forkScoped(
+      Effect.exit(runCli(options.args)).pipe(Effect.provide(Layer.mergeAll(Layer.succeed(Output, output), environment(options)))),
+    )
+    return {
+      nextLine: Queue.take(lines),
+      stop: Fiber.interrupt(fiber).pipe(
+        Effect.andThen(Ref.get(stderr)),
+        Effect.map(text => ({ stderr: text })),
+      ),
+    }
+  })
+
+const splitLines = (text: string): readonly [ReadonlyArray<string>, string] => {
+  const parts = text.split('\n')
+  return [parts.slice(0, -1), parts.at(-1) ?? '']
+}
 
 /** Like `runCliIn`, but through `runMain`: the rendered error (envelope or `error:`/`hint:`) and the exit code. */
 export const runMainIn = (options: CliRunOptions) =>

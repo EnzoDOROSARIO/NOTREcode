@@ -1,0 +1,77 @@
+import { Schema } from 'effect'
+
+/** How an onboarding step decides it is done: invoke a query and look at its output. */
+export const OnboardingCheck = Schema.Struct({
+  /** A query operation id, e.g. `models.list`. A step whose check operation is not loaded is reported as unavailable. */
+  operation: Schema.NonEmptyString,
+  input: Schema.optionalKey(Schema.Json),
+  /** A dotted path into the output (`trust.status`, `threads.0.id`); omitted means the whole output. */
+  path: Schema.optionalKey(Schema.String),
+  /** Done when the value equals one of these. Omitted: done when the value is present (not null, false, 0, "", [] or {}). */
+  anyOf: Schema.optionalKey(Schema.Array(Schema.Json)),
+})
+export type OnboardingCheck = typeof OnboardingCheck.Type
+
+/** A value the user is asked for before the action runs; `{{key}}` in the action's input strings is replaced by it. */
+export const OnboardingPrompt = Schema.Struct({
+  key: Schema.NonEmptyString,
+  label: Schema.NonEmptyString,
+  default: Schema.optionalKey(Schema.String),
+  choices: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type OnboardingPrompt = typeof OnboardingPrompt.Type
+
+/** One guided setup step: what to check, and the operation that fixes it. */
+export const OnboardingStep = Schema.Struct({
+  id: Schema.NonEmptyString,
+  title: Schema.NonEmptyString,
+  /** What to do when the step is not done; shown with the step on every channel. */
+  hint: Schema.NonEmptyString,
+  check: OnboardingCheck,
+  action: Schema.optionalKey(
+    Schema.Struct({
+      operation: Schema.NonEmptyString,
+      input: Schema.optionalKey(Schema.Json),
+      label: Schema.NonEmptyString,
+      prompts: Schema.optionalKey(Schema.Array(OnboardingPrompt)),
+    }),
+  ),
+  /** The shell command doing the same, for people who prefer the terminal. */
+  command: Schema.optionalKey(Schema.String),
+  /** An optional step never blocks `onboarding.status.complete`. */
+  optional: Schema.optionalKey(Schema.Boolean),
+})
+export type OnboardingStep = typeof OnboardingStep.Type
+
+export const Permission = Schema.Literals(['fs', 'net', 'process', 'secrets'])
+export type Permission = typeof Permission.Type
+
+/**
+ * What a plugin says about itself. Built-ins carry it as data (`builtin({ manifest })`); an installed plugin ships it
+ * as `maocode.plugin.json` (or the `maocode` field of its `package.json`); a hot plugin file may export `manifest`.
+ */
+export const PluginManifest = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]*$/, { message: 'a plugin id is lower-case letters, digits, ".", "_" or "-"' })),
+  name: Schema.optionalKey(Schema.String),
+  description: Schema.optionalKey(Schema.String),
+  version: Schema.optionalKey(Schema.String),
+  /** The plugin module, relative to the manifest: its default export is a `definePlugin(...)` plugin. */
+  entry: Schema.optionalKey(Schema.NonEmptyString),
+  /** The name of the entry module's export holding the config Schema (`configSchema`); built-ins pass the Schema itself. */
+  config: Schema.optionalKey(Schema.NonEmptyString),
+  requires: Schema.optionalKey(
+    Schema.Struct({
+      plugins: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+      operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+    }),
+  ),
+  capabilities: Schema.optionalKey(
+    Schema.Struct({
+      /** Operation ids (or `prefix.*`) the plugin serves. */
+      operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+      permissions: Schema.optionalKey(Schema.Array(Permission)),
+    }),
+  ),
+  onboarding: Schema.optionalKey(Schema.Array(OnboardingStep)),
+})
+export type PluginManifest = typeof PluginManifest.Type

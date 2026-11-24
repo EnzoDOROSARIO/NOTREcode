@@ -23,13 +23,6 @@ const processReaders = [
   'packages/host/src/node.ts',
   // The codemode sandbox child talks to its parent over the raw process channel, before any Effect runtime exists.
   'plugins/codemode/src/sandbox-runner.ts',
-  // Not migrated yet: these files are being changed elsewhere; move them onto `Host`, `Stdio` or `Config` and drop the line.
-  'apps/cli/src/commands/tests.ts',
-  'apps/cli/src/profile.ts',
-  'apps/cli/src/project.ts',
-  'plugins/codemode/src/sandbox.ts',
-  'plugins/watchtower/scripts/generate-comparison.ts',
-  'plugins/watchtower/src/git.ts',
 ]
 
 const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u

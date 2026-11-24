@@ -7,6 +7,8 @@ import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
 import { Button, Recipes } from 'foldkit-mixins-ui'
+import { classes, inlineError, srOnly, truncate } from '../design/common.ts'
+import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
@@ -193,6 +195,92 @@ const subscriptions = () =>
 const NewThreadStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neutral' })
 const ArchiveStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral', size: 'sm' })
 
+const selectBase = {
+  display: 'flex',
+  flex: 1,
+  alignItems: 'center',
+  gap: 1,
+  minWidth: 0,
+  minHeight: '32px',
+  paddingInline: 1.25,
+  border: 0,
+  borderRadius: 'md',
+  backgroundColor: 'transparent',
+  color: 'inherit',
+  font: 'inherit',
+  fontSize: 'md',
+  textAlign: 'left',
+  cursor: 'pointer',
+  phone: { minHeight: '44px' },
+} as const
+
+const ageBase = {
+  color: 'fg-subtle',
+  fontSize: 'xs',
+  fontVariantNumeric: 'tabular-nums',
+  wide: { _groupHover: { visibility: 'hidden' }, _groupFocusWithin: { visibility: 'hidden' } },
+} as const
+
+const styles = {
+  list: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflowY: 'auto', paddingTop: 0, paddingInline: 1, paddingBottom: 1 }),
+  search: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 2,
+    boxSizing: 'border-box',
+    flex: 'none',
+    width: '100%',
+    height: '30px',
+    marginBottom: 1,
+    paddingBlock: 0,
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    borderRadius: 'md',
+    backgroundColor: 'bg-hover',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    outline: 'none',
+    appearance: 'none',
+    _placeholder: { color: 'fg-subtle' },
+    _focus: { borderColor: 'border-strong', backgroundColor: 'bg-raised' },
+    '&::-webkit-search-cancel-button': { appearance: 'none' },
+    phone: { height: '44px' },
+  }),
+  empty: css.class({ marginBlock: 1, marginInline: 1.25, color: 'fg-subtle', fontSize: 'sm' }),
+  newThread: css.class({ justifyContent: 'flex-start', width: '100%', marginBottom: 1, fontWeight: 'medium' }),
+  threads: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
+  row: css.class({
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    borderRadius: 'md',
+    '&:not([data-active="true"]):hover, &:not([data-active="true"]):focus-within': { backgroundColor: 'bg-hover' },
+    '&[data-active="true"]': { backgroundColor: 'bg-active' },
+  }),
+  select: css.class(selectBase, { paddingBlock: 0.75 }),
+  hitSelect: css.class(selectBase, { flexDirection: 'column', alignItems: 'flex-start', gap: 'px', $raw: { paddingBlock: '7px' } }),
+  title: css.class({ flex: 1, minWidth: 0 }),
+  snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs' }),
+  age: css.class(ageBase),
+  hitAge: css.class(ageBase, { position: 'absolute', top: '8px', right: '10px' }),
+  archive: css.class({
+    position: 'absolute',
+    right: '2px',
+    opacity: 0,
+    _groupHover: { opacity: 1 },
+    _groupFocusWithin: { opacity: 1 },
+    touch: { opacity: 1 },
+    phone: { position: 'static', opacity: 1 },
+  }),
+  sentinel: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '24px', color: 'fg-subtle', fontSize: 'xs' }),
+}
+
+/** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
+const rowClass = classes('group', styles.row)
+
 interface Inputs {
   /** The thread the main column shows, so its row reads as current. */
   readonly activeId: string
@@ -201,16 +289,19 @@ interface Inputs {
 const row = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Message>) =>
   h.keyed('li')(
     thread.id,
-    [h.Class('thread-row'), h.DataAttribute('active', thread.id === inputs.activeId ? 'true' : 'false')],
+    [h.Class(rowClass), h.DataAttribute('active', thread.id === inputs.activeId ? 'true' : 'false')],
     [
       h.button(
         [
           h.Id(`select-${thread.id}`),
-          h.Class('thread-select'),
+          h.Class(styles.select),
           ...(thread.id === inputs.activeId ? [h.AriaCurrent('page')] : []),
           h.OnClick(Message.Selected({ threadId: thread.id, title: thread.title })),
         ],
-        [h.span([h.Class('thread-title')], [thread.title]), h.span([h.Class('thread-age')], [Format.relativeTime({ now: model.now, at: thread.updatedAt })])],
+        [
+          h.span([h.Class(classes(styles.title, truncate))], [thread.title]),
+          h.span([h.Class(styles.age)], [Format.relativeTime({ now: model.now, at: thread.updatedAt })]),
+        ],
       ),
       Button.view(
         {
@@ -218,7 +309,7 @@ const row = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Messag
           icon: icon('archive', h),
           style: ArchiveStyle,
           onClick: Message.ArchiveThread({ threadId: thread.id }),
-          attributes: { button: [h.Id(`archive-${thread.id}`), h.Class('thread-archive')] },
+          attributes: { button: [h.Id(`archive-${thread.id}`), h.Class(styles.archive)] },
         },
         h,
       ),
@@ -228,14 +319,14 @@ const row = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Messag
 const hitRow = (model: Model, hit: ThreadSearchHit, inputs: Inputs, h: HtmlBuilder<Message>) =>
   h.keyed('li')(
     hit.thread.id,
-    [h.Class('thread-row thread-hit'), h.DataAttribute('active', hit.thread.id === inputs.activeId ? 'true' : 'false')],
+    [h.Class(rowClass), h.DataAttribute('active', hit.thread.id === inputs.activeId ? 'true' : 'false')],
     [
       h.button(
-        [h.Class('thread-select'), h.OnClick(Message.Selected({ threadId: hit.thread.id, title: hit.thread.title }))],
+        [h.Class(styles.hitSelect), h.OnClick(Message.Selected({ threadId: hit.thread.id, title: hit.thread.title }))],
         [
-          h.span([h.Class('thread-title')], [hit.thread.title]),
-          h.span([h.Class('thread-snippet')], [hit.snippet]),
-          h.span([h.Class('thread-age')], [Format.relativeTime({ now: model.now, at: hit.thread.updatedAt })]),
+          h.span([h.Class(classes(styles.title, truncate))], [hit.thread.title]),
+          h.span([h.Class(classes(styles.snippet, truncate))], [hit.snippet]),
+          h.span([h.Class(styles.hitAge)], [Format.relativeTime({ now: model.now, at: hit.thread.updatedAt })]),
         ],
       ),
     ],
@@ -245,22 +336,22 @@ const listView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =
   const searchActive = model.query.trim() !== ''
   if (searchActive)
     return model.hits.length === 0
-      ? h.p([h.Id('threads-empty'), h.Class('threads-empty')], [model.searching ? 'Searching…' : 'No threads found.'])
+      ? h.p([h.Id('threads-empty'), h.Class(styles.empty)], [model.searching ? 'Searching…' : 'No threads found.'])
       : h.ul(
-          [h.Id('threads'), h.AriaLabel('Search results')],
+          [h.Id('threads'), h.Class(styles.threads), h.AriaLabel('Search results')],
           model.hits.map(hit => hitRow(model, hit, inputs, h)),
         )
   const threads = [...model.threads].filter(thread => thread.archivedAt === null).sort((left, right) => right.updatedAt - left.updatedAt)
   return h.ul(
-    [h.Id('threads'), h.AriaLabel('Threads')],
+    [h.Id('threads'), h.Class(styles.threads), h.AriaLabel('Threads')],
     [
       ...threads.map(thread => row(model, thread, inputs, h)),
       ...(model.next === null
         ? []
         : [
             h.li(
-              [h.Id('threads-more'), h.Class('thread-sentinel'), h.AriaHidden(true), h.OnMount(ReachedEnd())],
-              [h.span([], [model.loadingMore ? 'Loading…' : '']), h.span([h.Class('sr-only')], ['Load more threads'])],
+              [h.Id('threads-more'), h.Class(styles.sentinel), h.AriaHidden(true), h.OnMount(ReachedEnd())],
+              [h.span([], [model.loadingMore ? 'Loading…' : '']), h.span([h.Class(srOnly)], ['Load more threads'])],
             ),
           ]),
     ],
@@ -269,11 +360,11 @@ const listView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =
 
 const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
   return h.div(
-    [h.Id('thread-list'), h.Class('thread-list')],
+    [h.Id('thread-list'), h.Class(styles.list)],
     [
       h.input([
         h.Id('thread-search'),
-        h.Class('thread-search'),
+        h.Class(styles.search),
         h.Type('search'),
         h.AriaLabel('Search threads'),
         h.Placeholder('Search'),
@@ -287,11 +378,11 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
           icon: icon('plus', h),
           style: NewThreadStyle,
           onClick: Message.StartedNew(),
-          attributes: { button: [h.Id('new-thread'), h.Class('new-thread')] },
+          attributes: { button: [h.Id('new-thread'), h.Class(styles.newThread)] },
         },
         h,
       ),
-      model.error === '' ? h.p([h.Id('thread-list-error')], []) : h.p([h.Id('thread-list-error'), h.Class('inline-error'), h.Role('alert')], [model.error]),
+      model.error === '' ? h.p([h.Id('thread-list-error')], []) : h.p([h.Id('thread-list-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
       listView(model, inputs, h),
     ],
   )

@@ -7,7 +7,10 @@ import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { invalidConfig, type MaocodeConfig, participantKinds, type RuntimeConfig } from './config.ts'
 import type { FederationMount } from './federation-mount.ts'
+import { McpConfig } from './mcp-endpoint.ts'
+import type { PluginManifest } from './manifest.ts'
 import { drainObserversOnClose } from './observers.ts'
+import type { PluginControl } from './plugin-control.ts'
 import type { Secrets } from './secrets.ts'
 import type { TrustStore } from './trust.ts'
 
@@ -23,6 +26,10 @@ export type RuntimeServices =
   | FederationMount
   | TrustStore
   | ChildProcessSpawner.ChildProcessSpawner
+  | PluginControl
+
+/** What a built-in says about itself beyond its id, description and config: requirements, capabilities, onboarding. */
+export type BuiltinManifest = Omit<PluginManifest, 'id' | 'entry' | 'config'>
 
 /** A built-in plugin as data: its config Schema is decoded once at boot, from `plugins.builtin.<id>.config`. */
 export interface BuiltinPlugin {
@@ -30,6 +37,10 @@ export interface BuiltinPlugin {
   readonly description: string
   readonly enabledByDefault: boolean
   readonly resolve: (config: Schema.Json) => Effect.Effect<ReadonlyArray<Plugin<RuntimeServices>>, Schema.SchemaError>
+  /** The config Schema `resolve` decodes, as data: the settings registry (`@maocode/config`) reads its fields, defaults and descriptions. */
+  readonly configSchema?: Schema.Codec<unknown, unknown>
+  /** Requirements, capabilities and onboarding steps, read by the plugin manager (`plugins.info`, `onboarding.status`). */
+  readonly manifest?: BuiltinManifest
 }
 
 type BuiltinOptions<A> = {
@@ -37,6 +48,7 @@ type BuiltinOptions<A> = {
   readonly description: string
   readonly enabledByDefault: boolean
   readonly config: Schema.Codec<A, unknown>
+  readonly manifest?: BuiltinManifest
 } & (
   | { readonly plugins: (config: A) => ReadonlyArray<Plugin<RuntimeServices>> }
   /** Imported only when the entry is enabled, so a boot that leaves it off never evaluates its module. */
@@ -47,6 +59,8 @@ export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => ({
   id: options.id,
   description: options.description,
   enabledByDefault: options.enabledByDefault,
+  configSchema: options.config,
+  ...(options.manifest === undefined ? {} : { manifest: options.manifest }),
   resolve: config =>
     Effect.flatMap(Schema.decodeUnknownEffect(options.config)(config, { onExcessProperty: 'error', errors: 'all' }), decoded =>
       'load' in options ? Effect.promise(() => options.load(decoded)) : Effect.succeed(options.plugins(decoded)),
@@ -103,6 +117,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     description: 'Attention inbox: approvals, failures, finished runs, mentions and notifications per participant.',
     enabledByDefault: true,
     config: InboxConfig,
+    manifest: { requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['inbox.*', 'notifications.deliver'] } },
     load: async config => {
       const inbox = await import('@maocode/inbox')
       const desktop = config.desktopNotifications
@@ -115,6 +130,24 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
       ]
     },
   }),
+  // Imported lazily; its MCP client and server modules load only when a server is configured or `mao mcp` runs.
+  builtin({
+    id: 'mcp',
+    description: 'Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint.',
+    enabledByDefault: true,
+    config: McpConfig,
+    load: async config => {
+      const mcp = await import('@maocode/mcp/plugin')
+      return [
+        mcp.mcpPlugin({
+          ...(config.connectTimeoutSeconds === undefined ? {} : { connectTimeout: `${config.connectTimeoutSeconds} seconds` }),
+          ...(config.retainEvents === undefined ? {} : { retainEvents: config.retainEvents }),
+          ...(config.defaultExposures === undefined ? {} : { defaultExposures: config.defaultExposures }),
+          ...(config.callerWrites === undefined ? {} : { callerWrites: config.callerWrites }),
+        }),
+      ]
+    },
+  }),
   builtin({ id: 'usage', description: 'usage.record and usage.report over SQLite.', enabledByDefault: true, config: NoConfig, plugins: () => [usagePlugin] }),
   builtin({
     id: 'decisions',
@@ -123,6 +156,18 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     config: NoConfig,
     plugins: () => [decisionsPlugin],
   }),
+  // Imported lazily: a boot never evaluates the installer, the git/npm fetchers or the packs until an operation is called.
+  builtin({
+    id: 'plugin-manager',
+    description: 'Install, update, remove, enable, disable and configure plugins and packs, with a lockfile and guided onboarding.',
+    enabledByDefault: true,
+    config: NoConfig,
+    manifest: {
+      name: 'Plugin manager',
+      capabilities: { operations: ['plugins.*', 'packs.*', 'onboarding.status'], permissions: ['fs', 'net', 'process'] },
+    },
+    load: async () => [(await import('@maocode/plugin-manager')).pluginManagerPlugin],
+  }),
   // One span per operation call costs about 5x a direct call (observability bench); off until an exporter needs it.
   builtin({ id: 'tracing', description: 'One span per operation call.', enabledByDefault: false, config: NoConfig, plugins: () => [tracingPlugin] }),
   builtin({
@@ -130,6 +175,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     description: 'Spend budgets as an admit guard.',
     enabledByDefault: false,
     config: BudgetsConfig,
+    manifest: { requires: { plugins: ['usage'] } },
     plugins: config => [budgetsPlugin(config)],
   }),
 ]
@@ -158,5 +204,10 @@ export const resolveBuiltins = (options: { readonly builtins: ReadonlyArray<Buil
         ),
       ),
     )
-    return { ids: resolved.map(entry => entry.id), plugins: resolved.flatMap(entry => entry.plugins) }
+    return {
+      ids: resolved.map(entry => entry.id),
+      plugins: resolved.flatMap(entry => entry.plugins),
+      /** Built-in id → the plugin ids it loaded (one entry may load several plugins). */
+      members: Object.fromEntries(resolved.map(entry => [entry.id, entry.plugins.map(plugin => plugin.id)])),
+    }
   })

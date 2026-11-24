@@ -5,6 +5,7 @@ import {
   RuntimeConfig,
   Secrets,
   builtinPlugins,
+  type BuiltinPlugin,
   loadConfig,
   loadInstallation,
   local,
@@ -140,7 +141,7 @@ export const withCoreRuntime = <A, E>(
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     const layer: ProfileLayer = local({
       project,
-      builtins: builtinPlugins,
+      builtins: [...builtinPlugins, ...capabilityPlaceholders],
       pluginLoad: options.pluginLoad ?? 'off',
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     })
@@ -170,7 +171,20 @@ const everyCapability: ReadonlyArray<Capability> = [
   'processes',
   'code-intel',
   'agent-loop',
+  'config',
+  'watchtower',
 ]
+
+/**
+ * The capability entries under their ids, loading nothing: a core command never needs them, but a config file that
+ * configures one (`mao config set models.attemptsPerModel 2`) must not make it fail as an unknown built-in.
+ */
+const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = everyCapability.map(id => ({
+  id,
+  description: `${id} (loaded by the full CLI profile)`,
+  enabledByDefault: false,
+  resolve: () => Effect.succeed([]),
+}))
 
 /**
  * The full profile: the runtime, the CLI's capability built-ins, and the scripted provider when `MAOCODE_SCRIPTED_MODEL`

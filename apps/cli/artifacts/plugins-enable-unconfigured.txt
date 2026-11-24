@@ -1,0 +1,4 @@
+$ mao plugins enable budgets
+error: budgets needs a config before it can be enabled: operations: Missing key; budgets: Missing key
+hint: Configure it first (mao plugins configure budgets '<json>'; mao plugins info budgets --json shows the Schema), then enable it.
+[exit 1]

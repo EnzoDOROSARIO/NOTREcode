@@ -1,3 +1,5 @@
+import 'yumcss:css'
+import './base.css'
 import { BrowserSocket } from '@effect/platform-browser'
 import { Layer } from 'effect'
 import { Runtime } from 'foldkit'
@@ -18,7 +20,7 @@ const token = meta('maocode-token')
 if (url === '' || token === '')
   throw new Error('the page has no maocode-ws/maocode-token meta tags; run the dev server with `pnpm run dev` instead of opening index.html.')
 
-// The shipped tokens follow `prefers-color-scheme`; `app.css` lays the app's own small token layer and layout over them.
+// The shipped Foldkit theme styles the widgets (buttons, dialog, tabs); the views' own styles are the atomic `yumcss:css`.
 Style.install(AppStyle.make({}).stylesheet)
 
 const container = document.getElementById('app')

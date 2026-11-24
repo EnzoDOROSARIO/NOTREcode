@@ -27,8 +27,10 @@ describe.concurrent('W1 wiring', () => {
           'threads',
           'runs',
           'inbox',
+          'mcp',
           'usage',
           'decisions',
+          'plugin-manager',
           'models',
           'tools',
           'instructions',
@@ -38,6 +40,8 @@ describe.concurrent('W1 wiring', () => {
           'processes',
           'code-intel',
           'agent-loop',
+          'watchtower',
+          'config',
         ])
         const agent = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'agents.get', '{"id":"default"}'] })
         assert.isTrue(agent.success, agent.output)

@@ -53,7 +53,7 @@ describe('maocode web app', () => {
             yield* seeText(page, '#messages', 'It adds two numbers.')
             yield* seeText(page, '#messages pre', 'export const add')
             // The streamed preview gives way to the posted message: the answer is drawn once, with no internal labels.
-            assert.strictEqual(yield* count(page, '#messages .turn-agent', 'It adds two numbers.'), 1)
+            assert.strictEqual(yield* count(page, '#messages [data-turn="agent"]', 'It adds two numbers.'), 1)
             const transcript = yield* text(page, '#messages')
             assert.notInclude(transcript, 'agent.step')
             assert.notInclude(transcript, 'web-dev')
@@ -93,11 +93,11 @@ describe('maocode web app', () => {
             yield* click(page, 'button', 'Approve')
             yield* seeText(page, '#messages', 'Saved.')
             yield* seeAttached(page, '#run-state[data-state="completed"]')
-            yield* seeText(page, '.tool[data-status="done"]', 'Demo write')
+            yield* seeText(page, '[data-part="tool"][data-status="done"]', 'Demo write')
 
             // A tool row opens to its input and result.
-            yield* Effect.promise(() => page.locator('.tool-head', { hasText: 'Demo write' }).click())
-            yield* seeText(page, '.tool-body', 'written')
+            yield* Effect.promise(() => page.locator('[data-part="tool-head"]', { hasText: 'Demo write' }).click())
+            yield* seeText(page, '[data-part="tool-body"]', 'written')
             yield* shoot('04-tool-expanded')
 
             // The sidebar search replaces the list with `threads.search` hits and Escape restores it.
@@ -122,6 +122,7 @@ describe('maocode web app', () => {
             yield* openSidebar(page, viewport)
             if (phone(viewport)) yield* shoot('05-drawer')
             yield* click(page, 'button', 'Settings')
+            yield* click(page, 'tab', 'Plugins')
             yield* seeText(page, '#plugins', 'Generation')
             yield* click(page, 'tab', 'Usage')
             yield* seeText(page, '#usage-by-thread', 'Say hi')

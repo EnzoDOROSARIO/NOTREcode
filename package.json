@@ -14,12 +14,17 @@
     "test:unit": "vitest run --project unit",
     "test:system": "vitest run --project system",
     "test:acceptance": "vitest run --project acceptance",
-    "eval": "node evals/src/main.ts"
+    "eval": "node evals/src/main.ts",
+    "sdk:gen": "node packages/sdk/src/bin/sdk-gen.ts",
+    "audit": "node tooling/audit/main.ts",
+    "audit:self-test": "node tooling/audit/self-test.ts"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "oxc-parser": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "tsrs": "catalog:",

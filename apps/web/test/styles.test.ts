@@ -1,0 +1,92 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
+import { createServer } from 'vite'
+import { yumcssExtractVite } from 'yumcss/vite'
+import { buildWeb } from '../src/build.ts'
+import { webViteConfig } from '../src/vite-config.ts'
+import { css } from '../src/web/design/css.ts'
+
+/** Raw color literals: views name semantic tokens (`fg`, `bg-raised`, `accent`…) and only the preset holds values. */
+const rawColor = /#[0-9a-f]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\(/i
+
+describe('web styles', () => {
+  it.layer(NodeServices.layer)(it => {
+    it.effect(
+      'the build emits one atomic stylesheet and folds every css() call',
+      () =>
+        Effect.gen(function* () {
+          const files = yield* buildWeb({ write: false })
+          const stylesheets = files.filter(file => file.fileName.endsWith('.css'))
+          assert.strictEqual(stylesheets.length, 1, `one stylesheet, got ${stylesheets.map(file => file.fileName).join(', ')}`)
+          const sheet = stylesheets[0]?.text ?? ''
+          // Atomic: one declaration per class rule, the preset's semantic tokens as variables, light and dark.
+          assert.match(sheet, /\.[\w\\ ]+\{display:flex\}/)
+          assert.match(sheet, /@media \(prefers-color-scheme: dark\)\{:root \{--/)
+          assert.match(sheet, /@media \(max-width: 767px\)/)
+          assert.notMatch(sheet, /\.(?:thread-row|tool-head|composer|sidebar)\b/, 'no hand-written component classes')
+          // Every call was replaced by its class string at build time: the css() runtime and the preset never ship.
+          const script = files
+            .filter(file => file.kind === 'chunk')
+            .map(file => file.text)
+            .join('\n')
+          assert.notInclude(script, 'requires an explicit CSS unit')
+          assert.notInclude(script, 'stone-25')
+        }),
+      // A real Vite production build of the whole UI; ~2 s on an M-series laptop, so the 2 s default is too tight.
+      30_000,
+    )
+
+    it.effect('views use tokens, never raw colors', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const source = path.resolve(import.meta.dirname, '../src/web')
+        const preset = path.join(source, 'design', 'preset.ts')
+        const files = (yield* fs.readDirectory(source, { recursive: true }))
+          .map(file => path.join(source, file))
+          .filter(file => file.endsWith('.ts') && file !== preset)
+        assert.isAbove(files.length, 5)
+        const offenders: Array<string> = []
+        for (const file of files) {
+          const lines = (yield* fs.readFileString(file)).split('\n')
+          lines.forEach((line, index) => {
+            if (rawColor.test(line)) offenders.push(`${path.relative(source, file)}:${index + 1}: ${line.trim()}`)
+          })
+        }
+        assert.deepStrictEqual(offenders, [], 'move the color into src/web/design/preset.ts and use its semantic token')
+      }),
+    )
+
+    // Guards patches/yumcss@0.0.0.patch: unpatched, a screenshot or SQLite write pushed a stylesheet update into the page.
+    it.effect(
+      'only a change to a scanned source pushes a stylesheet update',
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const root = path.resolve(import.meta.dirname, '..')
+          const extractor = yumcssExtractVite(css)
+          const server = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              createServer({
+                ...webViteConfig({ root }),
+                plugins: [extractor],
+                server: { middlewareMode: true, hmr: false, watch: null },
+              }),
+            ),
+            server => Effect.promise(() => server.close()),
+          )
+          yield* Effect.promise(() => server.transformRequest('yumcss:css'))
+          const pushed = (file: string) =>
+            Effect.promise(() => extractor.handleHotUpdate({ file: path.join(root, file), modules: [], server })).pipe(
+              Effect.map(modules => (modules ?? []).map(module => module.id)),
+            )
+          assert.deepStrictEqual(yield* pushed('artifacts/desktop-01-empty.png'), [])
+          assert.deepStrictEqual(yield* pushed('.runtime/home/maocode.db'), [])
+          assert.deepStrictEqual(yield* pushed('src/web/main.ts'), ['\0yumcss:css.css'])
+        }).pipe(Effect.scoped),
+      // Boots a Vite dev server and scans the UI sources once.
+      10_000,
+    )
+  })
+})

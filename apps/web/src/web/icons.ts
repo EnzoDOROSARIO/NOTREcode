@@ -1,4 +1,5 @@
 import type { Html, HtmlBuilder } from 'foldkit/html'
+import { css } from './design/css.ts'
 
 /** 24-unit stroked outlines, drawn in `currentColor`; each is decoration, so the control around it carries the name. */
 const outlines = {
@@ -17,10 +18,17 @@ const outlines = {
 
 type IconName = keyof typeof outlines
 
-export const icon = <Message>(name: IconName, h: HtmlBuilder<Message>): Html =>
+const iconSizes = {
+  md: css.class({ flex: 'none', width: '18px', height: '18px' }),
+  sm: css.class({ flex: 'none', width: '16px', height: '16px' }),
+  xs: css.class({ flex: 'none', width: '15px', height: '15px' }),
+  '2xs': css.class({ flex: 'none', width: '14px', height: '14px' }),
+}
+
+export const icon = <Message>(name: IconName, h: HtmlBuilder<Message>, size: keyof typeof iconSizes = 'md'): Html =>
   h.svg(
     [
-      h.Class(`icon icon-${name}`),
+      h.Class(iconSizes[size]),
       h.ViewBox('0 0 24 24'),
       h.Fill(name === 'stop' ? 'currentColor' : 'none'),
       h.Stroke('currentColor'),

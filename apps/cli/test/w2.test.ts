@@ -210,14 +210,14 @@ describe.concurrent('usage', () => {
 
 describe.concurrent('decisions', () => {
   live(
-    'decisions is empty on a fresh process and shows the ask a REPL turn recorded in the same one',
+    'decisions is empty on a fresh installation, shows the ask a REPL turn recorded, and a later process still lists it',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const fresh = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['decisions', '--json'] })
         assert.isTrue(fresh.success, fresh.output)
         assert.deepStrictEqual(parse(fresh.stdout), { entries: [] })
-        assert.include((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['decisions'] })).stdout, 'no guard verdicts in this process')
+        assert.include((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['decisions'] })).stdout, 'no guard verdicts yet')
 
         // A turn whose fs.write parks on the ask guard records an `Ask` verdict in the ring the REPL keeps.
         const script = dirs.file('turns.json')
@@ -233,6 +233,10 @@ describe.concurrent('decisions', () => {
         assert.include(repl.output, 'approval needed: fs.write')
         assert.include(repl.output, 'Ask: fs.write')
         assert.include(repl.output, '\tfs.write\t')
+
+        // The runtime persists verdicts: a fresh `mao decisions` lists the REPL's ask.
+        const later = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['decisions'] })
+        assert.include(later.stdout, 'Ask: fs.write')
       }),
     30_000,
   )

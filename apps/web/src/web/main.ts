@@ -10,11 +10,16 @@ import type { Document, Html, HtmlBuilder } from 'foldkit/html'
 import { Bundle } from 'foldkit-bundle'
 import { Bundles, Button, Dialog, Recipes, Tabs } from 'foldkit-mixins-ui'
 import { Module, Surface } from 'foldkit-surface'
+import { classes, phoneTargets, settingsPanel, srOnly, truncate } from './design/common.ts'
+import { css } from './design/css.ts'
 import { describeError } from './errors.ts'
 import { icon } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 import { PaletteAction, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
 import { Picker, pickerInitial, PickerState, pickerView } from './views/picker.ts'
+import { ConfigView } from './views/config.ts'
+import { Onboarding } from './views/onboarding.ts'
+import { PluginManager } from './views/plugin-manager.ts'
 import { Plugins } from './views/plugins.ts'
 import { RunControl, runControlInitial } from './views/run-control.ts'
 import { ThreadList } from './views/thread-list.ts'
@@ -91,7 +96,10 @@ const Shell = Bundle.compose({
       }
     },
   }),
+  Bundle.withChild('config', ConfigView),
+  Bundle.withChild('pluginManager', PluginManager),
   Bundle.withChild('plugins', Plugins),
+  Bundle.withChild('onboarding', Onboarding),
   Bundle.withChild('usage', Usage),
   Bundle.withChild('settings', Bundles.Dialog, { args: { id: 'settings' }, onOut: Bundle.ignore }),
   Bundle.withChild('settingsTabs', Bundles.Tabs, {
@@ -151,6 +159,18 @@ const ThreadListSurface = App.surface('ThreadList', {
   model: ({ model }) => ({ threadList: model.threadList }),
   messages: [Shell.Message.GotThreadListMessage],
 })
+const ConfigSurface = App.surface('Config', {
+  model: ({ model }) => ({ config: model.config }),
+  messages: [Shell.Message.GotConfigMessage],
+})
+const PluginManagerSurface = App.surface('PluginManager', {
+  model: ({ model }) => ({ pluginManager: model.pluginManager }),
+  messages: [Shell.Message.GotPluginManagerMessage],
+})
+const OnboardingSurface = App.surface('Onboarding', {
+  model: ({ model }) => ({ onboarding: model.onboarding }),
+  messages: [Shell.Message.GotOnboardingMessage],
+})
 const PluginsSurface = App.surface('Plugins', {
   model: ({ model }) => ({ plugins: model.plugins }),
   messages: [Shell.Message.GotPluginsMessage],
@@ -165,7 +185,18 @@ const SettingsSurface = App.surface('Settings', {
 })
 
 /** Every contribution's Surface, in one module: `Module.validate` refuses a Surface that names an unknown path or Message. */
-export const uiModule = Module.make(App, [ShellSurface, RunControlSurface, ThreadViewSurface, ThreadListSurface, PluginsSurface, UsageSurface, SettingsSurface])
+export const uiModule = Module.make(App, [
+  ShellSurface,
+  RunControlSurface,
+  ThreadViewSurface,
+  ThreadListSurface,
+  ConfigSurface,
+  PluginManagerSurface,
+  OnboardingSurface,
+  PluginsSurface,
+  UsageSurface,
+  SettingsSurface,
+])
 
 const { placements, children } = Shell
 
@@ -290,27 +321,168 @@ const SettingsButtonStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neut
 const DialogStyle = Recipes.Dialog.style({ size: 'lg' })
 const TabsStyle = Recipes.Tabs.style({})
 
+const dotBase = { width: '8px', height: '8px', marginRight: 1, borderRadius: 'round' } as const
+
+/** The connection dot beside Settings: amber while connecting, green when connected, red once closed. */
+const connectionDots = {
+  connecting: css.class(dotBase, { backgroundColor: 'warning' }),
+  connected: css.class(dotBase, { backgroundColor: 'success' }),
+  closed: css.class(dotBase, { backgroundColor: 'danger' }),
+}
+
+const connectionDot = (status: string): string =>
+  status === 'connected' ? connectionDots.connected : status === 'closed' ? connectionDots.closed : connectionDots.connecting
+
+const runDotBase = { width: '7px', height: '7px', borderRadius: 'round' } as const
+
+const runDots = {
+  idle: css.class(runDotBase, { backgroundColor: 'fg-subtle' }),
+  running: css.class(runDotBase, { backgroundColor: 'accent', animation: 'pulse 1.4s ease-in-out infinite' }),
+  waitingApproval: css.class(runDotBase, { backgroundColor: 'warning' }),
+  failed: css.class(runDotBase, { backgroundColor: 'danger' }),
+}
+
+const runDot = (state: string): string => {
+  if (state === 'running' || state === 'queued') return runDots.running
+  if (state === 'waitingApproval') return runDots.waitingApproval
+  if (state === 'failed') return runDots.failed
+  return runDots.idle
+}
+
+const columnBase = {
+  boxSizing: 'border-box',
+  width: '100%',
+  maxWidth: '768px',
+  marginBlock: 0,
+  marginInline: 'auto',
+  paddingInline: 3,
+  phone: { paddingInline: 2 },
+} as const
+
+const styles = {
+  app: css.class({ display: 'grid', gridTemplateColumns: '264px minmax(0, 1fr)', height: '100dvh', phone: { gridTemplateColumns: 'minmax(0, 1fr)' } }),
+  drawerOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
+  scrim: css.class({
+    display: 'none',
+    phone: { '[data-sidebar="open"] &': { position: 'fixed', inset: 0, zIndex: 10, display: 'block', backgroundColor: 'scrim' } },
+  }),
+  sidebar: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: 0,
+    backgroundColor: 'bg-sidebar',
+    borderRightWidth: '1px',
+    borderRightStyle: 'solid',
+    borderRightColor: 'border',
+    phone: {
+      position: 'fixed',
+      inset: '0 auto 0 0',
+      zIndex: 20,
+      width: 'min(300px, 85vw)',
+      visibility: 'hidden',
+      transform: 'translateX(-100%)',
+      transition: 'transform 0.2s ease, visibility 0s linear 0.2s',
+      '[data-sidebar="open"] &': { visibility: 'visible', transform: 'none', transition: 'transform 0.2s ease', boxShadow: 'raised' },
+    },
+  }),
+  sidebarHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: '52px',
+    paddingBlock: 0,
+    paddingRight: 1,
+    paddingLeft: 2,
+  }),
+  brand: css.class({ fontWeight: 'semibold', letterSpacing: '-0.01em' }),
+  sidebarFoot: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    padding: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+  }),
+  settingsButton: css.class({ flex: 1, justifyContent: 'flex-start' }),
+  main: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, height: '100dvh' }),
+  header: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '52px',
+    paddingBlock: 0,
+    paddingInline: 2,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    '[data-empty="true"] &': { borderBottomColor: 'transparent' },
+    phone: { paddingInline: 1 },
+  }),
+  title: css.class({ flex: 1, minWidth: 0, margin: 0, fontSize: 'base', fontWeight: 'semibold' }),
+  meta: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 1.5, phone: { gap: 1 } }),
+  chip: css.class({
+    maxWidth: '220px',
+    $raw: { padding: '3px 8px' },
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'full',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontFamily: 'mono',
+    fontSize: '2xs',
+    lineHeight: 'tight',
+    cursor: 'pointer',
+    _hover: { borderColor: 'border-strong', backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-expanded="true"], &[aria-expanded="true"]:hover': { borderColor: 'border-strong', backgroundColor: 'bg-active', color: 'fg' },
+  }),
+  headerButton: css.class({ width: '30px', minWidth: '30px', height: '30px', minHeight: '30px', padding: 0 }),
+  runState: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs' }),
+  scroll: css.class({
+    display: 'flex',
+    flex: 1,
+    flexDirection: 'column-reverse',
+    justifyContent: 'flex-end',
+    minHeight: 0,
+    overflowY: 'auto',
+    '[data-empty="true"] &': { flex: '0 0 auto', marginTop: 'auto' },
+  }),
+  timelineColumn: css.class(columnBase, { paddingTop: 3, paddingBottom: 2, phone: { paddingTop: 2, paddingBottom: 1.5 } }),
+  composerColumn: css.class(columnBase, {
+    flex: 'none',
+    paddingTop: 0,
+    $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
+    phone: { paddingBottom: 1.5 },
+    '[data-empty="true"] &': { marginBottom: 'auto', $raw: { paddingBottom: '12dvh' } },
+  }),
+  settingsSheet: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
+  settingsHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }),
+  settingsSubhead: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
+}
+
 const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const shell = Surface.read(ShellSurface, model)
   return h.aside(
     [
       h.Id('sidebar'),
-      h.Class('sidebar'),
+      h.Class(classes(styles.sidebar, phoneTargets)),
       h.AriaLabel('Threads'),
       h.OnKeyDownPreventDefault(key => (key === 'Escape' && shell.sidebarOpen ? Option.some(Shell.Message.ClosedSidebar()) : Option.none())),
     ],
     [
       h.div(
-        [h.Class('sidebar-head')],
+        [h.Class(styles.sidebarHead)],
         [
-          h.span([h.Class('brand')], ['maocode']),
+          h.span([h.Class(styles.brand)], ['maocode']),
           Button.view(
             {
               label: 'Close threads',
               icon: icon('close', h),
               style: IconStyle,
               onClick: Shell.Message.ClosedSidebar(),
-              attributes: { button: [h.Class('drawer-only')] },
+              attributes: { button: [h.Class(styles.drawerOnly)] },
             },
             h,
           ),
@@ -318,7 +490,7 @@ const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html => {
       ),
       children.threadList.view(model, h, { activeId: model.threadView.threadId }),
       h.div(
-        [h.Class('sidebar-foot')],
+        [h.Class(styles.sidebarFoot)],
         [
           Button.view(
             {
@@ -326,13 +498,13 @@ const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html => {
               icon: icon('settings', h),
               style: SettingsButtonStyle,
               onClick: Shell.Message.OpenedSettings(),
-              attributes: { button: [h.Id('open-settings'), h.Class('settings-button')] },
+              attributes: { button: [h.Id('open-settings'), h.Class(styles.settingsButton)] },
             },
             h,
           ),
           h.span(
-            [h.Id('connection'), h.Class('connection'), h.DataAttribute('status', shell.status), h.Title(`Connection ${shell.status}`)],
-            [h.span([h.Class('sr-only')], [shell.status])],
+            [h.Id('connection'), h.Class(connectionDot(shell.status)), h.DataAttribute('status', shell.status), h.Title(`Connection ${shell.status}`)],
+            [h.span([h.Class(srOnly)], [shell.status])],
           ),
         ],
       ),
@@ -346,7 +518,7 @@ const headerView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const words = runStateWords.get(runControl.state)
   const chipLabel = threadView.agent.model !== '' ? threadView.agent.model : threadView.agent.id !== '' ? threadView.agent.id : 'Choose model'
   return h.header(
-    [h.Class('thread-header')],
+    [h.Class(classes(styles.header, phoneTargets))],
     [
       Button.view(
         {
@@ -354,18 +526,18 @@ const headerView = (model: Model, h: HtmlBuilder<Message>): Html => {
           icon: icon('panel', h),
           style: IconStyle,
           onClick: Shell.Message.ToggledSidebar(),
-          attributes: { button: [h.Id('open-sidebar'), h.Class('drawer-only'), h.AriaExpanded(model.sidebarOpen), h.AriaControls('sidebar')] },
+          attributes: { button: [h.Id('open-sidebar'), h.Class(styles.drawerOnly), h.AriaExpanded(model.sidebarOpen), h.AriaControls('sidebar')] },
         },
         h,
       ),
-      h.h1([h.Id('thread-title'), h.Class('thread-title')], [threadView.threadId === '' ? '' : threadView.title]),
+      h.h1([h.Id('thread-title'), h.Class(classes(styles.title, truncate))], [threadView.threadId === '' ? '' : threadView.title]),
       h.div(
-        [h.Class('thread-meta')],
+        [h.Class(styles.meta)],
         [
           h.button(
             [
               h.Id('model-chip'),
-              h.Class('chip'),
+              h.Class(classes(styles.chip, truncate)),
               h.Title(
                 `Agent ${threadView.agent.id === '' ? 'default' : threadView.agent.id}, model ${threadView.agent.model === '' ? 'default' : threadView.agent.model}`,
               ),
@@ -382,13 +554,13 @@ const headerView = (model: Model, h: HtmlBuilder<Message>): Html => {
               icon: icon('search', h),
               style: IconStyle,
               onClick: Shell.Message.OpenedPalette(),
-              attributes: { button: [h.Id('open-palette'), h.Class('header-button')] },
+              attributes: { button: [h.Id('open-palette'), h.Class(styles.headerButton)] },
             },
             h,
           ),
           h.span(
-            [h.Id('run-state'), h.Class('run-state'), h.DataAttribute('state', runControl.state), h.AriaLive('polite')],
-            words === undefined ? [h.span([h.Class('sr-only')], [runControl.state])] : [h.span([h.Class('run-dot')], []), words],
+            [h.Id('run-state'), h.Class(styles.runState), h.DataAttribute('state', runControl.state), h.AriaLive('polite')],
+            words === undefined ? [h.span([h.Class(srOnly)], [runControl.state])] : [h.span([h.Class(runDot(runControl.state))], []), words],
           ),
         ],
       ),
@@ -412,10 +584,10 @@ const settingsView = (model: Model, h: HtmlBuilder<Message>): Html => {
                 h.div(dialog.backdrop),
                 h.div(dialog.panel, [
                   h.div(
-                    [h.Class('settings-sheet')],
+                    [h.Class(classes(styles.settingsSheet, phoneTargets))],
                     [
                       h.div(
-                        [h.Class('settings-head')],
+                        [h.Class(styles.settingsHead)],
                         [h.h2(dialog.title, ['Settings']), h.button([...dialog.closeButton, h.AriaLabel('Close settings')], [icon('close', h)])],
                       ),
                       Tabs.view(
@@ -426,7 +598,20 @@ const settingsView = (model: Model, h: HtmlBuilder<Message>): Html => {
                           value: model.settingsTab,
                           style: TabsStyle,
                           tabs: [
-                            { value: 'plugins', label: 'Plugins', panel: children.plugins.view(model, h) },
+                            { value: 'general', label: 'General', panel: children.config.view(model, h) },
+                            {
+                              value: 'plugins',
+                              label: 'Plugins',
+                              // The manager first; the hot-plugin versions (history and revert) below it.
+                              panel: h.div(
+                                [h.Class(settingsPanel)],
+                                [
+                                  children.pluginManager.view(model, h),
+                                  h.h3([h.Class(styles.settingsSubhead)], ['Plugin file versions']),
+                                  children.plugins.view(model, h),
+                                ],
+                              ),
+                            },
                             { value: 'usage', label: 'Usage', panel: children.usage.view(model, h, { titles }) },
                           ],
                         },
@@ -459,24 +644,29 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
   return {
     title: empty ? 'maocode' : `${model.threadView.title} · maocode`,
     body: h.div(
-      [h.Class('app'), h.DataAttribute('sidebar', model.sidebarOpen ? 'open' : 'closed')],
+      [h.Class(styles.app), h.DataAttribute('sidebar', model.sidebarOpen ? 'open' : 'closed')],
       [
         sidebarView(model, h),
-        h.div([h.Class('scrim'), h.AriaHidden(true), h.OnClick(Shell.Message.ClosedSidebar())], []),
+        h.div([h.Class(styles.scrim), h.AriaHidden(true), h.OnClick(Shell.Message.ClosedSidebar())], []),
         h.main(
-          [h.Id('thread-view'), h.Class('main'), h.DataAttribute('empty', empty ? 'true' : 'false')],
+          [h.Id('thread-view'), h.Class(styles.main), h.DataAttribute('empty', empty ? 'true' : 'false')],
           [
             headerView(model, h),
             h.div(
-              [h.Class('scroll')],
+              [h.Class(styles.scroll)],
               [
                 h.div(
-                  [h.Class('column')],
-                  [threadPart(model, h, { part: 'timeline' }), children.runControl.view(model, h, { call: pendingCall(model.threadView) })],
+                  [h.Class(styles.timelineColumn)],
+                  [
+                    // The first-run checklist sits on the empty page until setup is done or skipped.
+                    ...(empty ? [children.onboarding.view(model, h)] : []),
+                    threadPart(model, h, { part: 'timeline' }),
+                    children.runControl.view(model, h, { call: pendingCall(model.threadView) }),
+                  ],
                 ),
               ],
             ),
-            h.div([h.Class('column composer-column')], [composerPart(model, h, { part: 'composer' })]),
+            h.div([h.Class(styles.composerColumn)], [composerPart(model, h, { part: 'composer' })]),
           ],
         ),
         settingsView(model, h),
@@ -533,7 +723,7 @@ export const threadsApplication = placements.runtime({
   initial: {
     status: 'connecting',
     sidebarOpen: false,
-    settingsTab: 'plugins',
+    settingsTab: 'general',
     agentChoices: {},
     palette: paletteInitial,
     paletteRequest: null,

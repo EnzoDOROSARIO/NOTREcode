@@ -50,6 +50,7 @@ node apps/cli/build.ts                    # bundle (dist/mao.mjs) and bun binari
 | `packages/kernel`      | Operations, contributions, plans, generations, pins                                                                                                                               |
 | `packages/runtime`     | Composition root: config, secrets, local / server / worker profiles                                                                                                               |
 | `packages/transport`   | Authenticated WebSocket/HTTP transport and browser-safe client                                                                                                                    |
+| `packages/sdk`         | TypeScript SDK, one more channel beside CLI/MCP/web/agent tools: `connectLocal()` in-process or `connect(url, { token })` remote, same typed client                               |
 | `packages/plugin-host` | Hot plugin directories with versioned history and revert                                                                                                                          |
 | `plugins/*`            | Every capability: storage, threads, runs, models, tools, agent loop, external agent runtimes, instructions, memory, JJ workspaces, observability, federation, fleet, prompt stash |
 | `apps/cli`, `apps/web` | `mao` CLI and the Foldkit web UI                                                                                                                                                  |

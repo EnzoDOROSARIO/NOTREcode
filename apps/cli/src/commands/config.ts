@@ -1,0 +1,422 @@
+import {
+  configDiff,
+  configExport,
+  configGet,
+  configImport,
+  configLocation,
+  configSchema,
+  configSearch,
+  configSet,
+  configUnset,
+  configWrite,
+  type ConfigScope,
+  type EffectiveSetting,
+  type ImportChange,
+  type ImportResult,
+  type SetResult,
+} from '@maocode/config/contracts'
+import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { confirm } from '../confirm.ts'
+import { cliErrors } from '../errors.ts'
+import { Output, render } from '../output.ts'
+import { withCliRuntime } from '../runtime.ts'
+import { readInput } from '../stdin.ts'
+
+/** Config needs the registry of every built-in, not their modules: only the `config` capability turns on. */
+const core = { capabilities: ['config'] } as const
+
+export interface Where {
+  readonly scope?: ConfigScope | undefined
+  readonly thread?: string | undefined
+}
+
+const whereOf = (options: Where) => ({
+  ...(options.scope === undefined ? {} : { scope: options.scope }),
+  ...(options.thread === undefined ? {} : { thread: options.thread }),
+})
+
+const show = (value: Schema.Json) => (typeof value === 'string' ? value : JSON.stringify(value))
+
+/** A value on the command line: JSON when it parses (`8080`, `true`, `["a"]`, `{"id":"me"}`), the plain string otherwise. */
+const parseValue = (text: string): Schema.Json => Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text), () => text)
+
+const sourceLabel = (setting: EffectiveSetting) => (setting.modified ? setting.source : 'default')
+
+const settingLine = (setting: EffectiveSetting) =>
+  `${setting.modified ? '*' : ' '} ${setting.key} = ${setting.hasDefault || setting.modified ? show(setting.value) : '(plugin default)'}  [${sourceLabel(setting)}]`
+
+const settingDetail = (setting: EffectiveSetting) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    yield* out.line(`${setting.key} = ${setting.hasDefault || setting.modified ? show(setting.value) : '(plugin default)'}`)
+    yield* out.line(`  source   ${setting.source}`)
+    yield* out.line(`  default  ${setting.hasDefault ? show(setting.default) : '(computed by the plugin)'}`)
+    yield* out.line(`  applies  ${setting.apply === 'live' ? 'live' : 'at the next start of a running process'}; scopes ${setting.scopes.join(', ')}`)
+    for (const layer of setting.layers)
+      yield* out.line(
+        `  ${layer.source.padEnd(12)} ${show(layer.value)}${layer.location === null ? '' : `  (${layer.location})`}${layer.active ? '' : '  [not loaded]'}`,
+      )
+    yield* out.line(`  ${setting.description}`)
+    if (setting.note !== null) yield* out.status(setting.note)
+  })
+
+const get = (options: Where & { readonly key?: string | undefined; readonly plugin?: string | undefined }) =>
+  withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const found = yield* kernel
+          .invoke(configGet, {
+            ...(options.key === undefined ? {} : { key: options.key }),
+            ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
+            ...(options.thread === undefined ? {} : { thread: options.thread }),
+          })
+          .pipe(Effect.mapError(cliErrors.renderError))
+        const only = options.key === undefined ? undefined : found.settings[0]
+        yield* render(
+          only ?? found,
+          only !== undefined ? settingDetail(only) : Effect.forEach(found.settings, setting => out.line(settingLine(setting)), { discard: true }),
+        )
+      }),
+    core,
+  )
+
+const restartLine = (result: SetResult) =>
+  result.restartRequired ? ' A running `mao serve` or web app applies it at its next start; one-shot commands see it now.' : ''
+
+const set = (options: Where & { readonly key: string; readonly value: string }) =>
+  withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const value = parseValue(yield* readInput(options.value))
+        const result = yield* kernel.invoke(configSet, { key: options.key, value, ...whereOf(options) }).pipe(Effect.mapError(cliErrors.renderError))
+        yield* render(
+          result,
+          Effect.gen(function* () {
+            yield* out.line(`${result.key} = ${show(value)}  [${result.scope}: ${result.location}]`)
+            if (result.effective.source !== result.scope)
+              yield* out.status(`effective value is ${show(result.effective.value)} from ${result.effective.source}.`)
+            if (result.note !== null) yield* out.status(result.note)
+            const restart = restartLine(result)
+            if (restart !== '') yield* out.status(restart.trim())
+          }),
+        )
+      }),
+    core,
+  )
+
+const unset = (options: Where & { readonly key: string }) =>
+  withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const result = yield* kernel.invoke(configUnset, { key: options.key, ...whereOf(options) }).pipe(Effect.mapError(cliErrors.renderError))
+        yield* render(
+          result,
+          Effect.gen(function* () {
+            yield* out.line(
+              result.previous === null
+                ? `${result.key} was not set at the ${result.scope} scope; it is ${show(result.effective.value)} [${result.effective.source}]`
+                : `${result.key} reset: ${show(result.previous)} → ${show(result.effective.value)} [${result.effective.source}]`,
+            )
+            const restart = restartLine(result)
+            if (restart !== '' && result.previous !== null) yield* out.status(restart.trim())
+          }),
+        )
+      }),
+    core,
+  )
+
+const diff = (options: { readonly plugins: ReadonlyArray<string>; readonly thread?: string | undefined }) =>
+  withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const result = yield* kernel
+          .invoke(configDiff, {
+            ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
+            ...(options.thread === undefined ? {} : { thread: options.thread }),
+          })
+          .pipe(Effect.mapError(cliErrors.renderError))
+        yield* render(
+          result,
+          result.count === 0
+            ? out.line('everything is at its default.')
+            : Effect.forEach(
+                result.groups,
+                group =>
+                  Effect.gen(function* () {
+                    yield* out.line(group.plugin)
+                    for (const setting of group.settings) {
+                      const unloaded = setting.layers
+                        .filter(layer => !layer.active)
+                        .map(layer => `${layer.source} sets ${show(layer.value)}, not loaded until \`mao trust\``)
+                      yield* out.line(
+                        `  ${setting.key} = ${show(setting.value)}  [${setting.source}]  default ${setting.hasDefault ? show(setting.default) : '(plugin default)'}${unloaded.length === 0 ? '' : `  (${unloaded.join('; ')})`}`,
+                      )
+                    }
+                  }),
+                { discard: true },
+              ),
+        )
+      }),
+    core,
+  )
+
+const search = (options: { readonly words: ReadonlyArray<string>; readonly modified: boolean; readonly limit?: number | undefined }) =>
+  withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const result = yield* kernel
+          .invoke(configSearch, {
+            query: options.words.join(' '),
+            modified: options.modified,
+            ...(options.limit === undefined ? {} : { limit: options.limit }),
+          })
+          .pipe(Effect.mapError(cliErrors.renderError))
+        yield* render(
+          result,
+          Effect.gen(function* () {
+            if (result.total === 0) return yield* out.line('no setting matches; `mao config schema` lists them all.')
+            for (const hit of result.hits) yield* out.line(`${settingLine(hit.setting)}  ${hit.setting.description}`)
+            yield* out.status(`${result.total} setting${result.total === 1 ? '' : 's'} found`)
+          }),
+        )
+      }),
+    core,
+  )
+
+const schema = (options: { readonly plugin?: string | undefined; readonly key?: string | undefined }) =>
+  withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const result = yield* kernel
+          .invoke(configSchema, {
+            ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
+            ...(options.key === undefined ? {} : { key: options.key }),
+          })
+          .pipe(Effect.mapError(cliErrors.renderError))
+        yield* render(
+          result,
+          Effect.forEach(
+            result.plugins,
+            plugin =>
+              Effect.gen(function* () {
+                yield* out.line(`${plugin.id}: ${plugin.description}`)
+                for (const setting of plugin.settings) {
+                  const type = typeof setting.jsonSchema['type'] === 'string' ? setting.jsonSchema['type'] : 'json'
+                  yield* out.line(
+                    `  ${setting.key} (${type}${setting.secret ? ', secret refs' : ''}; ${setting.scopes.join('/')}; ${setting.apply}) default ${setting.hasDefault ? show(setting.default) : '(plugin default)'}`,
+                  )
+                }
+              }),
+            { discard: true },
+          ),
+        )
+      }),
+    core,
+  )
+
+/** The export is JSON in every mode (the artifact); `--share` prints the paste-able string, `--out` writes a file. */
+const exportConfig = (options: {
+  readonly plugins: ReadonlyArray<string>
+  readonly keys: ReadonlyArray<string>
+  readonly out?: string | undefined
+  readonly share: boolean
+  readonly includePlugins: boolean
+}) =>
+  withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const fs = yield* FileSystem.FileSystem
+        const result = yield* kernel
+          .invoke(configExport, {
+            ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
+            ...(options.keys.length === 0 ? {} : { keys: options.keys }),
+            includePlugins: options.includePlugins,
+          })
+          .pipe(Effect.mapError(cliErrors.renderError))
+        if (options.share && result.share === null)
+          return yield* cliErrors.failure(
+            `the export is ${result.bytes} characters, more than config.shareMaxBytes`,
+            'Export fewer plugins (--plugin), share the JSON file (--out), or raise it: `mao config set config.shareMaxBytes <n>`.',
+          )
+        const text = options.share ? (result.share ?? '') : JSON.stringify(result.document, null, 2)
+        if (options.out === undefined) yield* out.line(text)
+        else {
+          yield* fs
+            .writeFileString(options.out, `${text}\n`)
+            .pipe(Effect.mapError(error => cliErrors.failure(`${options.out} cannot be written: ${error.message}`, 'Pick a writable path.')))
+          yield* out.status(`wrote ${options.out}: ${result.document.settings.length} settings`)
+        }
+        if (result.document.secrets.length > 0)
+          yield* out.status(`secrets are exported as references only: ${result.document.secrets.map(alias => `secret:${alias}`).join(', ')}`)
+        if (result.redacted.length > 0) yield* out.status(`replaced values that looked like credentials: ${result.redacted.join(', ')}`)
+      }),
+    core,
+  )
+
+const actionLine = (change: ImportChange) => {
+  switch (change.action) {
+    case 'set':
+      return `set    ${change.key} = ${show(change.to)}  [${change.scope}]${change.from === null ? '' : `  was ${show(change.from)}`}`
+    case 'unset':
+      return `unset  ${change.key}  [${change.scope}]  was ${show(change.from)}`
+    case 'unchanged':
+      return `same   ${change.key} = ${show(change.to)}  [${change.scope}]`
+  }
+}
+
+const describeImport = (result: ImportResult, options: { readonly hint: boolean } = { hint: true }) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    for (const change of result.changes) yield* out.line(actionLine(change))
+    for (const plugin of result.unknownPlugins) yield* out.status(`unknown plugin ${plugin.id}: ${plugin.hint}`)
+    if (result.missingSecrets.length > 0) yield* out.status(`missing secrets: ${result.missingSecrets.map(alias => `MAOCODE_SECRET_${alias}`).join(', ')}`)
+    if (options.hint) yield* out.status(result.hint)
+  })
+
+/** A file or `-` holding the JSON document or the `mao1.` share string. */
+const importConfig = (options: {
+  readonly source: string
+  readonly apply: boolean
+  readonly yes: boolean
+  readonly replace: boolean
+  readonly plugins: ReadonlyArray<string>
+}) =>
+  withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const text = (
+          options.source === '-'
+            ? yield* readInput('-')
+            : options.source.startsWith('mao1.')
+              ? options.source
+              : yield* fs
+                  .readFileString(options.source)
+                  .pipe(
+                    Effect.mapError(() =>
+                      cliErrors.failure(
+                        `${options.source} cannot be read`,
+                        'Pass the file `mao config export --out` wrote, a mao1. string, or - for stdin.',
+                        'not_found',
+                      ),
+                    ),
+                  )
+        ).trim()
+        const payload = text.startsWith('mao1.')
+          ? { share: text }
+          : {
+              document: yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text).pipe(
+                Effect.mapError(() =>
+                  cliErrors.failure(`${options.source} is neither JSON nor a mao1. share string`, 'Pass what `mao config export` printed.', 'invalid_value'),
+                ),
+              ),
+            }
+        const base = {
+          ...payload,
+          mode: options.replace ? ('replace' as const) : ('merge' as const),
+          ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
+        }
+        const preview = yield* kernel.invoke(configImport, base).pipe(Effect.mapError(cliErrors.renderError))
+        if (!options.apply) return yield* render(preview, describeImport(preview))
+        const pending = preview.changes.filter(change => change.action !== 'unchanged').length
+        if (pending === 0) return yield* render(preview, describeImport(preview))
+        if (!options.yes) {
+          const out = yield* Output
+          yield* describeImport(preview, { hint: false }).pipe(Effect.provideService(Output, { ...out, line: line => out.status(line) }))
+        }
+        const accepted = yield* confirm({
+          yes: options.yes,
+          question: `Write ${pending} change${pending === 1 ? '' : 's'} to your configuration?`,
+          unattended: { message: `the import would write ${pending} changes and nobody can be asked`, hint: 'Re-run with --apply --yes to write them.' },
+        })
+        if (!accepted) return yield* cliErrors.failure('nothing was imported', 'Run the import again with --apply when you want it.')
+        const applied = yield* kernel.invoke(configImport, { ...base, apply: true, confirm: true }).pipe(Effect.mapError(cliErrors.renderError))
+        yield* render(applied, describeImport(applied))
+      }),
+    core,
+  )
+
+/**
+ * `mao config edit`: the scope's document in `$VISUAL`/`$EDITOR` (default `vi`), validated by `config.write` before it
+ * replaces the file. An invalid edit is never written: a terminal may reopen it; otherwise it stays in the temporary file.
+ */
+const edit = (options: Where) =>
+  withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const visual = yield* Config.option(Config.String('VISUAL'))
+        const editorVariable = yield* Config.option(Config.String('EDITOR'))
+        const command = Option.getOrElse(
+          Option.orElse(visual, () => editorVariable),
+          () => 'vi',
+        )
+        const where = whereOf(options)
+        const current = yield* kernel.invoke(configLocation, where).pipe(Effect.mapError(cliErrors.renderError))
+        const directory = yield* fs
+          .makeTempDirectory({ prefix: 'mao-config-' })
+          .pipe(Effect.mapError(error => cliErrors.failure(error.message, 'Check TMPDIR.')))
+        const file = path.join(directory, 'config.json')
+        yield* fs
+          .writeFileString(file, `${JSON.stringify(current.document, null, 2)}\n`)
+          .pipe(Effect.mapError(error => cliErrors.failure(error.message, 'Check TMPDIR.')))
+        const failure = (message: string) =>
+          cliErrors.failure(message, `Your edit is kept in ${file}: fix it and copy it to ${current.location}, or run \`mao config edit\` again.`)
+        for (;;) {
+          const exit = yield* spawner
+            .exitCode(
+              ChildProcess.make('/bin/sh', ['-c', `${command} "$1"`, 'mao-config-edit', file], {
+                stdin: 'inherit',
+                stdout: 'inherit',
+                stderr: 'inherit',
+                extendEnv: true,
+              }),
+            )
+            .pipe(Effect.mapError(error => cliErrors.failure(`${command} could not start: ${error.message}`, 'Set EDITOR (or VISUAL) to an editor on PATH.')))
+          if (exit !== 0) return yield* failure(`${command} exited with ${exit}; nothing was written`)
+          const text = yield* fs.readFileString(file).pipe(Effect.mapError(error => failure(error.message)))
+          const parsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text)
+          const checked = Option.isNone(parsed)
+            ? Option.some('the file is not valid JSON')
+            : yield* kernel.invoke(configWrite, { ...where, document: parsed.value, dryRun: true }).pipe(
+                Effect.as(Option.none<string>()),
+                Effect.catch(error => Effect.succeed(Option.some(cliErrors.renderError(error).message))),
+              )
+          if (Option.isSome(checked)) {
+            const again = yield* confirm({
+              yes: false,
+              question: `invalid: ${checked.value}\nOpen the editor again?`,
+              unattended: { message: `invalid: ${checked.value}`, hint: `Nothing was written; your edit is kept in ${file}.` },
+            })
+            if (again) continue
+            return yield* failure(`invalid: ${checked.value}; nothing was written`)
+          }
+          if (Option.isNone(parsed)) return yield* failure('the file is not valid JSON')
+          const written = yield* kernel.invoke(configWrite, { ...where, document: parsed.value }).pipe(Effect.mapError(cliErrors.renderError))
+          yield* fs.remove(directory, { recursive: true }).pipe(Effect.ignore)
+          return yield* render(
+            written,
+            Effect.gen(function* () {
+              if (written.changes.length === 0) return yield* out.line(`no change to ${written.location}`)
+              for (const change of written.changes) yield* out.line(actionLine(change))
+              if (written.restartRequired) yield* out.status('A running `mao serve` or web app applies these at its next start.')
+            }),
+          )
+        }
+      }),
+    core,
+  )
+
+/** The config commands, grouped so the module has one export. */
+export const config = { get, set, unset, diff, search, schema, export: exportConfig, import: importConfig, edit }

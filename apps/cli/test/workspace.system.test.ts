@@ -16,6 +16,8 @@ import { runCliIn, scratch } from './harness.ts'
 
 const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
 
+const parse = <A>(text: string): A => JSON.parse(text)
+
 /** Runs `jj` in a directory; the child inherits PATH so the test uses the installed `jj`. */
 const jj = (args: ReadonlyArray<string>, cwd: string) =>
   Effect.gen(function* () {
@@ -141,6 +143,55 @@ describe.concurrent('automatic thread workspaces', () => {
         assert.isTrue(integrated.success, integrated.output)
         assert.include(integrated.output, '"baseAdvanced": true')
         assert.strictEqual(yield* jj(['file', 'show', '-r', 'main', 'inside.txt'], dirs.project), 'cli work\n')
+      }),
+    90_000,
+  )
+
+  live(
+    'mao workspaces create/path/snapshot/status/remove drive one thread workspace; status equals the workspaces.status operation',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        yield* initRepo(dirs.project)
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const thread = parse<{ id: string }>((yield* run(['threads', 'new', 'isolated', '--json'])).stdout).id
+
+        const created = yield* run(['workspaces', 'create', thread, '--base', 'main', '--json'])
+        assert.isTrue(created.success, created.output)
+        const workspace = parse<{ path: string; base: string; thread: string }>(created.stdout)
+        assert.deepStrictEqual([workspace.thread, workspace.base], [thread, 'main'])
+        assert.isTrue(yield* fs.exists(workspace.path))
+        assert.strictEqual((yield* run(['workspaces', 'path', thread])).stdout.trim(), workspace.path)
+        const again = yield* run(['workspaces', 'create', thread])
+        assert.isFalse(again.success, 'one workspace per thread')
+
+        yield* fs.writeFileString(path.join(workspace.path, 'feature.txt'), 'feature\n')
+        const snapshot = yield* run(['workspaces', 'snapshot', thread, '-m', 'feat: add feature.txt', '--json'])
+        assert.isTrue(snapshot.success, snapshot.output)
+        assert.strictEqual(parse<{ description: string }>(snapshot.stdout).description.trim(), 'feat: add feature.txt')
+
+        const status = yield* run(['workspaces', 'status', thread, '--json'])
+        assert.isTrue(status.success, status.output)
+        const viaOperation = yield* run(['ops', 'run', 'workspaces.status', JSON.stringify({ thread })])
+        assert.deepStrictEqual(JSON.parse(status.stdout), JSON.parse(viaOperation.stdout))
+        const human = yield* run(['workspaces', 'status', thread])
+        assert.include(human.stdout, 'feat: add feature.txt')
+        assert.include(human.stdout, `revisions above main:`)
+
+        const unattended = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['workspaces', 'remove', thread] })
+        assert.isFalse(unattended.success)
+        assert.include(unattended.failure?.hint ?? '', '--yes')
+        const guarded = yield* run(['workspaces', 'remove', thread, '--yes'])
+        assert.isFalse(guarded.success, 'unintegrated work is kept without --force')
+        assert.isTrue(yield* fs.exists(workspace.path))
+
+        const removed = yield* run(['workspaces', 'remove', thread, '--yes', '--force', '--json'])
+        assert.isTrue(removed.success, removed.output)
+        assert.isFalse(yield* fs.exists(workspace.path))
+        const gone = yield* run(['workspaces', 'path', thread])
+        assert.strictEqual(gone.exitCode, 4)
       }),
     90_000,
   )

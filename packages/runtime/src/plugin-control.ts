@@ -1,0 +1,45 @@
+import type { GenerationInfo } from '@maocode/kernel'
+import { Context, type Effect, Schema } from 'effect'
+import type { BuiltinPlugin } from './builtins.ts'
+import type { MaocodeConfig } from './config.ts'
+
+export class PluginApplyFailed extends Schema.TaggedError<PluginApplyFailed>()('PluginApplyFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export interface ActivePlugins {
+  /** Built-in ids serving now, in load order. */
+  readonly builtin: ReadonlyArray<string>
+  /** Built-in id → the plugin ids it loaded. */
+  readonly members: Readonly<Record<string, ReadonlyArray<string>>>
+  /** Installed plugin ids whose directory is a plugin source now. */
+  readonly installed: ReadonlyArray<string>
+  /** Plugins the entry point and the runtime add on their own (not built-ins, not plugin files). */
+  readonly base: ReadonlyArray<string>
+  /** Whether this process loads plugin files at all (`plugins.load` is not `off`). */
+  readonly hosting: boolean
+}
+
+/**
+ * How the plugin manager reaches the composition root without owning it: the built-in catalog, where the config files
+ * are, the configuration on disk, and `apply`, which turns the files into a new generation (make-before-break).
+ */
+export interface PluginControlShape {
+  /** Every built-in this runtime can load, enabled or not. */
+  readonly catalog: ReadonlyArray<BuiltinPlugin>
+  readonly home: string
+  readonly project: string | null
+  readonly files: { readonly installation: string; readonly project: string | null }
+  /** Whether the project's `.maocode/` may load (true without a project). */
+  readonly projectTrusted: Effect.Effect<boolean>
+  /** The effective configuration as the files say now (the project file only while trusted). */
+  readonly read: Effect.Effect<MaocodeConfig, PluginApplyFailed>
+  readonly active: Effect.Effect<ActivePlugins>
+  /** `plugins.installed.<id>.config` as of the last boot or apply: how an installed plugin's setup reads its settings. */
+  readonly settingsOf: (id: string) => Effect.Effect<Schema.Json | undefined>
+  /** Re-reads both files, resolves the built-ins and installed plugin sources, and swaps one generation. */
+  readonly apply: Effect.Effect<GenerationInfo, PluginApplyFailed>
+}
+
+export class PluginControl extends Context.Service<PluginControl, PluginControlShape>()('maocode/runtime/PluginControl') {}

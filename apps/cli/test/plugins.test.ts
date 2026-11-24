@@ -1,0 +1,163 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
+import { type CliResult, recordOutput, runCliIn } from './harness.ts'
+
+/** A plugin source the CLI installs: `greet.say`, a config Schema and one onboarding step. */
+const greeterFiles = {
+  'maocode.plugin.json': JSON.stringify({
+    id: 'greeter',
+    name: 'Greeter',
+    description: 'Greets people.',
+    version: '1.0.0',
+    entry: 'src/greeter.ts',
+    config: 'configSchema',
+    capabilities: { operations: ['greet.say'] },
+    onboarding: [
+      {
+        id: 'greeting',
+        title: 'Choose a greeting',
+        hint: 'mao plugins configure greeter \'{"greeting":"hi"}\'',
+        check: { operation: 'plugins.info', input: { id: 'greeter' }, path: 'config.greeting' },
+      },
+    ],
+  }),
+  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { PluginControl } from '@maocode/runtime'
+import { Effect, Schema } from 'effect'
+export const configSchema = Schema.Struct({ greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))) })
+const greet = defineOperation({ id: 'greet.say', kind: 'query', description: 'Greets.', input: Schema.Struct({ name: Schema.String }), output: Schema.String })
+export default definePlugin({
+  id: 'greeter',
+  version: '1.0.0',
+  operations: [greet],
+  setup: Effect.gen(function* () {
+    const config = Schema.decodeUnknownSync(configSchema)((yield* (yield* PluginControl).settingsOf('greeter')) ?? {})
+    return [contribute(greet).impl({ name: 'hi', run: input => Effect.succeed(\`\${config.greeting ?? 'hello'} \${input.name}\`) })]
+  }),
+})
+`,
+}
+
+describe('mao plugins, packs and setup', () => {
+  it.live(
+    'install, configure (with validation errors), info, disable, enable, list, setup, packs and remove, each showing what changed',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // Inside the package, so the installed plugin resolves @maocode/kernel and effect from this package's node_modules.
+        const root = path.join(import.meta.dirname, '..', '.runtime', `plugins-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+        const home = path.join(root, 'home')
+        const project = path.join(root, 'project')
+        const source = path.join(root, 'greeter')
+        for (const [name, text] of Object.entries(greeterFiles)) {
+          yield* fs.makeDirectory(path.dirname(path.join(source, name)), { recursive: true })
+          yield* fs.writeFileString(path.join(source, name), text)
+        }
+        yield* fs.makeDirectory(project, { recursive: true })
+        const replace = [[root, '<tmp>'] as const]
+        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
+        // A failure is rendered by `main` (error/hint on stderr, the exit code); the transcript shows it the same way.
+        const record = (
+          name: string,
+          args: ReadonlyArray<string>,
+          result: { readonly output: string; readonly failure: CliResult['failure']; readonly exitCode: number },
+        ) =>
+          recordOutput({
+            name,
+            command: `mao ${args.map(arg => (arg.includes(' ') || arg.includes('"') ? `'${arg}'` : arg)).join(' ')}`,
+            text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,
+            replace,
+          })
+
+        const installArgs = ['plugins', 'install', source]
+        const installed = yield* mao(...installArgs)
+        assert.isTrue(installed.success, installed.output)
+        assert.match(installed.stdout, /^installed greeter 1\.0\.0 \(sha256-[0-9a-f]{12}…\)/u)
+        assert.include(installed.stdout, 'plugins.installed.greeter.enabled = true')
+        assert.include(installed.stdout, '+greeter')
+        assert.include(installed.stdout, '◻ Choose a greeting')
+        yield* record('plugins-install', installArgs, installed)
+
+        const invalidArgs = ['plugins', 'configure', 'greeter', '{"greeting":"","colour":"red"}']
+        const invalid = yield* mao(...invalidArgs)
+        assert.strictEqual(invalid.exitCode, 1)
+        assert.strictEqual(invalid.failure?.code, 'config_invalid')
+        assert.include(invalid.failure?.message, 'greeting')
+        assert.include(invalid.failure?.message, 'colour')
+        assert.include(invalid.failure?.hint, 'mao plugins info greeter')
+        yield* record('plugins-configure-invalid', invalidArgs, invalid)
+
+        const configured = yield* mao('plugins', 'configure', 'greeter', '{"greeting":"hey"}')
+        assert.isTrue(configured.success, configured.output)
+        assert.include(configured.stdout, 'plugins.installed.greeter.config = {"greeting":"hey"}')
+        assert.strictEqual(JSON.parse((yield* mao('--json', 'ops', 'run', 'greet.say', '{"name":"ada"}')).stdout), 'hey ada')
+
+        const infoArgs = ['plugins', 'info', 'greeter']
+        const info = yield* mao(...infoArgs)
+        assert.include(info.stdout, 'exposes   greet.say')
+        assert.include(info.stdout, '✓ Choose a greeting')
+        yield* record('plugins-info', infoArgs, info)
+
+        const disableArgs = ['plugins', 'disable', 'greeter']
+        const disabled = yield* mao(...disableArgs)
+        assert.include(disabled.stdout, '-greeter')
+        yield* record('plugins-disable', disableArgs, disabled)
+        const missing = yield* mao('ops', 'run', 'greet.say', '{"name":"ada"}')
+        assert.strictEqual(missing.exitCode, 4, 'unloaded: the operation is gone')
+        assert.include((yield* mao('plugins', 'enable', 'greeter')).stdout, '+greeter')
+
+        const enableArgs = ['plugins', 'enable', 'budgets']
+        const unconfigured = yield* mao(...enableArgs)
+        assert.strictEqual(unconfigured.failure?.code, 'config_invalid')
+        assert.include(unconfigured.failure?.message, 'budgets needs a config before it can be enabled')
+        assert.include(unconfigured.failure?.hint, 'mao plugins configure budgets')
+        yield* record('plugins-enable-unconfigured', enableArgs, unconfigured)
+
+        const listArgs = ['plugins', 'list']
+        const listed = yield* mao(...listArgs)
+        assert.match(listed.stdout, /● greeter\s+installed\s+1\.0\.0\s+Greets people\./u)
+        assert.match(listed.stdout, /○ tracing\s+builtin/u)
+        yield* record('plugins-list', listArgs, listed)
+        const json = JSON.parse((yield* mao('--json', 'plugins', 'list', 'greet')).stdout)
+        assert.deepStrictEqual(
+          json.map((plugin: { readonly id: string }) => plugin.id),
+          ['greeter'],
+        )
+
+        const setupArgs = ['setup']
+        const setup = yield* mao(...setupArgs)
+        assert.include(setup.stdout, '✓ harness/trust')
+        assert.include(setup.stdout, '◻ harness/model-account')
+        assert.include(setup.stdout, 'operation: plugins.configure')
+        yield* record('setup', setupArgs, setup)
+        const report = JSON.parse((yield* mao('--json', 'setup')).stdout)
+        assert.isFalse(report.complete)
+
+        const packsArgs = ['packs', 'list']
+        const packs = yield* mao(...packsArgs)
+        assert.include(packs.stdout, 'coding-default')
+        assert.include(packs.stdout, 'multiplayer-server')
+        yield* record('packs-list', packsArgs, packs)
+        const packInstall = yield* mao('packs', 'install', 'coding-default')
+        assert.strictEqual(packInstall.failure?.hint, 'Re-run `mao packs install coding-default --yes`.', 'a pipe cannot be asked')
+        const packArgs = ['packs', 'install', 'coding-default', '--yes']
+        const pack = yield* mao(...packArgs)
+        assert.isTrue(pack.success, pack.output)
+        assert.include(pack.stdout, 'configured checkpoints')
+        yield* record('packs-install', packArgs, pack)
+
+        const unconfirmed = yield* mao('plugins', 'remove', 'greeter')
+        assert.include(unconfirmed.failure?.hint, '--yes')
+        const removeArgs = ['plugins', 'remove', 'greeter', '--yes']
+        const removed = yield* mao(...removeArgs)
+        assert.include(removed.stdout, 'removed greeter')
+        assert.include(removed.stdout, '-greeter')
+        yield* record('plugins-remove', removeArgs, removed)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // About twenty full CLI boots (every capability plus the plugin host), each importing plugin modules from disk.
+    120_000,
+  )
+})

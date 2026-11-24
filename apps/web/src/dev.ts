@@ -14,6 +14,8 @@ const packageDirectory = `${import.meta.dirname}/..`
 /** The kernel operations the browser needs besides the runtime's client allowlist. */
 export const webExpose: ReadonlyArray<string> = [
   '@default',
+  // The local dev UI is the owner's: it manages plugins.
+  '@admin',
   'agent.run',
   'agent.steer',
   'agent.interrupt',
@@ -21,6 +23,16 @@ export const webExpose: ReadonlyArray<string> = [
   'agents.list',
   'models.list',
   'threads.search',
+  // Settings > General: the registry, provenance, writes, export and import.
+  'config.schema',
+  'config.get',
+  'config.set',
+  'config.unset',
+  'config.diff',
+  'config.search',
+  'config.export',
+  'config.import',
+  'config.changes',
 ]
 
 /** A home that already holds someone else's configuration is refused, not overwritten. */
@@ -122,6 +134,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
           },
         ],
         server: {
+          ...shared.server,
           host: '127.0.0.1',
           port: options.port,
           strictPort: options.port !== 0,

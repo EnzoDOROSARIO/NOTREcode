@@ -28,7 +28,7 @@ const memoryScopes = ['personal', 'project', 'team'] as const
 const memoryKinds = ['user', 'feedback', 'project', 'reference'] as const
 const operationKinds = ['query', 'mutation', 'stream', 'subscription'] as const
 const outputFormats = ['text', 'json', 'stream-json'] as const
-const permissionModes = ['ask', 'auto-edit', 'full-auto'] as const
+const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
 const shells = ['bash', 'zsh', 'fish'] as const
 /** Mirrors `runStates` in `@maocode/runs`; the contract's `RunState` schema stays the source of truth. */
 const runStates = ['queued', 'running', 'waitingApproval', 'paused', 'completed', 'failed', 'cancelled'] as const
@@ -104,6 +104,10 @@ const threadArgument = Argument.String('thread').pipe(
   Argument.withDescription('Thread id (default: $MAO_THREAD_ID).'),
   Argument.withFallbackConfig(Config.String('MAO_THREAD_ID')),
 )
+/** Mirrors `messages.list`'s `order` literals; the contract stays the source of truth. */
+const messageOrders = ['asc', 'desc'] as const
+const messageTextArgument = Argument.String('text').pipe(Argument.withDescription('The message text, or - to read it from stdin.'))
+
 const runArgument = Argument.String('id').pipe(
   Argument.withDescription('Run id (default: $MAO_RUN_ID).'),
   Argument.withFallbackConfig(Config.String('MAO_RUN_ID')),
@@ -210,6 +214,69 @@ const threads = Command.make('threads').pipe(
         module => module.threads.unarchive(config.thread),
       ),
     ).pipe(described('threads unarchive')),
+    Command.make(
+      'messages',
+      {
+        thread: threadArgument,
+        limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Messages per page (1–500, default 50).')),
+        cursor: Flag.optional(Flag.Int('cursor')).pipe(Flag.withDescription('The `next` of the previous page (a message seq).')),
+        order: Flag.optional(Flag.Literals('order', messageOrders)).pipe(Flag.withDescription('asc (oldest first, default) | desc (newest first).')),
+      },
+      config =>
+        run(
+          () => import('./commands/thread-messages.ts'),
+          module =>
+            module.threadMessages.messages({
+              thread: config.thread,
+              limit: Option.getOrUndefined(config.limit),
+              cursor: Option.getOrUndefined(config.cursor),
+              order: Option.getOrUndefined(config.order),
+            }),
+        ),
+    ).pipe(described('threads messages')),
+    Command.make('send', { thread: Argument.String('thread').pipe(Argument.withDescription('Thread id.')), text: messageTextArgument }, config =>
+      run(
+        () => import('./commands/thread-messages.ts'),
+        module => module.threadMessages.send({ thread: config.thread, text: config.text }),
+      ),
+    ).pipe(described('threads send')),
+    Command.make(
+      'tail',
+      {
+        thread: threadArgument,
+        cursor: Flag.optional(Flag.Int('cursor')).pipe(Flag.withDescription('Start after this message seq (the last one you saw); default: the whole thread.')),
+        pollMs: Flag.Int('poll-ms').pipe(
+          Flag.withDefault(1000),
+          Flag.withDescription('How often to read messages other processes posted, in milliseconds (default 1000).'),
+        ),
+      },
+      config =>
+        run(
+          () => import('./commands/thread-messages.ts'),
+          module => module.threadMessages.tail({ thread: config.thread, cursor: Option.getOrUndefined(config.cursor), pollMs: config.pollMs }),
+        ),
+    ).pipe(described('threads tail')),
+    Command.make('steer', { thread: Argument.String('thread').pipe(Argument.withDescription('Thread id.')), text: messageTextArgument }, config =>
+      run(
+        () => import('./commands/thread-messages.ts'),
+        module => module.threadMessages.steer({ thread: config.thread, text: config.text }),
+      ),
+    ).pipe(described('threads steer')),
+    Command.make(
+      'interrupt',
+      { thread: threadArgument, reason: Flag.optional(Flag.String('reason')).pipe(Flag.withDescription('Why, recorded on the cancelled run.')) },
+      config =>
+        run(
+          () => import('./commands/thread-messages.ts'),
+          module => module.threadMessages.interrupt({ thread: config.thread, reason: Option.getOrUndefined(config.reason) }),
+        ),
+    ).pipe(described('threads interrupt')),
+    Command.make('digest', { thread: threadArgument }, config =>
+      run(
+        () => import('./commands/thread-messages.ts'),
+        module => module.threadMessages.digest(config.thread),
+      ),
+    ).pipe(described('threads digest')),
   ]),
 )
 
@@ -423,6 +490,75 @@ const serve = Command.make(
     ),
 ).pipe(described('serve'))
 
+const pluginIdArgument = Argument.String('id').pipe(Argument.withDescription('Plugin id (`mao plugins list`).'))
+const projectScopeFlag = Flag.Boolean('project').pipe(
+  Flag.withDefault(false),
+  Flag.withDescription("Write this project's .maocode/config.json instead of the installation's."),
+)
+const sourceArgument = Argument.String('source').pipe(
+  Argument.withDescription('A local directory, a git URL (git+https://…, github:owner/repo, …/repo.git; #ref for a branch, tag or commit) or npm:<package>.'),
+)
+const subpathFlag = Flag.optional(Flag.String('path')).pipe(Flag.withDescription('Subdirectory of the source that holds the plugin.'))
+
+const pluginsModule = () => import('./commands/plugins.ts')
+
+const pluginManagerCommands = [
+  Command.make('list', { query: Argument.optional(Argument.String('query')).pipe(Argument.withDescription('Filter by id, name or description.')) }, config =>
+    run(pluginsModule, module => module.plugins.list({ query: Option.getOrUndefined(config.query) })),
+  ).pipe(described('plugins list')),
+  Command.make('info', { id: pluginIdArgument }, config => run(pluginsModule, module => module.plugins.info({ id: config.id }))).pipe(
+    described('plugins info'),
+  ),
+  Command.make(
+    'install',
+    {
+      source: sourceArgument,
+      path: subpathFlag,
+      disabled: Flag.Boolean('disabled').pipe(Flag.withDefault(false), Flag.withDescription('Install without enabling it.')),
+    },
+    config =>
+      run(pluginsModule, module =>
+        module.plugins.install({ source: config.source, path: Option.getOrUndefined(config.path), disabled: config.disabled, onboard: false }),
+      ),
+  ).pipe(described('plugins install')),
+  Command.make('add', { source: sourceArgument, path: subpathFlag }, config =>
+    run(pluginsModule, module => module.plugins.install({ source: config.source, path: Option.getOrUndefined(config.path), disabled: false, onboard: true })),
+  ).pipe(described('plugins add')),
+  Command.make(
+    'update',
+    { id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Plugin id; default: every installed plugin.')) },
+    config => run(pluginsModule, module => module.plugins.update({ id: Option.getOrUndefined(config.id) })),
+  ).pipe(described('plugins update')),
+  Command.make('sync', {}, () => run(pluginsModule, module => module.plugins.sync())).pipe(described('plugins sync')),
+  Command.make(
+    'remove',
+    { id: pluginIdArgument, yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Remove without asking.')) },
+    config => run(pluginsModule, module => module.plugins.remove({ id: config.id, yes: config.yes })),
+  ).pipe(described('plugins remove')),
+  Command.make('enable', { id: pluginIdArgument, project: projectScopeFlag }, config =>
+    run(pluginsModule, module => module.plugins.toggle({ id: config.id, project: config.project, enabled: true })),
+  ).pipe(described('plugins enable')),
+  Command.make('disable', { id: pluginIdArgument, project: projectScopeFlag }, config =>
+    run(pluginsModule, module => module.plugins.toggle({ id: config.id, project: config.project, enabled: false })),
+  ).pipe(described('plugins disable')),
+  Command.make(
+    'configure',
+    {
+      id: pluginIdArgument,
+      config: Argument.optional(Argument.String('config')).pipe(Argument.withDescription('The config as JSON, or - to read it from stdin.')),
+      project: projectScopeFlag,
+      reset: Flag.Boolean('reset').pipe(Flag.withDefault(false), Flag.withDescription("Remove the config: the plugin's defaults apply.")),
+    },
+    config =>
+      run(pluginsModule, module =>
+        module.plugins.configure({ id: config.id, config: Option.getOrUndefined(config.config), project: config.project, reset: config.reset }),
+      ),
+  ).pipe(described('plugins configure')),
+  Command.make('onboarding', { id: pluginIdArgument }, config => run(pluginsModule, module => module.plugins.onboarding({ id: config.id }))).pipe(
+    described('plugins onboarding'),
+  ),
+]
+
 const plugins = Command.make('plugins').pipe(
   described('plugins'),
   Command.withSubcommands([
@@ -447,8 +583,66 @@ const plugins = Command.make('plugins').pipe(
           module => module.runPluginsRevert({ id: config.id, restoreFiles: config.restoreFiles }),
         ),
     ).pipe(described('plugins revert')),
+    ...pluginManagerCommands,
   ]),
 )
+
+const packs = Command.make('packs').pipe(
+  described('packs'),
+  Command.withSubcommands([
+    Command.make('list', {}, () =>
+      run(
+        () => import('./commands/packs.ts'),
+        module => module.packs.list(),
+      ),
+    ).pipe(described('packs list')),
+    Command.make(
+      'install',
+      {
+        pack: Argument.String('pack').pipe(Argument.withDescription('A pack name (`mao packs list`), a pack .json file, or - for stdin.')),
+        yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Install without asking.')),
+        project: projectScopeFlag,
+      },
+      config =>
+        run(
+          () => import('./commands/packs.ts'),
+          module => module.packs.install({ pack: config.pack, yes: config.yes, project: config.project }),
+        ),
+    ).pipe(described('packs install')),
+    Command.make(
+      'export',
+      {
+        name: Argument.String('name').pipe(Argument.withDescription('Name of the pack (lower-case letters, digits, ".", "_", "-").')),
+        plugins: Flag.optional(Flag.String('plugins')).pipe(Flag.withDescription('Comma-separated plugin ids; default: every enabled plugin.')),
+        save: Flag.Boolean('save').pipe(Flag.withDefault(false), Flag.withDescription('Write it to <home>/packs/<name>.json instead of stdout.')),
+      },
+      config =>
+        run(
+          () => import('./commands/packs.ts'),
+          module =>
+            module.packs.export({
+              name: config.name,
+              plugins: Option.match(config.plugins, {
+                onNone: () => [],
+                onSome: text =>
+                  text
+                    .split(',')
+                    .map(id => id.trim())
+                    .filter(id => id !== ''),
+              }),
+              save: config.save,
+            }),
+        ),
+    ).pipe(described('packs export')),
+  ]),
+)
+
+const setup = Command.make('setup', {}, () =>
+  run(
+    () => import('./commands/setup.ts'),
+    module => module.setup(),
+  ),
+).pipe(described('setup'))
 
 const workspaces = Command.make('workspaces').pipe(
   described('workspaces'),
@@ -478,6 +672,55 @@ const workspaces = Command.make('workspaces').pipe(
           module => module.workspaces.recipe(Option.getOrUndefined(config.thread)),
         ),
     ).pipe(described('workspaces recipe')),
+    Command.make(
+      'create',
+      {
+        thread: threadArgument,
+        base: Flag.optional(Flag.String('base')).pipe(Flag.withDescription('Revision to branch from (default: the configured base, main).')),
+      },
+      config =>
+        run(
+          () => import('./commands/workspaces.ts'),
+          module => module.workspaces.create({ thread: config.thread, base: Option.getOrUndefined(config.base) }),
+        ),
+    ).pipe(described('workspaces create')),
+    Command.make('status', { thread: threadArgument }, config =>
+      run(
+        () => import('./commands/workspaces.ts'),
+        module => module.workspaces.status(config.thread),
+      ),
+    ).pipe(described('workspaces status')),
+    Command.make(
+      'snapshot',
+      {
+        thread: threadArgument,
+        message: Flag.String('message').pipe(Flag.withAlias('m'), Flag.withDescription('Description of the change (required).')),
+      },
+      config =>
+        run(
+          () => import('./commands/workspaces.ts'),
+          module => module.workspaces.snapshot({ thread: config.thread, message: config.message }),
+        ),
+    ).pipe(described('workspaces snapshot')),
+    Command.make('path', { thread: threadArgument }, config =>
+      run(
+        () => import('./commands/workspaces.ts'),
+        module => module.workspaces.path(config.thread),
+      ),
+    ).pipe(described('workspaces path')),
+    Command.make(
+      'remove',
+      {
+        thread: threadArgument,
+        yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Remove without asking; required without a terminal.')),
+        force: Flag.Boolean('force').pipe(Flag.withDefault(false), Flag.withDescription('Also discard revisions not integrated into the base.')),
+      },
+      config =>
+        run(
+          () => import('./commands/workspaces.ts'),
+          module => module.workspaces.remove({ thread: config.thread, yes: config.yes, force: config.force }),
+        ),
+    ).pipe(described('workspaces remove')),
   ]),
 )
 
@@ -631,6 +874,94 @@ const inbox = Command.make('inbox', { all: Flag.Boolean('all').pipe(Flag.withDef
     ).pipe(described('inbox read')),
   ]),
 )
+
+const repeated = (name: string, description: string) => Flag.String(name).pipe(Flag.atLeast(0), Flag.withDescription(description))
+
+const mcp = Command.make('mcp').pipe(
+  described('mcp'),
+  Command.withSubcommands([
+    Command.make(
+      'serve',
+      {
+        expose: repeated('expose', 'Also serve this operation id or prefix.* (repeatable); plugins mark the rest.'),
+        exclude: repeated('exclude', 'Never serve this operation id or prefix.* (repeatable).'),
+      },
+      config =>
+        run(
+          () => import('./commands/mcp.ts'),
+          module => module.mcp.serve({ expose: config.expose, exclude: config.exclude }),
+        ),
+    ).pipe(described('mcp serve')),
+    Command.make('list', {}, () =>
+      run(
+        () => import('./commands/mcp.ts'),
+        module => module.mcp.list,
+      ),
+    ).pipe(described('mcp list')),
+    Command.make(
+      'add',
+      {
+        name: Argument.String('name').pipe(Argument.withDescription('Server name: the <name> in mcp.<name>.<tool>.')),
+        command: Argument.variadic(Argument.String('command')).pipe(Argument.withDescription('After --: the stdio command and its arguments.')),
+        url: Flag.optional(Flag.String('url')).pipe(Flag.withDescription('Streamable HTTP endpoint instead of a command.')),
+        headers: repeated('header', 'HTTP header NAME=value; secret:ALIAS for credentials (repeatable).'),
+        env: repeated('env', 'Environment variable NAME=value for the command; secret:ALIAS for credentials (repeatable).'),
+        subscribe: repeated('subscribe', 'Resource URI to subscribe to; its updates become events (repeatable).'),
+        tools: repeated('tool', 'Register only this tool (repeatable). Default: every tool.'),
+        replace: Flag.Boolean('replace').pipe(Flag.withDefault(false), Flag.withDescription('Replace a server with the same name.')),
+      },
+      config =>
+        run(
+          () => import('./commands/mcp.ts'),
+          module =>
+            module.mcp.add({
+              name: config.name,
+              command: config.command,
+              url: Option.getOrUndefined(config.url),
+              headers: config.headers,
+              env: config.env,
+              subscribe: config.subscribe,
+              tools: config.tools,
+              replace: config.replace,
+            }),
+        ),
+    ).pipe(described('mcp add')),
+    Command.make('remove', { name: Argument.String('name').pipe(Argument.withDescription('Server name from `mao mcp list`.')) }, config =>
+      run(
+        () => import('./commands/mcp.ts'),
+        module => module.mcp.remove(config.name),
+      ),
+    ).pipe(described('mcp remove')),
+    Command.make('refresh', { name: Argument.optional(Argument.String('name')).pipe(Argument.withDescription('One server; default every server.')) }, config =>
+      run(
+        () => import('./commands/mcp.ts'),
+        module => module.mcp.refresh(Option.getOrUndefined(config.name)),
+      ),
+    ).pipe(described('mcp refresh')),
+  ]),
+)
+
+const tools = Command.make('tools', { include: repeated('include', 'Also list this operation id or prefix.* (repeatable).') }, config =>
+  run(
+    () => import('./commands/tools.ts'),
+    module => module.tools.list({ include: config.include }),
+  ),
+).pipe(described('tools'))
+
+const tool = Command.make(
+  'tool',
+  {
+    tool: Argument.String('tool').pipe(Argument.withDescription('Exposed tool (operation id) from `mao tools`.')),
+    args: Argument.variadic(Argument.String('args')).pipe(
+      Argument.withDescription('key=value (string) and key:=<json> pairs from the tool schema, or one JSON object, or - for stdin.'),
+    ),
+  },
+  config =>
+    run(
+      () => import('./commands/tools.ts'),
+      module => module.tools.call({ tool: config.tool, args: config.args }),
+    ),
+).pipe(described('tool'))
 
 const code = Command.make('code').pipe(
   described('code'),
@@ -808,6 +1139,187 @@ const memory = Command.make('memory').pipe(
   ]),
 )
 
+const identity = Command.make('identity', {}, () =>
+  run(
+    () => import('./commands/identity.ts'),
+    module => module.identity.show(),
+  ),
+).pipe(described('identity'))
+
+const watchtower = Command.make('watchtower').pipe(
+  described('watchtower'),
+  Command.withSubcommands([
+    Command.make(
+      'scan',
+      {
+        sources: repeated('source', 'Only this source id (repeatable); default every watched project.'),
+        offline: Flag.Boolean('offline').pipe(Flag.withDefault(false), Flag.withDescription('Skip git fetches and URL reads; read what is cached.')),
+      },
+      config =>
+        run(
+          () => import('./commands/watchtower.ts'),
+          module => module.watchtower.scan({ sources: config.sources, offline: config.offline }),
+        ),
+    ).pipe(described('watchtower scan')),
+    Command.make(
+      'report',
+      { write: Flag.optional(Flag.String('write')).pipe(Flag.withDescription('Also write the Markdown to this path (overwrites it), e.g. COMPARISON.md.')) },
+      config =>
+        run(
+          () => import('./commands/watchtower.ts'),
+          module => module.watchtower.report({ write: Option.getOrUndefined(config.write) }),
+        ),
+    ).pipe(described('watchtower report')),
+    Command.make('diff', {}, () =>
+      run(
+        () => import('./commands/watchtower.ts'),
+        module => module.watchtower.diff(),
+      ),
+    ).pipe(described('watchtower diff')),
+  ]),
+)
+
+const configScopes = ['installation', 'project', 'thread'] as const
+
+const configWhere = {
+  scope: Flag.optional(Flag.Literals('scope', configScopes)).pipe(
+    Flag.withDescription("installation (default) | project (this project's .maocode/config.json) | thread (needs --thread)."),
+  ),
+  thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Thread id for --scope thread, or to show the thread layer.')),
+}
+
+const configPluginFlag = Flag.String('plugin').pipe(Flag.withDefault(''), Flag.withDescription('Comma-separated plugin ids (`mao config schema` lists them).'))
+
+const whereFrom = (config: { readonly scope: Option.Option<(typeof configScopes)[number]>; readonly thread: Option.Option<string> }) => ({
+  scope: Option.getOrUndefined(config.scope),
+  thread: Option.getOrUndefined(config.thread),
+})
+
+const settingKey = Argument.String('key').pipe(Argument.withDescription('Setting key, e.g. server.port or runs.pollIntervalMillis (`mao config search`).'))
+
+const configCommand = Command.make('config').pipe(
+  described('config'),
+  Command.withSubcommands([
+    Command.make(
+      'get',
+      {
+        key: Argument.optional(Argument.String('key')).pipe(Argument.withDescription('One setting; omitted lists every setting (`*` marks non-defaults).')),
+        plugin: Flag.optional(Flag.String('plugin')).pipe(Flag.withDescription("Only this plugin's settings.")),
+        thread: configWhere.thread,
+      },
+      config =>
+        run(
+          () => import('./commands/config.ts'),
+          module =>
+            module.config.get({
+              key: Option.getOrUndefined(config.key),
+              plugin: Option.getOrUndefined(config.plugin),
+              thread: Option.getOrUndefined(config.thread),
+            }),
+        ),
+    ).pipe(described('config get')),
+    Command.make(
+      'set',
+      {
+        key: settingKey,
+        value: Argument.String('value').pipe(Argument.withDescription('JSON (8080, true, ["a"], {"id":"me"}) or a plain string; - reads stdin.')),
+        ...configWhere,
+      },
+      config =>
+        run(
+          () => import('./commands/config.ts'),
+          module => module.config.set({ key: config.key, value: config.value, ...whereFrom(config) }),
+        ),
+    ).pipe(described('config set')),
+    Command.make('unset', { key: settingKey, ...configWhere }, config =>
+      run(
+        () => import('./commands/config.ts'),
+        module => module.config.unset({ key: config.key, ...whereFrom(config) }),
+      ),
+    ).pipe(described('config unset')),
+    Command.make('diff', { plugin: configPluginFlag, thread: configWhere.thread }, config =>
+      run(
+        () => import('./commands/config.ts'),
+        module => module.config.diff({ plugins: commaList(config.plugin), thread: Option.getOrUndefined(config.thread) }),
+      ),
+    ).pipe(described('config diff')),
+    Command.make(
+      'search',
+      {
+        words: Argument.variadic(Argument.String('words')).pipe(
+          Argument.withDescription('Words to find in keys, plugins and descriptions; @modified for non-defaults only.'),
+        ),
+        modified: Flag.Boolean('modified').pipe(Flag.withDefault(false), Flag.withDescription('Only settings that differ from their default.')),
+        limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Maximum hits (1–500, default 50).')),
+      },
+      config =>
+        run(
+          () => import('./commands/config.ts'),
+          module => module.config.search({ words: config.words, modified: config.modified, limit: Option.getOrUndefined(config.limit) }),
+        ),
+    ).pipe(described('config search')),
+    Command.make(
+      'schema',
+      {
+        plugin: Flag.optional(Flag.String('plugin')).pipe(Flag.withDescription('One plugin.')),
+        key: Flag.optional(Flag.String('key')).pipe(Flag.withDescription('One setting.')),
+      },
+      config =>
+        run(
+          () => import('./commands/config.ts'),
+          module => module.config.schema({ plugin: Option.getOrUndefined(config.plugin), key: Option.getOrUndefined(config.key) }),
+        ),
+    ).pipe(described('config schema')),
+    Command.make(
+      'export',
+      {
+        plugin: configPluginFlag,
+        key: Flag.String('key').pipe(Flag.withDefault(''), Flag.withDescription('Comma-separated setting keys.')),
+        out: Flag.optional(Flag.String('out')).pipe(Flag.withDescription('Write the document to this file instead of stdout.')),
+        share: Flag.Boolean('share').pipe(Flag.withDefault(false), Flag.withDescription('Print the short mao1. share string instead of JSON.')),
+        noPlugins: Flag.Boolean('no-plugins').pipe(Flag.withDefault(false), Flag.withDescription('Leave out the built-in switches and installed plugin list.')),
+      },
+      config =>
+        run(
+          () => import('./commands/config.ts'),
+          module =>
+            module.config.export({
+              plugins: commaList(config.plugin),
+              keys: commaList(config.key),
+              out: Option.getOrUndefined(config.out),
+              share: config.share,
+              includePlugins: !config.noPlugins,
+            }),
+        ),
+    ).pipe(described('config export')),
+    Command.make(
+      'import',
+      {
+        source: Argument.String('source').pipe(Argument.withDescription('An export file, a mao1. share string, or - for stdin.')),
+        apply: Flag.Boolean('apply').pipe(Flag.withDefault(false), Flag.withDescription('Write the changes (default: preview only).')),
+        yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('With --apply: write without asking.')),
+        replace: Flag.Boolean('replace').pipe(
+          Flag.withDefault(false),
+          Flag.withDescription('Unset local settings of the imported plugins that the document does not name (default: merge).'),
+        ),
+        plugin: configPluginFlag,
+      },
+      config =>
+        run(
+          () => import('./commands/config.ts'),
+          module =>
+            module.config.import({ source: config.source, apply: config.apply, yes: config.yes, replace: config.replace, plugins: commaList(config.plugin) }),
+        ),
+    ).pipe(described('config import')),
+    Command.make('edit', configWhere, config =>
+      run(
+        () => import('./commands/config.ts'),
+        module => module.config.edit(whereFrom(config)),
+      ),
+    ).pipe(described('config edit')),
+  ]),
+)
+
 const status = Command.make('status', {}, () =>
   run(
     () => import('./commands/status.ts'),
@@ -868,7 +1380,7 @@ const root = {
   model: modelFlag,
   yes: yesFlag,
   permissionMode: Flag.optional(Flag.Literals('permission-mode', permissionModes)).pipe(
-    Flag.withDescription("Set the thread's approval mode first (approvals.setMode): ask | auto-edit | full-auto."),
+    Flag.withDescription("Set the thread's approval mode first (approvals.setMode): ask | auto-edit | full-access (full-auto is its old name)."),
   ),
   workspace: workspaceFlag,
   jsonSchema: Flag.optional(Flag.String('json-schema')).pipe(
@@ -964,12 +1476,17 @@ export const cli = Command.make('mao', root, rootHandler).pipe(
     completions,
     serve,
     plugins,
+    packs,
+    setup,
     workspaces,
     trust,
     checkpoints,
     ps,
     processes,
     inbox,
+    mcp,
+    tools,
+    tool,
     code,
     memory,
     fleet,
@@ -978,6 +1495,9 @@ export const cli = Command.make('mao', root, rootHandler).pipe(
     federation,
     share,
     accept,
+    configCommand,
+    identity,
+    watchtower,
   ]),
 )
 

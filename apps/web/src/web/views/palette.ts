@@ -1,8 +1,11 @@
 import { ThreadSearchHit } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { Html, HtmlBuilder } from 'foldkit/html'
+import { classes, inlineError, truncate } from '../design/common.ts'
+import { css } from '../design/css.ts'
 import { fuzzyRank } from '../fuzzy.ts'
 import { icon } from '../icons.ts'
+import { overlayStyles } from './overlay-styles.ts'
 
 /** Every action the palette lists: shell transitions, the picker, and the kernel writes the shell answers. */
 export const PaletteAction = Schema.Union([
@@ -125,17 +128,84 @@ export interface PaletteViewOptions<Message> {
   readonly onClose: Message
 }
 
+const styles = {
+  panel: css.class({
+    position: 'absolute',
+    top: '11dvh',
+    left: '50%',
+    display: 'flex',
+    flexDirection: 'column',
+    width: 'min(560px, calc(100vw - 32px))',
+    maxHeight: 'min(440px, calc(100dvh - 120px))',
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'palette',
+    transform: 'translateX(-50%)',
+    phone: { top: '8px', right: '8px', left: '8px', width: 'auto', maxHeight: '82dvh', transform: 'none' },
+  }),
+  searchRow: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 1.25,
+    paddingBlock: 0,
+    paddingInline: 1.75,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    '& > svg': { color: 'fg-subtle' },
+  }),
+  input: css.class({
+    flex: 1,
+    height: '48px',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'base',
+    outline: 'none',
+    _placeholder: { color: 'fg-subtle' },
+    phone: { height: '52px' },
+  }),
+  list: css.class({ minHeight: 0, padding: 0.75, overflowY: 'auto' }),
+  row: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 'px',
+    width: '100%',
+    minHeight: '36px',
+    $raw: { padding: '7px 10px' },
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    textAlign: 'left',
+    cursor: 'pointer',
+    '&[data-active="true"]': { backgroundColor: 'bg-active' },
+    phone: { minHeight: '44px' },
+  }),
+  description: css.class({ maxWidth: '100%', color: 'fg-subtle', fontSize: 'xs' }),
+}
+
 const rowView = <Message>(row: PaletteRow, active: string, onRun: (action: PaletteAction) => Message, h: HtmlBuilder<Message>): Html =>
   h.button(
     [
-      h.Class(row.description === '' ? 'palette-row' : 'palette-row has-description'),
+      h.Class(styles.row),
       h.Role('option'),
       h.DataAttribute('value', row.key),
       h.DataAttribute('active', row.key === active ? 'true' : 'false'),
       h.AriaSelected(row.key === active),
       h.OnClick(onRun(row.action)),
     ],
-    [h.span([h.Class('palette-row-label')], [row.label]), ...(row.description === '' ? [] : [h.span([h.Class('palette-row-description')], [row.description])])],
+    [h.span([], [row.label]), ...(row.description === '' ? [] : [h.span([h.Class(classes(styles.description, truncate))], [row.description])])],
   )
 
 /** The command palette panel, drawn by the shell that owns its state; every row is one action. */
@@ -155,32 +225,32 @@ export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: Ht
     listed.length === 0
       ? []
       : [
-          h.p([h.Class('palette-heading')], [heading]),
+          h.p([h.Class(overlayStyles.heading)], [heading]),
           h.div(
-            [h.Class('palette-group')],
+            [h.Class(overlayStyles.group)],
             listed.map(row => rowView(row, active, options.onRun, h)),
           ),
         ]
   return h.div(
-    [h.Id('palette-layer'), h.Class('overlay palette-layer')],
+    [h.Id('palette-layer'), h.Class(overlayStyles.layer)],
     [
-      h.div([h.Class('overlay-backdrop'), h.AriaHidden(true), h.OnClick(options.onClose)], []),
+      h.div([h.Class(overlayStyles.dimmedBackdrop), h.AriaHidden(true), h.OnClick(options.onClose)], []),
       h.div(
         [
           h.Id('palette'),
-          h.Class('palette'),
+          h.Class(styles.panel),
           h.Role('dialog'),
           h.AriaLabel('Commands'),
           h.OnKeyDownPreventDefault(key => (key === 'Escape' ? Option.some(options.onClose) : Option.none())),
         ],
         [
           h.div(
-            [h.Class('palette-search-row')],
+            [h.Class(styles.searchRow)],
             [
-              icon('search', h),
+              icon('search', h, 'sm'),
               h.input([
                 h.Id('palette-input'),
-                h.Class('palette-input'),
+                h.Class(styles.input),
                 h.Type('text'),
                 h.AriaLabel('Search commands and threads'),
                 h.Placeholder('Search commands or threads'),
@@ -199,16 +269,16 @@ export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: Ht
             ],
           ),
           h.div(
-            [h.Id('palette-list'), h.Class('palette-list'), h.Role('listbox'), h.AriaLabel('Commands')],
+            [h.Id('palette-list'), h.Class(styles.list), h.Role('listbox'), h.AriaLabel('Commands')],
             [
               ...section('Actions', actions),
               ...section('Threads', threads),
               rows.length === 0
-                ? h.p([h.Id('palette-empty'), h.Class('palette-empty')], [model.loading ? 'Searching…' : 'No commands or threads match.'])
+                ? h.p([h.Id('palette-empty'), h.Class(overlayStyles.empty)], [model.loading ? 'Searching…' : 'No commands or threads match.'])
                 : h.span([], []),
             ],
           ),
-          model.error === '' ? h.p([h.Id('palette-error')], []) : h.p([h.Id('palette-error'), h.Class('inline-error'), h.Role('alert')], [model.error]),
+          model.error === '' ? h.p([h.Id('palette-error')], []) : h.p([h.Id('palette-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
         ],
       ),
     ],

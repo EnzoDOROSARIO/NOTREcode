@@ -31,8 +31,13 @@ export const clientOperations: ReadonlyArray<string> = [
   'runs.watch',
   'runs.kinds',
   'plugins.history',
-  'plugins.revert',
   'plugins.outcomes',
+  // The plugin manager's reads: what the Plugins page and the first-run screen show.
+  'plugins.list',
+  'plugins.info',
+  'packs.list',
+  'packs.export',
+  'onboarding.status',
   'usage.report',
   'decisions.recent',
   // Per caller: a participant only ever lists, watches or marks its own rows.
@@ -43,5 +48,25 @@ export const clientOperations: ReadonlyArray<string> = [
   'inbox.markAllRead',
 ]
 
+/**
+ * Operations that change which code runs: installing, enabling, configuring or reverting plugins. A plugin runs
+ * with the installation's authority, so a client token gets these only when `server.expose` lists `@admin`.
+ */
+export const adminOperations: ReadonlyArray<string> = [
+  'plugins.revert',
+  'plugins.install',
+  'plugins.update',
+  'plugins.sync',
+  'plugins.remove',
+  'plugins.enable',
+  'plugins.disable',
+  'plugins.configure',
+  'packs.install',
+]
+
+export const adminExposure = '@admin'
+
 /** `server.expose` with `@default` expanded, in list order, deduplicated. Entry points that bind the transport use this. */
-export const exposureOf = (expose: ReadonlyArray<string>) => [...new Set(expose.flatMap(id => (id === defaultExposure ? clientOperations : [id])))]
+export const exposureOf = (expose: ReadonlyArray<string>) => [
+  ...new Set(expose.flatMap(id => (id === defaultExposure ? clientOperations : id === adminExposure ? adminOperations : [id]))),
+]

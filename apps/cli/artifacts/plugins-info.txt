@@ -1,0 +1,12 @@
+$ mao plugins info greeter
+● Greeter (greeter) 1.0.0
+Greets people.
+kind      installed
+status    enabled
+source    <tmp>/greeter
+integrity sha256-04e04b7c3081844492e25a9ab9420d7ff4c914038776ccc9148667e13cc480dd
+exposes   greet.say
+installation config: enabled true, config {"greeting":"hey"}
+project config: enabled default
+config    {"greeting":"hey"}; schema: mao plugins info greeter --json
+✓ Choose a greeting

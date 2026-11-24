@@ -2,13 +2,16 @@ import { definePlugin } from '@maocode/kernel'
 import { operations as agentLoopOperations } from '@maocode/agent-loop/contracts'
 import { checkpointOperations } from '@maocode/checkpoints/contracts'
 import { codeIntelOperations } from '@maocode/code-intel/contracts'
+import { operations as configOperations } from '@maocode/config/contracts'
 import { operations as federationOperations } from '@maocode/federation/contracts'
 import { fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '@maocode/fleet/contracts'
 import { operations as inboxOperations } from '@maocode/inbox/contracts'
 import { instructionsList, instructionsResolve } from '@maocode/instructions/contracts'
+import { operations as mcpOperations } from '@maocode/mcp/contracts'
 import { operations as memoryOperations } from '@maocode/memory/contracts'
 import { modelsInvoke, modelsList } from '@maocode/models/contracts'
 import { decisionsRecent, usageRecord, usageReport } from '@maocode/observability'
+import { operations as pluginManagerOperations } from '@maocode/plugin-manager/contracts'
 import { processOperations } from '@maocode/processes/contracts'
 import { operationsExplain, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '@maocode/runtime'
 import {
@@ -28,6 +31,7 @@ import {
 import { operations as threadsOperations } from '@maocode/threads/contracts'
 import { approvalOperations, toolOperations } from '@maocode/tools-core/contracts'
 import { workspaceOperations } from '@maocode/workspace-jj/contracts'
+import { watchtowerOperations } from '@maocode/watchtower/contracts'
 import { Effect } from 'effect'
 
 /**
@@ -37,6 +41,7 @@ import { Effect } from 'effect'
  * Implementations come from the real plugins in the profile a command boots (see `profile.ts`).
  */
 const cliContracts = [
+  ...configOperations,
   runtimeInfo,
   operationsExplain,
   trustStatus,
@@ -67,8 +72,10 @@ const cliContracts = [
   ...memoryOperations,
   ...workspaceOperations,
   ...inboxOperations,
+  ...mcpOperations,
   ...checkpointOperations,
   ...processOperations,
+  ...pluginManagerOperations,
   ...codeIntelOperations,
   ...agentLoopOperations,
   ...federationOperations,
@@ -77,6 +84,7 @@ const cliContracts = [
   testsPlan,
   testsRun,
   fleetRun,
+  ...watchtowerOperations,
 ]
 
 export const contractsPlugin = definePlugin({

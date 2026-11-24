@@ -1,0 +1,142 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
+import { click, fill, openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844 },
+]
+
+const phone = (viewport: Viewport) => viewport.width < 768
+
+/**
+ * A plugin source for the Install form. The dev home is a temp directory outside the workspace, so the plugin imports
+ * `effect` and the runtime by the file URLs this package resolves them to: the same module instances the server runs.
+ */
+const writeGreeter = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(path.join(directory, 'src'), { recursive: true })
+    yield* fs.writeFileString(
+      path.join(directory, 'maocode.plugin.json'),
+      JSON.stringify({
+        id: 'greeter',
+        name: 'Greeter',
+        description: 'Greets people.',
+        version: '1.0.0',
+        entry: 'src/greeter.ts',
+        config: 'configSchema',
+        capabilities: { operations: ['greet.say'] },
+        onboarding: [
+          {
+            id: 'greeting',
+            title: 'Choose a greeting',
+            hint: 'Set greeting in the configuration below.',
+            check: { operation: 'plugins.info', input: { id: 'greeter' }, path: 'config.greeting' },
+          },
+        ],
+      }),
+    )
+    yield* fs.writeFileString(
+      path.join(directory, 'src', 'greeter.ts'),
+      `import { Effect, Schema } from '${import.meta.resolve('effect')}'
+import { contribute, defineOperation, definePlugin } from '${import.meta.resolve('@maocode/kernel')}'
+import { PluginControl } from '${import.meta.resolve('@maocode/runtime')}'
+export const configSchema = Schema.Struct({
+  greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
+  loud: Schema.optionalKey(Schema.Boolean),
+  times: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 }))),
+})
+const greet = defineOperation({ id: 'greet.say', kind: 'query', description: 'Greets.', input: Schema.Struct({ name: Schema.String }), output: Schema.String })
+export default definePlugin({
+  id: 'greeter',
+  version: '1.0.0',
+  operations: [greet],
+  setup: Effect.gen(function* () {
+    const config = Schema.decodeUnknownSync(configSchema)((yield* (yield* PluginControl).settingsOf('greeter')) ?? {})
+    return [contribute(greet).impl({ name: 'hi', run: input => Effect.succeed(\`\${config.greeting ?? 'hello'} \${input.name}\`) })]
+  }),
+})
+`,
+    )
+  })
+
+describe('Settings > Plugins and the first-run screen', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'onboarding checklist, plugin list with search and switches, install from a directory, info sheet with a Schema form, remove',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const sources = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-plugins-' })
+          const source = path.join(sources, 'greeter')
+          yield* writeGreeter(source)
+          const { paths, open, pageErrors } = yield* openSession('[]')
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `plugins-${viewport.name}-${name}.png`)
+
+            // First run: the checklist on the empty page, each step with its fix.
+            yield* seeText(page, '#onboarding', 'Set up maocode')
+            yield* seeAttached(page, '#onboarding [data-step="harness/trust"][data-status="done"]')
+            yield* seeAttached(page, '#onboarding [data-step="harness/model-account"][data-status="todo"]')
+            yield* shoot('01-onboarding')
+
+            if (phone(viewport)) yield* click(page, 'button', 'Threads')
+            yield* click(page, 'button', 'Settings')
+            yield* click(page, 'tab', 'Plugins')
+            yield* seeAttached(page, '#plugin-list li[data-plugin="threads"][data-status="enabled"]')
+            yield* seeAttached(page, '#plugin-list li[data-plugin="tracing"][data-status="disabled"]')
+            yield* shoot('02-plugins')
+
+            // Search, then a switch: disabling inbox applies live and says what it wrote.
+            yield* fill(page, '#plugin-search', 'inbox')
+            yield* seeText(page, '#plugin-count', '1 shown')
+            yield* Effect.promise(() => page.locator('#plugin-toggle-inbox').click())
+            yield* seeText(page, '#plugin-notice', 'Disabled inbox')
+            yield* seeText(page, '#plugin-notice', 'plugins.builtin.inbox.enabled = false')
+            yield* seeAttached(page, '#plugin-list li[data-plugin="inbox"][data-status="disabled"]')
+            yield* Effect.promise(() => page.locator('#plugin-toggle-inbox').click())
+            yield* seeAttached(page, '#plugin-list li[data-plugin="inbox"][data-status="enabled"]')
+            yield* fill(page, '#plugin-search', '')
+
+            // Install from a directory: the sheet opens on the new plugin with its setup step and its config form.
+            yield* click(page, 'button', 'Install')
+            yield* fill(page, '#plugin-install-source', source)
+            yield* Effect.promise(() => page.locator('#plugin-install-submit').click())
+            yield* seeText(page, '#plugin-notice', 'Installed greeter 1.0.0')
+            yield* seeText(page, '#plugin-sheet-title', 'Greeter')
+            yield* seeAttached(page, '#plugin-steps [data-step="greeting"][data-status="todo"]')
+            yield* seeAttached(page, '#plugin-config-greeting')
+            yield* shoot('03-info-sheet')
+
+            // An invalid value is refused under its field; a valid one applies live and completes the step.
+            yield* fill(page, '#plugin-config-times', '9')
+            yield* Effect.promise(() => page.locator('#plugin-config-save').click())
+            yield* seeAttached(page, '#plugin-config [data-field="times"] [role="alert"]')
+            yield* seeText(page, '#plugin-error', 'the config of greeter is invalid: times')
+            yield* shoot('04-config-refused')
+            yield* fill(page, '#plugin-config-times', '')
+            yield* Effect.promise(() => page.locator('#plugin-config-loud').check())
+            yield* fill(page, '#plugin-config-greeting', 'hey')
+            yield* Effect.promise(() => page.locator('#plugin-config-save').click())
+            yield* seeAttached(page, '#plugin-steps [data-step="greeting"][data-status="done"]')
+            yield* seeText(page, '#plugin-notice', 'plugins.installed.greeter.config = {"greeting":"hey","loud":true}')
+            yield* shoot('05-configured')
+
+            yield* click(page, 'button', 'Remove plugin')
+            yield* Effect.promise(() => page.locator('#plugin-remove-confirm').click())
+            yield* seeText(page, '#plugin-notice', 'Removed greeter')
+            yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="greeter"]').waitFor({ state: 'detached', timeout: 0 }))
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // One dev process (runtime + SQLite + Vite), one Chromium, and two plugin installs; every wait is a DOM signal, so
+      // this deadline only bounds a hung run.
+      60_000,
+    )
+  })
+})
