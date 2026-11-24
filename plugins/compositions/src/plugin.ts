@@ -171,6 +171,7 @@ const exposures = exposeTools({
       _tag: 'Tool' as const,
       operation: compositionsRollback.id,
       destructive: true,
+      cli: { positional: ['to'] },
       render: {
         _tag: 'Text' as const,
         lines: ['restored v{restored} as v{version} · generation {generation}', { each: 'changes', lines: ['  {path}: {before|json} → {after|json}'] }],

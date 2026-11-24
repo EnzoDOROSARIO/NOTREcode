@@ -8,6 +8,7 @@ import {
   OperationDenied,
   Verdict,
 } from '@maocode/kernel'
+import { agentStopCheck, ToolFeedback } from '@maocode/agent-loop/seams'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { ClaudeHooks, type HookEvent } from './format.ts'
 import type { HookRun } from './runner.ts'
@@ -193,6 +194,12 @@ const postToolUse = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<Each
         correlationId: invocation.correlationId,
         ...(reason === undefined ? {} : { reason }),
       })
+      // Inside an agent's tool call the agent loop puts these in the tool result, as Claude Code shows them to the model.
+      const feedback = yield* ToolFeedback
+      const source = `PostToolUse hook ${hook.id}`
+      if (reason !== undefined) yield* feedback.add({ source, kind: 'block', text: reason })
+      const context = run.exitCode === 0 ? Option.getOrUndefined(run.output)?.hookSpecificOutput?.additionalContext : undefined
+      if (context !== undefined && context !== '') yield* feedback.add({ source, kind: 'context', text: context })
     })
   return [
     contributeEach({
@@ -269,13 +276,56 @@ const userPromptSubmit = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray
   }),
 ]
 
-/** `SessionStart` (a new thread) and `Stop` (an agent turn ended) → observers: they run after the fact and change nothing. */
-const lifecycle = (hook: ActiveHook, runtime: HookRuntime, operationId: 'threads.create' | 'agent.run'): ReadonlyArray<EachContribution> => [
+/**
+ * `Stop` → a `finalize` on `agent.stopCheck`, asked when an agent turn is about to stop: exit 2 or `decision: "block"`
+ * keeps the turn going with the reason (stderr, or `reason`) as the next input; the agent loop bounds how often.
+ */
+const stop = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<EachContribution> => [
+  contributeEach({
+    select: operation => operation.id === agentStopCheck.id,
+    build: (): Contribution['spec'] => ({
+      phase: 'finalize',
+      name: `${hook.id}-stop`,
+      map: (output, input) =>
+        Effect.gen(function* () {
+          const check = Option.getOrUndefined(decodeStopCheck(input))
+          const answer = Option.getOrUndefined(decodeStopAnswer(output))
+          if (check === undefined || answer === undefined || answer.continue) return output
+          const invocation = yield* CurrentInvocation
+          const run = yield* runtime.run(hook, {
+            ...basePayload(invocation, runtime.cwd, 'Stop'),
+            session_id: check.threadId,
+            stop_hook_active: check.stopHookActive,
+          })
+          const hookOutput = Option.getOrUndefined(run.output)
+          const blocked = run.exitCode === 2 || (run.exitCode === 0 && hookOutput?.decision === 'block')
+          const reason = blocked ? (hookOutput?.reason ?? reasonOf(run, `the Stop hook ${hook.id} asked to continue`)) : undefined
+          yield* runtime.record({
+            at: yield* Clock.currentTimeMillis,
+            hook: hook.id,
+            event: 'Stop',
+            operation: agentStopCheck.id,
+            exitCode: run.exitCode,
+            outcome: blocked ? 'deny' : run.exitCode === 0 ? 'ran' : 'error',
+            correlationId: invocation.correlationId,
+            ...(reason === undefined ? {} : { reason }),
+          })
+          return reason === undefined ? output : { continue: true, reason }
+        }),
+    }),
+  }),
+]
+
+const decodeStopCheck = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String, stopHookActive: Schema.Boolean }))
+const decodeStopAnswer = Schema.decodeUnknownOption(Schema.Struct({ continue: Schema.Boolean }))
+
+/** `SessionStart` (a new thread) → an observer: it runs after the fact and changes nothing. */
+const lifecycle = (hook: ActiveHook, runtime: HookRuntime, operationId: 'threads.create'): ReadonlyArray<EachContribution> => [
   contributeEach({
     select: operation => operation.id === operationId,
     build: (operation): Contribution['spec'] => ({
       phase: 'observe',
-      name: `${hook.id}-${hook.event === 'Stop' ? 'stop' : 'start'}`,
+      name: `${hook.id}-start`,
       tap: event =>
         event._tag !== 'Succeeded'
           ? Effect.void
@@ -284,10 +334,11 @@ const lifecycle = (hook: ActiveHook, runtime: HookRuntime, operationId: 'threads
               const output = yield* encodedOf(operation.output, event.output)
               const record = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(output)) ?? {}
               const thread = typeof record['id'] === 'string' ? record['id'] : invocation.scope['thread']
-              const payload =
-                hook.event === 'Stop'
-                  ? { ...basePayload(invocation, runtime.cwd, 'Stop'), stop_hook_active: false }
-                  : { ...basePayload(invocation, runtime.cwd, 'SessionStart'), source: 'startup', ...(thread === undefined ? {} : { session_id: thread }) }
+              const payload = {
+                ...basePayload(invocation, runtime.cwd, 'SessionStart'),
+                source: 'startup',
+                ...(thread === undefined ? {} : { session_id: thread }),
+              }
               const run = yield* runtime.run(hook, payload)
               yield* runtime.record({
                 at: yield* Clock.currentTimeMillis,
@@ -315,7 +366,7 @@ const contributionsOf = (hook: ActiveHook, runtime: HookRuntime): ReadonlyArray<
     case 'SessionStart':
       return lifecycle(hook, runtime, 'threads.create')
     case 'Stop':
-      return lifecycle(hook, runtime, 'agent.run')
+      return stop(hook, runtime)
   }
 }
 

@@ -16,6 +16,7 @@ const describeLoads = (report: TrustReport) =>
     if (loads.config !== null) yield* out.line(`config  ${loads.config.path} (${loads.config.keys.length === 0 ? 'no keys' : loads.config.keys.join(', ')})`)
     for (const file of loads.files) yield* out.line(`file    .maocode/${file}`)
     for (const plugin of loads.plugins) yield* out.line(`plugin  ${plugin}`)
+    for (const file of loads.hooks) yield* out.line(`hooks   ${file} (each still needs mao hooks approve)`)
     for (const directory of loads.directories) yield* out.line(`plugins ${directory.directory}${directory.exists ? '' : ' (missing)'}`)
   })
 

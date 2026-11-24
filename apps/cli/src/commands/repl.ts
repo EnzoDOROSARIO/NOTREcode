@@ -3,9 +3,10 @@ import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
 import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contracts'
 import { type Kernel } from '@maocode/kernel'
 import { modelsList } from '@maocode/models/contracts'
-import { runsGet } from '@maocode/runs'
+import { runsGet } from '@maocode/runs/contracts'
 import { type Runtime, runtimeInfo, type Secrets, TriggersRuntime } from '@maocode/runtime'
-import { messagesList, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
+import { messagesList, threadsCreate, threadsFork, threadsGet, threadsList } from '@maocode/threads/contracts'
+import { threadsHandoff } from '@maocode/handoff/contracts'
 import { shellRun } from '@maocode/tools-core/contracts'
 import { Cause, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Stdio, Stream, Terminal } from 'effect'
 import { commandTable, replCommands } from '../command-table.ts'
@@ -475,6 +476,61 @@ export const runRepl = (options: ReplOptions) =>
                 const forked = result.conversation
                 if (forked !== null) yield* Ref.update(session, state => ({ ...state, threadId: forked.threadId, runId: null }))
                 return false
+              }
+              case 'fork': {
+                if (current.threadId === null) {
+                  yield* out.status('no thread yet; send a message first.')
+                  return false
+                }
+                const atSeq = argument.length === 0 ? undefined : Number(argument)
+                if (atSeq !== undefined && !(Number.isSafeInteger(atSeq) && atSeq >= 0)) {
+                  yield* out.status('usage: /fork [seq] (a message seq from /tree or /threads messages; omitted: every message)')
+                  return false
+                }
+                const forked = yield* kernel
+                  .invoke(threadsFork, atSeq === undefined ? { threadId: current.threadId } : { threadId: current.threadId, atSeq })
+                  .pipe(Effect.mapError(cliErrors.renderError))
+                yield* Ref.update(session, state => ({ ...state, threadId: forked.id, runId: null }))
+                yield* out.status(
+                  `[forked at seq ${forked.forkedFrom?.seq ?? 0}: now in ${forked.id} · /tree shows the branches · /switch ${current.threadId} goes back]`,
+                )
+                return false
+              }
+              case 'tree':
+              case 'diff':
+                if (current.threadId === null) {
+                  yield* out.status('no thread yet; send a message first.')
+                  return false
+                }
+                yield* tableCommand(['threads', name, current.threadId, ...rest])
+                return false
+              case 'handoff': {
+                const [agent, mode = 'summarize', ...noteWords] = rest
+                if (current.threadId === null || agent === undefined || (mode !== 'summarize' && mode !== 'continue')) {
+                  yield* out.status(
+                    current.threadId === null
+                      ? 'no thread yet; send a message first.'
+                      : 'usage: /handoff <agent> [summarize|continue] [note] (/agent lists the agents: native ones, claude-code, codex…)',
+                  )
+                  return false
+                }
+                const note = noteWords.join(' ')
+                const handed = yield* kernel
+                  .invoke(threadsHandoff, {
+                    threadId: current.threadId,
+                    to: current.model === undefined ? { agent } : { agent, model: current.model },
+                    mode,
+                    run: false,
+                    ...(note.length === 0 ? {} : { note }),
+                  })
+                  .pipe(Effect.mapError(cliErrors.renderError))
+                yield* Ref.update(session, state => ({ ...state, threadId: handed.handoff.threadId, runId: null, agent }))
+                yield* out.status(
+                  mode === 'summarize'
+                    ? `[handoff: ${agent} continues in ${handed.handoff.threadId} from a brief of ${handed.handoff.throughSeq} message(s) · /switch ${current.threadId} goes back]`
+                    : `[handoff: ${agent} continues this thread with its history · /handoff <agent> continue switches again]`,
+                )
+                return yield* drive({ _tag: 'message', parts: [] }, handed.handoff.threadId)
               }
               case 'compact':
                 if (current.threadId === null) yield* out.status('no thread yet; send a message first.')

@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { compositionsPlugin, operationsConfigure } from '@maocode/compositions'
 import { contribute, defineOperation, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
+import { agentStopCheck, ToolFeedback, type ToolFeedbackNote } from '@maocode/agent-loop/seams'
 import { Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import { commandHookBlock, externalHooksPlugin, type ExternalHooksSettings, hooksApprove, hooksHistory, hooksList } from '../src/index.ts'
 
@@ -18,10 +19,12 @@ const fsRead = defineOperation({ id: 'fs.read', kind: 'query', input: Schema.Str
 const tools = definePlugin({
   id: 'tools',
   version: '1',
-  operations: [shellRun, fsRead],
+  operations: [shellRun, fsRead, agentStopCheck],
   setup: Effect.succeed([
     contribute(shellRun).impl({ name: 'echo', run: input => Effect.succeed({ exitCode: 0, stdout: `ran: ${input.command}` }) }),
     contribute(fsRead).impl({ name: 'read', run: input => Effect.succeed(`contents of ${input.path}`) }),
+    // The agent loop's own answer: stop.
+    contribute(agentStopCheck).impl({ name: 'stop', run: () => Effect.succeed({ continue: false, reason: null }) }),
   ]),
 })
 
@@ -47,6 +50,17 @@ const scripts = {
     'esac',
     'exit 0',
   ],
+  // PostToolUse feedback for the model: block with a reason, or add context.
+  'post-feedback.sh': [
+    'input=$(/bin/cat)',
+    'case "$input" in',
+    '  *generated*) printf \'%s\' \'{"decision":"block","reason":"generated file: edit the template"}\';;',
+    '  *) printf \'%s\' \'{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"lint passed"}}\';;',
+    'esac',
+    'exit 0',
+  ],
+  // Stop: keep the turn going once; with stop_hook_active it lets it stop (Claude Code's loop guard).
+  'stop.sh': ['input=$(/bin/cat)', 'case "$input" in', '  *\'"stop_hook_active":true\'*) exit 0;;', 'esac', 'echo "tests still fail: fix them" >&2', 'exit 2'],
   // PostToolUse: keep what the hook saw, to assert on.
   'post.sh': ['/bin/cat > "$CLAUDE_PROJECT_DIR/post-$$.json"', '/bin/mv "$CLAUDE_PROJECT_DIR/post-$$.json" "$CLAUDE_PROJECT_DIR/post.json"'],
 } as const
@@ -132,6 +146,44 @@ describe('external hooks: Claude Code hooks.json runs unmodified as typed contri
           history.runs.map(run => `${run.event}:${run.outcome}`),
           ['PreToolUse:deny', 'PreToolUse:allow', 'PostToolUse:ran'],
         )
+      }).pipe(Effect.scoped, Effect.provide(services)),
+    spawning,
+  )
+
+  it.live(
+    'PostToolUse block reasons and additionalContext go to the agent loop tool feedback; a Stop hook keeps a turn going once',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { kernel, project, home } = yield* setup()
+        yield* fs.writeFileString(
+          path.join(home, 'hooks.json'),
+          JSON.stringify({
+            hooks: {
+              PostToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: sh(project, 'post-feedback.sh') }] }],
+              Stop: [{ hooks: [{ type: 'command', command: sh(project, 'stop.sh') }] }],
+            },
+          }),
+        )
+        yield* kernel.refresh({ strict: true })
+        const notes = yield* Ref.make<ReadonlyArray<ToolFeedbackNote>>([])
+        const collect = Effect.provideService(ToolFeedback, { add: note => Ref.update(notes, current => [...current, note]) })
+        yield* kernel.invoke(fsRead, { path: 'generated.ts' }).pipe(asAgent, collect)
+        yield* kernel.invoke(fsRead, { path: 'a.ts' }).pipe(asAgent, collect)
+        assert.deepStrictEqual(
+          (yield* Ref.get(notes)).map(note => [note.kind, note.text]),
+          [
+            ['block', 'generated file: edit the template'],
+            ['context', 'lint passed'],
+          ],
+        )
+        const check = { runId: 'run-1', threadId: 't-1', agent: 'default', step: 2 }
+        assert.deepStrictEqual(yield* kernel.invoke(agentStopCheck, { ...check, stopHookActive: false }).pipe(asAgent), {
+          continue: true,
+          reason: 'tests still fail: fix them',
+        })
+        assert.deepStrictEqual(yield* kernel.invoke(agentStopCheck, { ...check, stopHookActive: true }).pipe(asAgent), { continue: false, reason: null })
       }).pipe(Effect.scoped, Effect.provide(services)),
     spawning,
   )

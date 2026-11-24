@@ -1,7 +1,11 @@
 import { NodeServices } from '@effect/platform-node'
 import type { Kernel } from '@maocode/kernel'
-import { local, type ProfileOptions, type Runtime } from '@maocode/runtime'
+import { builtinPlugins, local, type ProfileOptions, type Runtime } from '@maocode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
+import { pluginManagerBuiltin } from '../src/builtin.ts'
+
+/** The runtime's built-ins plus this one, which hosts append. */
+export const managerBuiltins = [...builtinPlugins, pluginManagerBuiltin]
 
 /**
  * A fresh home and project inside this package: plugin files written there resolve `@maocode/kernel`, `@maocode/runtime`
@@ -28,7 +32,7 @@ export const session = <A, E>(options: {
 }) =>
   options.use.pipe(
     Effect.provide(
-      local({ project: null, pluginLoad: 'once', ...options.profile }).pipe(
+      local({ project: null, pluginLoad: 'once', builtins: managerBuiltins, ...options.profile }).pipe(
         Layer.provideMerge(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home } })))),
       ),
     ),

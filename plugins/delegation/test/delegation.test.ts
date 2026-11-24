@@ -1,13 +1,13 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
-import { CurrentInvocation, Kernel } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { messagesList, messagesSend, type Message, messagesWatch, threadsCreate, threadsTree } from '@maocode/threads/contracts'
-import { type Fire, triggersHistory, triggersPlugin, triggersRun } from '@maocode/triggers'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
+import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@maocode/triggers'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import { agentChildren, agentDelegate, delegationPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
@@ -50,7 +50,7 @@ const router = (request: ModelRequest) => {
 
 const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 40 }, () => router)
 
-const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
+const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>, fixtures: ReadonlyArray<Plugin<never>> = []) => {
   const extra = [
     builtin({
       id: 'models',
@@ -79,7 +79,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
     project: null,
     pluginLoad: 'off',
     builtins: [...builtinPlugins.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
-    plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin()],
+    plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(), ...fixtures],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))
   return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
@@ -183,6 +183,59 @@ describe('coordinator and subagents', () => {
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+
+  it.live(
+    'the wake trigger exists before any child starts: a child that finishes before agent.delegate returns still wakes the coordinator',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const watched = yield* Ref.make<ReadonlyArray<boolean>>([])
+        // Forces the race: each child turn runs to completion inside agent.delegate (wait: true), and records whether a
+        // trigger already watched its run id when it started.
+        const childFinishesFirst = definePlugin({
+          id: 'fixture-child-first',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(agentRun).around({
+              name: 'child-finishes-first',
+              wrap: next => input =>
+                input.runId === undefined
+                  ? next(input)
+                  : Effect.gen(function* () {
+                      const kernel = yield* Kernel
+                      const triggers = yield* Effect.orDie(kernel.invoke(triggersList, {}))
+                      const known = triggers.some(trigger => JSON.stringify(trigger.source.config).includes(input.runId ?? ''))
+                      yield* Ref.update(watched, current => [...current, known])
+                      return yield* next({ ...input, wait: true })
+                    }),
+            }),
+          ]),
+        })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'fruit inventory' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Count the apples and the pears, in parallel.' }] })
+            // The local profile supervises triggers while someone streams triggers.run (mao serve does it for a served one).
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            const summary = yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => message.author.kind === 'agent' && textOf(message).startsWith('Summary:')),
+              Stream.runHead,
+              Effect.map(Option.getOrThrow),
+            )
+            assert.strictEqual(textOf(summary), 'Summary: apples: 3, pears: 5')
+            assert.deepStrictEqual(yield* Ref.get(watched), [true, true], 'each child started with its wake trigger already in place')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [childFinishesFirst],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs four scripted agent turns.
     15_000,
   )
 

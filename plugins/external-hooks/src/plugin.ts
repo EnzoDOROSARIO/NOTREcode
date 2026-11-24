@@ -272,7 +272,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
           case 'SessionStart':
             return loaded.filter(id => id === 'threads.create')
           case 'Stop':
-            return loaded.filter(id => id === 'agent.run')
+            return loaded.filter(id => id === 'agent.stopCheck')
         }
       }
 

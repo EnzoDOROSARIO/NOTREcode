@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import type { AnyOperation, KernelShape } from '@maocode/kernel'
-import { layerEnvSecrets } from '@maocode/runtime'
+import { layerEnvSecrets } from '@maocode/runtime-contracts/secrets'
 import { node } from '@maocode/storage-sqlite/node'
 import { ConfigProvider, Effect, Layer, Option, Stream } from 'effect'
 

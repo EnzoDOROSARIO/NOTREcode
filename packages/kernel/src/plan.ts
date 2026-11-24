@@ -179,6 +179,21 @@ const implRun = (selection: ImplSelection): Run => {
   return input => selection.winner.spec.run(input, previous)
 }
 
+/** A detached `observe` contribution that failed or died: it never reaches the caller, so the kernel reports it here. */
+export interface ObserverFailure {
+  readonly operationId: string
+  /** `pluginId/name`. */
+  readonly contribution: string
+  readonly pluginId: string
+  readonly cause: Cause.Cause<unknown>
+}
+
+export type ObserverFailureHandler = (failure: ObserverFailure) => Effect.Effect<void, never, Kernel>
+
+/** Without a handler a failed observer is logged, as an unhandled detached fiber would be. */
+const logObserverFailure: ObserverFailureHandler = failure =>
+  Effect.logWarning(`observer ${failure.contribution} on ${failure.operationId} failed; the call it watched was not affected`, failure.cause)
+
 export interface PlanInput {
   readonly operation: AnyOperation
   readonly generation: number
@@ -190,6 +205,8 @@ export interface PlanInput {
   readonly scopes: ScopeRanking
   /** Recognizes the grants the kernel's issuer minted; anything else in `CurrentApproval` is ignored. */
   readonly approverOf: ApprovalIssuerShape['approverOf']
+  /** Called for each observer that fails, off the result path; a failing handler is ignored. */
+  readonly onObserverFailure?: ObserverFailureHandler
 }
 
 export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => {
@@ -258,8 +275,20 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
   const preparers = prepares.ordered.filter((item): item is Registered<SpecOf<'prepare'>> => item.spec.phase === 'prepare')
   const isInput = Schema.is(operation.input)
 
+  const reportObserver = plan.onObserverFailure ?? logObserverFailure
+  // Each observer is isolated: one that fails is reported and the others still run.
+  const tapSafely = (item: Registered<SpecOf<'observe'>>, event: ObserveEvent<unknown, unknown, unknown>) =>
+    item.spec
+      .tap(event)
+      .pipe(
+        Effect.catchCause(cause =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.void
+            : reportObserver({ operationId: operation.id, contribution: item.id, pluginId: item.pluginId, cause }).pipe(Effect.catchCause(() => Effect.void)),
+        ),
+      )
   const notify = (event: ObserveEvent<unknown, unknown, unknown>) =>
-    observers.length === 0 ? Effect.void : Effect.forkDetach(Effect.forEach(observers, item => item.spec.tap(event), { discard: true }))
+    observers.length === 0 ? Effect.void : Effect.forkDetach(Effect.forEach(observers, item => tapSafely(item, event), { discard: true }))
 
   const admit = (input: unknown): Effect.Effect<void, OperationDenied | ApprovalRequired, Kernel> =>
     admits.length === 0

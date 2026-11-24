@@ -4,7 +4,7 @@ import { Kernel } from '@maocode/kernel'
 import { local } from '@maocode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { Lockfile, pluginsEnable, pluginsInstall, pluginsPermissions, pluginsUpdate } from '../src/contracts.ts'
-import { scratch } from './harness.ts'
+import { managerBuiltins, scratch } from './harness.ts'
 
 /** An installed plugin that reads `secret:TOKEN` (and, from version 2, `secret:OTHER`) and returns what it got. */
 const writeVault = (options: { readonly directory: string; readonly version: string; readonly secrets: ReadonlyArray<string> }) =>
@@ -50,7 +50,7 @@ export default definePlugin({
 const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | FileSystem.FileSystem | Path.Path>) =>
   use.pipe(
     Effect.provide(
-      local({ project: null, pluginLoad: 'once' }).pipe(
+      local({ project: null, pluginLoad: 'once', builtins: managerBuiltins }).pipe(
         Layer.provideMerge(
           Layer.mergeAll(
             NodeServices.layer,

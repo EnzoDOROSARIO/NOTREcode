@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
 import { NodeServices } from '@effect/platform-node'
 import { Effect, FileSystem, Path } from 'effect'
-import { pluginsCreate } from '../src/contracts.ts'
+import { pluginsCreate, pluginsPermissions } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
 
 /** Spawns vitest on the scaffold (a real Node process with its own module graph): seconds, not milliseconds. */
@@ -24,7 +24,8 @@ describe('plugins.create', () => {
             const kernel = yield* Kernel
             const result = yield* kernel.invoke(pluginsCreate, { id: 'notes-demo', description: 'Demo notes.', activate: true })
             const answer = yield* kernel.invokeEncoded('notes-demo.hello', { name: 'Ada' })
-            return { result, answer }
+            const permissions = yield* kernel.invoke(pluginsPermissions, { id: 'notes-demo' })
+            return { result, answer, permissions }
           }),
         })
         const directory = path.join(dirs.project, '.maocode', 'plugins', 'notes-demo')
@@ -43,6 +44,12 @@ describe('plugins.create', () => {
         assert.deepInclude(created.result.activated, { id: 'notes-demo', version: '0.1.0' })
         assert.include(created.result.activated?.generation.added ?? [], 'notes-demo')
         assert.deepStrictEqual(created.answer, { greeting: 'Hello, Ada!' })
+        assert.deepStrictEqual(created.result.activated?.lock.grant, [], 'activation grants what the manifest declares, not trusted')
+        assert.deepStrictEqual(
+          created.permissions.map(entry => [entry.id, entry.tier]),
+          [['notes-demo', 'isolated']],
+        )
+        assert.notInclude(created.result.next, '--grant trusted')
         assert.include(created.result.next, 'mao plugins update notes-demo')
         assert.isTrue(yield* fs.exists(path.join(dirs.home, 'plugins', 'notes-demo', 'notes-demo.plugin.ts')), 'installed through the plugin manager')
 

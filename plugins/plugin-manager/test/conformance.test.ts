@@ -2,10 +2,10 @@ import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { builtin, builtinPlugins } from '@maocode/runtime'
+import { builtin } from '@maocode/runtime'
 import { Effect, Path, Schema } from 'effect'
 import { type ConformanceResult, pluginsConformance, pluginsInstall } from '../src/contracts.ts'
-import { scratch, session, writeGreeter } from './harness.ts'
+import { managerBuiltins, scratch, session, writeGreeter } from './harness.ts'
 
 // Each test boots a runtime, and a built-in run boots a second, scratch one: seconds, not milliseconds.
 const boots = 30_000
@@ -52,7 +52,7 @@ describe('plugins.conformance', () => {
         const dirs = yield* scratch
         yield* session({
           home: dirs.home,
-          profile: { builtins: [...builtinPlugins, wiper] },
+          profile: { builtins: [...managerBuiltins, wiper] },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const inbox = yield* kernel.invoke(pluginsConformance, { plugin: 'inbox' })

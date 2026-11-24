@@ -85,7 +85,7 @@ ${options.description}
 Scaffolded by \`plugins.create\`. Operations: \`${options.operation}\` (\`src/contract.ts\`, implemented in \`src/impl.ts\`, wired in \`src/plugin.ts\`).
 
 1. Test: \`vitest run --root .\` (the scaffold linked \`node_modules\` to the maocode it was created with).
-2. Activate: \`mao plugins install <this directory> --grant trusted\`; after an edit, \`mao plugins update ${options.id}\`.
+2. Activate: \`mao plugins install <this directory>\` (isolated with what the manifest declares; add \`--grant trusted\` to run it in-process); after an edit, \`mao plugins update ${options.id}\`.
 3. Try it: \`mao ops run ${options.operation} '{"name":"Ada"}'\`.
 `,
   }

@@ -4,6 +4,7 @@ import { cliErrors } from '../errors.ts'
 import { LkgData } from '../lkg/data.ts'
 import { compareVersions, detectInstallation } from '../lkg/install-kind.ts'
 import { capture } from '../lkg/process.ts'
+import { runUpdate } from '../lkg/run-update.ts'
 import { Checkout } from '../lkg/source.ts'
 import { LkgStore, type MigrationRef } from '../lkg/store.ts'
 import { Output, render } from '../output.ts'
@@ -25,6 +26,60 @@ const installation = Effect.gen(function* () {
   const checkout = Option.isSome(here) ? yield* Checkout.find(here) : Option.none<string>()
   return detectInstallation({ script: host.script, execPath: host.execPath, moduleUrl: import.meta.url, checkout: Option.getOrUndefined(checkout) })
 })
+
+/** `mao upgrade --run [--yes]`: prints the install kind's update command, and runs it only with `--yes`. */
+const runInstallUpdate = (options: { readonly version: string; readonly yes: boolean; readonly source: Option.Option<string> }) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    const out = yield* Output
+    const detected = yield* installation
+    // A Bun binary has no checkout of its own: `--source` names the one to rebuild it from.
+    const install =
+      detected.kind === 'bun-binary' && Option.isSome(options.source)
+        ? detectInstallation({ script: undefined, execPath: host.execPath, moduleUrl: 'file:///$bunfs/root/mao', checkout: options.source.value })
+        : detected
+    const path = yield* Path.Path
+    const result = yield* runUpdate({ installation: install, yes: options.yes, cwd: path.resolve('.') })
+    const report = { installation: install, current: options.version, ...result }
+    const header = `installed  ${install.kind} · ${install.evidence} · mao ${options.version}`
+    if (result.command === null)
+      return yield* render(
+        report,
+        Effect.gen(function* () {
+          yield* out.line(header)
+          for (const line of install.update) yield* out.line(`update     ${line}`)
+          yield* out.line(
+            install.kind === 'bun-binary'
+              ? 'next       `mao upgrade --run --source <checkout>` rebuilds this binary from a maocode checkout'
+              : install.kind === 'source'
+                ? 'next       update the checkout yourself (the commands above), then `mao upgrade` builds and promotes it'
+                : 'next       nothing to run for this install kind; reinstall mao with npm, pnpm or nix to get one',
+          )
+        }),
+      )
+    if (!result.ran)
+      return yield* render(
+        report,
+        Effect.gen(function* () {
+          yield* out.line(header)
+          yield* out.line(`would run  ${result.command}`)
+          yield* out.line('next       `mao upgrade --run --yes` runs it')
+        }),
+      )
+    if (result.exitCode !== 0)
+      return yield* cliErrors.failure(
+        `\`${result.command}\` failed (exit ${result.exitCode}): ${result.output.trim().split('\n').slice(-3).join(' · ')}`,
+        'Fix what the output names and run `mao upgrade --run --yes` again, or run the command yourself.',
+      )
+    return yield* render(
+      report,
+      Effect.gen(function* () {
+        yield* out.line(header)
+        yield* out.line(`ran        ${result.command}`)
+        yield* out.line('next       `mao --version` shows the new version')
+      }),
+    )
+  })
 
 /**
  * Runs a built candidate on an empty home to learn its version and the migrations it applies, then compares them with
@@ -74,8 +129,12 @@ const upgrade = (options: {
   readonly from: Option.Option<string>
   readonly source: Option.Option<string>
   readonly binaries: boolean
+  /** `--run`: the install kind's update command instead of a build; executed only with `yes`. */
+  readonly run?: boolean
+  readonly yes?: boolean
 }) =>
   Effect.gen(function* () {
+    if (options.run === true) return yield* runInstallUpdate({ version: options.version, yes: options.yes === true, source: options.source })
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const out = yield* Output

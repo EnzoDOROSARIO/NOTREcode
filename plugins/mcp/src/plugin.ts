@@ -1,5 +1,7 @@
 import { type AnyOperation, contribute, type Contribution, contributeEach, Kernel, type Plugin, Verdict } from '@maocode/kernel'
-import { ApprovalModes, RuntimeConfig, type Secrets } from '@maocode/runtime'
+import { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
+import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
+import type { Secrets } from '@maocode/runtime-contracts/secrets'
 import { migrate } from '@maocode/storage-sqlite'
 import { type Duration, Effect, Option, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -49,35 +51,33 @@ const decodeMode = Schema.decodeUnknownEffect(ApprovalModeOutput)
 
 /**
  * The approval mode for the caller's scope: `approvals.getMode` when an approvals plugin is loaded (thread, project,
- * then installation), else the installation's `approvals.mode`, else `ask`.
+ * then installation), else the effective `approvals.mode` through `config.resolve`, else `ask`.
  */
-const effectiveMode = (fallback: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const registered = yield* Effect.option(kernel.operation('approvals.getMode'))
-    if (registered._tag === 'None') return fallback
-    const output = yield* kernel.invokeEncoded('approvals.getMode', {})
-    return (yield* decodeMode(output)).mode
-  }).pipe(Effect.orElseSucceed(() => 'ask'))
+const effectiveMode = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const registered = yield* Effect.option(kernel.operation('approvals.getMode'))
+  if (registered._tag === 'None') return Option.getOrElse(yield* resolveSetting({ key: 'approvals.mode', schema: ApprovalMode }), (): string => 'ask')
+  const output = yield* kernel.invokeEncoded('approvals.getMode', {})
+  return (yield* decodeMode(output)).mode
+}).pipe(Effect.orElseSucceed(() => 'ask'))
 
 /** Asks before every mutation an MCP caller runs, unless the effective approval mode is full access. */
-const callerWritesAsk = (fallback: string) =>
-  contributeEach({
-    select: operation => operation.kind === 'mutation',
-    build: operation => ({
-      phase: 'admit',
-      name: `caller-writes:${operation.id}`,
-      match: { participant: 'mcp' },
-      guard: () =>
-        Effect.map(effectiveMode(fallback), mode =>
-          ApprovalModes.isFullAccess(mode)
-            ? Verdict.allow
-            : Verdict.ask(
-                `${operation.id} changes state and MCP callers ask first (approval mode ${mode}). Approve it, or set full access with \`mao config set approvals.mode full-access\`.`,
-              ),
-        ),
-    }),
-  })
+const callerWritesAsk = contributeEach({
+  select: operation => operation.kind === 'mutation',
+  build: operation => ({
+    phase: 'admit',
+    name: `caller-writes:${operation.id}`,
+    match: { participant: 'mcp' },
+    guard: () =>
+      Effect.map(effectiveMode, mode =>
+        ApprovalModes.isFullAccess(mode)
+          ? Verdict.allow
+          : Verdict.ask(
+              `${operation.id} changes state and MCP callers ask first (approval mode ${mode}). Approve it, or set full access with \`mao config set approvals.mode full-access\`.`,
+            ),
+      ),
+  }),
+})
 
 const migrations = [
   {
@@ -192,7 +192,6 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
     },
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      const installationMode = Option.match(yield* Effect.serviceOption(RuntimeConfig), { onNone: () => 'ask', onSome: config => config.approvals.mode })
       yield* migrate({ plugin: 'mcp', migrations })
       yield* recordApprovalIssuer
       const store = makeStore(sql)
@@ -279,7 +278,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
         contribute(eventsPublish).impl({ name: 'hub', run: events.publish }),
         ...bindings.map(binding => binding.contribution),
       ]
-      return options.callerWrites === 'guards' ? contributions : [...contributions, callerWritesAsk(installationMode)]
+      return options.callerWrites === 'guards' ? contributions : [...contributions, callerWritesAsk]
     }),
   }
 }

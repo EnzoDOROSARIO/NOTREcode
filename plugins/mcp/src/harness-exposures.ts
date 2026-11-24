@@ -19,6 +19,21 @@ const processLine = '{name}\t{status}\t{pid|default:-}\t{updatedAt|time}\t{comma
 
 const mcpServerLine = '{name}\t{state}\t{operations|count} tools\t{target}\t{error}'
 
+const backlogItemLine = 'b:{id}\t{status}\t{priority|unless:none|default:-}\t{claim.holder.id|default:-}\t{title}'
+
+/** One tree node, indented by depth, with how it left its parent (`fork@3`, `delegation`, `handoff@12`). */
+const treeLine =
+  '{depth|map:0=,1=└ ,2=  └ ,3=    └ ,4=      └ ,*=        └ }{thread.id}  {thread.title}[[  ({parent.kind}[[@{parent.seq}]])]]  {messages} msg{thread.archivedAt|present:  archived}'
+
+/** One message after the fork point: who wrote it, then its first text line (tool calls and results have none). */
+const diffMessage = {
+  each: 'parts',
+  where: { field: '_tag', equals: 'Text' },
+  take: 1,
+  lines: ['  [{seq}] {author.id}: {text|firstLine|head:100}'],
+  empty: '  [{seq}] {author.id}: (tool activity)',
+}
+
 export const harnessExposures: ReadonlyArray<Exposure> = [
   // Threads, runs, inbox and the runtime: what a person does from any client.
   {
@@ -69,6 +84,31 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] },
     render: { _tag: 'Text', lines: ['{id}', '{title}'] },
   },
+  {
+    _tag: 'Tool',
+    operation: 'threads.tree',
+    cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'nodes', lines: [treeLine] }, { status: '{truncated|yes:more threads belong to this tree; raise --limit.}' }],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.diff',
+    cli: { capabilities: [], flags: { threadId: 'thread', otherThreadId: 'other' }, positional: [threadArgument('threadId'), 'otherThreadId'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{relation}\t{common} common message(s) through seq {commonSeq}',
+        ...(['left', 'right'] as const).flatMap(side => [
+          `── {${side}.thread.id}  {${side}.thread.title}  +{${side}.after}`,
+          { each: `${side}.messages`, lines: [diffMessage], empty: '  (nothing after the fork point)' },
+        ]),
+      ],
+    },
+  },
+  { _tag: 'Internal', operation: 'threads.link', reason: 'lineage seam: delegation and handoff record a thread’s parent; threads.tree is the exposed read' },
   { _tag: 'Tool', operation: 'presence.get' },
   {
     _tag: 'Tool',
@@ -126,9 +166,113 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'runs.resume', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['resumed\t{state}'] } },
   { _tag: 'Tool', operation: 'runs.retry', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['retrying\t{state}'] } },
   { _tag: 'Tool', operation: 'runs.signal' },
+  // The workflow inspector's data: `mao runs timeline <run>`, an MCP tool, the palette; the web view draws the same entries.
+  {
+    _tag: 'Tool',
+    operation: 'runs.timeline',
+    cli: { capabilities: [], positional: [runArgument] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'run {run.runId} · {run.kind} · {run.state}[[: {run.reason}]] · {duration}[[ · saga {run.compensation.state}]][[ · parent {run.parentRunId}]]',
+        {
+          each: 'entries',
+          lines: [
+            '{offset|padStart:8}  {kind|pad:12} {name|head:40}\t{status}[[\t{duration}]][[\t×{attempts|unless:1}]][[\t{detail|firstLine|head:80}]][[\t→ {childRunId}]]',
+          ],
+          empty: 'nothing journaled yet.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.children',
+    cli: { capabilities: [], positional: [runArgument] },
+    render: { _tag: 'Text', lines: [{ each: '', lines: ['{depth}\t{runId}\t{kind}\t{state}[[: {reason}]]'], empty: 'no child runs.' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.compensate',
+    destructive: true,
+    cli: { positional: [runArgument] },
+    render: { _tag: 'Text', lines: ['{runId}\t{state}\tsaga {compensation.state|default:none}[[: {compensation.error}]]'] },
+  },
+  { _tag: 'Tool', operation: 'runs.skip', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['{runId}\t{state}[[: {reason}]]'] } },
+  // Reproducible run records and deterministic replay: `mao runs record|replay|diff-records`, MCP tools, palette actions.
+  {
+    _tag: 'Tool',
+    operation: 'runs.record',
+    cli: { capabilities: [], positional: [runArgument] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'run {runId} · {kind} · input {inputHash} · pin {pin.identity}{recorded|no: · records off}',
+        { each: 'plugins', lines: ['plugin  {id}@{version}\t#{hash}'] },
+        {
+          each: 'entries',
+          lines: [
+            'step    {name}\t{data.model|default:-}\tsystem {data.system.hash|default:-}\ttools {data.tools.fingerprint|default:-}[[\tws {data.workspace.changeId|head:12}]]',
+          ],
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.replay',
+    // Not `capabilities: []`: the replay runs the run kind's body, so the plugin that registers it must load.
+    cli: { positional: [runArgument] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{outcome}\t{runId} · {kind} · {state} · {replayed|count} of {journaled} steps',
+        '{message}',
+        '[[drift   {planDrift.pinned} → {planDrift.current}]]',
+        { each: 'planDrift.changed', lines: ['        {.}'] },
+        '[[diverged at step {divergence.position} ({divergence.kind}): asked {divergence.activity|default:-}, journal {divergence.expected|default:-}]]',
+        { each: 'divergence.fields', lines: ['  {path}\t{explanation}'] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.diffRecords',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{a} vs {b}: {identical|yes:identical}{identical|no:different}',
+        { each: 'differences', lines: ['  {path}\t{explanation}'], empty: '  nothing differs.' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.fork',
+    // The branch runs the kind's body live, so the plugin that registers it must load (full profile).
+    cli: { positional: [runArgument] },
+    render: {
+      _tag: 'Text',
+      lines: ['forked {from} through step {through} → {run.runId} · {run.state}[[: {run.reason}]]', '[[thread {threadId}]]'],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.prune',
+    destructive: true,
+    cli: { capabilities: [] },
+    render: { _tag: 'Text', lines: [{ each: 'pruned', lines: ['pruned  {.}'], empty: 'nothing to prune.' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.storage',
+    cli: { capabilities: [] },
+    render: { _tag: 'Text', lines: ['runs {runs} ({settled} settled, prunable) · held artifacts {heldArtifacts} ({heldBytes} bytes)'] },
+  },
   { _tag: 'Tool', operation: 'inbox.markRead' },
   { _tag: 'Tool', operation: 'inbox.markAllRead' },
   { _tag: 'Tool', operation: 'operations.explain' },
+  { _tag: 'Tool', operation: 'operations.contracts' },
   { _tag: 'Tool', operation: 'config.resolve' },
   {
     _tag: 'Tool',
@@ -142,6 +286,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         '[[config  {loads.config.path} ({loads.config.keys|join|default:no keys})]]',
         { each: 'loads.files', lines: ['file    .maocode/{.}'] },
         { each: 'loads.plugins', lines: ['plugin  {.}'] },
+        { each: 'loads.hooks', lines: ['hooks   {.} (each still needs mao hooks approve)'] },
         { each: 'loads.directories', lines: ['plugins {directory}{exists|no: (missing)}'] },
         { status: '{hint}' },
       ],
@@ -169,6 +314,107 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'plugins.revert' },
   { _tag: 'Tool', operation: 'usage.report' },
   { _tag: 'Tool', operation: 'decisions.recent' },
+  // The local trace store (tracing plugin): list, one span tree, and a run joined with its spans, verdicts and usage.
+  {
+    _tag: 'Tool',
+    operation: 'traces.list',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Table',
+      rows: 'traces',
+      columns: [
+        { label: 'STARTED', value: '{startedAt|time}' },
+        { label: 'MS', value: '{durationMs|fixed:1}' },
+        { label: 'SPANS', value: '{spans}' },
+        { label: 'ERR', value: '{errors|unless:0}' },
+        { label: 'ROOT', value: '{name}' },
+        { label: 'RUN', value: '{runId|default:-}' },
+        { label: 'TRACE', value: '{traceId}' },
+      ],
+      empty: 'no stored traces; turn tracing on with `mao plugins enable tracing`, then run something.',
+      after: [{ status: '[[{@count|unless:0} trace(s); open one with `mao traces get <trace>`]]' }],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'traces.get',
+    cli: { capabilities: [], positional: ['traceId'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'trace {traceId} · {name} · {durationMs|fixed:1} ms · {spans} span(s)[[ · {errors|unless:0} failed]][[ · run {runId}]][[ · plan {planIdentity}]]',
+        { each: 'tree', lines: ['{offsetMs|fixed:1|padStart:9} {durationMs|fixed:1|padStart:9} ms  {indent}{name}{status|map:error= ✗,*=}'] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.inspect',
+    cli: { capabilities: [], positional: [runArgument] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'run {run.runId} · {run.kind} · {run.state}[[: {run.reason}]][[ · {duration}]][[ · thread {run.threadId}]][[ · plan {run.planIdentity}]]',
+        '',
+        'timeline',
+        {
+          each: 'timeline',
+          empty: '  (no journal entries)',
+          lines: ['  {offset|padStart:8}  {kind|pad:12} {name}  {status}[[ · {duration}]][[ · {attempts|unless:1} attempts]][[  {detail}]]'],
+        },
+        '',
+        'spans',
+        {
+          each: 'traces',
+          empty: '  (no stored traces: enable the tracing plugin before the run)',
+          lines: [{ each: 'tree', lines: ['  {offsetMs|fixed:1|padStart:9} {durationMs|fixed:1|padStart:9} ms  {indent}{name}{status|map:error= ✗,*=}'] }],
+        },
+        '',
+        'decisions',
+        {
+          each: 'decisions',
+          empty: '  (no guard verdicts recorded)',
+          lines: ['  {at|time}  {verdict._tag|pad:6} {contribution} on {operationId}[[: {verdict.reason}]][[ (approved by {approvedBy})]]'],
+        },
+        '',
+        'usage',
+        {
+          each: 'usage',
+          empty: '  (no usage recorded in the run thread)',
+          lines: ['  {key|default:-}  {calls} call(s)  in {inputTokens} out {outputTokens}  {costMicros|dollars}'],
+        },
+        { each: 'missing', lines: [{ status: 'not joined: {.}' }] },
+      ],
+    },
+  },
+  // Background failures that would otherwise only be logged (gap P-3).
+  {
+    _tag: 'Tool',
+    operation: 'health.list',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'entries',
+          empty: 'healthy: no background failure recorded.',
+          lines: [
+            '{state|map:failing=FAILING,*=recovered} {source} ×{count} since {firstAt|time} (last {lastAt|time})',
+            '  {problem}',
+            '  fix: {hint}',
+            '[[  last error: {lastError|firstLine}]]',
+            '  dismiss: mao health dismiss --key "{key}"',
+          ],
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'health.dismiss',
+    cli: { capabilities: [] },
+    render: { _tag: 'Text', lines: ['{removed|yes:dismissed}{removed|no:no such entry}'] },
+  },
   { _tag: 'Tool', operation: 'notifications.send' },
 
   // Agents, models and accounts.
@@ -226,7 +472,23 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'models.recommend' },
-  { _tag: 'Tool', operation: 'accounts.list' },
+  {
+    _tag: 'Tool',
+    operation: 'accounts.list',
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'ACCOUNT', value: '{account.id}' },
+        { label: 'KIND', value: '{account.kind}' },
+        { label: 'HOST', value: '{account.host}' },
+        { label: 'ON', value: '{account.enabled|yes:on|no:off}' },
+        { label: 'AUTH', value: '{auth.state|default:unchecked}' },
+        { label: 'LEFT', value: '{quota.remainingPercent|default:-}' },
+      ],
+      empty: 'no accounts; `mao setup` adopts the CLI logins it finds, or add one with `mao accounts add --kind <kind>`.',
+      after: [{ status: '[[{@count|unless:0} account(s); `mao accounts status <id>` checks a login, `mao models list` shows which models they serve]]' }],
+    },
+  },
   { _tag: 'Tool', operation: 'accounts.add' },
   { _tag: 'Tool', operation: 'accounts.login' },
   { _tag: 'Tool', operation: 'accounts.status' },
@@ -292,6 +554,19 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.project',
+    cli: { capabilities: ['tools', 'workspace'], positional: ['project'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{kind}\t{source}\t{root}',
+        { each: 'repos', lines: ['{name}\t{vcs}\t{role}\t{project}[[\tbase {base}]]'], empty: 'no repository found.' },
+        { each: 'skipped', lines: [{ status: 'skipped {.} (not a repository)' }] },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'workspaces.create' },
   // The directory alone, so `cd "$(mao workspaces path <thread>)"` works.
   {
@@ -310,6 +585,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         '{workspace.path} · base {workspace.base}',
         '{status|chomp}',
         { when: '{revisions|count|unless:0}', lines: ['revisions above {workspace.base}:'] },
+        { when: '{repos}', lines: [{ each: 'repos', lines: ['## {name}\t{vcs}\t{path}'] }] },
         {
           each: 'revisions',
           lines: ['{changeId}\t{description|firstLine|default:(no description)}{conflicted|yes:\tconflicted}{empty|yes:\tempty}'],
@@ -551,11 +827,34 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-  ...['backlog.update', 'backlog.comment', 'backlog.claim', 'backlog.release', 'backlog.start', 'backlog.remove'].map((operation): Exposure => ({
+  // Dogfooding (plans/21-dogfood.md): these printed the whole item as JSON, and `start` named no next step.
+  { _tag: 'Tool', operation: 'backlog.create', render: { _tag: 'Text', lines: [backlogItemLine] } },
+  ...['backlog.update', 'backlog.claim', 'backlog.release'].map((operation): Exposure => ({
     _tag: 'Tool',
     operation,
     complete: { id: { list: 'backlog.list', rows: 'items' } },
+    render: { _tag: 'Text', lines: [backlogItemLine] },
   })),
+  {
+    _tag: 'Tool',
+    operation: 'backlog.comment',
+    complete: { id: { list: 'backlog.list', rows: 'items' } },
+    render: { _tag: 'Text', lines: ['commented on b:{item} as {author.id}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'backlog.start',
+    complete: { id: { list: 'backlog.list', rows: 'items' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'b:{item.id} {item.status}: run {runId} on thread {threadId}',
+        '[[workspace {workspace}]]',
+        { status: 'next: `mao runs show {runId}` (a parked run: `mao runs approve {runId}`), then `mao review list` (review gate: {reviewMode})' },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'backlog.remove', complete: { id: { list: 'backlog.list', rows: 'items' } } },
 
   // MCP servers and events: `mao mcp list|refresh` are the names people know; `mao mcp servers …` stays an alias.
   {
@@ -670,6 +969,11 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     reason: 'subscription: automations and MCP resource subscribers follow it; events.recent is the exposed read',
   },
   { _tag: 'Internal', operation: 'agent.events', reason: 'subscription: turn progress the REPL, TUI and web views draw; runs.get is the exposed read' },
+  {
+    _tag: 'Internal',
+    operation: 'agent.stopCheck',
+    reason: 'seam: the agent loop asks it before a turn stops; Stop hooks and policies answer it with a finalize',
+  },
   { _tag: 'Internal', operation: 'processes.follow', reason: 'subscription: `mao processes logs --follow` streams it; processes.logs is the exposed read' },
   { _tag: 'Internal', operation: 'config.changes', reason: 'subscription: live views and live-applying plugins follow it; config.diff is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `mao serve` holds; triggers.history is the exposed read' },
@@ -701,6 +1005,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'accounts.select', reason: 'model routing seam: picks the account a call runs as' },
   { _tag: 'Internal', operation: 'models.account', reason: 'model routing seam: which account pays for one call (references only)' },
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
+  { _tag: 'Internal', operation: 'health.report', reason: 'plugins report their own background failures; health.list is the exposed read' },
   { _tag: 'Internal', operation: 'memory.digest', reason: 'prompt assembly for the agent loop; memory.search and memory.list are the exposed reads' },
   { _tag: 'Internal', operation: 'config.write', reason: 'the `mao config edit` editor flow; config.set, config.unset and config.import change settings' },
   { _tag: 'Internal', operation: 'backlog.tracker.fetch', reason: 'tracker adapter seam a tracker plugin implements; backlog.sync drives it' },
@@ -717,6 +1022,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'envelopes.invoke', reason: 'runs an asking call admitted by an active envelope; envelopes.create is the exposed write' },
   { _tag: 'Internal', operation: 'runs.recover', reason: 'boot step: the runtime resumes stranded runs at start' },
   { _tag: 'Internal', operation: 'runs.drive', reason: 'the durable run engine drives a run step by step' },
+  { _tag: 'Internal', operation: 'runs.forkInput', reason: 'registry: runs.fork asks the run kind for the forked input; callers use runs.fork' },
   { _tag: 'Internal', operation: 'runs.body', reason: 'the seam each run kind implements' },
   { _tag: 'Internal', operation: 'triggers.admit', reason: 'guard seam: budgets refuse a trigger fire here' },
   { _tag: 'Internal', operation: 'triggers.check', reason: 'internal to the triggers plugin: decodes a source config' },

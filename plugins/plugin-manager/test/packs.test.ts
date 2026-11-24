@@ -4,7 +4,7 @@ import { AgentLoopSettings } from '@maocode/agent-loop'
 import { Kernel } from '@maocode/kernel'
 import { mcpServersAdd, mcpServersConfig } from '@maocode/mcp/contracts'
 import { promptsList, promptsSave } from '@maocode/prompt-stash/contracts'
-import { builtin, builtinPlugins } from '@maocode/runtime'
+import { builtin } from '@maocode/runtime'
 import { skillsAdd, skillsGet, skillsList } from '@maocode/skills/contracts'
 import { triggersCreate, triggersGet, triggersList } from '@maocode/triggers/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -21,7 +21,7 @@ import {
   pluginsInfo,
   type PackPlan,
 } from '../src/contracts.ts'
-import { scratch, session } from './harness.ts'
+import { managerBuiltins, scratch, session } from './harness.ts'
 
 /** The agent loop as configuration only: packs write its `agents`; no model is needed to check them. */
 const agentLoop = builtin({
@@ -31,7 +31,7 @@ const agentLoop = builtin({
   config: AgentLoopSettings,
   plugins: () => [],
 })
-const profile = { builtins: [...builtinPlugins, agentLoop] }
+const profile = { builtins: [...managerBuiltins, agentLoop] }
 
 const fixtures = (path: Path.Path) => path.join(import.meta.dirname, 'fixtures', 'claude-marketplace')
 

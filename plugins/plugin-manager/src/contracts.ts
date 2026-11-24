@@ -44,6 +44,10 @@ export const LockEntry = Schema.Struct({
   entry: Schema.String,
   /** What the user granted. Without `trusted` the plugin runs isolated with exactly these; absent means nothing granted. */
   grant: Schema.optionalKey(Schema.Array(GrantToken)),
+  /** The manifest's `kind` when it is not TypeScript: the shim then hands the plugin to the language host. */
+  kind: Schema.optionalKey(Schema.Literals(['stdio', 'wasm', 'lua'])),
+  /** `stdio`: the program and its arguments, relative to the content directory. */
+  command: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type LockEntry = typeof LockEntry.Type
 
@@ -690,7 +694,7 @@ export const CreateInput = Schema.Struct({
   test: Schema.optionalKey(Schema.Boolean),
   /** Install, enable and load it live once its tests pass (`plugins.install` with `grant`). Default false. */
   activate: Schema.optionalKey(Schema.Boolean),
-  /** The permissions activation grants. Default `["trusted"]`: your own code runs in-process. */
+  /** The permissions activation grants. Default: what the manifest declares, so it runs isolated; pass `["trusted"]` to run it in-process. */
   grant: Schema.optionalKey(Schema.Array(GrantToken)),
 })
 export type CreateInput = typeof CreateInput.Type
@@ -722,7 +726,7 @@ export const pluginsCreate = defineOperation({
   id: 'plugins.create',
   kind: 'mutation',
   description:
-    'Scaffold a new plugin (manifest, contract, implementation, plugin, a test through a real kernel, README) into the project plugin directory, run its tests, and with `activate: true` install and load it live once they pass (runs it in-process unless `grant` says otherwise). The way an agent extends maocode: create, edit the files, `plugins.update`. Runs only when the user asked.',
+    'Scaffold a new plugin (manifest, contract, implementation, plugin, a test through a real kernel, README) into the project plugin directory, run its tests, and with `activate: true` install and load it live once they pass (isolated with the permissions its manifest declares; `grant: ["trusted"]` runs it in-process). The way an agent extends maocode: create, edit the files, `plugins.update`. Runs only when the user asked.',
   input: CreateInput,
   output: CreateResult,
   error: PluginManagerError,

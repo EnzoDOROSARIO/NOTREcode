@@ -1,6 +1,5 @@
 import { NodeServices } from '@effect/platform-node'
 import { Cause, Config, ConfigProvider, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, type Scope, Stdio, Stream, Terminal } from 'effect'
-import { FetchHttpClient } from 'effect/http'
 import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
@@ -80,10 +79,10 @@ const scriptedTerminal = (lines: ReadonlyArray<string>, keepOpen = false) =>
     }),
   )
 
+/** What `start.ts` provides, and nothing more (no HTTP client), so a test sees what the binary sees. */
 const environment = (options: CliRunOptions) =>
   Layer.mergeAll(
     NodeServices.layer,
-    FetchHttpClient.layer,
     ConfigProvider.layer(
       ConfigProvider.fromEnv({
         env: {

@@ -24,10 +24,10 @@ Everything we want it to do, one line per capability with its status: [VISION.md
 
 ## How, briefly
 
-1. TypeScript with Effect exposed directly to plugins; contracts are Effect Schema so they serialize across processes, machines and languages (WASM and Lua later).
+1. TypeScript with Effect exposed directly to plugins; contracts are Effect Schema so they serialize across processes, machines and languages; plugins can also be written in Python, Go or any language over stdio, in WebAssembly or in Lua ([language-host](packages/language-host/README.md)).
 2. Operations compose in fixed phases (`admit → prepare → around → impl → finalize → observe`). Order comes from declared constraints, never load order; conflicting replacements are errors; `explain` shows why a plan looks the way it does. An operation nobody extends compiles to its implementation: measured 783 ns/call against a 106 ns direct Effect call (`packages/kernel/bench/invoke.ts 50000`), cheap but not free.
 3. Plugins reload as whole generations: the new one is built and validated before the old one is closed, and durable runs keep the behavior they started with.
-4. Per-resource authority with self-certifying identities instead of a central server.
+4. Per-resource authority with self-certifying identities instead of a central server: a thread, an agent or a fleet worker is shared with another installation by a signed, revocable, audited capability; the owner runs the work and what leaves it is redacted ([federation](plugins/federation/README.md#sharing-an-agent-or-a-worker)).
 5. Foldkit for the web UI; the best parts of [dshfiles](https://github.com/astahmer/dshfiles) are reused; best-effort DSH compatibility plus a migration skill.
 
 Details, statuses and open questions live in [plans/](plans/README.md). The first-milestone proofs live in [acceptance/](acceptance/README.md).

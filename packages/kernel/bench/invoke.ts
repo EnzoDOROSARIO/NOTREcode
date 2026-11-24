@@ -16,6 +16,11 @@ const decorated = definePlugin({
     contribute(threadsList).finalize({ name: 'finalize', map: out => Effect.succeed(out) }),
   ]),
 })
+const observed = definePlugin({
+  id: 'observed',
+  version: '1.0.0',
+  setup: Effect.succeed([contribute(threadsList).observe({ name: 'observer', tap: () => Effect.void })]),
+})
 const scoped = definePlugin({
   id: 'scoped',
   version: '1.0.0',
@@ -36,10 +41,12 @@ const program = Effect.gen(function* () {
   const plain = yield* makeKernel([coreThreads])
   const withContributions = yield* makeKernel([coreThreads, decorated])
   const withScope = yield* makeKernel([coreThreads, scoped])
+  const withObserver = yield* makeKernel([coreThreads, observed])
   const results = [
     yield* measure('direct Effect call', iterations, direct(input)),
     yield* measure('kernel.invoke, no contributions (direct plan)', iterations, plain.invoke(threadsList, input)),
     yield* measure('kernel.invoke, admit + around + finalize', iterations, withContributions.invoke(threadsList, input)),
+    yield* measure('kernel.invoke, one detached observer', iterations, withObserver.invoke(threadsList, input)),
     yield* measure(
       'kernel.invoke, project-scoped impl (keyed plan lookup)',
       iterations,

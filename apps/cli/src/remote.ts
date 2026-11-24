@@ -1,7 +1,7 @@
 import { type AnyOperation, WireError } from '@maocode/kernel'
 import { Runtime, Secrets } from '@maocode/runtime'
 import { Effect, Option, Redacted, Schema } from 'effect'
-import { HttpClient, HttpClientRequest } from 'effect/http'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { cliErrors, type CliFailure } from './errors.ts'
 
 /** Where a local CLI command reaches the installation's running `mao serve`, and the token it authenticates with. */
@@ -46,12 +46,13 @@ const unreachable = (target: ServerTarget) => (error: { readonly message: string
 /**
  * One unary call over the transport's HTTP surface (`POST /invoke/<id>`), authenticated with the installation's token.
  * It decodes the operation's own output and turns a wire failure into the same actionable CLI failure a local call gets.
+ * It brings its own fetch client, so the CLI loads one only for the commands that reach a server.
  */
 export const invokeServer = <O>(
   target: ServerTarget,
   operation: Pick<AnyOperation, 'id'> & { readonly output: Schema.Codec<O, unknown> },
   input: unknown,
-): Effect.Effect<O, CliFailure, HttpClient.HttpClient> =>
+): Effect.Effect<O, CliFailure> =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const request = HttpClientRequest.post(`${target.url}/invoke/${operation.id}`).pipe(
@@ -78,4 +79,4 @@ export const invokeServer = <O>(
         ),
       ),
     )
-  })
+  }).pipe(Effect.provide(FetchHttpClient.layer))

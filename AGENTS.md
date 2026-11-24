@@ -78,7 +78,7 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 
 ## Performance: measure first
 
-Claims about speed or memory need numbers from a command you ran, on named hardware. The budgets are in [plans/03-harness.md](plans/03-harness.md#performance-budgets). Benchmarks live next to the code (`bench/`); keep before/after numbers in the change description.
+Claims about speed or memory need numbers from a command you ran, on named hardware. The budgets are in [plans/03-harness.md](plans/03-harness.md#performance-budgets). Benchmarks live next to the code (`bench/`); keep before/after numbers in the change description. Size and time budgets enforced by tests (web entry chunk, SDK bundle, CLI startup) are raised only when the growth is unavoidable: measure first, try lazy loading and trimming, then raise the budget with the measured numbers and the reason in the same change, next to the budget.
 
 ## Plans
 

@@ -10,9 +10,12 @@ removed pack review-kit
   removed  skill changelog
   removed  files review-kit
   restored plugin prompt-stash
+  restored plugin external-hooks
   removed  agent reviewer
   removed  agent scribe
   <tmp>/home/config.json: plugins.builtin.prompt-stash.enabled removed
   <tmp>/home/config.json: plugins.builtin.prompt-stash.config removed
+  <tmp>/home/config.json: plugins.builtin.external-hooks.enabled removed
+  <tmp>/home/config.json: plugins.builtin.external-hooks.config removed
   <tmp>/home/config.json: plugins.builtin.agent-loop.config.agents: -reviewer -scribe
   <tmp>/home/packs/installed/review-kit.json: deleted

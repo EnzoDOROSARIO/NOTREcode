@@ -6,17 +6,17 @@ several processes on one home, and (with a transport) across installations.
 
 ## What it provides
 
-| Export                                                 | What                                                                                                                                                                                                                                     |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EventBus` (`Context.Service`)                         | `publish(topic, value)` (never fails), `subscribe(topic)` (scoped; starts at the current head), `backend`                                                                                                                                |
-| `EventTopic.make({ name, schema })`                    | A named, typed feed; the schema encodes values for transports that cross a process boundary                                                                                                                                              |
-| `Delivery<A>`, `BusLagged`                             | `Event { offset, value }` or `Lagged { missedFrom, resumeCursor }`                                                                                                                                                                       |
-| `EventBuses.inProcess / layerInProcess`                | The runtime's default backend: per-topic bounded logs in this process. A profile picks another default with `eventsBackend` (`:memory:` stays in-process; `packages/runtime/test/events-backend.test.ts`); the `mao` CLI passes `sqlite` |
-| `EventBuses.overTransport / layerTransport`            | Any `BusTransport`; one follower fiber per process reads records back into the topic logs                                                                                                                                                |
-| `EventBuses.resolve(key?)`                             | The provided `EventBus`, else one in-process bus per key (plugins pass their `SqlClient`, so feeds outlive a plugin reload)                                                                                                              |
-| `sqliteTransport`, `layerSqlite`                       | The append-only `bus_events` table: every process on one SQLite file appends and polls it with its own cursor                                                                                                                            |
-| `memoryTransport`                                      | The reference `BusTransport`, shared in memory (several kernels in one process, tests)                                                                                                                                                   |
-| `EventBusSettings` (`./settings`), `layerFromSettings` | The installation config section and the layer the runtime builds from it                                                                                                                                                                 |
+| Export                                                 | What                                                                                                                                                                                                                            |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EventBus` (`Context.Service`)                         | `publish(topic, value)` (never fails), `subscribe(topic)` (scoped; starts at the current head), `backend`                                                                                                                       |
+| `EventTopic.make({ name, schema })`                    | A named, typed feed; the schema encodes values for transports that cross a process boundary                                                                                                                                     |
+| `Delivery<A>`, `BusLagged`                             | `Event { offset, value }` or `Lagged { missedFrom, resumeCursor }`                                                                                                                                                              |
+| `EventBuses.inProcess / layerInProcess`                | Per-topic bounded logs in this process: the backend of `:memory:` homes. The runtime defaults to `sqlite` on a file home; a profile picks another default with `eventsBackend` (`packages/runtime/test/events-backend.test.ts`) |
+| `EventBuses.overTransport / layerTransport`            | Any `BusTransport`; one follower fiber per process reads records back into the topic logs                                                                                                                                       |
+| `EventBuses.resolve(key?)`                             | The provided `EventBus`, else one in-process bus per key (plugins pass their `SqlClient`, so feeds outlive a plugin reload)                                                                                                     |
+| `sqliteTransport`, `layerSqlite`                       | The append-only `bus_events` table: every process on one SQLite file appends and polls it with its own cursor                                                                                                                   |
+| `memoryTransport`                                      | The reference `BusTransport`, shared in memory (several kernels in one process, tests)                                                                                                                                          |
+| `EventBusSettings` (`./settings`), `layerFromSettings` | The installation config section and the layer the runtime builds from it                                                                                                                                                        |
 
 No operations: the bus is a library the watches use, so there is nothing to expose on the channels.
 
@@ -24,13 +24,13 @@ No operations: the bus is a library the watches use, so there is nothing to expo
 
 Installation config (`<home>/config.json`, installation-only), section `events`:
 
-| Field                                     | Default      | Meaning                                                                                                                  |
-| ----------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `backend`                                 | `in-process` | `sqlite` (the `mao` CLI's default): every process on this home sees every change (a CLI sees what `mao serve` publishes) |
-| `capacity`                                | 1024         | Events each topic keeps in memory for slow subscribers before they get `Lagged`                                          |
-| `pollIntervalMs`                          | 100          | `sqlite`: how often another process's rows are looked for (local publishes reach local subscribers at once)              |
-| `pruneEveryMs`                            | 60 000       | `sqlite`: how often retention runs                                                                                       |
-| `retention.maxRows`, `retention.maxAgeMs` | 10 000, 1 h  | `sqlite`: `bus_events` keeps at most that many rows, none older                                                          |
+| Field                                     | Default     | Meaning                                                                                                                                                       |
+| ----------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend`                                 | `sqlite`    | Every process on this home sees every change (a CLI sees what `mao serve` publishes); `in-process` keeps them local. A `:memory:` home is always `in-process` |
+| `capacity`                                | 1024        | Events each topic keeps in memory for slow subscribers before they get `Lagged`                                                                               |
+| `pollIntervalMs`                          | 100         | `sqlite`: how often another process's rows are looked for (local publishes reach local subscribers at once)                                                   |
+| `pruneEveryMs`                            | 60 000      | `sqlite`: how often retention runs                                                                                                                            |
+| `retention.maxRows`, `retention.maxAgeMs` | 10 000, 1 h | `sqlite`: `bus_events` keeps at most that many rows, none older                                                                                               |
 
 The runtime builds the bus once per process (`packages/runtime/src/profiles.ts`), so watchers keep their feeds across
 kernel generations.
@@ -84,8 +84,10 @@ offset; the log-plus-cursor shape follows Kafka consumer groups and tokio's `bro
 8. retention: `maxRows` 5 keeps offsets 16–20 of 20, `maxAgeMs` drops rows older than the cap (`TestClock`);
 9. `resolve` shares one fallback bus per key and prefers a provided `EventBus`.
 
-`apps/cli/test/chat.test.ts`, `w2.test.ts` and `headless.test.ts` run under the CLI's `sqlite` default; three of them
-fail with the bus before the fast path (deltas and approvals arrive after the run-status lines).
+`apps/cli/test/chat.test.ts`, `w2.test.ts` and `headless.test.ts` run under the runtime's `sqlite` default; three of
+them fail with the bus before the fast path (deltas and approvals arrive after the run-status lines).
+`apps/cli/test/events-cross-process.system.test.ts` runs `mao serve`, `mao threads send` and `mao threads tail` as
+separate OS processes on one home: each side's post reaches the other's watch live (times out with `in-process`).
 
 ## Benchmark
 
@@ -105,6 +107,3 @@ without loss; each fails when the lag branch is removed).
    `@maocode/transport` (server push for `wait`, `readAfter` as a stream call) and its authorization are open.
 2. **Durable resume across reconnects by bus offset.** A reconnecting client resumes through the operation's own
    resume contract (seq, inbox cursor); `agent.events` has no resume cursor, so deltas missed while disconnected are gone.
-3. **Real processes.** The cross-process claim is tested with two runtimes in one process on one SQLite file, each with
-   its own connection and bus (nothing shared in memory); a `mao serve` + `mao` CLI process pair is in
-   [plans/17-verification-debt.md](../../plans/17-verification-debt.md).

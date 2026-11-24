@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
+import { configResolve } from '@maocode/runtime-contracts/config-resolve'
 import { approvalsPlugin } from '@maocode/tools-core'
 import { Effect, Schema } from 'effect'
 import { McpProtocol, type McpSchema, McpTest } from 'effect/ai'
@@ -99,6 +100,36 @@ describe("MCP callers' writes", () => {
         assert.include(textOf(edits), 'approval mode auto-edit')
         const guardsOnly = yield* call([mcpPlugin({ defaultExposures: false, callerWrites: 'guards' }), catalogPlugin])
         assert.isNotTrue(guardsOnly.isError, 'callerWrites: guards turns the MCP ask off')
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('without an approvals plugin, the effective approvals.mode from config.resolve decides', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const settings = (mode: string) =>
+          definePlugin({
+            id: 'settings',
+            version: mode,
+            operations: [configResolve],
+            setup: Effect.succeed([
+              contribute(configResolve).impl({
+                name: 'fixed',
+                run: input => Effect.succeed({ key: input.key, value: mode, source: 'installation' as const, apply: 'live' as const, threadScoped: true }),
+              }),
+            ]),
+          })
+        const call = (mode: string) =>
+          Effect.gen(function* () {
+            const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), catalogPlugin, settings(mode)])
+            const client = yield* connect(kernel)
+            return yield* client.callTool({ name: 'github.createIssue', arguments: { text: 'bug' } })
+          })
+        const full = yield* call('full-access')
+        assert.isNotTrue(full.isError, textOf(full))
+        const asked = yield* call('auto-edit')
+        assert.isTrue(asked.isError)
+        assert.include(textOf(asked), 'approval mode auto-edit')
       }),
     ).pipe(Effect.provide(services())),
   )

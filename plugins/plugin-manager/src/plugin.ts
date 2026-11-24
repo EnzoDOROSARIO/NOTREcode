@@ -33,6 +33,8 @@ import {
 } from './contracts.ts'
 import { makeManager, managerId } from './manager.ts'
 import { scaffold } from './create.ts'
+import { Grants } from './grants.ts'
+import { Sources } from './sources.ts'
 
 const isManagerError = Schema.is(PluginManagerError)
 
@@ -155,10 +157,11 @@ export const pluginManagerPlugin = definePlugin({
                 input.directory ??
                 (control.project === null ? path.join(control.home, 'plugin-src', input.id) : path.join(control.project, '.maocode', 'plugins', input.id))
               const created = yield* scaffold({ input, directory, testTimeout: '120 seconds' })
-              const install = `mao plugins install ${created.directory} --grant ${(input.grant ?? ['trusted']).join(' --grant ')}`
+              // Isolated with what the manifest declares unless the caller explicitly passes `trusted`.
+              const grant = input.grant ?? Grants.requestedOf(yield* Sources.readManifest(created.directory))
+              const install = ['mao plugins install', created.directory, ...grant.map(token => `--grant ${token}`)].join(' ')
               const testsPassed = created.tests?.passed === true || input.test === false
-              const activated =
-                input.activate === true && testsPassed ? yield* manager.install({ source: created.directory, grant: input.grant ?? ['trusted'] }) : null
+              const activated = input.activate === true && testsPassed ? yield* manager.install({ source: created.directory, grant }) : null
               const next =
                 activated !== null
                   ? `Live: try \`mao ops run ${created.operation} '{"name":"Ada"}'\`; after editing, \`mao plugins update ${input.id}\`.`

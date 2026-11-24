@@ -97,12 +97,40 @@ describe.concurrent('watchtower', () => {
     30_000,
   )
 
-  live('diff before any report says everything counts as new', () =>
-    Effect.gen(function* () {
-      const { dirs } = yield* watchedFixture
-      const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['watchtower', 'diff'] })
-      assert.isTrue(result.success, result.output)
-      assert.include(result.stdout, 'no report recorded yet')
-    }),
+  live(
+    'an online scan fetches docsUrls with the client the built-in entry brings (the CLI entry provides none)',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        // Port 9 (discard) refuses at once: the fetch is attempted and fails, without a network or a server.
+        const url = 'http://127.0.0.1:9/changelog'
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({
+            plugins: { builtin: { watchtower: { config: { sources: [{ id: 'docs', name: 'Docs', docsUrls: [url] }], oursRoot: dirs.project } } } },
+          }),
+        )
+        const scanned = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['watchtower', 'scan', '--source', 'docs', '--json'] })
+        assert.isTrue(scanned.success, scanned.output)
+        const warnings = parse<{ sources: ReadonlyArray<{ warnings: ReadonlyArray<string> }> }>(scanned.stdout).sources.flatMap(source => source.warnings)
+        assert.deepStrictEqual(warnings, [`${url} could not be fetched; check the URL or the network`])
+      }),
+    // Boots the full CLI profile (every built-in) for one scan.
+    15_000,
+  )
+
+  live(
+    'diff before any report says everything counts as new',
+    () =>
+      Effect.gen(function* () {
+        const { dirs } = yield* watchedFixture
+        const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['watchtower', 'diff'] })
+        assert.isTrue(result.success, result.output)
+        assert.include(result.stdout, 'no report recorded yet')
+      }),
+    // Boots the full CLI profile (every built-in) for one diff.
+    15_000,
   )
 })

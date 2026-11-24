@@ -3,6 +3,7 @@ import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/age
 import { instructionsPlugin } from '@maocode/instructions'
 import { CurrentInvocation, definePlugin, Kernel, type Plugin, withInvocation } from '@maocode/kernel'
 import { memoryPlugin } from '@maocode/memory'
+import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import {
   anthropicProvider,
   deepseekProvider,
@@ -131,7 +132,7 @@ const configLayer = (options: LocalOptions) => {
 const localRuntimeLayer = (options: LocalOptions = {}) =>
   runtimeLayer(options.profile ?? 'local', {
     ...(options.project === undefined ? {} : { project: options.project }),
-    builtins: [...builtinPlugins, ...capabilityBuiltins(options), ...(options.builtins ?? [])],
+    builtins: [...builtinPlugins, pluginManagerBuiltin, ...capabilityBuiltins(options), ...(options.builtins ?? [])],
     pluginLoad: options.pluginLoad ?? 'off',
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     ...(options.server === undefined ? {} : { server: options.server }),

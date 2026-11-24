@@ -23,7 +23,19 @@ export interface Installation {
   readonly update: ReadonlyArray<string>
   /** Whether `mao upgrade` can build and promote the new code itself (a checkout), or only prints the command. */
   readonly builds: boolean
+  /** The one command `mao upgrade --run --yes` executes (argv); `null` when the update needs a person (a checkout's VCS, a flake). */
+  readonly run: ReadonlyArray<string> | null
 }
+
+/** Builds the binaries in the checkout and copies the bytecode binary over the running one. */
+const binaryRun = (options: { readonly checkout: string; readonly execPath: string }) => [
+  '/bin/sh',
+  '-c',
+  'cd "$1" && node apps/cli/build.ts && cp apps/cli/dist/mao-bun-bytecode "$2"',
+  'mao-upgrade',
+  options.checkout,
+  options.execPath,
+]
 
 const inNixStore = (value: string | undefined) => value?.startsWith('/nix/store/') === true
 
@@ -35,9 +47,10 @@ export const detectInstallation = (facts: InstallFacts): Installation => {
       evidence: nix,
       update: [
         'nix flake update maocode   # in the flake that pins maocode, then re-apply it (nixapply, home-manager switch, …)',
-        "nix profile upgrade '.*maocode.*'   # for a profile install",
+        "nix profile upgrade --regex '.*maocode.*'   # for a profile install",
       ],
       builds: false,
+      run: ['nix', 'profile', 'upgrade', '--regex', '.*maocode.*'],
     }
   if (facts.moduleUrl.includes('/$bunfs/') || (facts.script === undefined && facts.checkout === undefined))
     return {
@@ -48,23 +61,23 @@ export const detectInstallation = (facts: InstallFacts): Installation => {
         `cp <checkout>/apps/cli/dist/mao-bun-bytecode ${facts.execPath}`,
       ],
       builds: false,
+      run: facts.checkout === undefined ? null : binaryRun({ checkout: facts.checkout, execPath: facts.execPath }),
     }
   const script = facts.script ?? ''
-  if (script.includes('/node_modules/') && (facts.checkout === undefined || !script.startsWith(facts.checkout)))
-    return {
-      kind: 'npm',
-      evidence: script,
-      update: [script.includes('/pnpm/') ? 'pnpm add --global @maocode/cli@latest' : 'npm install --global @maocode/cli@latest'],
-      builds: false,
-    }
+  if (script.includes('/node_modules/') && (facts.checkout === undefined || !script.startsWith(facts.checkout))) {
+    const run = script.includes('/pnpm/') ? ['pnpm', 'add', '--global', '@maocode/cli@latest'] : ['npm', 'install', '--global', '@maocode/cli@latest']
+    return { kind: 'npm', evidence: script, update: [run.join(' ')], builds: false, run }
+  }
   if (facts.checkout !== undefined)
     return {
       kind: 'source',
       evidence: facts.checkout,
       update: ['jj git fetch && jj rebase -d "trunk()"   # or: git pull --ff-only', 'pnpm install'],
       builds: true,
+      // Fetching a checkout rewrites the user's history: that stays with the user.
+      run: null,
     }
-  return { kind: 'unknown', evidence: script || facts.execPath, update: [], builds: false }
+  return { kind: 'unknown', evidence: script || facts.execPath, update: [], builds: false, run: null }
 }
 
 /** `-1`, `0` or `1`: numeric `major.minor.patch` order; a pre-release or build suffix is ignored. */

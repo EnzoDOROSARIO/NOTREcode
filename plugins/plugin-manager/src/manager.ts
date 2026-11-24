@@ -539,7 +539,16 @@ export const makeManager = (options: ManagerOptions) =>
               `${manifest.id} fetched from ${Sources.describeSource(parsed)} has ${integrity}, but plugins.lock.json says ${request.pin.integrity}`,
               'The source changed under the same commit or version (a force-push, a republished package or an edited directory): review it, then `mao plugins update` to accept the new content.',
             )
-          const entry: LockEntry = { source: parsed, resolved: fetched.resolved, integrity, version: manifest.version ?? '0.0.0', entry: manifest.entry }
+          const foreign = manifest.kind === undefined || manifest.kind === 'typescript' ? undefined : manifest.kind
+          const entry: LockEntry = {
+            source: parsed,
+            resolved: fetched.resolved,
+            integrity,
+            version: manifest.version ?? '0.0.0',
+            entry: manifest.entry,
+            ...(foreign === undefined ? {} : { kind: foreign }),
+            ...(foreign === 'stdio' ? { command: manifest.command ?? [manifest.entry] } : {}),
+          }
           const target = path.join(pluginsDirectory, manifest.id, Store.contentDirectory(integrity))
           if (!(yield* fs.exists(target))) {
             const partial = `${target}.partial`

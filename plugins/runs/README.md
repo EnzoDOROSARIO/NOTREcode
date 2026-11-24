@@ -173,7 +173,8 @@ Closes VT10/VT11 (X2/X14) in [plans/14](../../plans/14-gap-audit.md). Decision r
    hash), the operation each tool call resolved to, `through`, plus what a replay cannot recompute: `systemRef` (the
    prompt text as a content-addressed, pinned artifact, stored once per distinct hash per turn, when the artifacts
    plugin is loaded), `params` (cache key and TTL, `maxSteps`, `approvalMode`) and `workspace` (`workspaces.revision`:
-   JJ change and commit id of the thread workspace, `null` without one). `workspaces.revision` snapshots the working
+   JJ change and commit id of the thread workspace, `null` without one; a workspace that spans repositories adds a `repos`
+   entry per member, so the record never hides one repository's work). `workspaces.revision` snapshots the working
    copy first, so a step after a file tool records the commit holding its edit
    (`plugins/agent-loop/test/workspace-revision.system.test.ts`, real `jj`: it recorded the pre-edit commit while the
    read used `--ignore-working-copy`; closes RP2).

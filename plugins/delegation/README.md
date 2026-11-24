@@ -22,9 +22,12 @@ workers and ends its turn; the runtime wakes it when a worker reports" (OR2), DS
 1. The coordinator thread is the caller's thread (`threadId` defaults to the invocation's thread scope). The child agent
    and model default to the caller's own turn (an agent's tool call carries its run id as correlation id).
 2. Per task: `threads.create` (same project; `workspace: 'isolated'` also calls `workspaces.create` for a JJ workspace),
-   `messages.send` (the task, authored by the coordinator agent), `agent.run` (forked).
-3. One trigger: `source: { type: 'run', config: { runIds, all: true } }` for `wake: 'all'` (one batched event once every
-   child is completed, failed or cancelled), or per child for `wake: 'each'`; action `Invoke delegation.report`.
+   `messages.send` (the task, authored by the coordinator agent), and a run id chosen up front (recorded with the row).
+3. One trigger, **created before any child starts**: `source: { type: 'run', config: { runIds, all: true } }` for
+   `wake: 'all'` (one batched event once every child is completed, failed or cancelled), or per child for `wake: 'each'`;
+   action `Invoke delegation.report`. Then each child starts with `agent.run { runId }` (forked), so a child that finishes
+   at once is already watched and its report can disable the trigger. A start that fails disables the trigger; an
+   `agent.run` implementation that ignores `runId` gets its own id recorded and the trigger updated.
 4. The report posts as the trigger (participant `trigger:<id>`, kind `automation`), so the coordinator reads it as
    input; `agent.run` on a thread with an active turn joins it, so a fast child never starts a second coordinator turn.
 
@@ -38,7 +41,9 @@ thread); both refuse with `DelegationRefused` and a hint. Runtime built-in `dele
 `pnpm exec vitest run plugins/delegation`: a scripted coordinator delegates two scripted workers, its first turn
 completes without waiting, the batched trigger fires once (`all 2 runs finished (2 completed)`), the coordinator is
 woken and its summary contains both results; `agent.children` reports both as reported with their answers; fan-out is
-refused past `maxChildren`.
+refused past `maxChildren`; with an `around` on `agent.run` that runs each child to completion inside `agent.delegate`,
+each child starts with its trigger already in place (fails when the trigger is created after the starts) and the
+coordinator is still woken with both results.
 
 ## Open
 

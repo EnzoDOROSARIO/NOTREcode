@@ -1,6 +1,6 @@
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
 import { type KernelShape } from '@maocode/kernel'
-import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs'
+import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, Ref, Semaphore, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
@@ -22,6 +22,7 @@ export type TurnEvent =
   | { readonly type: 'steer'; readonly messageId: string; readonly mode: 'next-step' | 'now'; readonly state: 'queued' | 'delivered' | 'applied' }
   | { readonly type: 'run'; readonly state: RunState; readonly reason: string | null }
   | { readonly type: 'run_activity'; readonly name: string; readonly status: string; readonly error: string | null }
+  | { readonly type: 'run_compensation'; readonly state: string; readonly steps: number; readonly error: string | null }
 
 export interface Emitted {
   readonly runId: string | null
@@ -61,10 +62,16 @@ const fromAgentEvent = (event: AgentEvent): TurnEvent | undefined => {
   }
 }
 
-const fromRunEvent = (entry: RunEvent): TurnEvent =>
-  entry.event._tag === 'Lifecycle'
-    ? { type: 'run', state: entry.event.state, reason: entry.event.reason }
-    : { type: 'run_activity', name: entry.event.name, status: entry.event.status, error: entry.event.error }
+const fromRunEvent = (entry: RunEvent): TurnEvent => {
+  switch (entry.event._tag) {
+    case 'Lifecycle':
+      return { type: 'run', state: entry.event.state, reason: entry.event.reason }
+    case 'Activity':
+      return { type: 'run_activity', name: entry.event.name, status: entry.event.status, error: entry.event.error }
+    case 'Compensation':
+      return { type: 'run_compensation', state: entry.event.state, steps: entry.event.steps, error: entry.event.error }
+  }
+}
 
 /**
  * Text written to stdout per event, so text mode and the `result` text are the same string by construction: deltas

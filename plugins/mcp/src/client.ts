@@ -1,5 +1,5 @@
 import { type AnyOperation, type Contribution, contribute, defineOperation, KernelHandle, type KernelHandleShape } from '@maocode/kernel'
-import { Secrets } from '@maocode/runtime'
+import { Secrets } from '@maocode/runtime-contracts/secrets'
 import { Cause, type Duration, Effect, Exit, Option, Queue, Redacted, Schema, Scope } from 'effect'
 import { McpClient, McpProtocol, type McpSchema } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'

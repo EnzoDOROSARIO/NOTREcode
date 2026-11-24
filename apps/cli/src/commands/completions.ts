@@ -1,5 +1,5 @@
 import { agentsList } from '@maocode/agent-loop/contracts'
-import { runsList } from '@maocode/runs'
+import { runsList } from '@maocode/runs/contracts'
 import { threadsList } from '@maocode/threads/contracts'
 import { type Command, CommandSpec } from 'effect/cli'
 import { Effect, Option, Schema } from 'effect'

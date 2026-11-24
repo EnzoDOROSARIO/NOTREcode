@@ -150,6 +150,12 @@ describe('mao operations configure and mao compositions: configuring operations 
             hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `/bin/sh ${path.join(dirs.project, 'guard.sh')}` }] }] },
           }),
         )
+        // A project whose .claude/ declares hooks loads them only once it is trusted; each hook still needs its approval.
+        const untrusted = yield* mao('hooks', 'list')
+        assert.isTrue(untrusted.success, untrusted.output)
+        assert.include(untrusted.output, 'mao trust grant')
+        const trusted = yield* mao('trust', '--yes')
+        assert.isTrue(trusted.success, trusted.output)
         const pending = yield* mao('hooks', 'list')
         assert.isTrue(pending.success, pending.output)
         const hooks = yield* Effect.flatMap(mao('hooks', 'list', '--json'), result => Schema.decodeUnknownEffect(Hooks)(result.stdout))

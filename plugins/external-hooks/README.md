@@ -17,13 +17,13 @@ error: shell.run was refused by external-hooks/h-08601cfa-pre: DROP statements a
 
 ## Events
 
-| Claude Code event  | Contribution                                                               | Contract kept                                                                                                                                                                             |
-| ------------------ | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PreToolUse`       | `admit` (`<id>-pre`) + `prepare` (`<id>-rewrite`, band `policy`)           | exit 2 → `Deny` (stderr is the reason); JSON `permissionDecision: deny / ask / allow`, legacy `decision: block`, `continue: false`; `updatedInput` rewrites the call (the hook runs once) |
-| `PostToolUse`      | `finalize` (`<id>-post`, outermost; waits) or `observe` when `async: true` | stdin carries `tool_response` (the operation's encoded output); the result is never changed; exit 2 / `decision: block` is recorded in `hooks.history`                                    |
-| `UserPromptSubmit` | `prepare` on `messages.send` from a person                                 | exit 2 refuses the message; stdout or `additionalContext` is appended as a text part                                                                                                      |
-| `SessionStart`     | `observe` on `threads.create`                                              | `source: "startup"`, `session_id` is the new thread                                                                                                                                       |
-| `Stop`             | `observe` on `agent.run`                                                   | runs after a turn; it cannot keep the agent going                                                                                                                                         |
+| Claude Code event  | Contribution                                                               | Contract kept                                                                                                                                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PreToolUse`       | `admit` (`<id>-pre`) + `prepare` (`<id>-rewrite`, band `policy`)           | exit 2 → `Deny` (stderr is the reason); JSON `permissionDecision: deny / ask / allow`, legacy `decision: block`, `continue: false`; `updatedInput` rewrites the call (the hook runs once)                                       |
+| `PostToolUse`      | `finalize` (`<id>-post`, outermost; waits) or `observe` when `async: true` | stdin carries `tool_response` (the operation's encoded output); the result is never changed; exit 2 / `decision: block` and `additionalContext` reach the model in the agent's tool result (`ToolFeedback`) and `hooks.history` |
+| `UserPromptSubmit` | `prepare` on `messages.send` from a person                                 | exit 2 refuses the message; stdout or `additionalContext` is appended as a text part                                                                                                                                            |
+| `SessionStart`     | `observe` on `threads.create`                                              | `source: "startup"`, `session_id` is the new thread                                                                                                                                                                             |
+| `Stop`             | `finalize` on `agent.stopCheck`                                            | asked when an agent turn is about to stop; exit 2 / `decision: block` keeps it going with the reason as the next input (`stop_hook_active` set after the first; the agent loop's `maxStopContinues`, default 3, bounds it)      |
 
 Others (`PermissionRequest`, `Notification`, `SubagentStop`, `SessionEnd`, `PreCompact`, `PostCompact`) and `prompt`/`agent` handlers are listed as `unsupported` with the reason and the maocode way to do it.
 
@@ -41,7 +41,7 @@ Others (`PermissionRequest`, `Notification`, `SubagentStop`, `SessionEnd`, `PreC
 | `<project>/.claude/settings.json`, `.claude/settings.local.json`     | `claude`, project trusted         | after approval                       |
 | `<project>/.codex/hooks.json`                                        | `codex`, project trusted          | after approval                       |
 
-An id is a hash of the source, event, matcher, command and timeout, so an approval (SQLite `external_hook_approvals`) survives restarts and an edited command needs approving again. `hooks.approve` is `Deny` for anyone but a person; `hooks.revoke` stops a hook at once (one refresh).
+A project whose `.claude/settings*.json` or `.codex/hooks.json` declares hooks needs project trust (`trust.status` lists them under `loads.hooks` and pins them in the fingerprint, so an edited hook asks again), on top of each hook's approval. An id is a hash of the source, event, matcher, command and timeout, so an approval (SQLite `external_hook_approvals`) survives restarts and an edited command needs approving again. `hooks.approve` is `Deny` for anyone but a person; `hooks.revoke` stops a hook at once (one refresh).
 
 By default hooks attach to **agents'** calls only (`match.participant: agent`), as Claude Code runs them on the model's tool calls; `participants: "all"` makes a person's `mao ops run` a tool call too (the recorded session uses it).
 
@@ -70,11 +70,9 @@ The Claude Code import (`plugins/plugin-manager/src/claude-code.ts`) keeps `Stop
 
 ## Tests
 
-`pnpm exec vitest run plugins/external-hooks` (real `/bin/sh` hook scripts that read stdin with `/bin/cat`): a `PreToolUse` hook blocks with exit 2 and the `PostToolUse` hook receives `tool_name: "Bash"`, `tool_input`, `tool_response`, `session_id` and `cwd`; a person's own call is not a tool call; `explain` lists the hook steps; `updatedInput` rewrites a call and the hook runs once, `ask` needs an approval, `*` covers `fs.read`; project `.claude/settings.json` hooks wait for trust and a person's approval (an agent's approval is denied), `Notification` is unsupported; a composition wires `external-hooks/command` and `operations.configure` disables it. `apps/cli/test/compositions.test.ts` records the CLI session.
+`pnpm exec vitest run plugins/external-hooks` (real `/bin/sh` hook scripts that read stdin with `/bin/cat`): a `PreToolUse` hook blocks with exit 2 and the `PostToolUse` hook receives `tool_name: "Bash"`, `tool_input`, `tool_response`, `session_id` and `cwd`; a person's own call is not a tool call; `explain` lists the hook steps; `updatedInput` rewrites a call and the hook runs once, `ask` needs an approval, `*` covers `fs.read`; a `PostToolUse` block reason and `additionalContext` land in the agent loop's `ToolFeedback`, a `Stop` hook keeps a turn going once and lets it stop when `stop_hook_active`; project `.claude/settings.json` hooks wait for trust and a person's approval (an agent's approval is denied), `Notification` is unsupported; a composition wires `external-hooks/command` and `operations.configure` disables it. `apps/cli/test/compositions.test.ts` records the CLI session.
 
 ## Open
 
-1. **No feedback to the model.** A `PostToolUse` block reason or `additionalContext` is recorded, not added to the agent's next prompt; `Stop` cannot keep a turn going. Both need an agent-loop seam.
-2. **HTTP and MCP handlers** (plan 01 mentions them) are not run; only `command`.
-3. **Project trust and `.claude/`**: a project with nothing under `.maocode/` counts as trusted, so its `.claude/settings.json` hooks are listed; they still never run before a person approves each.
-4. **History is per process** (`mao hooks history` in a one-shot command shows that command's runs).
+1. **HTTP and MCP handlers** (plan 01 mentions them) are not run; only `command`.
+2. **History is per process** (`mao hooks history` in a one-shot command shows that command's runs).
