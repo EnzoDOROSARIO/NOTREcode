@@ -1,5 +1,5 @@
 import { NodeServices } from '@effect/platform-node'
-import { AgentLoopSettings, agentLoopPlugin } from '@maocode/agent-loop'
+import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/agent-loop'
 import { instructionsPlugin } from '@maocode/instructions'
 import { CurrentInvocation, definePlugin, Kernel, type Plugin, withInvocation } from '@maocode/kernel'
 import { memoryPlugin } from '@maocode/memory'
@@ -99,6 +99,7 @@ const capabilityBuiltins = (options: LocalOptions): ReadonlyArray<BuiltinPlugin>
       description: 'The native agent loop (agent.run and the agent.turn run kind).',
       enabledByDefault: enabled.has('agent-loop'),
       config: AgentLoopSettings,
+      threadSettings: ThreadSettings.fields,
       plugins: config => [
         agentLoopPlugin(config.defaultModel === undefined && scripted !== undefined ? { ...config, defaultModel: 'scripted/default' } : config),
       ],

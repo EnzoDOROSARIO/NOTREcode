@@ -25,11 +25,12 @@ $ mao runs show <id>
     "seenThrough": 5
   },
   "pin": {
-    "identity": "6754a34e9f3902a2",
+    "identity": "c794e6173737c043",
     "plugins": [
       "agent-loop@0.2.0",
       "ai-accounts@0.1.0",
       "approvals@1.0.0",
+      "artifacts@0.1.0",
       "checkpoints@0.1.0",
       "cli-context-env@0.1.0",
       "code-intel@0.1.0",
@@ -37,6 +38,7 @@ $ mao runs show <id>
       "decisions@1.0.0",
       "delegation@0.1.0",
       "envelopes@0.1.0",
+      "goals@0.1.0",
       "inbox@0.1.0",
       "instructions@1.0.0",
       "mcp@1.0.0+811c9dc5",
@@ -62,6 +64,7 @@ $ mao runs show <id>
       "usage@1.0.0",
       "watchtower-weekly@0.1.0",
       "watchtower@0.1.0",
+      "web-tools@0.1.0",
       "workspace-jj@0.1.0"
     ]
   },

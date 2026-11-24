@@ -1,0 +1,30 @@
+┌─ threads 4 ──────────┐┌─ Fix the flaky watcher test ────────────────────────────────── ↑ 4 ──────┐
+│/ search              ││  Reading the test and the watcher.                                       │
+│● Fix the flaky watch…││  ▸ fs.read path=packages/runtime/test/watcher.test.ts                  ✓ │
+│  Port the inbox to t…││  ▾ shell.run command=pnpm exec vitest run watcher --run                ✓ │
+│  Budget alerts for n…││    input                                                                 │
+│  Why is startup slow…││    {                                                                     │
+│                      ││      "command": "pnpm exec vitest run watcher --run"                     │
+│                      ││    }                                                                     │
+│                      ││    output                                                                │
+│                      ││    {                                                                     │
+│                      ││      "exitCode": 1,                                                      │
+│                      ││      "stdout": "1 failed | 12 passed"                                    │
+│                      ││    }                                                                     │
+│                      ││  The watcher races its first event with the ready line. Fix:             │
+│                      ││                                                                          │
+│                      ││   ts                                                                     │
+│                      ││   yield* Deferred.await(ready) // wait for the child's ready line        │
+│                      ││   const event = yield* Queue.take(events)                                │
+│                      ││                                                                          │
+│                      ││  1. wait on the signal, not a sleep                                      │
+│                      ││  2. keep the 2 s default timeout                                         │
+│                      ││                                                                          │
+│                      ││ you                                                                      │
+│                      ││  Apply the fix.                                                          │
+│                      ││  ▸ fs.edit path=packages/runtime/test/watcher.test.ts search=sleep     · │
+│                      │└──────────────────────────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────┐
+│                      ││                                                                          │
+└──────────────────────┘└──────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default  budget 42%  goal 4/20 paused  ✉ 3 !1  ctrl+k palette · ctrl+o model · ctrl…

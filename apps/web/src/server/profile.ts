@@ -1,4 +1,4 @@
-import { AgentLoopSettings, agentLoopPlugin } from '@maocode/agent-loop'
+import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/agent-loop'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { builtin, builtinPlugins, type BuiltinPlugin } from '@maocode/runtime'
@@ -6,8 +6,8 @@ import { Schema } from 'effect'
 
 const NoConfig = Schema.Struct({})
 
-/** The only tool the dev agent may call; the demo plugin registers `demo.write` and its `ask` guard. */
-export const demoAgentTools: ReadonlyArray<string> = ['demo.write', 'demo.notify']
+/** The tools the dev agent may call: the demo plugin's (`demo.write` has an `ask` guard) and its goal tools. */
+export const demoAgentTools: ReadonlyArray<string> = ['demo.write', 'demo.notify', 'goals.get', 'goals.create', 'goals.complete', 'goals.block', 'goals.extend']
 
 /** The agents the dev app runs: one default agent, the scripted model when a script was given. */
 const agentLoopSettings = (options: { readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined }) => {
@@ -40,6 +40,7 @@ export const webBuiltins = (options: { readonly scriptedTurns: ReadonlyArray<Scr
       description: 'The native agent loop (agent.run and the agent.turn run kind).',
       enabledByDefault: true,
       config: AgentLoopSettings,
+      threadSettings: ThreadSettings.fields,
       plugins: config => [agentLoopPlugin({ ...settings, ...config })],
     }),
   ])

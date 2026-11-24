@@ -1,0 +1,76 @@
+import type { Exposure } from '@maocode/mcp/contracts'
+import {
+  goalsBlock,
+  goalsComplete,
+  goalsContinue,
+  goalsCreate,
+  goalsExtend,
+  goalsGet,
+  goalsList,
+  goalsPause,
+  goalsProgress,
+  goalsResume,
+  goalsUpdate,
+  goalsWatch,
+} from './contracts.ts'
+
+const goalLine = '{id|head:8}\t{phase}\t{rounds}/{maxRounds}\t{objective|firstLine|head:60}[[\t({reason.code}: {reason.message|head:80})]]'
+
+/** One goal in full (at `at`, a dotted path ending in `.`, or the output): what `mao goals show`, the TUI and the palette print. */
+const detail = (at = '') => [
+  `goal {${at}id} · {${at}phase} · round {${at}rounds}/{${at}maxRounds}[[ · idle {${at}idleRounds|unless:0}]][[ · block reports {${at}blockReports|unless:0}]]`,
+  `thread {${at}threadId} · trigger {${at}triggerId}[[ · budget {${at}budgetId}]]`,
+  `{${at}objective}`,
+  `[[{${at}reason.code}: {${at}reason.message}]]`,
+  `[[evidence: {${at}evidence}]]`,
+]
+const goalDetail = detail()
+
+const threadArgument = [{ field: 'threadId', env: 'MAO_THREAD_ID' }]
+
+/**
+ * Every goal operation offered as a tool (agents, MCP, `mao goals …`, the web palette) with how it prints. A run that
+ * changes the goal prints the goal; `goals.get` adds the history. Starting a round boots the agent loop, so the commands
+ * that may start one keep the full profile; the reads boot the core one.
+ */
+export const goalExposures: ReadonlyArray<Exposure> = [
+  {
+    _tag: 'Tool',
+    operation: goalsGet.id,
+    cli: { path: ['goals', 'show'], aliases: [['goals', 'get']], positional: threadArgument, capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { when: '{goal|missing:none}', lines: ['no goal on this thread; `mao goals create <thread> --objective "…"` starts one.'] },
+        { when: '{goal.id}', lines: detail('goal.') },
+        { when: '{events|count|unless:0}', lines: ['', { each: 'events', lines: ['{at|time}\t{kind}\t{by}\t{detail|firstLine|head:100}'] }] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: goalsList.id,
+    cli: { capabilities: [], flags: { threadId: 'thread' } },
+    render: { _tag: 'Text', lines: [{ each: '', lines: [goalLine], empty: 'no goals yet; `mao goals create <thread> --objective "…"` starts one.' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: goalsCreate.id,
+    cli: { positional: threadArgument, flags: { maxRounds: { name: 'max-rounds', aliases: ['rounds'] } } },
+    render: { _tag: 'Text', lines: goalDetail },
+  },
+  { _tag: 'Tool', operation: goalsUpdate.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: goalDetail } },
+  { _tag: 'Tool', operation: goalsPause.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: goalDetail } },
+  { _tag: 'Tool', operation: goalsResume.id, cli: { positional: ['id'] }, render: { _tag: 'Text', lines: goalDetail } },
+  { _tag: 'Tool', operation: goalsComplete.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: goalDetail } },
+  {
+    _tag: 'Tool',
+    operation: goalsBlock.id,
+    cli: { positional: ['id'], capabilities: [] },
+    render: { _tag: 'Text', lines: [{ status: '{note}' }, ...detail('goal.')] },
+  },
+  { _tag: 'Tool', operation: goalsExtend.id, cli: { positional: ['id'] }, render: { _tag: 'Text', lines: goalDetail } },
+  { _tag: 'Tool', operation: goalsWatch.id },
+  { _tag: 'Internal', operation: goalsContinue.id, reason: 'the goal trigger’s action; a person resumes or extends a goal instead' },
+  { _tag: 'Internal', operation: goalsProgress.id, reason: 'a seam other plugins finalize to add progress signals (a diff, a test run)' },
+]

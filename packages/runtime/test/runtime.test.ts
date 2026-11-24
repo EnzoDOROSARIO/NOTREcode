@@ -53,7 +53,22 @@ describe('local profile', () => {
           assert.deepStrictEqual(info.plugins, {
             load: 'off',
             sources: [],
-            builtin: ['threads', 'runs', 'inbox', 'mcp', 'usage', 'decisions', 'plugin-manager', 'triggers', 'delegation', 'reviews', 'skills'],
+            builtin: [
+              'threads',
+              'runs',
+              'inbox',
+              'mcp',
+              'usage',
+              'decisions',
+              'plugin-manager',
+              'triggers',
+              'delegation',
+              'goals',
+              'reviews',
+              'skills',
+              'web-tools',
+              'artifacts',
+            ],
           })
           assert.isNumber(info.bootMillis)
 

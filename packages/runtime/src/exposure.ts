@@ -152,6 +152,10 @@ export const uiOperations: ReadonlyArray<string> = [
   'agent.steer',
   'agent.interrupt',
   'agent.events',
+  // The thread header's context meter and the composer's plan mode.
+  'agent.context',
+  'agent.mode',
+  'agent.plan.approve',
   'agents.list',
   'models.list',
   'tools.list',

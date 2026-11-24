@@ -36,8 +36,11 @@ describe('built-in plugins', () => {
             'plugin-manager',
             'triggers',
             'delegation',
+            'goals',
             'reviews',
             'skills',
+            'web-tools',
+            'artifacts',
           ])
           assert.isAbove(ids.indexOf('inbox'), ids.indexOf('threads'))
           assert.isAbove(ids.indexOf('inbox'), ids.indexOf('runs'))
