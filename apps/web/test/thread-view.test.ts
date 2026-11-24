@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagesEvent } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
-import { ThreadView, threadViewInitial } from '../src/web/views/thread-view.ts'
+import { openThread, ThreadView } from '../src/web/views/thread-view.ts'
+
+const threadViewInitial = (threadId: string, title: string) => openThread(ThreadView.init().model, threadId, title)
 
 const message = (seq: number): ThreadMessage => ({
   id: `m${seq}`,

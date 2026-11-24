@@ -1,40 +1,40 @@
-import { threadsArchive, threadsCreate, Thread, threadsWatch, ThreadsEvent } from '@maocode/threads/contracts'
-import { Effect, Schema, Stream } from 'effect'
+import { threadsArchive, Thread, threadsWatch, ThreadsEvent } from '@maocode/threads/contracts'
+import { Clock, Effect, Schema, Stream } from 'effect'
 import { Command, Subscription, type Update } from 'foldkit'
+import type { HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Input, Recipes } from 'foldkit-mixins-ui'
+import { Button, Recipes } from 'foldkit-mixins-ui'
 import { describeError } from '../errors.ts'
+import { Format } from '../format.ts'
+import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 
-const Model = Schema.Struct({ draft: Schema.String, threads: Schema.Array(Thread), error: Schema.String })
+const Model = Schema.Struct({
+  threads: Schema.Array(Thread),
+  /** The clock the row ages are drawn against, ticked by a subscription so the view stays pure. */
+  now: Schema.Number,
+  error: Schema.String,
+})
 type Model = typeof Model.Type
 
 const Message = defineMessageUnion({
-  UpdatedDraft: { value: Schema.String },
-  SubmittedDraft: {},
-  CreatedThread: { threadId: Schema.String, title: Schema.String },
+  StartedNew: {},
   Selected: { threadId: Schema.String, title: Schema.String },
   ArchiveThread: { threadId: Schema.String },
   Archived: { threadId: Schema.String },
   ReceivedThreads: { event: ThreadsEvent },
+  Ticked: { now: Schema.Number },
   Failed: { message: Schema.String },
 })
 type Message = typeof Message.Type
 
-/** What the thread list tells the shell: the thread the user picked (or just created), so the thread view shows it. */
+/** What the thread list tells the shell: the thread the user picked, or that they want a new one. */
 const SelectedThread = Schema.TaggedStruct('SelectedThread', { threadId: Schema.String, title: Schema.String })
-
-const CreateThread = Command.define('CreateThread', {
-  args: { title: Schema.String },
-  messages: [Message.CreatedThread, Message.Failed],
-  execute: ({ title }: { readonly title: string }) =>
-    KernelClient.use(client => client.invoke(threadsCreate, { title })).pipe(
-      Effect.map(thread => Message.CreatedThread({ threadId: thread.id, title: thread.title })),
-      Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
-    ),
-})
+const StartedThread = Schema.TaggedStruct('StartedThread', {})
+const ThreadListOut = Schema.Union([SelectedThread, StartedThread])
+type ThreadListOut = typeof ThreadListOut.Type
 
 const ArchiveThread = Command.define('ArchiveThread', {
   args: { threadId: Schema.String },
@@ -44,6 +44,11 @@ const ArchiveThread = Command.define('ArchiveThread', {
       Effect.map(thread => Message.Archived({ threadId: thread.id })),
       Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
     ),
+})
+
+const ReadClock = Command.define('ReadClock', {
+  messages: [Message.Ticked],
+  execute: Effect.map(Clock.currentTimeMillis, now => Message.Ticked({ now })),
 })
 
 const applyEvent = (threads: ReadonlyArray<Thread>, event: ThreadsEvent): ReadonlyArray<Thread> => {
@@ -58,17 +63,13 @@ const applyEvent = (threads: ReadonlyArray<Thread>, event: ThreadsEvent): Readon
 }
 
 const update = (model: Model, message: Message) =>
-  Message.match<Update.ReturnWithOutMessage<Model, Message, typeof SelectedThread.Type, KernelClient>>(message, {
-    UpdatedDraft: ({ value }) => ({ model: { ...model, draft: value } }),
-    SubmittedDraft: () =>
-      model.draft.trim() === ''
-        ? { model: { ...model, error: 'A thread needs a title.' } }
-        : { model: { ...model, draft: '', error: '' }, commands: [CreateThread({ title: model.draft })] },
-    CreatedThread: ({ threadId, title }) => ({ model, outMessage: SelectedThread.make({ threadId, title }) }),
+  Message.match<Update.ReturnWithOutMessage<Model, Message, ThreadListOut, KernelClient>>(message, {
+    StartedNew: () => ({ model, outMessage: StartedThread.make({}) }),
     Selected: ({ threadId, title }) => ({ model, outMessage: SelectedThread.make({ threadId, title }) }),
     ArchiveThread: ({ threadId }) => ({ model, commands: [ArchiveThread({ threadId })] }),
     Archived: ({ threadId }) => ({ model: { ...model, threads: model.threads.filter(thread => thread.id !== threadId) } }),
-    ReceivedThreads: ({ event }) => ({ model: { ...model, threads: applyEvent(model.threads, event), error: '' } }),
+    ReceivedThreads: ({ event }) => ({ model: { ...model, threads: applyEvent(model.threads, event), error: '' }, commands: [ReadClock()] }),
+    Ticked: ({ now }) => ({ model: { ...model, now } }),
     Failed: ({ message: error }) => ({ model: { ...model, error } }),
   })
 
@@ -85,68 +86,81 @@ const subscriptions = () =>
           ),
       },
     ),
+    clock: entry(
+      {},
+      {
+        modelToDependencies: () => ({}),
+        dependenciesToStream: () => Stream.tick('30 seconds').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => Message.Ticked({ now })))),
+      },
+    ),
   }))
 
-const DraftStyle = Recipes.Input.style({})
-const SubmitStyle = Recipes.Button.style({})
+const NewThreadStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neutral' })
+const ArchiveStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral', size: 'sm' })
 
-const view = defineView<Model, Message>((model, h) =>
-  h.section(
-    [h.Id('thread-list'), h.Class('panel')],
+interface Inputs {
+  /** The thread the main column shows, so its row reads as current. */
+  readonly activeId: string
+}
+
+const row = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Message>) =>
+  h.keyed('li')(
+    thread.id,
+    [h.Class('thread-row'), h.DataAttribute('active', thread.id === inputs.activeId ? 'true' : 'false')],
     [
-      h.h2([], ['Threads']),
-      h.form(
-        [h.OnSubmit(Message.SubmittedDraft())],
+      h.button(
         [
-          Input.view(
-            {
-              id: 'thread-draft',
-              label: 'Thread title',
-              value: model.draft,
-              onInput: value => Message.UpdatedDraft({ value }),
-              style: DraftStyle,
-            },
-            h,
-          ),
-          Button.view({ label: 'New thread', type: 'submit', style: SubmitStyle, attributes: { button: [h.Id('new-thread')] } }, h),
+          h.Id(`select-${thread.id}`),
+          h.Class('thread-select'),
+          ...(thread.id === inputs.activeId ? [h.AriaCurrent('page')] : []),
+          h.OnClick(Message.Selected({ threadId: thread.id, title: thread.title })),
         ],
+        [h.span([h.Class('thread-title')], [thread.title]), h.span([h.Class('thread-age')], [Format.relativeTime({ now: model.now, at: thread.updatedAt })])],
       ),
-      model.error === '' ? h.p([h.Id('thread-list-error')], []) : h.p([h.Id('thread-list-error'), h.Role('alert')], [model.error]),
-      model.threads.length === 0
-        ? h.p([h.Id('threads-empty')], ['No threads yet.'])
+      Button.view(
+        {
+          label: `Archive ${thread.title}`,
+          icon: icon('archive', h),
+          style: ArchiveStyle,
+          onClick: Message.ArchiveThread({ threadId: thread.id }),
+          attributes: { button: [h.Id(`archive-${thread.id}`), h.Class('thread-archive')] },
+        },
+        h,
+      ),
+    ],
+  )
+
+const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
+  const threads = [...model.threads].filter(thread => thread.archivedAt === null).sort((left, right) => right.updatedAt - left.updatedAt)
+  return h.div(
+    [h.Id('thread-list'), h.Class('thread-list')],
+    [
+      Button.view(
+        {
+          label: 'New thread',
+          icon: icon('plus', h),
+          style: NewThreadStyle,
+          onClick: Message.StartedNew(),
+          attributes: { button: [h.Id('new-thread'), h.Class('new-thread')] },
+        },
+        h,
+      ),
+      model.error === '' ? h.p([h.Id('thread-list-error')], []) : h.p([h.Id('thread-list-error'), h.Class('inline-error'), h.Role('alert')], [model.error]),
+      threads.length === 0
+        ? h.ul([h.Id('threads'), h.AriaLabel('Threads')], [])
         : h.ul(
-            [h.Id('threads')],
-            model.threads.map(thread =>
-              h.keyed('li')(
-                thread.id,
-                [h.Class('thread-row')],
-                [
-                  h.button(
-                    [h.Id(`select-${thread.id}`), h.Class('thread-select'), h.OnClick(Message.Selected({ threadId: thread.id, title: thread.title }))],
-                    [thread.title],
-                  ),
-                  h.button(
-                    [
-                      h.Id(`archive-${thread.id}`),
-                      h.Class('thread-archive'),
-                      h.AriaLabel(`Archive ${thread.title}`),
-                      h.OnClick(Message.ArchiveThread({ threadId: thread.id })),
-                    ],
-                    ['Archive'],
-                  ),
-                ],
-              ),
-            ),
+            [h.Id('threads'), h.AriaLabel('Threads')],
+            threads.map(thread => row(model, thread, inputs, h)),
           ),
     ],
-  ),
-)
+  )
+})
 
 /** The thread list as a UI contribution: `threads.watch` is its only data path, and a pick leaves as an OutMessage. */
 export const ThreadList = Bundle.make('ThreadList', {
   Model,
   Message,
-  init: () => ({ model: { draft: '', threads: [], error: '' } }),
+  init: () => ({ model: { threads: [], now: 0, error: '' }, commands: [ReadClock()] }),
   update,
   subscriptions,
   view,

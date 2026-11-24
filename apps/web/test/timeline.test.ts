@@ -1,0 +1,105 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Message as ThreadMessage, MessagePart } from '@maocode/threads/contracts'
+import { Format } from '../src/web/format.ts'
+import { parseBlocks } from '../src/web/markdown.ts'
+import { timelineItems, type TimelineInput } from '../src/web/timeline.ts'
+
+const message = (seq: number, author: ThreadMessage['author'], parts: ReadonlyArray<MessagePart>): ThreadMessage => ({
+  id: `m${seq}`,
+  thread: 't1',
+  seq,
+  parts,
+  author,
+  onBehalfOf: null,
+  correlationId: `c${seq}`,
+  at: seq,
+})
+
+const me = { id: 'web-dev', kind: 'human', installation: null } as const
+const agent = { id: 'agent:default', kind: 'agent', installation: null } as const
+
+const input = (overrides: Partial<TimelineInput>): TimelineInput => ({
+  messages: [],
+  live: { runId: '', step: 0, text: '', calls: [] },
+  toolStatus: {},
+  me: 'web-dev',
+  defaultAuthor: 'agent:default',
+  busy: false,
+  ...overrides,
+})
+
+describe('timeline', () => {
+  it('draws the streamed step until its posted message arrives, then only the message', () => {
+    const live = { runId: 'r1', step: 1, text: 'Hello', calls: [] }
+    const asked = message(1, me, [{ _tag: 'Text', text: 'Say hi' }])
+    const streaming = timelineItems(input({ messages: [asked], live, busy: true }))
+    assert.deepStrictEqual(
+      streaming.map(item => item._tag === 'Prose' && item.live),
+      [false, true],
+    )
+
+    const posted = message(2, agent, [
+      { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 1, promptThrough: 1 } },
+      { _tag: 'Text', text: 'Hello' },
+    ])
+    const settled = timelineItems(input({ messages: [asked, posted], live, busy: true }))
+    assert.deepStrictEqual(
+      settled.map(item => item._tag),
+      ['User', 'Prose'],
+    )
+    assert.isTrue(settled.every(item => !(item._tag === 'Prose' && item.live)))
+  })
+
+  it('folds a tool result into its call row and names only participants other than me and the default agent', () => {
+    const items = timelineItems(
+      input({
+        messages: [
+          message(1, { id: 'alice', kind: 'human', installation: null }, [{ _tag: 'Text', text: 'Write it' }]),
+          message(2, agent, [{ _tag: 'ToolCall', callId: 'c1', tool: 'demo.write', input: { text: 'hello' } }]),
+          message(3, agent, [{ _tag: 'ToolResult', callId: 'c1', output: { written: 'hello' }, isError: false }]),
+          message(4, { id: 'agent:reviewer', kind: 'agent', installation: null }, [{ _tag: 'Text', text: 'Looks fine.' }]),
+        ],
+      }),
+    )
+    assert.deepStrictEqual(
+      items.map(item => [item._tag, item._tag === 'Tool' ? item.status : item._tag === 'Notice' ? '' : (item.author ?? '')]),
+      [
+        ['User', 'alice'],
+        ['Tool', 'done'],
+        ['Prose', 'reviewer'],
+      ],
+    )
+  })
+
+  it('marks the call a run waits on', () => {
+    const items = timelineItems(
+      input({ messages: [message(1, agent, [{ _tag: 'ToolCall', callId: 'c1', tool: 'demo.write', input: {} }])], toolStatus: { c1: 'approval' }, busy: true }),
+    )
+    assert.strictEqual(items[0]?._tag === 'Tool' ? items[0].status : undefined, 'approval')
+  })
+})
+
+describe('markdown', () => {
+  it('splits paragraphs, lists and fenced code, and keeps an unclosed fence as code', () => {
+    assert.deepStrictEqual(parseBlocks('Intro line\n\n- one\n- two\n\n```ts\nconst a = 1\n```\nAfter\n\n```sh\necho'), [
+      { _tag: 'Paragraph', text: 'Intro line' },
+      { _tag: 'List', ordered: false, items: ['one', 'two'] },
+      { _tag: 'Code', language: 'ts', text: 'const a = 1' },
+      { _tag: 'Paragraph', text: 'After' },
+      { _tag: 'Code', language: 'sh', text: 'echo' },
+    ])
+  })
+})
+
+describe('format', () => {
+  it('ages, tool names, argument summaries and titles', () => {
+    assert.deepStrictEqual(
+      [0, 90_000, 3 * 3_600_000, 2 * 86_400_000].map(age => Format.relativeTime({ now: 10 * 86_400_000, at: 10 * 86_400_000 - age })),
+      ['now', '1m', '3h', '2d'],
+    )
+    assert.strictEqual(Format.toolLabel('demo.write'), 'Demo write')
+    assert.strictEqual(Format.summarizeInput({ text: 'hello' }), 'hello')
+    assert.strictEqual(Format.summarizeInput({ path: 'a.ts', line: 3 }), 'path a.ts · line 3')
+    assert.strictEqual(Format.titleFrom('\n  Fix the login page\nmore'), 'Fix the login page')
+  })
+})

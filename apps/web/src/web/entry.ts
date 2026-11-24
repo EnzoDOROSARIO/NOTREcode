@@ -18,7 +18,8 @@ const token = meta('maocode-token')
 if (url === '' || token === '')
   throw new Error('the page has no maocode-ws/maocode-token meta tags; run the dev server with `pnpm run dev` instead of opening index.html.')
 
-Style.install(AppStyle.make({ colorScheme: 'light' }).stylesheet)
+// The shipped tokens follow `prefers-color-scheme`; `app.css` lays the app's own small token layer and layout over them.
+Style.install(AppStyle.make({}).stylesheet)
 
 const container = document.getElementById('app')
 if (container === null) throw new Error('the page has no #app element; restore index.html.')

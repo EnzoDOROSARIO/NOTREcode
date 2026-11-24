@@ -19,7 +19,11 @@ export const layout = Effect.map(Path.Path, path => {
     // The artifacts are committed reference screenshots: a test run must not rewrite them. Refresh them on purpose with
     // `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/web.system.test.ts`.
     shoot: (page: Page, name: string) =>
-      screenshots ? Effect.promise(() => page.screenshot({ path: path.join(artifacts, name), fullPage: true })) : Effect.void,
+      screenshots
+        ? Effect.promise(() =>
+            page.screenshot({ path: path.join(artifacts, name), fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }),
+          )
+        : Effect.void,
   }
 })
 type Layout = Effect.Success<typeof layout>
@@ -43,15 +47,16 @@ const startDev = (options: { readonly paths: Layout; readonly home: string; read
     return yield* Schema.decodeUnknownEffect(Ready)(line.value.slice('READY '.length))
   })
 
-const openBrowser = Effect.acquireRelease(
-  Effect.promise(() => chromium.launch()),
-  browser => Effect.promise(() => browser.close()),
-).pipe(Effect.flatMap(browser => Effect.promise(() => browser.newPage({ viewport: { width: 390, height: 640 } }))))
+export interface Viewport {
+  readonly name: string
+  readonly width: number
+  readonly height: number
+}
 
 /**
  * One dev session: a fresh installation home, a scripted model script, the dev process and Chromium booting
- * concurrently, then the page. Page errors are collected for the test's final assertion; closing the scope kills the
- * dev process and the browser.
+ * concurrently. `open` gives a page at a viewport, connected; page errors are collected for the test's final
+ * assertion. Closing the scope kills the dev process and the browser.
  */
 export const openSession = (script: string) =>
   Effect.gen(function* () {
@@ -65,24 +70,39 @@ export const openSession = (script: string) =>
     yield* fs.writeFileString(scriptFile, script)
     if (screenshots) yield* fs.makeDirectory(paths.artifacts, { recursive: true })
 
-    const [ready, page] = yield* Effect.all([startDev({ paths, home, scriptFile }), openBrowser], { concurrency: 'unbounded' })
+    const launch = Effect.acquireRelease(
+      Effect.promise(() => chromium.launch()),
+      browser => Effect.promise(() => browser.close()),
+    )
+    const [ready, browser] = yield* Effect.all([startDev({ paths, home, scriptFile }), launch], { concurrency: 'unbounded' })
     const pageErrors: Array<string> = []
-    page.on('pageerror', error => pageErrors.push(error.message))
-    page.on('console', message => {
-      if (message.type() === 'error') pageErrors.push(message.text())
-    })
-    yield* Effect.promise(async () => {
-      await page.goto(ready.url)
-      await page.locator('#connection', { hasText: 'connected' }).waitFor({ timeout: 0 })
-    })
-    return { paths, page, pageErrors }
+    const open = (viewport: Viewport) =>
+      Effect.promise(async () => {
+        // Reduced motion settles the drawer and dialog at once, so a screenshot never catches them mid-slide.
+        const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, reducedMotion: 'reduce' })
+        page.on('pageerror', error => pageErrors.push(error.message))
+        page.on('console', message => {
+          if (message.type() === 'error') pageErrors.push(message.text())
+        })
+        await page.goto(ready.url)
+        await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 })
+        return page
+      })
+    return { paths, open, pageErrors }
   })
 
 /** Waits on a DOM signal (no timeout of its own); the test's deadline bounds a hung run. */
 export const seeText = (page: Page, selector: string, text: string) => Effect.promise(() => page.locator(selector, { hasText: text }).waitFor({ timeout: 0 }))
 
+/** Waits for an element to exist, drawn or not (a state carried only by an attribute and screen-reader text). */
+export const seeAttached = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).waitFor({ state: 'attached', timeout: 0 }))
+
 export const fill = (page: Page, selector: string, value: string) => Effect.promise(() => page.fill(selector, value))
 
-export const click = (page: Page, role: 'button', name: string) => Effect.promise(() => page.getByRole(role, { name }).click())
+export const click = (page: Page, role: 'button' | 'tab', name: string) => Effect.promise(() => page.getByRole(role, { name, exact: true }).click())
+
+export const press = (page: Page, selector: string, key: string) => Effect.promise(() => page.press(selector, key))
+
+export const count = (page: Page, selector: string, text: string) => Effect.promise(() => page.locator(selector, { hasText: text }).count())
 
 export const text = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).innerText())

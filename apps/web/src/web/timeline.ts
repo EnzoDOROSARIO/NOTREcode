@@ -1,0 +1,120 @@
+import type { Message as ThreadMessage } from '@maocode/threads/contracts'
+import { Option, Schema } from 'effect'
+import type { Json } from 'effect/Schema'
+
+/** Where a tool call stands, from its result part or the live `agent.events` of the running turn. */
+type ToolStatus = 'running' | 'approval' | 'done' | 'failed' | 'idle'
+
+export interface ToolRow {
+  readonly _tag: 'Tool'
+  readonly callId: string
+  readonly tool: string
+  readonly input: Json
+  readonly result: { readonly output: Json; readonly isError: boolean } | undefined
+  readonly status: ToolStatus
+}
+
+export type Item =
+  | { readonly _tag: 'User'; readonly key: string; readonly author: string | undefined; readonly text: string }
+  | { readonly _tag: 'Prose'; readonly key: string; readonly author: string | undefined; readonly text: string; readonly live: boolean }
+  | (ToolRow & { readonly key: string })
+  | { readonly _tag: 'Notice'; readonly key: string; readonly text: string }
+
+interface LiveStep {
+  readonly runId: string
+  readonly step: number
+  readonly text: string
+  readonly calls: ReadonlyArray<{ readonly callId: string; readonly operationId: string; readonly input: Json }>
+}
+
+export interface TimelineInput {
+  readonly messages: ReadonlyArray<ThreadMessage>
+  readonly live: LiveStep
+  readonly toolStatus: Readonly<Record<string, 'running' | 'approval' | 'done' | 'failed'>>
+  /** The local participant: their messages carry no name. */
+  readonly me: string
+  /** The default agent's participant id: its messages carry no name either. */
+  readonly defaultAuthor: string
+  readonly busy: boolean
+}
+
+/** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
+const stepKind = 'agent.step'
+const compactionKind = 'agent.compaction'
+const StepStamp = Schema.Struct({ runId: Schema.String, step: Schema.Number })
+const decodeStamp = Schema.decodeUnknownOption(StepStamp)
+
+const stampOf = (message: ThreadMessage) => {
+  for (const part of message.parts) if (part._tag === 'Extension' && part.kind === stepKind) return Option.getOrUndefined(decodeStamp(part.data))
+  return undefined
+}
+
+/** Whether the live step's durable message has arrived, so the streamed preview gives way to it. */
+const livePosted = (messages: ReadonlyArray<ThreadMessage>, live: LiveStep): boolean =>
+  messages.some(message => {
+    const stamp = stampOf(message)
+    return stamp !== undefined && stamp.runId === live.runId && stamp.step === live.step
+  })
+
+const nameOf = (id: string): string => id.replace(/^agent:/, '')
+
+/**
+ * The thread as rows to draw: user bubbles, assistant prose, one row per tool call with its result folded in, and the
+ * running step's streamed text and calls until its message is posted. Seq numbers, step stamps and ids stay out.
+ */
+export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
+  const results = new Map<string, { readonly output: Json; readonly isError: boolean }>()
+  for (const message of input.messages)
+    for (const part of message.parts) if (part._tag === 'ToolResult') results.set(part.callId, { output: part.output, isError: part.isError })
+
+  const statusOf = (callId: string): ToolStatus => {
+    const result = results.get(callId)
+    if (result !== undefined) return result.isError ? 'failed' : 'done'
+    return input.toolStatus[callId] ?? (input.busy ? 'running' : 'idle')
+  }
+
+  const items: Array<Item> = []
+  for (const message of input.messages) {
+    const isHuman = message.author.kind === 'human'
+    const named = isHuman ? message.author.id !== input.me : message.author.id !== input.defaultAuthor
+    let author: string | undefined = named ? nameOf(message.author.id) : undefined
+    if (isHuman) {
+      const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : part._tag === 'AttachmentRef' ? [part.name ?? part.uri] : [])).join('\n')
+      if (text.trim() !== '') items.push({ _tag: 'User', key: message.id, author, text })
+      continue
+    }
+    message.parts.forEach((part, index) => {
+      const key = `${message.id}:${index}`
+      if (part._tag === 'Text' && part.text.trim() !== '') {
+        items.push({ _tag: 'Prose', key, author, text: part.text, live: false })
+        author = undefined
+      }
+      if (part._tag === 'ToolCall')
+        items.push({
+          _tag: 'Tool',
+          key,
+          callId: part.callId,
+          tool: part.tool,
+          input: part.input,
+          result: results.get(part.callId),
+          status: statusOf(part.callId),
+        })
+      if (part._tag === 'Extension' && part.kind === compactionKind) items.push({ _tag: 'Notice', key, text: 'Context compacted' })
+    })
+  }
+
+  if (input.live.runId !== '' && !livePosted(input.messages, input.live)) {
+    if (input.live.text !== '') items.push({ _tag: 'Prose', key: 'live', author: undefined, text: input.live.text, live: true })
+    for (const call of input.live.calls)
+      items.push({
+        _tag: 'Tool',
+        key: `live:${call.callId}`,
+        callId: call.callId,
+        tool: call.operationId,
+        input: call.input,
+        result: results.get(call.callId),
+        status: statusOf(call.callId),
+      })
+  }
+  return items
+}

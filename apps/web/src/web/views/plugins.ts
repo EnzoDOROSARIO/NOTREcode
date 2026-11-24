@@ -52,13 +52,13 @@ const RevertEntry = Command.define('RevertEntry', {
 const outcomeText = (outcome: ReloadOutcome): string => {
   switch (outcome._tag) {
     case 'Reloaded':
-      return `reloaded entry ${outcome.entry}: generation ${outcome.generation}`
+      return `Reloaded version ${outcome.entry} as generation ${outcome.generation}.`
     case 'Unchanged':
-      return 'unchanged'
+      return 'Nothing changed.'
     case 'Kept':
-      return `kept the previous version: ${outcome.reason}`
+      return `Kept the previous version: ${outcome.reason}`
     case 'Reverted':
-      return `serving entry ${outcome.entry}: ${outcome.reason}`
+      return `Serving version ${outcome.entry}: ${outcome.reason}`
   }
 }
 
@@ -100,15 +100,20 @@ const subscriptions = () =>
     ),
   }))
 
-const RevertStyle = Recipes.Button.style({})
+const RevertStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
 
 const entryView = (entry: HistoryEntry, h: HtmlBuilder<Message>) =>
   h.keyed('li')(
     entry.id,
-    [h.Class('plugin-entry')],
+    [h.Class('settings-row plugin-entry')],
     [
-      h.span([h.Class('plugin-status')], [`#${entry.id} ${entry.status}`]),
-      h.span([h.Class('plugin-reason')], [entry.reason ?? '']),
+      h.div(
+        [h.Class('settings-row-text')],
+        [
+          h.span([h.Class('plugin-status')], [`Version ${entry.id}`, h.span([h.Class('pill'), h.DataAttribute('status', entry.status)], [entry.status])]),
+          ...(entry.reason === undefined ? [] : [h.span([h.Class('plugin-reason')], [entry.reason])]),
+        ],
+      ),
       Button.view(
         {
           label: 'Revert',
@@ -124,25 +129,33 @@ const entryView = (entry: HistoryEntry, h: HtmlBuilder<Message>) =>
 
 const view = defineView<Model, Message>((model, h) =>
   h.section(
-    [h.Id('plugins'), h.Class('panel')],
+    [h.Id('plugins'), h.Class('settings-panel')],
     [
-      h.h2([], ['Plugins']),
-      h.p([h.Id('plugin-generation')], [`generation ${model.generation}${model.changed.length === 0 ? '' : ` · changed: ${model.changed.join(', ')}`}`]),
-      h.div(
-        [h.Class('checkbox-row')],
+      h.dl(
+        [h.Class('settings-facts')],
+        [
+          h.dt([], ['Generation']),
+          h.dd([h.Id('plugin-generation')], [String(model.generation)]),
+          ...(model.changed.length === 0 ? [] : [h.dt([], ['Changed']), h.dd([h.Id('generation-changes')], [model.changed.join(', ')])]),
+        ],
+      ),
+      h.label(
+        [h.Class('checkbox-row'), h.For('restore-files')],
         [
           h.input([h.Type('checkbox'), h.Id('restore-files'), h.Checked(model.restoreFiles), h.OnClick(Message.ToggleRestoreFiles())]),
-          h.label([h.For('restore-files')], ['Restore plugin files on disk']),
+          'Restore plugin files on disk when reverting',
         ],
       ),
       model.entries.length === 0
-        ? h.p([h.Id('plugins-empty')], ['No plugin versions yet.'])
+        ? h.p([h.Id('plugins-empty'), h.Class('settings-empty')], ['No plugin versions loaded from the home plugin directory.'])
         : h.ul(
-            [h.Id('plugin-history')],
+            [h.Id('plugin-history'), h.Class('settings-list')],
             model.entries.map(entry => entryView(entry, h)),
           ),
-      model.lastOutcome === null ? h.p([h.Id('plugin-outcome')], []) : h.p([h.Id('plugin-outcome')], [outcomeText(model.lastOutcome)]),
-      model.error === '' ? h.p([h.Id('plugins-error')], []) : h.p([h.Id('plugins-error'), h.Role('alert')], [model.error]),
+      model.lastOutcome === null
+        ? h.p([h.Id('plugin-outcome')], [])
+        : h.p([h.Id('plugin-outcome'), h.Class('settings-note')], [outcomeText(model.lastOutcome)]),
+      model.error === '' ? h.p([h.Id('plugins-error')], []) : h.p([h.Id('plugins-error'), h.Class('inline-error'), h.Role('alert')], [model.error]),
     ],
   ),
 )

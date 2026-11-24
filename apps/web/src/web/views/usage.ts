@@ -1,9 +1,8 @@
-import { agentEvents } from '@maocode/agent-loop'
+import { agentEvents } from '@maocode/agent-loop/contracts'
 import { UsageGroup, usageReport } from '@maocode/observability'
 import { Effect, Schema, Stream } from 'effect'
 import { Command, Subscription, type Update } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
-import { Button, Recipes } from 'foldkit-mixins-ui'
 import type { HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
@@ -54,47 +53,85 @@ const subscriptions = () =>
     ),
   }))
 
-const RefreshStyle = Recipes.Button.style({})
+const cost = (micros: number): string => `$${(micros / 1_000_000).toFixed(micros < 10_000_000 ? 4 : 2)}`
 
-const cost = (micros: number): string => `$${(micros / 1_000_000).toFixed(4)}`
+const tokens = (count: number): string => (count < 1000 ? String(count) : `${(count / 1000).toFixed(count < 10_000 ? 1 : 0)}k`)
 
-const groupRow = (group: UsageGroup, h: HtmlBuilder<Message>) =>
-  h.keyed('li')(
+interface Inputs {
+  /** Thread titles by id, so a usage row names its thread instead of its id. */
+  readonly titles: Readonly<Record<string, string>>
+}
+
+const groupRow = (group: UsageGroup, label: string, h: HtmlBuilder<Message>) =>
+  h.keyed('tr')(
     group.key ?? 'none',
     [h.Class('usage-row')],
     [
-      `${group.key ?? 'no thread'} · ${group.calls} calls · ${group.inputTokens + group.outputTokens} tokens · ${cost(group.costMicros)}${
-        group.estimatedCalls === 0 ? '' : ` · ${group.estimatedCalls} estimated`
-      }`,
+      h.th([h.Scope('row')], [label]),
+      h.td([], [String(group.calls)]),
+      h.td([], [tokens(group.inputTokens + group.outputTokens)]),
+      h.td([], [`${group.estimatedCalls === 0 ? '' : '≈'}${cost(group.costMicros)}`]),
     ],
   )
 
-const view = defineView<Model, Message>((model, h) =>
-  h.section(
-    [h.Id('usage'), h.Class('panel')],
+const table = (options: {
+  readonly id: string
+  readonly heading: string
+  readonly groups: ReadonlyArray<UsageGroup>
+  readonly label: (group: UsageGroup) => string
+  readonly h: HtmlBuilder<Message>
+}) => {
+  const h = options.h
+  return h.div(
+    [h.Class('usage-block')],
     [
-      h.h2([], ['Usage']),
-      Button.view({ label: 'Refresh usage', style: RefreshStyle, onClick: Message.Refresh(), attributes: { button: [h.Id('usage-refresh')] } }, h),
-      h.h3([], ['By thread']),
-      model.byThread.length === 0
-        ? h.p([h.Id('usage-by-thread-empty')], ['No usage recorded yet.'])
-        : h.ul(
-            [h.Id('usage-by-thread')],
-            model.byThread.map(group => groupRow(group, h)),
+      options.groups.length === 0
+        ? h.p([h.Id(`${options.id}-empty`), h.Class('settings-empty')], [`No model calls recorded per ${options.heading.toLowerCase()} yet.`])
+        : h.table(
+            [h.Id(options.id), h.Class('usage-table')],
+            [
+              h.thead(
+                [],
+                [
+                  h.tr(
+                    [],
+                    [
+                      h.th([h.Scope('col')], [options.heading]),
+                      h.th([h.Scope('col')], ['Calls']),
+                      h.th([h.Scope('col')], ['Tokens']),
+                      h.th([h.Scope('col')], ['Cost']),
+                    ],
+                  ),
+                ],
+              ),
+              h.tbody(
+                [],
+                options.groups.map(group => groupRow(group, options.label(group), h)),
+              ),
+            ],
           ),
-      h.h3([], ['By model']),
-      model.byModel.length === 0
-        ? h.p([h.Id('usage-by-model-empty')], ['No usage recorded yet.'])
-        : h.ul(
-            [h.Id('usage-by-model')],
-            model.byModel.map(group => groupRow(group, h)),
-          ),
-      model.error === '' ? h.p([h.Id('usage-error')], []) : h.p([h.Id('usage-error'), h.Role('alert')], [model.error]),
+    ],
+  )
+}
+
+const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
+  h.section(
+    [h.Id('usage'), h.Class('settings-panel')],
+    [
+      table({
+        id: 'usage-by-thread',
+        heading: 'Thread',
+        groups: model.byThread,
+        label: group => (group.key === null ? 'No thread' : (inputs.titles[group.key] ?? group.key)),
+        h,
+      }),
+      table({ id: 'usage-by-model', heading: 'Model', groups: model.byModel, label: group => group.key ?? 'Unknown', h }),
+      model.error === '' ? h.p([h.Id('usage-error')], []) : h.p([h.Id('usage-error'), h.Class('inline-error'), h.Role('alert')], [model.error]),
     ],
   ),
 )
 
-/** Usage as a UI contribution: `usage.report` grouped per thread and per model. */
+/** Usage as a UI contribution: `usage.report` grouped per thread and per model, read again after every finished turn. */
 export const Usage = Bundle.make('Usage', {
   Model,
   Message,

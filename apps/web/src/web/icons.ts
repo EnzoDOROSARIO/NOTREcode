@@ -1,0 +1,30 @@
+import type { Html, HtmlBuilder } from 'foldkit/html'
+
+/** 24-unit stroked outlines, drawn in `currentColor`; each is decoration, so the control around it carries the name. */
+const outlines = {
+  plus: ['M12 5v14', 'M5 12h14'],
+  panel: ['M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M9 4v16'],
+  settings: ['M4 7h9', 'M17 7h3', 'M4 17h3', 'M11 17h9', 'M15 5v4', 'M9 15v4'],
+  archive: ['M3 5h18v4H3z', 'M5 9v10h14V9', 'M10 13h4'],
+  send: ['M12 19V5', 'M6 11l6-6 6 6'],
+  stop: ['M8 8h8v8H8z'],
+  chevron: ['M9 6l6 6-6 6'],
+  close: ['M6 6l12 12', 'M18 6L6 18'],
+} as const
+
+type IconName = keyof typeof outlines
+
+export const icon = <Message>(name: IconName, h: HtmlBuilder<Message>): Html =>
+  h.svg(
+    [
+      h.Class(`icon icon-${name}`),
+      h.ViewBox('0 0 24 24'),
+      h.Fill(name === 'stop' ? 'currentColor' : 'none'),
+      h.Stroke('currentColor'),
+      h.StrokeWidth('1.75'),
+      h.StrokeLinecap('round'),
+      h.StrokeLinejoin('round'),
+      h.AriaHidden(true),
+    ],
+    outlines[name].map(d => h.path([h.D(d)])),
+  )
