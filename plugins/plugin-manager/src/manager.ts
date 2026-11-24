@@ -1,5 +1,5 @@
 import { type GenerationInfo, Kernel, type KernelShape } from '@maocode/kernel'
-import { type BuiltinPlugin, type OnboardingStep, PluginControl, type PluginControlShape, type PluginManifest } from '@maocode/runtime'
+import { type BuiltinPlugin, isBuiltinEnabled, type OnboardingStep, PluginControl, type PluginControlShape, type PluginManifest } from '@maocode/runtime'
 import { Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
 import {
   type ConfigIssue,
@@ -133,7 +133,7 @@ export const makeManager = (options: ManagerOptions) =>
         source: 'builtin',
         builtin: entry,
         lock: undefined,
-        configured: config.plugins.builtin[entry.id]?.enabled ?? entry.enabledByDefault,
+        configured: isBuiltinEnabled(entry, config),
         members: active.members[entry.id] ?? [],
       }))
       const installedIds = [...new Set([...Object.keys(lock.plugins), ...Object.keys(config.plugins.installed)])].sort()

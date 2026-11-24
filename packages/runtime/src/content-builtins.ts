@@ -1,0 +1,60 @@
+import { definePlugin } from '@maocode/kernel'
+import { Effect, Path, Schema } from 'effect'
+import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { PluginControl } from './plugin-control.ts'
+
+const SkillsConfig = Schema.Struct({
+  /** Project folders holding `<name>/SKILL.md`, relative to the project; earlier ones win. Default `.agents/skills`, `.claude/skills`. */
+  projectRoots: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+})
+
+const PromptStashConfig = Schema.Struct({
+  maxPrompts: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))),
+  maxLibraryCharacters: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 10_000_000 }))),
+})
+
+/**
+ * Content packs install besides plugins: skills (`skills.*`, on by default; nothing is read until a call) and the
+ * prompt library (`prompts.*`, off by default: its setup migrates a SQLite table, so a pack with prompts enables it).
+ */
+const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
+  builtin({
+    id: 'skills',
+    description: 'Skills: SKILL.md folders installed under <home>/skills (packs) or in the project (.agents/skills), listed and read on demand.',
+    enabledByDefault: true,
+    config: SkillsConfig,
+    manifest: { name: 'Skills', capabilities: { operations: ['skills.*'], permissions: ['fs'] } },
+    load: async config => {
+      const { skillsPlugin } = await import('@maocode/skills')
+      return [
+        definePlugin({
+          id: 'skills',
+          version: '0.1.0',
+          operations: (await import('@maocode/skills/contracts')).operations,
+          setup: Effect.gen(function* () {
+            const control = yield* PluginControl
+            const path = yield* Path.Path
+            const active = yield* control.active
+            const project = control.project
+            return yield* skillsPlugin({
+              installed: path.join(control.home, 'skills'),
+              project: project === null ? [] : (config.projectRoots ?? ['.agents/skills', '.claude/skills']).map(root => path.resolve(project, root)),
+              // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
+              expose: active.builtin.includes('mcp'),
+            }).setup
+          }),
+        }),
+      ]
+    },
+  }),
+  builtin({
+    id: 'prompt-stash',
+    description: 'The prompt library: reusable prompt snippets (prompts.list, prompts.save, prompts.remove) over SQLite.',
+    enabledByDefault: false,
+    config: PromptStashConfig,
+    manifest: { name: 'Prompt library', capabilities: { operations: ['prompts.*'] } },
+    load: async config => [(await import('@maocode/prompt-stash')).promptStashPlugin(config)],
+  }),
+]
+
+export const ContentRuntime = { builtins: contentBuiltins }

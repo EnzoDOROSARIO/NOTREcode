@@ -165,10 +165,10 @@ describe('config merge', () => {
       assert.include(unknown.message, 'unknown plugins: telemetry')
       assert.include(unknown.hint, builtinPlugins.map(entry => entry.id).join(', '))
 
-      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { budgets: { enabled: true, config: { budgets: [] } } } } })
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { budgets: { enabled: true, config: { budgets: [{ id: 'daily' }] } } } } })
       const invalid = expectInvalid(failure(yield* boot))
       assert.include(invalid.message, 'plugins.builtin.budgets.config is invalid')
-      assert.include(invalid.message, 'operations')
+      assert.include(invalid.message, 'scope')
       assert.include(invalid.hint, 'plugins.builtin.budgets.enabled to false')
     }).pipe(Effect.provide(platform)),
   )

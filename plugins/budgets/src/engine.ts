@@ -127,6 +127,9 @@ export const makeEngine = (options: EngineOptions) => {
       return link
     })
 
+  /** The root of the run tree `runId` belongs to; a run budgets never saw is its own root. */
+  const rootOf = (runId: string) => Effect.map(linkOf(runId), link => link?.rootRun ?? runId)
+
   /** Called before a run starts: its parent is the run (or trigger fire) whose call started it. */
   const registerRun = (runId: string) =>
     Effect.gen(function* () {
@@ -323,6 +326,8 @@ export const makeEngine = (options: EngineOptions) => {
         Effect.gen(function* () {
           const run = yield* Effect.option(kernel.invoke(runsGet, { runId }))
           if (Option.isNone(run) || !pausable.has(run.value.state)) return []
+          // A run tree a person let through with a run-scoped override keeps going.
+          if (yield* store.hasRunOverride({ budgetId: input.budget.id, rootRun: yield* rootOf(runId) })) return []
           const result = yield* Effect.option(kernel.invoke(runsPause, { runId }))
           if (Option.isNone(result)) return []
           yield* store.hold({ runId, budgetId: input.budget.id, subject: input.key, mode: 'paused', reason: input.reason, at: now })
@@ -431,6 +436,7 @@ export const makeEngine = (options: EngineOptions) => {
         const next = yield* estimate(budget, operationId, input)
         const over = next > 0 ? spent + next > budget.limit : spent >= budget.limit
         if (!over) continue
+        if (attribution.rootRun !== null && (yield* store.hasRunOverride({ budgetId: budget.id, rootRun: attribution.rootRun }))) continue
         // Starting a turn or a program spends nothing itself: an override is used by the model call it leads to.
         if (next === 0 ? yield* hasOverride(budget.id, key) : yield* store.consumeOverride({ budgetId: budget.id, subject: key })) continue
         const reason = `${describeSpend(budget, key, spent)}${next > 0 ? `; this call needs about ${next}${BudgetWindows.unit(budget)}` : ''}. ${recovery(budget)}`
@@ -567,7 +573,7 @@ export const makeEngine = (options: EngineOptions) => {
       return { resumed, released, failed }
     })
 
-  return { entries, invalidateDefinitions, registerRun, recordSpend, recordQuota, admit, status, statusOf, subjectsOf, resume, spentFor }
+  return { entries, invalidateDefinitions, registerRun, rootOf, recordSpend, recordQuota, admit, status, statusOf, subjectsOf, resume, spentFor }
 }
 
 const AdmitInput = Schema.Struct({ threadId: Schema.optionalKey(Schema.String) })

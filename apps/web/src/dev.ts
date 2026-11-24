@@ -44,9 +44,9 @@ export class WebHomeRefused extends Schema.TaggedError<WebHomeRefused>()('WebHom
 /** The installation's local identity: boot recovery and any in-process call stamp this participant. */
 const devParticipant = { id: 'web-dev', kind: 'human' } as const
 
-const devConfig = (options: { readonly serverPort: number }) => ({
+const devConfig = (options: { readonly serverPort: number; readonly reviewMode: string | undefined }) => ({
   participant: { ...devParticipant },
-  plugins: { load: 'watch' },
+  plugins: options.reviewMode === undefined ? { load: 'watch' } : { load: 'watch', builtin: { reviews: { config: { mode: options.reviewMode } } } },
   server: {
     host: '127.0.0.1',
     port: options.serverPort,
@@ -67,6 +67,8 @@ export interface DevOptions {
   readonly project: string | undefined
   /** Overrides the generated token; the page gets either one through its meta tags. */
   readonly token: string | undefined
+  /** Holds every agent turn in review (`reviews.mode`): `human`, `agent` or `agent-then-human`. Omitted: off. */
+  readonly reviewMode?: string | undefined
 }
 
 /**
@@ -93,7 +95,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
       file: configFile,
       hint: 'Pass a dev --home (for example apps/web/.runtime/home), or remove that config.json if it is disposable.',
     })
-  yield* fs.writeFileString(configFile, `${JSON.stringify(devConfig({ serverPort: options.serverPort }), null, 2)}\n`)
+  yield* fs.writeFileString(configFile, `${JSON.stringify(devConfig({ serverPort: options.serverPort, reviewMode: options.reviewMode }), null, 2)}\n`)
   // `loadConfig` and `layerEnvSecrets` read the Effect ConfigProvider: these two values take precedence over the environment.
   const devEnvironment = ConfigProvider.layerAdd(ConfigProvider.fromEnvRecord({ MAOCODE_HOME: home, MAOCODE_SECRET_WEB_DEV_TOKEN: token }), { asPrimary: true })
   const scriptedTurns = yield* loadScriptedTurns
@@ -159,6 +161,7 @@ const dev = Command.make(
     home: Flag.String('home').pipe(Flag.withDefault(`${packageDirectory}/.runtime/home`)),
     project: Flag.String('project').pipe(Flag.optional),
     token: Flag.String('token').pipe(Flag.optional),
+    'review-mode': Flag.String('review-mode').pipe(Flag.optional),
   },
   flags =>
     Effect.gen(function* () {
@@ -168,6 +171,7 @@ const dev = Command.make(
         home: flags.home,
         project: Option.getOrUndefined(flags.project),
         token: Option.getOrUndefined(flags.token),
+        reviewMode: Option.getOrUndefined(flags['review-mode']),
       })
       yield* Console.log(`READY ${JSON.stringify({ url: started.url, wsUrl: started.wsUrl, home: started.home })}`)
       return yield* Effect.never

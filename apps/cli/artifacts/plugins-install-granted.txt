@@ -1,0 +1,9 @@
+$ mao plugins install /Users/astahmer/dev/maocode-threads/thread-410c9f/apps/cli/.runtime/grants-1795531742405-sjpd95waqr/vault --yes
+vault asks for:
+  fs.write:$data
+  secret:TOKEN
+installed vault 1.0.0 (sha256-8e5c1fd06b8e…)
+  <tmp>/home/plugins.lock.json: vault: sha256-8e5c1fd06b8ea4e9c3fa161118b2d5594c29932b3ab3faf6169304783426812b
+  <tmp>/home/plugins/vault/vault.plugin.ts: written
+  <tmp>/home/config.json: plugins.installed.vault.enabled = true
+  generation 3: +vault

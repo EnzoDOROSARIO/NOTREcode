@@ -11,6 +11,7 @@ import {
   budgetsStatus,
 } from '@maocode/budgets/contracts'
 import type { KernelShape } from '@maocode/kernel'
+import { pluginsEnable } from '@maocode/plugin-manager/contracts'
 import { runsGet } from '@maocode/runs'
 import { Effect, Option, Schema } from 'effect'
 import { cliErrors } from '../errors.ts'
@@ -53,13 +54,25 @@ const definitionLine = (budget: Budget, source: string) =>
     source,
   ].join('\t')
 
-/** Budgets are an opt-in built-in: say how to turn it on instead of a resolution error. */
+/** Budgets are on once one is defined: say how to define one instead of a resolution error. */
 const requireBudgets = (kernel: KernelShape) =>
   Effect.flatMap(Effect.option(kernel.operation(budgetsList.id)), found =>
     Option.isSome(found)
       ? Effect.void
-      : cliErrors.failure('the budgets plugin is off', 'Turn it on with `mao plugins enable budgets`, then run this again.', 'operation_failed'),
+      : cliErrors.failure(
+          'no budget is defined, so the budgets plugin is off',
+          'Create one with `mao budgets set <id> --scope installation --metric costMicros --window day --limit 5000000`; that turns budgets on.',
+          'operation_failed',
+        ),
   )
+
+/** Creating a budget is the opt-in: `mao budgets set` turns the built-in on first, live, instead of asking for a separate step. */
+const ensureBudgets = (kernel: KernelShape) =>
+  Effect.gen(function* () {
+    if (Option.isSome(yield* Effect.option(kernel.operation(budgetsList.id)))) return false
+    yield* kernel.invoke(pluginsEnable, { id: 'budgets' }).pipe(Effect.mapError(cliErrors.renderError))
+    return true
+  })
 
 /** The state each resumed run reached (this command drove it with `wait: true`), and why the others could not resume. */
 const resumedLines = (
@@ -150,7 +163,7 @@ const set = (flags: SetFlags) =>
   withCoreRuntime(({ kernel }) =>
     Effect.gen(function* () {
       const out = yield* Output
-      yield* requireBudgets(kernel)
+      const enabled = yield* ensureBudgets(kernel)
       const current = Option.map(yield* Effect.option(kernel.invoke(budgetsGet, { id: flags.id })), view => view.entry.budget)
       const given = Object.fromEntries(
         Object.entries({
@@ -178,6 +191,7 @@ const set = (flags: SetFlags) =>
       yield* render(
         decoded,
         Effect.gen(function* () {
+          if (enabled) yield* out.line('enabled budgets')
           yield* out.line(`${decoded.previous === null ? 'created' : 'updated'}\t${definitionLine(decoded.entry.budget, decoded.entry.source)}`)
           yield* Effect.forEach(yield* resumedLines(kernel, decoded), line => out.line(line), { discard: true })
         }),
@@ -201,7 +215,18 @@ const remove = (options: { readonly id: string; readonly confirm: boolean }) =>
     }),
   )
 
-const override = (options: { readonly id: string; readonly subject: string | undefined; readonly calls: number | undefined }) =>
+const grantedLine = (id: string, granted: { readonly scope: 'call' | 'run'; readonly granted: number; readonly runs: ReadonlyArray<string> }) =>
+  granted.scope === 'call'
+    ? `allowed ${granted.granted} more call${granted.granted === 1 ? '' : 's'} through ${id}`
+    : `allowed every call of run ${granted.runs.join(', ')} through ${id}`
+
+const override = (options: {
+  readonly id: string
+  readonly scope: 'call' | 'run' | undefined
+  readonly subject: string | undefined
+  readonly calls: number | undefined
+  readonly runId: string | undefined
+}) =>
   withCoreRuntime(({ kernel }) =>
     Effect.gen(function* () {
       const out = yield* Output
@@ -209,15 +234,17 @@ const override = (options: { readonly id: string; readonly subject: string | und
       const granted = yield* kernel
         .invoke(budgetsOverride, {
           id: options.id,
+          ...(options.scope === undefined ? {} : { scope: options.scope }),
           ...(options.subject === undefined ? {} : { subject: options.subject }),
           ...(options.calls === undefined ? {} : { calls: options.calls }),
+          ...(options.runId === undefined ? {} : { runId: options.runId }),
           wait: true,
         })
         .pipe(Effect.mapError(cliErrors.renderError))
       const lines = yield* resumedLines(kernel, granted)
       yield* render(
         granted,
-        Effect.forEach([`allowed ${granted.granted} more call${granted.granted === 1 ? '' : 's'} through ${options.id}`, ...lines], line => out.line(line), {
+        Effect.forEach([grantedLine(options.id, granted), ...lines], line => out.line(line), {
           discard: true,
         }),
       )

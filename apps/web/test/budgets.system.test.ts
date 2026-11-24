@@ -18,7 +18,7 @@ const script = JSON.stringify([
 describe('web: budgets', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'Settings › Budgets turns budgets on and sets one; the thread header shows how full it is',
+      'Settings › Budgets sets the first budget, which turns budgets on; the thread header shows how full it is',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(script)
@@ -34,8 +34,8 @@ describe('web: budgets', () => {
 
             if (!phone(viewport)) {
               yield* openBudgets
-              yield* seeText(page, '#budgets', 'Budgets are off.')
-              yield* Effect.promise(() => page.locator('#budgets-turn-on').click())
+              // No budget yet, so the plugin is off: saving the first one turns it on.
+              yield* seeText(page, '#budgets', 'No budgets yet.')
               yield* seeAttached(page, '#budget-form')
               yield* fill(page, '#budget-id', 'web-tokens')
               yield* Effect.promise(() => page.selectOption('#budget-scope', 'installation'))
@@ -52,6 +52,9 @@ describe('web: budgets', () => {
             const expected = phone(viewport) ? '84%' : '42%'
             yield* seeText(page, '#budget-indicator', expected)
             assert.strictEqual(yield* Effect.promise(() => page.locator('#budget-indicator').getAttribute('data-state')), phone(viewport) ? 'alert' : 'ok')
+            // The chip never squeezes the title to an ellipsis on a phone: the model chip gives way first.
+            const titleWidth = yield* Effect.promise(() => page.locator('#thread-title').evaluate(element => element.getBoundingClientRect().width))
+            assert.isAtLeast(titleWidth, 96, `the title keeps room for a few words (${titleWidth}px)`)
             yield* shoot('01-header')
 
             yield* openBudgets

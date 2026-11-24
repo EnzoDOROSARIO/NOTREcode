@@ -1,5 +1,5 @@
 import { loadInstallationIdentity } from '@maocode/federation'
-import { type Contribution, contribute, contributeEach, definePlugin } from '@maocode/kernel'
+import { type Contribution, contribute, contributeEach, CurrentInvocation, definePlugin } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { Duration, Effect, PubSub, Queue, Ref, Stream } from 'effect'
@@ -12,6 +12,7 @@ import {
   devicesList,
   devicesPair,
   devicesRevoke,
+  devicesSelf,
   operations,
   type RelayEvent,
   RelayFailure,
@@ -29,6 +30,9 @@ export interface RelayPluginOptions extends RelayOptions {
   readonly expandExposure?: ((entries: ReadonlyArray<string>) => ReadonlyArray<string>) | undefined
 }
 
+/** How long a self-revoking device keeps its session so the answer is delivered; reconnects are refused from the start. */
+const selfRevokeGrace = Duration.millis(200)
+
 const whenLoaded = (contribution: Contribution) =>
   contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })
 
@@ -38,6 +42,7 @@ const exposures = exposeTools({
     { _tag: 'Tool', operation: devicesList.id },
     { _tag: 'Tool', operation: relayStatus.id },
     { _tag: 'Tool', operation: devicesPair.id },
+    { _tag: 'Tool', operation: devicesSelf.id },
     { _tag: 'Tool', operation: devicesRevoke.id, destructive: true },
   ],
 })
@@ -156,6 +161,26 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               yield* PubSub.publish(revoked, input.id)
               const after = yield* store.byId(input.id)
               return after ?? before
+            }),
+        }),
+        contribute(devicesSelf).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              // A device's calls run as its did (the relay host authenticates its token to it).
+              const caller = (yield* CurrentInvocation).participant.id
+              const device = yield* store.byDid(caller)
+              if (device === undefined || device.revokedAt !== null)
+                return yield* new RelayFailure({
+                  message: `${caller} is not a paired device`,
+                  hint: 'Call devices.self from a phone paired with mao pair; on this installation use mao devices list.',
+                })
+              if (input.revoke !== true) return device
+              yield* store.revoke(device.id)
+              // The calling session is the one that closes: give this answer a moment to reach the device first.
+              yield* Effect.forkDetach(Effect.andThen(Effect.sleep(selfRevokeGrace), PubSub.publish(revoked, device.id)))
+              return (yield* store.byId(device.id)) ?? device
             }),
         }),
         contribute(relayStatus).impl({

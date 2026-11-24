@@ -38,10 +38,22 @@ export const clientOperations: ReadonlyArray<string> = [
   'plugins.list',
   'plugins.info',
   'packs.list',
+  'packs.preview',
   'packs.export',
   'onboarding.status',
+  // Skills the Plugins page shows with each pack.
+  'skills.list',
+  'skills.get',
   'usage.report',
   'decisions.recent',
+  // Settings › Budgets and the thread header's indicator; writes refuse a caller that is not a person.
+  'budgets.list',
+  'budgets.get',
+  'budgets.status',
+  'budgets.set',
+  'budgets.remove',
+  'budgets.override',
+  'budgets.resume',
   // Per caller: a participant only ever lists, watches or marks its own rows.
   'inbox.list',
   'inbox.watch',
@@ -54,6 +66,19 @@ export const clientOperations: ReadonlyArray<string> = [
   'triggers.history',
   'triggers.enable',
   'triggers.disable',
+  // Review gates and approval envelopes: the review card decides, comments and reads; decisions are human-only by guard.
+  'reviews.list',
+  'reviews.get',
+  'reviews.accept',
+  'reviews.requestChanges',
+  'reviews.reject',
+  'reviews.comment',
+  'envelopes.create',
+  'envelopes.get',
+  'envelopes.list',
+  'envelopes.revoke',
+  // A paired phone sees itself and can revoke itself; listing or revoking other devices stays @admin.
+  'devices.self',
 ]
 
 /**
@@ -70,6 +95,13 @@ export const adminOperations: ReadonlyArray<string> = [
   'plugins.disable',
   'plugins.configure',
   'packs.install',
+  'packs.remove',
+  'packs.update',
+  // Who may reach this installation: pairing a device grants access, revoking ends it.
+  'devices.pair',
+  'devices.list',
+  'devices.revoke',
+  'relay.status',
 ]
 
 export const adminExposure = '@admin'

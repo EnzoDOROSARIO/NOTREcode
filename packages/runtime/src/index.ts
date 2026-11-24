@@ -1,8 +1,9 @@
 import { type ProfileOptions, runtimeLayer } from './profiles.ts'
 
+export { isBuiltinEnabled } from './builtin-enabled.ts'
 export { builtin, builtinPlugins, type BuiltinManifest, type BuiltinPlugin, type RuntimeServices } from './builtins.ts'
 export { approvalIssuers, coreScopeModel, participantKinds, scopeLevels, type CoreParticipantKind, type CoreScopeLevel } from './vocabulary.ts'
-export { OnboardingCheck, OnboardingPrompt, OnboardingStep, Permission, PluginManifest } from './manifest.ts'
+export { OnboardingCheck, OnboardingPrompt, OnboardingStep, Permission, PluginAccess, PluginManifest } from './manifest.ts'
 export { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
 export {
   ApprovalMode,

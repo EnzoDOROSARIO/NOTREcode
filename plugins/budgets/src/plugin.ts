@@ -74,6 +74,29 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
           Option.match(Option.fromUndefinedOr(all.find(entry => entry.budget.id === id)), { onNone: () => Effect.fail(notFound(id)), onSome: Effect.succeed }),
         )
 
+      const grantCalls = (input: { readonly id: string; readonly subject?: string; readonly calls?: number }) =>
+        Effect.gen(function* () {
+          const calls = input.calls ?? 1
+          yield* store.grant({ budgetId: input.id, subject: input.subject ?? '*', calls })
+          return { count: calls, runs: [] }
+        })
+
+      /** One allowance per run tree: the given run's, or each run the budget holds (for `subject`, when given). */
+      const grantRuns = (input: { readonly id: string; readonly subject?: string; readonly runId?: string }) =>
+        Effect.gen(function* () {
+          const targets =
+            input.runId === undefined ? (yield* store.holds({ budgetId: input.id, subject: input.subject })).map(hold => hold.held.runId) : [input.runId]
+          if (targets.length === 0)
+            return yield* new BudgetsRefused({
+              message: `budget ${input.id} holds no run, so there is no run to let through`,
+              hint: `Pass the run with \`mao budgets override ${input.id} --scope run --run <runId>\` (runs.list), or use --scope call.`,
+            })
+          const roots = [...new Set(yield* Effect.forEach(targets, engine.rootOf))]
+          const at = yield* Clock.currentTimeMillis
+          yield* Effect.forEach(roots, rootRun => store.grantRun({ budgetId: input.id, rootRun, at }), { discard: true })
+          return { count: roots.length, runs: roots }
+        })
+
       return [
         contributeEach({
           select: operation => guarded.has(operation.id),
@@ -158,11 +181,11 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
             Effect.gen(function* () {
               yield* humansOnly('override a budget')
               yield* entryOf(input.id)
-              const calls = input.calls ?? 1
-              yield* store.grant({ budgetId: input.id, subject: input.subject ?? '*', calls })
+              const scope = input.scope ?? 'call'
+              const granted = scope === 'call' ? yield* grantCalls(input) : yield* grantRuns(input)
               const outcome =
                 input.resume === false ? { resumed: [], failed: [] } : yield* engine.resume({ budgetId: input.id, subject: input.subject, wait: input.wait })
-              return { granted: calls, resumed: outcome.resumed, failed: outcome.failed }
+              return { scope, granted: granted.count, runs: granted.runs, resumed: outcome.resumed, failed: outcome.failed }
             }),
         }),
         contribute(budgetsResume).impl({

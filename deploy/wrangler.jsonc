@@ -4,9 +4,15 @@
   "compatibility_date": "2026-11-01",
   "no_bundle": true,
   "durable_objects": {
-    "bindings": [{ "name": "THREADS", "class_name": "ThreadsObject" }],
+    "bindings": [
+      { "name": "THREADS", "class_name": "ThreadsObject" },
+      { "name": "RELAY", "class_name": "RelayRoom" },
+    ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ThreadsObject"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ThreadsObject"] },
+    { "tag": "v2", "new_sqlite_classes": ["RelayRoom"] },
+  ],
   "vars": {
     "MAOCODE_TOKEN": "local-test-token",
     "MAOCODE_PARTICIPANT": "local-test",

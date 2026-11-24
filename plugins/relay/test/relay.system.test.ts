@@ -10,7 +10,7 @@ import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
 import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
 import { relayCryptoLayer } from '../src/channel.ts'
-import { devicesList, devicesPair, devicesRevoke, type RelayEvent, relayServe, relayStatus } from '../src/contracts.ts'
+import { devicesList, devicesPair, devicesRevoke, devicesSelf, type RelayEvent, relayServe, relayStatus } from '../src/contracts.ts'
 import { PairingLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { relayPlugin } from '../src/plugin.ts'
@@ -19,7 +19,7 @@ const owner = { participant: { id: 'owner', kind: 'human' as const }, scope: {},
 
 /** `@default` reads threads; `@admin` may also create them. The runtime passes its real `exposureOf`. */
 const expandExposure = (entries: ReadonlyArray<string>) =>
-  entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get'] : entry === '@admin' ? ['threads.create'] : [entry]))
+  entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : entry === '@admin' ? ['threads.create'] : [entry]))
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
@@ -170,6 +170,34 @@ describe('relay end to end', () => {
           assert.include(refused._tag === 'Unauthenticated' ? refused.reason : '', 'revoked')
           assert.strictEqual((yield* kernel.invoke(devicesList, {})).devices.length, 0)
           assert.isNotNull((yield* kernel.invoke(devicesList, { includeRevoked: true })).devices[0]?.revokedAt)
+        }),
+      ),
+    10_000,
+  )
+
+  it.live(
+    'a paired device sees itself with devices.self and revokes itself; a caller that is no device is refused',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, pair } = yield* installation
+          const credentials = yield* pairDevice({ link: (yield* pair()).link, name: 'phone' })
+          const client = yield* clientOf(credentials)
+          const self = yield* client.invoke(devicesSelf, {})
+          assert.deepInclude(self, { name: 'phone', expose: ['@default'], revokedAt: null })
+          assert.strictEqual(self.did, client.participant.id)
+
+          const notADevice = yield* Effect.flip(kernel.invoke(devicesSelf, {}).pipe(withInvocation(owner)))
+          assert.include(notADevice.message, 'owner is not a paired device')
+
+          const revoked = yield* client.invoke(devicesSelf, { revoke: true })
+          assert.isNotNull(revoked.revokedAt)
+          yield* client.status.pipe(
+            Stream.filter(status => status === 'closed'),
+            Stream.runHead,
+          )
+          assert.strictEqual((yield* kernel.invoke(devicesList, {})).devices.length, 0)
+          assert.strictEqual((yield* Effect.flip(clientOf(credentials)))._tag, 'Unauthenticated')
         }),
       ),
     10_000,

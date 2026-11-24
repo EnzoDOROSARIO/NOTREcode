@@ -26,7 +26,19 @@ describe('built-in plugins', () => {
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           const ids = (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
-          assert.deepStrictEqual(ids, ['threads', 'runs', 'inbox', 'mcp', 'usage', 'decisions', 'plugin-manager', 'triggers', 'delegation'])
+          assert.deepStrictEqual(ids, [
+            'threads',
+            'runs',
+            'inbox',
+            'mcp',
+            'usage',
+            'decisions',
+            'plugin-manager',
+            'triggers',
+            'delegation',
+            'reviews',
+            'skills',
+          ])
           assert.isAbove(ids.indexOf('inbox'), ids.indexOf('threads'))
           assert.isAbove(ids.indexOf('inbox'), ids.indexOf('runs'))
 

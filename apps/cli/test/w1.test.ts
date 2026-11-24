@@ -33,6 +33,8 @@ describe.concurrent('W1 wiring', () => {
           'plugin-manager',
           'triggers',
           'delegation',
+          'reviews',
+          'skills',
           'models',
           'tools',
           'instructions',

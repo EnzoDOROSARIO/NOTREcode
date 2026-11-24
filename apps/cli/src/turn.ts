@@ -33,7 +33,7 @@ export type ApprovalAnswer = 'approve' | 'reject' | 'park'
 
 export type Decide<R = never> = (pending: PendingApproval, run: RunSummary) => Effect.Effect<ApprovalAnswer, CliFailure, R>
 
-const restingStates: ReadonlyArray<RunState> = ['waitingApproval', 'paused', 'completed', 'failed', 'cancelled']
+const restingStates: ReadonlyArray<RunState> = ['waitingApproval', 'waiting', 'paused', 'completed', 'failed', 'cancelled']
 const terminalStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled']
 
 const fromAgentEvent = (event: AgentEvent): TurnEvent | undefined => {

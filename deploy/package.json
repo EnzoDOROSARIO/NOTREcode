@@ -15,6 +15,7 @@
     "@effect/sql-sqlite-do": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "@maocode/kernel": "workspace:*",
+    "@maocode/relay": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",

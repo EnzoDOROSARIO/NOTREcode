@@ -1,9 +1,13 @@
 import {
   type FileChange,
   type GenerationChange,
+  PackPlan,
   PackSummary,
   packsInstall,
   packsList,
+  packsPreview,
+  packsRemove,
+  packsUpdate,
   PluginDetail,
   PluginSummary,
   pluginsConfigure,
@@ -41,8 +45,15 @@ const Model = Schema.Struct({
   installOpen: Schema.Boolean,
   installSource: Schema.String,
   installPath: Schema.String,
+  /** The permissions the plugin being installed asks for, waiting for the user to grant them; empty when none are pending. */
+  installGrant: Schema.Array(Schema.String),
   /** A destructive action waiting for its second click: `remove`, or `pack:<name>`. */
   confirming: Schema.String,
+  /** What installing or updating a pack would do, shown before it is applied. */
+  packPlan: Schema.NullOr(PackPlan),
+  /** How the plan was asked for: a pack name, or a source (a directory, a Claude Code plugin, a git URL) typed in. */
+  packTarget: Schema.Struct({ name: Schema.String, source: Schema.String, update: Schema.Boolean }),
+  packSource: Schema.String,
   busy: Schema.Boolean,
   /** What the last change wrote and loaded. */
   notice: Schema.String,
@@ -67,10 +78,17 @@ const Message = defineMessageUnion({
   SourceTyped: { value: Schema.String },
   PathTyped: { value: Schema.String },
   Install: {},
+  AskedGrant: { missing: Schema.Array(Schema.String) },
+  GrantInstall: {},
   AskedConfirm: { what: Schema.String },
   CancelledConfirm: {},
   Remove: {},
-  InstallPack: { name: Schema.String },
+  PreviewPack: { name: Schema.String, source: Schema.String, update: Schema.Boolean },
+  ReceivedPlan: { plan: PackPlan, name: Schema.String, source: Schema.String, update: Schema.Boolean },
+  ClosedPlan: {},
+  PackSourceTyped: { value: Schema.String },
+  ApplyPack: {},
+  RemovePack: { name: Schema.String },
   Changed: { notice: Schema.String, open: Schema.String },
   Failed: { message: Schema.String },
 })
@@ -79,12 +97,13 @@ type Message = typeof Message.Type
 const fileName = (file: string) => file.split('/').slice(-2).join('/')
 
 /** One line saying what a change wrote and which plugins the new generation added, removed or changed. */
-const changeNotice = (verb: string, files: ReadonlyArray<FileChange>, generation: GenerationChange) => {
-  const plugins = [...generation.added.map(id => `+${id}`), ...generation.removed.map(id => `−${id}`), ...generation.changed.map(id => `~${id}`)]
+const changeNotice = (verb: string, files: ReadonlyArray<FileChange>, generation: GenerationChange | null) => {
+  const plugins =
+    generation === null ? [] : [...generation.added.map(id => `+${id}`), ...generation.removed.map(id => `−${id}`), ...generation.changed.map(id => `~${id}`)]
   return [
     verb,
     ...files.map(file => `${fileName(file.file)}: ${file.change}`),
-    `generation ${generation.generation}${plugins.length === 0 ? '' : ` ${plugins.join(' ')}`}`,
+    ...(generation === null ? [] : [`generation ${generation.generation}${plugins.length === 0 ? '' : ` ${plugins.join(' ')}`}`]),
   ].join(' · ')
 }
 
@@ -140,13 +159,21 @@ const Configure = Command.define('ConfigurePlugin', {
 })
 
 const Install = Command.define('InstallPlugin', {
-  args: { source: Schema.String, path: Schema.String },
-  messages: [Message.Changed, Message.Failed],
-  execute: (args: { readonly source: string; readonly path: string }) =>
-    KernelClient.use(client => client.invoke(pluginsInstall, { source: args.source, ...(args.path === '' ? {} : { path: args.path }) })).pipe(
+  args: { source: Schema.String, path: Schema.String, grant: Schema.Array(Schema.String) },
+  messages: [Message.Changed, Message.AskedGrant, Message.Failed],
+  execute: (args: { readonly source: string; readonly path: string; readonly grant: ReadonlyArray<string> }) =>
+    KernelClient.use(client =>
+      client.invoke(pluginsInstall, {
+        source: args.source,
+        ...(args.path === '' ? {} : { path: args.path }),
+        ...(args.grant.length === 0 ? {} : { grant: args.grant }),
+      }),
+    ).pipe(
       Effect.map(result =>
         Message.Changed({ notice: changeNotice(`Installed ${result.id} ${result.version}`, result.files, result.generation), open: result.id }),
       ),
+      // The plugin asks for permissions: list them in the dialog and install only once the user grants them.
+      Effect.catchTag('PluginPermissionsMissing', error => Effect.succeed(Message.AskedGrant({ missing: [...args.grant, ...error.missing] }))),
       Effect.catch(failed),
     ),
 })
@@ -161,12 +188,55 @@ const Remove = Command.define('RemovePlugin', {
     ),
 })
 
-const InstallPack = Command.define('InstallPack', {
+type PackTarget = { readonly name: string; readonly source: string; readonly update: boolean }
+
+/** A typed source wins over a name: a directory, a Claude Code plugin folder or marketplace, a git URL. */
+const selectorOf = (target: PackTarget) => (target.source === '' ? { name: target.name } : { source: target.source })
+
+const PreviewPack = Command.define('PreviewPack', {
+  args: { name: Schema.String, source: Schema.String, update: Schema.Boolean },
+  messages: [Message.ReceivedPlan, Message.Failed],
+  execute: (target: PackTarget) =>
+    KernelClient.use(client => client.invoke(packsPreview, selectorOf(target))).pipe(
+      Effect.map(plan => Message.ReceivedPlan({ plan, name: target.name, source: target.source, update: target.update })),
+      Effect.catch(failed),
+    ),
+})
+
+const ApplyPack = Command.define('ApplyPack', {
+  args: { name: Schema.String, source: Schema.String, update: Schema.Boolean },
+  messages: [Message.Changed, Message.Failed],
+  execute: (target: PackTarget) =>
+    KernelClient.use(client =>
+      target.update
+        ? client.invoke(packsUpdate, { name: target.name, ...(target.source === '' ? {} : { source: target.source }), confirm: true })
+        : client.invoke(packsInstall, { ...selectorOf(target), confirm: true }),
+    ).pipe(
+      Effect.map(result =>
+        Message.Changed({
+          notice: changeNotice(
+            `${target.update ? 'Updated' : 'Installed'} pack ${result.pack} (${result.items.filter(item => item.action !== 'unchanged' && item.action !== 'skip').length} items)`,
+            result.files,
+            result.generation,
+          ),
+          open: '',
+        }),
+      ),
+      Effect.catch(failed),
+    ),
+})
+
+const RemovePack = Command.define('RemovePack', {
   args: { name: Schema.String },
   messages: [Message.Changed, Message.Failed],
   execute: ({ name }: { readonly name: string }) =>
-    KernelClient.use(client => client.invoke(packsInstall, { name, confirm: true })).pipe(
-      Effect.map(result => Message.Changed({ notice: changeNotice(`Installed pack ${result.pack}`, result.files, result.generation), open: '' })),
+    KernelClient.use(client => client.invoke(packsRemove, { name, confirm: true })).pipe(
+      Effect.map(result =>
+        Message.Changed({
+          notice: changeNotice(`Removed pack ${result.pack} (${result.items.length} items reverted)`, result.files, result.generation),
+          open: '',
+        }),
+      ),
       Effect.catch(failed),
     ),
 })
@@ -272,17 +342,36 @@ const update = (model: Model, message: Message) =>
         : { model: { ...model, busy: true, drafts: {}, fieldErrors: {} }, commands: [Configure({ id: model.detail.id, config: null })] },
     Refused: ({ fieldErrors, message: error }) => ({ model: { ...model, busy: false, fieldErrors, error } }),
     OpenedInstall: () => ({ model: { ...model, installOpen: true, error: '' } }),
-    ClosedInstall: () => ({ model: { ...model, installOpen: false } }),
-    SourceTyped: ({ value }) => ({ model: { ...model, installSource: value } }),
-    PathTyped: ({ value }) => ({ model: { ...model, installPath: value } }),
+    ClosedInstall: () => ({ model: { ...model, installOpen: false, installGrant: [] } }),
+    SourceTyped: ({ value }) => ({ model: { ...model, installSource: value, installGrant: [] } }),
+    PathTyped: ({ value }) => ({ model: { ...model, installPath: value, installGrant: [] } }),
     Install: () =>
       model.installSource.trim() === ''
         ? { model }
-        : { model: { ...model, busy: true, error: '' }, commands: [Install({ source: model.installSource.trim(), path: model.installPath.trim() })] },
+        : {
+            model: { ...model, busy: true, error: '' },
+            commands: [Install({ source: model.installSource.trim(), path: model.installPath.trim(), grant: [] })],
+          },
+    AskedGrant: ({ missing }) => ({ model: { ...model, busy: false, installGrant: missing } }),
+    GrantInstall: () => ({
+      model: { ...model, busy: true, error: '' },
+      commands: [Install({ source: model.installSource.trim(), path: model.installPath.trim(), grant: model.installGrant })],
+    }),
     AskedConfirm: ({ what }) => ({ model: { ...model, confirming: what } }),
     CancelledConfirm: () => ({ model: { ...model, confirming: '' } }),
     Remove: () => (model.detail === null ? { model } : { model: { ...model, busy: true, confirming: '' }, commands: [Remove({ id: model.detail.id })] }),
-    InstallPack: ({ name }) => ({ model: { ...model, busy: true, confirming: '' }, commands: [InstallPack({ name })] }),
+    PreviewPack: ({ name, source, update }) => ({
+      model: { ...model, busy: true, confirming: '', error: '' },
+      commands: [PreviewPack({ name, source, update })],
+    }),
+    ReceivedPlan: ({ plan, name, source, update }) => ({ model: { ...model, busy: false, packPlan: plan, packTarget: { name, source, update } } }),
+    ClosedPlan: () => ({ model: { ...model, packPlan: null } }),
+    PackSourceTyped: ({ value }) => ({ model: { ...model, packSource: value } }),
+    ApplyPack: () => ({
+      model: { ...model, busy: true },
+      commands: [ApplyPack({ name: model.packTarget.name || (model.packPlan?.pack ?? ''), source: model.packTarget.source, update: model.packTarget.update })],
+    }),
+    RemovePack: ({ name }) => ({ model: { ...model, busy: true, confirming: '' }, commands: [RemovePack({ name })] }),
     Changed: ({ notice, open }) => {
       // An open sheet stays open on its plugin; an install opens the new plugin's sheet (its setup steps); a list toggle stays on the list.
       const sheet = open !== '' && (model.selected !== '' || model.installOpen) ? open : ''
@@ -296,6 +385,9 @@ const update = (model: Model, message: Message) =>
           installOpen: false,
           installSource: '',
           installPath: '',
+          installGrant: [],
+          packPlan: null,
+          packSource: '',
           selected: sheet,
           detail: sheet === '' ? null : model.detail,
         },
@@ -431,6 +523,17 @@ const styles = {
   }),
   warning: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
   back: css.class({ '& svg': { transform: 'rotate(180deg)' } }),
+  packText: css.class({ display: 'flex', flex: 1, flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  planList: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.75,
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    fontSize: 'sm',
+    overflowWrap: 'anywhere',
+  }),
 }
 
 const ActionStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
@@ -521,17 +624,39 @@ const installView = (model: Model, h: HtmlBuilder<Message>): Html =>
             h.Value(model.installPath),
             h.OnInput(value => Message.PathTyped({ value })),
           ]),
+          ...(model.installGrant.length === 0
+            ? []
+            : [
+                h.div(
+                  [h.Id('plugin-install-permissions'), h.Class(styles.formRow)],
+                  [
+                    h.p([h.Class(styles.sectionTitle)], ['It asks for']),
+                    h.ul(
+                      [h.Class(styles.steps)],
+                      model.installGrant.map(token => h.li([h.Class(styles.label), h.DataAttribute('permission', token)], [token])),
+                    ),
+                  ],
+                ),
+              ]),
           h.div(
             [h.Class(styles.toolbar)],
             [
               Button.view(
-                {
-                  label: model.busy ? 'Installing…' : 'Install',
-                  style: PrimaryStyle,
-                  disabled: model.busy || model.installSource.trim() === '',
-                  onClick: Message.Install(),
-                  attributes: { button: [h.Id('plugin-install-submit')] },
-                },
+                model.installGrant.length === 0
+                  ? {
+                      label: model.busy ? 'Installing…' : 'Install',
+                      style: PrimaryStyle,
+                      disabled: model.busy || model.installSource.trim() === '',
+                      onClick: Message.Install(),
+                      attributes: { button: [h.Id('plugin-install-submit')] },
+                    }
+                  : {
+                      label: model.busy ? 'Installing…' : 'Grant and install',
+                      style: PrimaryStyle,
+                      disabled: model.busy,
+                      onClick: Message.GrantInstall(),
+                      attributes: { button: [h.Id('plugin-install-grant')] },
+                    },
                 h,
               ),
               Button.view({ label: 'Cancel', style: ActionStyle, onClick: Message.ClosedInstall() }, h),
@@ -541,58 +666,195 @@ const installView = (model: Model, h: HtmlBuilder<Message>): Html =>
       )
     : h.div([h.Id('plugin-install'), h.Hidden(true)], [])
 
+const planMarks: Readonly<Record<PackPlan['items'][number]['action'], string>> = { add: '+', change: '~', unchanged: '=', remove: '−', skip: '!' }
+
+/** `3 plugins · 1 agent · 2 skills`: what a pack holds, by kind. */
+const contentsLine = (pack: PackSummary) =>
+  (
+    [
+      [pack.contents.plugins.length, 'plugin'],
+      [pack.contents.agents.length, 'agent'],
+      [pack.contents.skills.length, 'skill'],
+      [pack.contents.triggers.length, 'trigger'],
+      [pack.contents.mcpServers.length, 'MCP server'],
+      [pack.contents.prompts.length, 'prompt'],
+    ] as const
+  )
+    .filter(([count]) => count > 0)
+    .map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`)
+    .join(' · ')
+
+const planView = (model: Model, plan: PackPlan, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [h.Id('pack-plan'), h.Class(styles.installPanel), h.Role('group'), h.AriaLabel(`Preview of pack ${plan.pack}`), h.DataAttribute('pack', plan.pack)],
+    [
+      h.p(
+        [h.Class(styles.sectionTitle)],
+        [
+          `${plan.installed ? 'Update' : 'Install'} ${plan.origin === 'claude-code' ? 'Claude Code plugin' : 'pack'} ${plan.pack}${plan.version === null ? '' : `@${plan.version}`}`,
+        ],
+      ),
+      h.ul(
+        [h.Class(styles.planList)],
+        plan.items.map(item =>
+          h.li(
+            [h.DataAttribute('item', `${item.kind}:${item.id}`), h.DataAttribute('action', item.action)],
+            [
+              h.span(
+                [h.Class(item.action === 'skip' ? styles.warning : item.action === 'unchanged' ? stepMarks.unavailable : stepMarks.done)],
+                [`${planMarks[item.action]} `],
+              ),
+              item.detail,
+              ...(item.reason === null ? [] : [h.span([h.Class(styles.meta)], [` — ${item.reason}`])]),
+            ],
+          ),
+        ),
+      ),
+      ...(plan.unmapped.length === 0
+        ? []
+        : [
+            h.p([h.Class(styles.sectionTitle)], [`Not mapped (${plan.unmapped.length})`]),
+            h.ul(
+              [h.Id('pack-unmapped'), h.Class(styles.planList)],
+              plan.unmapped.map(each =>
+                h.li(
+                  [h.DataAttribute('part', each.part)],
+                  [h.span([h.Class(styles.mono)], [each.part]), h.span([h.Class(styles.meta)], [` — ${each.reason}`])],
+                ),
+              ),
+            ),
+          ]),
+      ...plan.warnings.map(warning => h.p([h.Class(styles.warning)], [warning])),
+      h.div(
+        [h.Class(styles.toolbar)],
+        [
+          Button.view(
+            {
+              label: model.busy ? 'Applying…' : plan.installed ? 'Update' : 'Install',
+              style: PrimaryStyle,
+              disabled: model.busy || plan.items.every(item => item.action === 'unchanged' || item.action === 'skip'),
+              onClick: Message.ApplyPack(),
+              attributes: { button: [h.Id('pack-apply')] },
+            },
+            h,
+          ),
+          Button.view({ label: 'Cancel', style: ActionStyle, onClick: Message.ClosedPlan(), attributes: { button: [h.Id('pack-plan-cancel')] } }, h),
+        ],
+      ),
+    ],
+  )
+
+const packActions = (model: Model, pack: PackSummary, h: HtmlBuilder<Message>): Html =>
+  model.confirming === `pack-remove:${pack.name}`
+    ? h.div(
+        [h.Class(styles.toolbar)],
+        [
+          Button.view(
+            {
+              label: 'Remove',
+              style: PrimaryStyle,
+              disabled: model.busy,
+              onClick: Message.RemovePack({ name: pack.name }),
+              attributes: { button: [h.Id(`pack-remove-confirm-${pack.name}`)] },
+            },
+            h,
+          ),
+          Button.view({ label: 'Cancel', style: ActionStyle, onClick: Message.CancelledConfirm() }, h),
+        ],
+      )
+    : h.div(
+        [h.Class(styles.toolbar)],
+        pack.installed === null
+          ? [
+              Button.view(
+                {
+                  label: pack.applied ? 'Applied' : 'Preview',
+                  style: ActionStyle,
+                  disabled: model.busy || pack.applied,
+                  onClick: Message.PreviewPack({ name: pack.name, source: '', update: false }),
+                  attributes: { button: [h.Id(`pack-preview-${pack.name}`), h.AriaLabel(`Preview pack ${pack.name}`)] },
+                },
+                h,
+              ),
+            ]
+          : [
+              Button.view(
+                {
+                  label: 'Update',
+                  style: ActionStyle,
+                  disabled: model.busy,
+                  onClick: Message.PreviewPack({ name: pack.name, source: '', update: true }),
+                  attributes: { button: [h.Id(`pack-update-${pack.name}`), h.AriaLabel(`Check pack ${pack.name} for updates`)] },
+                },
+                h,
+              ),
+              Button.view(
+                {
+                  label: 'Remove',
+                  style: ActionStyle,
+                  disabled: model.busy,
+                  onClick: Message.AskedConfirm({ what: `pack-remove:${pack.name}` }),
+                  attributes: { button: [h.Id(`pack-remove-${pack.name}`), h.AriaLabel(`Remove pack ${pack.name}`)] },
+                },
+                h,
+              ),
+            ],
+      )
+
 const packsView = (model: Model, h: HtmlBuilder<Message>): Html =>
   h.section(
     [h.Id('plugin-packs'), h.Class(styles.section)],
     [
       h.h3([h.Class(styles.sectionTitle)], ['Packs']),
+      h.div(
+        [h.Class(styles.toolbar)],
+        [
+          h.input([
+            h.Type('text'),
+            h.Id('pack-source'),
+            h.AriaLabel('Pack source'),
+            h.Placeholder('Pack folder, Claude Code plugin or git URL'),
+            h.Class(styles.search),
+            h.Value(model.packSource),
+            h.OnInput(value => Message.PackSourceTyped({ value })),
+          ]),
+          Button.view(
+            {
+              label: 'Preview',
+              style: ActionStyle,
+              disabled: model.busy || model.packSource.trim() === '',
+              onClick: Message.PreviewPack({ name: '', source: model.packSource.trim(), update: false }),
+              attributes: { button: [h.Id('pack-source-preview')] },
+            },
+            h,
+          ),
+        ],
+      ),
+      ...(model.packPlan === null ? [] : [planView(model, model.packPlan, h)]),
       h.ul(
         [h.Class(styles.list)],
         model.packs.map(pack =>
           h.keyed('li')(
             pack.name,
-            [h.Class(styles.row), h.DataAttribute('pack', pack.name)],
+            [h.Class(styles.row), h.DataAttribute('pack', pack.name), h.DataAttribute('installed', String(pack.installed !== null))],
             [
               h.span(
-                [h.Class(classes(styles.text, styles.open))],
+                [h.Class(styles.packText)],
                 [
-                  h.span([h.Class(styles.name)], [pack.name, pack.applied ? ' ✓' : '']),
-                  h.span([h.Class(classes(styles.meta, truncate))], [`${pack.plugins.map(plugin => plugin.id).join(', ')} · ${pack.description}`]),
+                  h.span([h.Class(styles.name)], [pack.name, pack.version === null ? '' : `@${pack.version}`, pack.applied ? ' ✓' : '']),
+                  h.span(
+                    [h.Class(classes(styles.meta, truncate))],
+                    [[contentsLine(pack), pack.origin, pack.description].filter(part => part !== '').join(' · ')],
+                  ),
                 ],
               ),
-              model.confirming === `pack:${pack.name}`
-                ? h.div(
-                    [h.Class(styles.toolbar)],
-                    [
-                      Button.view(
-                        {
-                          label: 'Confirm',
-                          style: PrimaryStyle,
-                          disabled: model.busy,
-                          onClick: Message.InstallPack({ name: pack.name }),
-                          attributes: { button: [h.Id(`pack-confirm-${pack.name}`)] },
-                        },
-                        h,
-                      ),
-                      Button.view({ label: 'Cancel', style: ActionStyle, onClick: Message.CancelledConfirm() }, h),
-                    ],
-                  )
-                : Button.view(
-                    {
-                      label: pack.applied ? 'Applied' : 'Install',
-                      style: ActionStyle,
-                      disabled: model.busy || pack.applied,
-                      onClick: Message.AskedConfirm({ what: `pack:${pack.name}` }),
-                      attributes: { button: [h.Id(`pack-install-${pack.name}`), h.AriaLabel(`Install pack ${pack.name}`)] },
-                    },
-                    h,
-                  ),
+              packActions(model, pack, h),
             ],
           ),
         ),
       ),
-      ...(model.confirming.startsWith('pack:')
-        ? [h.p([h.Class(settingsNote)], ["Installing a pack enables its plugins and replaces their config with the pack's presets."])]
+      ...(model.confirming.startsWith('pack-remove:')
+        ? [h.p([h.Class(settingsNote)], ['Removing a pack takes out what it added and puts back what it changed.'])]
         : []),
     ],
   )
@@ -877,7 +1139,11 @@ export const PluginManager = Bundle.make('PluginManager', {
       installOpen: false,
       installSource: '',
       installPath: '',
+      installGrant: [],
       confirming: '',
+      packPlan: null,
+      packTarget: { name: '', source: '', update: false },
+      packSource: '',
       busy: false,
       notice: '',
       error: '',

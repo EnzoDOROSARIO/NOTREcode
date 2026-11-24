@@ -212,33 +212,38 @@ describe('watchtower', () => {
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('runs weekly: scans and reports, then skips until the interval elapses unless forced', () =>
-    Effect.gen(function* () {
-      const world = yield* fixtureWorld
-      const fs = yield* FileSystem.FileSystem
-      const reportPath = `${world.home}/weekly.md`
-      const kernel = yield* makeKernel([runsPlugin(), watchtowerPlugin(world.options), watchtowerWeeklyPlugin({ reportPath, intervalDays: 7 })])
-      const decode = Schema.decodeUnknownEffect(WeeklyResult)
-      const weekly = (input: { readonly force?: boolean }) =>
-        Effect.gen(function* () {
-          const run = yield* kernel.invoke(runsStart, { kind: 'watchtower.weekly', input: { offline: true, ...input } })
-          const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
-          assert.strictEqual(detail.state, 'completed', detail.reason ?? '')
-          return yield* decode(detail.output)
-        })
+  it.effect(
+    'runs weekly: scans and reports, then skips until the interval elapses unless forced',
+    () =>
+      Effect.gen(function* () {
+        const world = yield* fixtureWorld
+        const fs = yield* FileSystem.FileSystem
+        const reportPath = `${world.home}/weekly.md`
+        const kernel = yield* makeKernel([runsPlugin(), watchtowerPlugin(world.options), watchtowerWeeklyPlugin({ reportPath, intervalDays: 7 })])
+        const decode = Schema.decodeUnknownEffect(WeeklyResult)
+        const weekly = (input: { readonly force?: boolean }) =>
+          Effect.gen(function* () {
+            const run = yield* kernel.invoke(runsStart, { kind: 'watchtower.weekly', input: { offline: true, ...input } })
+            const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+            assert.strictEqual(detail.state, 'completed', detail.reason ?? '')
+            return yield* decode(detail.output)
+          })
 
-      const first = yield* weekly({})
-      assert.isFalse(first.skipped)
-      assert.isNotNull(first.scanId)
-      assert.isNotNull(first.reportId)
-      assert.include(yield* fs.readFileString(reportPath), '# Harness comparison')
+        const first = yield* weekly({})
+        assert.isFalse(first.skipped)
+        assert.isNotNull(first.scanId)
+        assert.isNotNull(first.reportId)
+        assert.include(yield* fs.readFileString(reportPath), '# Harness comparison')
 
-      // The forced scan lands at t0, so the two adjustments below stay inside one interval of simulated time.
-      assert.isFalse((yield* weekly({ force: true })).skipped)
-      yield* TestClock.adjust('6 days')
-      assert.deepStrictEqual(yield* weekly({}), { skipped: true, scanId: null, reportId: null })
-      yield* TestClock.adjust('1 day')
-      assert.isFalse((yield* weekly({})).skipped)
-    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+        // The forced scan lands at t0, so the two adjustments below stay inside one interval of simulated time.
+        assert.isFalse((yield* weekly({ force: true })).skipped)
+        yield* TestClock.adjust('6 days')
+        assert.deepStrictEqual(yield* weekly({}), { skipped: true, scanId: null, reportId: null })
+        yield* TestClock.adjust('1 day')
+        assert.isFalse((yield* weekly({})).skipped)
+      }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+    // Four durable runs, each an offline scan of the fixture sources over SQLite and the file system: ~0.6 s alone, over 2 s
+    // when the full suite saturates the CPU.
+    10_000,
   )
 })

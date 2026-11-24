@@ -14,7 +14,12 @@ const entries = 20_000
 const iterations = 2_000
 
 const echo = defineOperation({ id: 'echo.run', kind: 'mutation', input: Schema.Struct({ text: Schema.String }), output: Schema.String })
-const echoPlugin = definePlugin({ id: 'echo', version: '1.0.0', operations: [echo], setup: Effect.succeed([contribute(echo).impl({ name: 'echo', run: input => Effect.succeed(input.text) })]) })
+const echoPlugin = definePlugin({
+  id: 'echo',
+  version: '1.0.0',
+  operations: [echo],
+  setup: Effect.succeed([contribute(echo).impl({ name: 'echo', run: input => Effect.succeed(input.text) })]),
+})
 
 /** The retired guard: sum the participant's spend through usage.report on every call. */
 const reportPerCall = definePlugin({
@@ -50,13 +55,14 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-bench-' })
-  const services = yield* Layer.build(
-    Layer.provideMerge(sqlUsageStore, Layer.mergeAll(NodeServices.layer, node({ filename: path.join(root, 'bench.db') }))),
-  )
+  const services = yield* Layer.build(Layer.provideMerge(sqlUsageStore, Layer.mergeAll(NodeServices.layer, node({ filename: path.join(root, 'bench.db') }))))
   const budgets = yield* makeKernel([
     usagePlugin,
     echoPlugin,
-    budgetsPlugin({ operations: [echo.id], budgets: [{ id: 'all', scope: 'participant', metric: 'costMicros', window: 'day', limit: Number.MAX_SAFE_INTEGER }] }),
+    budgetsPlugin({
+      operations: [echo.id],
+      budgets: [{ id: 'all', scope: 'participant', metric: 'costMicros', window: 'day', limit: Number.MAX_SAFE_INTEGER }],
+    }),
   ]).pipe(Effect.provideContext(services))
   const record = budgets.invoke(usageRecord, { provider: 'p', model: 'p/m', inputTokens: 10, outputTokens: 5, cachedTokens: 0, costMicros: 7, measured: true })
   for (let index = 0; index < entries; index++) yield* record

@@ -11,6 +11,8 @@ import {
   pluginsInfo,
   pluginsInstall,
   pluginsList,
+  pluginsPermissions,
+  type PluginPermissionsMissing,
   pluginsRemove,
   pluginsSync,
   pluginsUpdate,
@@ -151,6 +153,62 @@ const info = (options: { readonly id: string }) =>
     }),
   )
 
+interface GrantOptions {
+  /** `--grant`, repeatable. */
+  readonly grant: ReadonlyArray<string>
+  /** `--yes`: accept what the plugin requests without asking. */
+  readonly yes: boolean
+}
+
+/**
+ * Runs a change with the permissions given on the command line; when the plugin requests more, lists them and asks once
+ * (`--yes` accepts, a pipe or `--json` fails with the flags to pass), then runs it again with them granted.
+ */
+const withGrant = <A, E extends { readonly _tag: string }, R>(options: GrantOptions, change: (grant: ReadonlyArray<string>) => Effect.Effect<A, E, R>) =>
+  change(options.grant).pipe(
+    Effect.catchIf(
+      (error): error is Extract<E, PluginPermissionsMissing> => error._tag === 'PluginPermissionsMissing',
+      missing =>
+        Effect.gen(function* () {
+          const out = yield* Output
+          yield* out.line(`${missing.id} asks for:`)
+          for (const token of missing.missing) yield* out.line(`  ${token}`)
+          const flags = missing.missing.map(token => `--grant '${token}'`).join(' ')
+          const accepted = yield* confirm({
+            yes: options.yes,
+            question: `Grant ${missing.id} these permissions? It runs isolated with exactly what you grant.`,
+            unattended: {
+              message: `${missing.id} needs permissions that were not granted: ${missing.missing.join(', ')}`,
+              hint: `Re-run with ${flags}, or --yes to accept them.`,
+            },
+          })
+          if (!accepted) return yield* cliErrors.failure(`${missing.id} was not changed`, `Re-run with ${flags} once you accept them.`)
+          return yield* change([...options.grant, ...missing.missing])
+        }),
+    ),
+  )
+
+const permissions = (options: { readonly id: string | undefined }) =>
+  managed(({ kernel }) =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const rows = yield* kernel.invoke(pluginsPermissions, options.id === undefined ? {} : { id: options.id })
+      yield* render(
+        rows,
+        Effect.gen(function* () {
+          const shown = options.id === undefined ? rows.filter(row => row.kind !== 'builtin') : rows
+          if (shown.length === 0) return yield* out.line('no installed plugins or plugin files; built-ins run in-process (mao plugins permissions <id>)')
+          for (const row of shown) {
+            yield* out.line(`${row.id}\t${row.tier}\t${row.kind}`)
+            for (const token of row.granted) yield* out.line(`  granted  ${token}`)
+            for (const token of row.missing) yield* out.line(`  missing  ${token}`)
+            yield* out.line(`  ${row.note}`)
+          }
+        }),
+      )
+    }),
+  )
+
 const nextSteps = (steps: ReadonlyArray<OnboardingStepStatus>) =>
   Effect.gen(function* () {
     const out = yield* Output
@@ -161,15 +219,20 @@ const nextSteps = (steps: ReadonlyArray<OnboardingStepStatus>) =>
     yield* out.status('run `mao setup` to go through them')
   })
 
-const install = (options: { readonly source: string; readonly path: string | undefined; readonly disabled: boolean; readonly onboard: boolean }) =>
+const install = (
+  options: { readonly source: string; readonly path: string | undefined; readonly disabled: boolean; readonly onboard: boolean } & GrantOptions,
+) =>
   managed(({ kernel }) =>
     Effect.gen(function* () {
       const out = yield* Output
-      const result = yield* kernel.invoke(pluginsInstall, {
-        source: options.source,
-        ...(options.path === undefined ? {} : { path: options.path }),
-        ...(options.disabled ? { enable: false } : {}),
-      })
+      const result = yield* withGrant(options, grant =>
+        kernel.invoke(pluginsInstall, {
+          source: options.source,
+          ...(options.path === undefined ? {} : { path: options.path }),
+          ...(options.disabled ? { enable: false } : {}),
+          ...(grant.length === 0 ? {} : { grant }),
+        }),
+      )
       yield* render(
         result,
         Effect.gen(function* () {
@@ -182,11 +245,13 @@ const install = (options: { readonly source: string; readonly path: string | und
     }),
   )
 
-const update = (options: { readonly id: string | undefined }) =>
+const update = (options: { readonly id: string | undefined } & GrantOptions) =>
   managed(({ kernel }) =>
     Effect.gen(function* () {
       const out = yield* Output
-      const results = yield* kernel.invoke(pluginsUpdate, options.id === undefined ? {} : { id: options.id })
+      const results = yield* withGrant(options, grant =>
+        kernel.invoke(pluginsUpdate, { ...(options.id === undefined ? {} : { id: options.id }), ...(grant.length === 0 ? {} : { grant }) }),
+      )
       yield* render(
         results,
         Effect.gen(function* () {
@@ -234,12 +299,14 @@ const remove = (options: { readonly id: string; readonly yes: boolean }) =>
     }),
   )
 
-const toggle = (options: { readonly id: string; readonly project: boolean; readonly enabled: boolean }) =>
+const toggle = (options: { readonly id: string; readonly project: boolean; readonly enabled: boolean } & GrantOptions) =>
   managed(({ kernel }) =>
     Effect.gen(function* () {
       const out = yield* Output
       const input = { id: options.id, ...(options.project ? { scope: 'project' as const } : {}) }
-      const result = yield* kernel.invoke(options.enabled ? pluginsEnable : pluginsDisable, input)
+      const result = options.enabled
+        ? yield* withGrant(options, grant => kernel.invoke(pluginsEnable, { ...input, ...(grant.length === 0 ? {} : { grant }) }))
+        : yield* kernel.invoke(pluginsDisable, input)
       yield* render(
         result,
         Effect.gen(function* () {
@@ -289,4 +356,4 @@ const onboarding = (options: { readonly id: string }) =>
     }),
   )
 
-export const plugins = { list, info, install, update, sync, remove, toggle, configure, onboarding }
+export const plugins = { list, info, permissions, install, update, sync, remove, toggle, configure, onboarding }

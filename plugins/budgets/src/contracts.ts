@@ -191,15 +191,24 @@ export const budgetsOverride = defineOperation({
   id: 'budgets.override',
   kind: 'mutation',
   description:
-    'Lets `calls` (default 1) more calls through a budget that would refuse them, for one subject (default: every subject), then resumes the runs it held. An approval, not a limit change. Only a person can grant it. Runs only when the user asked.',
+    "Lets more calls through a budget that would refuse them, then resumes the runs it held. `scope: 'call'` (default) lets `calls` (default 1) calls through for one subject (default: every subject); `scope: 'run'` lets every call of a run tree through until it ends: `runId`, or each run the budget holds. An approval, not a limit change. Only a person can grant it. Runs only when the user asked.",
   input: Schema.Struct({
     id: BudgetId,
+    scope: Schema.optionalKey(Schema.Literals(['call', 'run'])),
     subject: Schema.optionalKey(Schema.String),
     calls: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))),
+    runId: Schema.optionalKey(Schema.String),
     resume: Schema.optionalKey(Schema.Boolean),
     wait,
   }),
-  output: Schema.Struct({ granted: Count, resumed: Schema.Array(Schema.String), failed: Schema.Array(ResumeFailure) }),
+  /** `granted`: calls for `scope: 'call'`, run trees for `scope: 'run'` (their roots in `runs`). */
+  output: Schema.Struct({
+    scope: Schema.Literals(['call', 'run']),
+    granted: Count,
+    runs: Schema.Array(Schema.String),
+    resumed: Schema.Array(Schema.String),
+    failed: Schema.Array(ResumeFailure),
+  }),
   error: BudgetsError,
 })
 

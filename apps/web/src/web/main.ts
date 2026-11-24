@@ -1,5 +1,7 @@
 import { AgentInfo, agentInterrupt, agentsList } from '@maocode/agent-loop/contracts'
 import { ModelInfo, modelsList } from '@maocode/models/contracts'
+import { budgetsResume } from '@maocode/budgets/contracts'
+import { reviewsAccept, reviewsReject } from '@maocode/reviews/contracts'
 import { runsApprove, runsReject } from '@maocode/runs'
 import { ThreadSearchHit, threadsSearch } from '@maocode/threads/contracts'
 import * as UiDialog from '@foldkit/ui/dialog'
@@ -22,10 +24,12 @@ import { Onboarding } from './views/onboarding.ts'
 import { PluginManager } from './views/plugin-manager.ts'
 import { Plugins } from './views/plugins.ts'
 import { RunControl, runControlInitial } from './views/run-control.ts'
-import { WakeMenu, wakeMenuInitial } from './views/wake-menu.ts'
+import { ReviewCard, reviewCardFor, reviewCardInitial } from './views/review-card.ts'
+import { openWakeMenu, WakeMenu, wakeMenuInitial } from './views/wake-menu.ts'
 import { ThreadList } from './views/thread-list.ts'
 import { openThread, pendingCall, ThreadView } from './views/thread-view.ts'
 import { Usage } from './views/usage.ts'
+import { budgetIndicator, Budgets } from './views/budgets.ts'
 
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
@@ -72,10 +76,12 @@ const Shell = Bundle.compose({
   }),
   // Placement order is what an `onOut` may write: run control before the thread view, the thread view before the list.
   Bundle.withChild('runControl', RunControl),
+  Bundle.withChild('reviewCard', ReviewCard),
   Bundle.withChild('wakeMenu', WakeMenu),
   Bundle.withChild('threadView', ThreadView, {
     onOut: out => model => {
-      if (out._tag === 'StartedRun') return { model: { ...model, runControl: runControlInitial(out.runId) } }
+      if (out._tag === 'StartedRun')
+        return { model: { ...model, runControl: runControlInitial(out.runId), reviewCard: reviewCardFor(model.reviewCard, model.threadView.threadId) } }
       const choice = model.agentChoices[newThreadChoiceKey]
       if (choice === undefined) return { model }
       const { [newThreadChoiceKey]: _draft, ...rest } = model.agentChoices
@@ -94,6 +100,7 @@ const Shell = Bundle.compose({
           agentChoices: choices,
           threadView: openThread(model.threadView, threadId, title, threadId === '' ? undefined : choices[threadId]),
           runControl: runControlInitial(''),
+          reviewCard: reviewCardInitial(threadId),
           wakeMenu: wakeMenuInitial,
         },
       }
@@ -104,6 +111,7 @@ const Shell = Bundle.compose({
   Bundle.withChild('plugins', Plugins),
   Bundle.withChild('onboarding', Onboarding),
   Bundle.withChild('usage', Usage),
+  Bundle.withChild('budgets', Budgets),
   Bundle.withChild('settings', Bundles.Dialog, { args: { id: 'settings' }, onOut: Bundle.ignore }),
   Bundle.withChild('settingsTabs', Bundles.Tabs, {
     args: { id: 'settings-tabs' },
@@ -154,6 +162,10 @@ const RunControlSurface = App.surface('RunControl', {
   model: ({ model }) => ({ runControl: model.runControl }),
   messages: [Shell.Message.GotRunControlMessage],
 })
+const ReviewCardSurface = App.surface('ReviewCard', {
+  model: ({ model }) => ({ reviewCard: model.reviewCard }),
+  messages: [Shell.Message.GotReviewCardMessage],
+})
 const WakeMenuSurface = App.surface('WakeMenu', {
   model: ({ model }) => ({ wakeMenu: model.wakeMenu }),
   messages: [Shell.Message.GotWakeMenuMessage],
@@ -182,6 +194,10 @@ const PluginsSurface = App.surface('Plugins', {
   model: ({ model }) => ({ plugins: model.plugins }),
   messages: [Shell.Message.GotPluginsMessage],
 })
+const BudgetsSurface = App.surface('Budgets', {
+  model: ({ model }) => ({ budgets: model.budgets }),
+  messages: [Shell.Message.GotBudgetsMessage],
+})
 const UsageSurface = App.surface('Usage', {
   model: ({ model }) => ({ usage: model.usage }),
   messages: [Shell.Message.GotUsageMessage],
@@ -195,6 +211,7 @@ const SettingsSurface = App.surface('Settings', {
 export const uiModule = Module.make(App, [
   ShellSurface,
   RunControlSurface,
+  ReviewCardSurface,
   WakeMenuSurface,
   ThreadViewSurface,
   ThreadListSurface,
@@ -203,6 +220,7 @@ export const uiModule = Module.make(App, [
   OnboardingSurface,
   PluginsSurface,
   UsageSurface,
+  BudgetsSurface,
   SettingsSurface,
 ])
 
@@ -268,11 +286,31 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
                     const result = yield* client.invoke(agentInterrupt, { runId: request.runId })
                     return Shell.Message.PaletteAnswered({ state: result.state })
                   }
+                  case 'AcceptReview': {
+                    const review = yield* client.invoke(reviewsAccept, { reviewId: request.reviewId })
+                    return Shell.Message.PaletteAnswered({ state: review.status })
+                  }
+                  case 'RejectReview': {
+                    const review = yield* client.invoke(reviewsReject, { reviewId: request.reviewId, reason: 'rejected in the command palette' })
+                    return Shell.Message.PaletteAnswered({ state: review.status })
+                  }
+                  case 'WakeMe':
+                    return [
+                      Shell.Message.PaletteAnswered({ state: 'wake menu' }),
+                      Shell.Message.GotWakeMenuMessage({ message: openWakeMenu(request.threadId) }),
+                    ]
+                  case 'ResumeBudget': {
+                    const outcome = yield* client.invoke(budgetsResume, { id: request.budgetId })
+                    return Shell.Message.PaletteAnswered({ state: `${outcome.resumed.length} resumed` })
+                  }
                   default:
                     return Shell.Message.PaletteFailed({ message: 'the palette asked for an action this page does not run' })
                 }
-              }).pipe(Effect.catch(error => Effect.succeed(Shell.Message.PaletteFailed({ message: describeError(error) })))),
-            ),
+              }).pipe(
+                Effect.catch(error => Effect.succeed(Shell.Message.PaletteFailed({ message: describeError(error) }))),
+                Effect.map((answer): ReadonlyArray<Message> => (Array.isArray(answer) ? answer : [answer])),
+              ),
+            ).pipe(Stream.flatMap(Stream.fromIterable)),
     },
   ),
   // Every open reads the catalog again: a plugin reload can add an agent or a model without a page reload.
@@ -428,9 +466,11 @@ const styles = {
     '[data-empty="true"] &': { borderBottomColor: 'transparent' },
     phone: { paddingInline: 1 },
   }),
-  title: css.class({ flex: 1, minWidth: 0, margin: 0, fontSize: 'base', fontWeight: 'semibold' }),
-  meta: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 1.5, phone: { gap: 1 } }),
+  // The title keeps room for a few words on a phone; the model chip gives way first (it truncates).
+  title: css.class({ flex: 1, minWidth: 0, margin: 0, fontSize: 'base', fontWeight: 'semibold', phone: { minWidth: '96px' } }),
+  meta: css.class({ display: 'flex', flex: '0 1 auto', minWidth: 0, alignItems: 'center', gap: 1.5, phone: { gap: 1 } }),
   chip: css.class({
+    minWidth: 0,
     maxWidth: '220px',
     $raw: { padding: '3px 8px' },
     borderWidth: '1px',
@@ -558,6 +598,7 @@ const headerView = (model: Model, h: HtmlBuilder<Message>): Html => {
             ],
             [chipLabel],
           ),
+          budgetIndicator(Surface.read(BudgetsSurface, model).budgets, threadView.threadId, h),
           children.wakeMenu.view(model, h, {
             threadId: threadView.threadId,
             runId: runControl.runId,
@@ -628,6 +669,7 @@ const settingsView = (model: Model, h: HtmlBuilder<Message>): Html => {
                               ),
                             },
                             { value: 'usage', label: 'Usage', panel: children.usage.view(model, h, { titles }) },
+                            { value: 'budgets', label: 'Budgets', panel: children.budgets.view(model, h) },
                           ],
                         },
                         h,
@@ -655,6 +697,10 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
     runId: model.runControl.runId,
     busy: model.threadView.busy,
     pendingApproval: pending === null || model.runControl.runId === '' ? null : { runId: model.runControl.runId, approval: pending.key },
+    pendingReview: model.reviewCard.review?.status === 'pending' ? { reviewId: model.reviewCard.review.id } : null,
+    heldBudgets: Surface.read(BudgetsSurface, model).budgets.statuses.flatMap(status =>
+      status.held.length === 0 ? [] : [{ budgetId: status.id, runs: status.held.length }],
+    ),
   }
   return {
     title: empty ? 'maocode' : `${model.threadView.title} · maocode`,
@@ -677,6 +723,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
                     ...(empty ? [children.onboarding.view(model, h)] : []),
                     threadPart(model, h, { part: 'timeline' }),
                     children.runControl.view(model, h, { call: pendingCall(model.threadView) }),
+                    children.reviewCard.view(model, h),
                   ],
                 ),
               ],
@@ -723,6 +770,7 @@ const openThreadFrom = (model: Model, threadId: string, title: string): Model =>
     picker: pickerInitial,
     threadView: openThread(model.threadView, threadId, title, threadId === '' ? undefined : choices[threadId]),
     runControl: runControlInitial(''),
+    reviewCard: reviewCardInitial(threadId),
     wakeMenu: wakeMenuInitial,
     agentChoices: choices,
   }
@@ -818,6 +866,10 @@ export const threadsApplication = placements.runtime({
           case 'Approve':
           case 'Reject':
           case 'Interrupt':
+          case 'AcceptReview':
+          case 'RejectReview':
+          case 'ResumeBudget':
+          case 'WakeMe':
             return {
               model: { ...model, paletteRequest: action, palette: { ...model.palette, answering: true, error: '' } },
             }

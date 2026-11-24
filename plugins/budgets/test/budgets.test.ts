@@ -179,6 +179,48 @@ describe('budgets', () => {
   )
 
   it.live(
+    "a run-scoped override lets every call of the held run through, and only that run's",
+    () =>
+      session(
+        {
+          turns: [
+            { text: ['first'], usage: usage(980, 5) },
+            // The retried run makes two model calls: a one-call override would refuse the second.
+            { toolCalls: [{ name: 'budgets_list', params: {} }], usage: usage(5, 5) },
+            { text: ['second'], usage: usage(5, 5) },
+          ],
+          budgets: { maxOutputTokens: 16, budgets: [{ id: 'tight', scope: 'installation', metric: 'tokens', window: 'day', limit: 1_000 }] },
+          agents: [{ id: 'worker', systemPrompt: 'WORKER', tools: ['budgets.list'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'tight' })
+          const turn = (text: string) =>
+            Effect.andThen(
+              kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }),
+              kernel.invoke(agentRun, { threadId: thread.id, agent: 'worker', wait: true }),
+            )
+          assert.strictEqual((yield* turn('one')).state, 'completed')
+          const refused = yield* turn('two')
+          assert.strictEqual(refused.state, 'failed')
+
+          const override = yield* kernel.invoke(budgetsOverride, { id: 'tight', scope: 'run' })
+          assert.deepInclude(override, { scope: 'run', granted: 1, runs: [refused.runId], resumed: [refused.runId] })
+          yield* kernel.stream(runsWatch, { runId: refused.runId }).pipe(
+            Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+            Stream.runHead,
+          )
+          const last = (yield* kernel.invoke(messagesList, { thread: thread.id, order: 'desc', limit: 1 })).messages[0]
+          assert.strictEqual(last === undefined ? '' : textOf(last), 'second')
+
+          const next = yield* Effect.flip(turn('three'))
+          assert.strictEqual(next._tag, 'OperationDenied', 'another run is still refused')
+        }).pipe(Effect.provideService(CurrentInvocation, alice)),
+      ),
+    15_000,
+  )
+
+  it.live(
     "a delegated child's calls count against the coordinator's run tree; the trigger-started wake counts against its trigger",
     () => {
       const router = (request: ModelRequest) => {

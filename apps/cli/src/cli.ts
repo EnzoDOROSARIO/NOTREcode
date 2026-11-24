@@ -492,6 +492,105 @@ const decisions = Command.make(
     ),
 ).pipe(described('decisions'))
 
+/** Mirrors the budgets contract literals; the operation schemas stay the source of truth. */
+const budgetScopes = ['installation', 'project', 'thread', 'agent', 'participant', 'trigger', 'run'] as const
+const budgetMetrics = ['costMicros', 'tokens', 'calls', 'wallMillis', 'quotaPercent'] as const
+const budgetWindows = ['run', 'day', 'week', 'month', 'rolling', 'total'] as const
+const budgetsModule = () => import('./commands/budgets.ts')
+const budgetArgument = Argument.String('id').pipe(Argument.withDescription('Budget id (`mao budgets list`).'))
+const budgetSubject = Flag.optional(Flag.String('subject')).pipe(
+  Flag.withDescription('The project, thread, agent, participant, trigger or root run id; omitted: the budget applies to each one on its own.'),
+)
+const budgetStatusFlags = {
+  id: Flag.optional(Flag.String('id')).pipe(Flag.withDescription('Only this budget.')),
+  thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only the budgets a call on this thread counts against.')),
+}
+const budgetsStatusCommand = (config: { readonly id: Option.Option<string>; readonly thread: Option.Option<string> }) =>
+  run(budgetsModule, module => module.budgets.status({ id: Option.getOrUndefined(config.id), thread: Option.getOrUndefined(config.thread) }))
+
+// The handler comes before `withSubcommands` (same rule as `usage`): `mao budgets` and `mao budgets status` are one command.
+const budgets = Command.make('budgets', budgetStatusFlags, budgetsStatusCommand).pipe(
+  described('budgets'),
+  Command.withSubcommands([
+    Command.make('status', budgetStatusFlags, budgetsStatusCommand).pipe(described('budgets status')),
+    Command.make('list', {}, () => run(budgetsModule, module => module.budgets.list())).pipe(described('budgets list')),
+    Command.make('show', { id: budgetArgument }, config => run(budgetsModule, module => module.budgets.show(config.id))).pipe(described('budgets show')),
+    Command.make(
+      'set',
+      {
+        id: budgetArgument,
+        scope: Flag.optional(Flag.Literals('scope', budgetScopes)).pipe(Flag.withDescription(`${budgetScopes.join(' | ')}.`)),
+        subject: budgetSubject,
+        metric: Flag.optional(Flag.Literals('metric', budgetMetrics)).pipe(Flag.withDescription(`${budgetMetrics.join(' | ')}.`)),
+        window: Flag.optional(Flag.Literals('window', budgetWindows)).pipe(Flag.withDescription(`${budgetWindows.join(' | ')} (calendar windows are UTC).`)),
+        rollingMinutes: Flag.optional(Flag.Int('rolling-minutes')).pipe(Flag.withDescription('Length of a rolling window.')),
+        limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('In the metric unit: micro-dollars, tokens, calls, milliseconds or percent.')),
+        alertPercent: Flag.optional(Flag.Int('alert')).pipe(Flag.withDescription('Percent of the limit that sends one inbox alert per window (default 80).')),
+        pausePercent: Flag.optional(Flag.Int('pause')).pipe(Flag.withDescription('Percent of the limit that pauses running runs in scope (default 100).')),
+        onExceed: Flag.optional(Flag.Literals('on-exceed', ['deny', 'ask'] as const)).pipe(
+          Flag.withDescription('A call over the limit is refused (deny, default) or held for approval (ask).'),
+        ),
+        account: Flag.optional(Flag.String('account')).pipe(Flag.withDescription('quotaPercent: the ai-accounts account whose quota counts.')),
+        quotaWindow: Flag.optional(Flag.String('quota-window')).pipe(Flag.withDescription('quotaPercent: a window id (five_hour) or kind (session, weekly).')),
+        notify: Flag.optional(Flag.String('notify')).pipe(Flag.withDescription('Who gets alerts (default: the person behind the call).')),
+        disable: Flag.Boolean('disable').pipe(Flag.withDefault(false), Flag.withDescription('Keep the budget but stop enforcing it.')),
+        enable: Flag.Boolean('enable').pipe(Flag.withDefault(false), Flag.withDescription('Enforce a disabled budget again.')),
+        noResume: Flag.Boolean('no-resume').pipe(Flag.withDefault(false), Flag.withDescription('Do not resume the runs the budget held.')),
+      },
+      config =>
+        run(budgetsModule, module =>
+          module.budgets.set({
+            id: config.id,
+            scope: Option.getOrUndefined(config.scope),
+            subject: Option.getOrUndefined(config.subject),
+            metric: Option.getOrUndefined(config.metric),
+            window: Option.getOrUndefined(config.window),
+            rollingMinutes: Option.getOrUndefined(config.rollingMinutes),
+            limit: Option.getOrUndefined(config.limit),
+            alertPercent: Option.getOrUndefined(config.alertPercent),
+            pausePercent: Option.getOrUndefined(config.pausePercent),
+            onExceed: Option.getOrUndefined(config.onExceed),
+            account: Option.getOrUndefined(config.account),
+            quotaWindow: Option.getOrUndefined(config.quotaWindow),
+            notify: Option.getOrUndefined(config.notify),
+            enabled: config.disable ? false : config.enable ? true : undefined,
+            resume: !config.noResume,
+          }),
+        ),
+    ).pipe(described('budgets set')),
+    Command.make(
+      'remove',
+      { id: budgetArgument, confirm: Flag.Boolean('confirm').pipe(Flag.withDefault(false), Flag.withDescription('Required: the definition is deleted.')) },
+      config => run(budgetsModule, module => module.budgets.remove({ id: config.id, confirm: config.confirm })),
+    ).pipe(described('budgets remove')),
+    Command.make(
+      'override',
+      {
+        id: budgetArgument,
+        subject: budgetSubject,
+        scope: Flag.optional(Flag.Literals('scope', ['call', 'run'] as const)).pipe(
+          Flag.withDescription('call (default): let --calls calls through; run: let every call of a run tree through until it ends.'),
+        ),
+        calls: Flag.optional(Flag.Int('calls')).pipe(Flag.withDescription('How many refused calls to let through (default 1).')),
+        run: Flag.optional(Flag.String('run')).pipe(Flag.withDescription('--scope run: the run whose tree goes through; omitted: each run the budget holds.')),
+      },
+      config =>
+        run(budgetsModule, module =>
+          module.budgets.override({
+            id: config.id,
+            scope: Option.getOrUndefined(config.scope),
+            subject: Option.getOrUndefined(config.subject),
+            calls: Option.getOrUndefined(config.calls),
+            runId: Option.getOrUndefined(config.run),
+          }),
+        ),
+    ).pipe(described('budgets override')),
+    Command.make('resume', { id: budgetArgument, subject: budgetSubject }, config =>
+      run(budgetsModule, module => module.budgets.resume({ id: config.id, subject: Option.getOrUndefined(config.subject) })),
+    ).pipe(described('budgets resume')),
+  ]),
+)
+
 const serve = Command.make(
   'serve',
   { port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('Port to bind instead of server.port from config.')) },
@@ -514,6 +613,15 @@ const subpathFlag = Flag.optional(Flag.String('path')).pipe(Flag.withDescription
 
 const pluginsModule = () => import('./commands/plugins.ts')
 
+/** What the user accepts for an installed plugin; the command asks for anything the plugin requests beyond it. */
+const grantFlags = {
+  grant: Flag.String('grant').pipe(
+    Flag.atLeast(0),
+    Flag.withDescription('Accept one permission (fs.read:<path>, fs.write:<path>, process, net, secret:<ALIAS>, operation:<id>, trusted); repeatable.'),
+  ),
+  yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Accept every permission the plugin requests without asking.')),
+}
+
 const pluginManagerCommands = [
   Command.make('list', { query: Argument.optional(Argument.String('query')).pipe(Argument.withDescription('Filter by id, name or description.')) }, config =>
     run(pluginsModule, module => module.plugins.list({ query: Option.getOrUndefined(config.query) })),
@@ -527,31 +635,51 @@ const pluginManagerCommands = [
       source: sourceArgument,
       path: subpathFlag,
       disabled: Flag.Boolean('disabled').pipe(Flag.withDefault(false), Flag.withDescription('Install without enabling it.')),
+      ...grantFlags,
     },
     config =>
       run(pluginsModule, module =>
-        module.plugins.install({ source: config.source, path: Option.getOrUndefined(config.path), disabled: config.disabled, onboard: false }),
+        module.plugins.install({
+          source: config.source,
+          path: Option.getOrUndefined(config.path),
+          disabled: config.disabled,
+          onboard: false,
+          grant: config.grant,
+          yes: config.yes,
+        }),
       ),
   ).pipe(described('plugins install')),
-  Command.make('add', { source: sourceArgument, path: subpathFlag }, config =>
-    run(pluginsModule, module => module.plugins.install({ source: config.source, path: Option.getOrUndefined(config.path), disabled: false, onboard: true })),
+  Command.make('add', { source: sourceArgument, path: subpathFlag, ...grantFlags }, config =>
+    run(pluginsModule, module =>
+      module.plugins.install({
+        source: config.source,
+        path: Option.getOrUndefined(config.path),
+        disabled: false,
+        onboard: true,
+        grant: config.grant,
+        yes: config.yes,
+      }),
+    ),
   ).pipe(described('plugins add')),
   Command.make(
     'update',
-    { id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Plugin id; default: every installed plugin.')) },
-    config => run(pluginsModule, module => module.plugins.update({ id: Option.getOrUndefined(config.id) })),
+    { id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Plugin id; default: every installed plugin.')), ...grantFlags },
+    config => run(pluginsModule, module => module.plugins.update({ id: Option.getOrUndefined(config.id), grant: config.grant, yes: config.yes })),
   ).pipe(described('plugins update')),
+  Command.make('permissions', { id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Plugin id; default: every plugin.')) }, config =>
+    run(pluginsModule, module => module.plugins.permissions({ id: Option.getOrUndefined(config.id) })),
+  ).pipe(described('plugins permissions')),
   Command.make('sync', {}, () => run(pluginsModule, module => module.plugins.sync())).pipe(described('plugins sync')),
   Command.make(
     'remove',
     { id: pluginIdArgument, yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Remove without asking.')) },
     config => run(pluginsModule, module => module.plugins.remove({ id: config.id, yes: config.yes })),
   ).pipe(described('plugins remove')),
-  Command.make('enable', { id: pluginIdArgument, project: projectScopeFlag }, config =>
-    run(pluginsModule, module => module.plugins.toggle({ id: config.id, project: config.project, enabled: true })),
+  Command.make('enable', { id: pluginIdArgument, project: projectScopeFlag, ...grantFlags }, config =>
+    run(pluginsModule, module => module.plugins.toggle({ id: config.id, project: config.project, enabled: true, grant: config.grant, yes: config.yes })),
   ).pipe(described('plugins enable')),
   Command.make('disable', { id: pluginIdArgument, project: projectScopeFlag }, config =>
-    run(pluginsModule, module => module.plugins.toggle({ id: config.id, project: config.project, enabled: false })),
+    run(pluginsModule, module => module.plugins.toggle({ id: config.id, project: config.project, enabled: false, grant: [], yes: false })),
   ).pipe(described('plugins disable')),
   Command.make(
     'configure',
@@ -599,53 +727,127 @@ const plugins = Command.make('plugins').pipe(
   ]),
 )
 
+const packsModule = () => import('./commands/packs.ts')
+const optionalList = (value: Option.Option<string>) => Option.match(value, { onNone: () => [], onSome: commaList })
+const packArgument = Argument.String('pack').pipe(
+  Argument.withDescription(
+    'A pack name (`mao packs list`), a pack .json file, - for stdin, a directory (maocode.pack.json, a Claude Code plugin or marketplace) or a git URL.',
+  ),
+)
+const marketplacePluginFlag = Flag.optional(Flag.String('plugin')).pipe(Flag.withDescription('The plugin to take from a Claude Code marketplace.'))
+const packSubpathFlag = Flag.optional(Flag.String('path')).pipe(Flag.withDescription('Subdirectory of a git source that holds the pack.'))
+const packGrantFlag = Flag.String('grant').pipe(
+  Flag.atLeast(0),
+  Flag.withDescription(
+    'Grant one permission to the plugins the pack installs (fs.read:<path>, process, net, secret:<ALIAS>, operation:<id>, trusted); repeatable.',
+  ),
+)
+
 const packs = Command.make('packs').pipe(
   described('packs'),
   Command.withSubcommands([
-    Command.make('list', {}, () =>
-      run(
-        () => import('./commands/packs.ts'),
-        module => module.packs.list(),
+    Command.make('list', {}, () => run(packsModule, module => module.packs.list())).pipe(described('packs list')),
+    Command.make('preview', { pack: packArgument, plugin: marketplacePluginFlag, path: packSubpathFlag, project: projectScopeFlag }, config =>
+      run(packsModule, module =>
+        module.packs.preview({
+          pack: config.pack,
+          plugin: Option.getOrUndefined(config.plugin),
+          path: Option.getOrUndefined(config.path),
+          project: config.project,
+        }),
       ),
-    ).pipe(described('packs list')),
+    ).pipe(described('packs preview')),
     Command.make(
       'install',
       {
-        pack: Argument.String('pack').pipe(Argument.withDescription('A pack name (`mao packs list`), a pack .json file, or - for stdin.')),
-        yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Install without asking.')),
+        pack: packArgument,
+        plugin: marketplacePluginFlag,
+        path: packSubpathFlag,
+        yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Install without showing the preview and asking.')),
         project: projectScopeFlag,
+        grant: packGrantFlag,
       },
       config =>
-        run(
-          () => import('./commands/packs.ts'),
-          module => module.packs.install({ pack: config.pack, yes: config.yes, project: config.project }),
+        run(packsModule, module =>
+          module.packs.install({
+            pack: config.pack,
+            plugin: Option.getOrUndefined(config.plugin),
+            path: Option.getOrUndefined(config.path),
+            yes: config.yes,
+            project: config.project,
+            grant: config.grant,
+          }),
         ),
     ).pipe(described('packs install')),
+    Command.make(
+      'remove',
+      {
+        name: Argument.String('name').pipe(Argument.withDescription('An installed pack (`mao packs list`).')),
+        yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Remove without asking.')),
+      },
+      config => run(packsModule, module => module.packs.remove({ name: config.name, yes: config.yes })),
+    ).pipe(described('packs remove')),
+    Command.make(
+      'update',
+      {
+        name: Argument.String('name').pipe(Argument.withDescription('An installed pack (`mao packs list`).')),
+        from: Flag.optional(Flag.String('from')).pipe(Flag.withDescription('Read the new version from here instead of where it was installed from.')),
+        plugin: marketplacePluginFlag,
+        yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Update without showing the diff and asking.')),
+        grant: packGrantFlag,
+      },
+      config =>
+        run(packsModule, module =>
+          module.packs.update({
+            name: config.name,
+            from: Option.getOrUndefined(config.from),
+            plugin: Option.getOrUndefined(config.plugin),
+            yes: config.yes,
+            grant: config.grant,
+          }),
+        ),
+    ).pipe(described('packs update')),
     Command.make(
       'export',
       {
         name: Argument.String('name').pipe(Argument.withDescription('Name of the pack (lower-case letters, digits, ".", "_", "-").')),
         plugins: Flag.optional(Flag.String('plugins')).pipe(Flag.withDescription('Comma-separated plugin ids; default: every enabled plugin.')),
+        include: Flag.optional(Flag.String('include')).pipe(
+          Flag.withDescription('Comma-separated parts: plugins, agents, skills, triggers, mcpServers, prompts; default: all.'),
+        ),
+        version: Flag.optional(Flag.String('version')).pipe(Flag.withDescription("The pack's own version, e.g. 1.0.0.")),
         save: Flag.Boolean('save').pipe(Flag.withDefault(false), Flag.withDescription('Write it to <home>/packs/<name>.json instead of stdout.')),
       },
       config =>
-        run(
-          () => import('./commands/packs.ts'),
-          module =>
-            module.packs.export({
-              name: config.name,
-              plugins: Option.match(config.plugins, {
-                onNone: () => [],
-                onSome: text =>
-                  text
-                    .split(',')
-                    .map(id => id.trim())
-                    .filter(id => id !== ''),
-              }),
-              save: config.save,
-            }),
+        run(packsModule, module =>
+          module.packs.export({
+            name: config.name,
+            plugins: optionalList(config.plugins),
+            include: optionalList(config.include),
+            version: Option.getOrUndefined(config.version),
+            save: config.save,
+          }),
         ),
     ).pipe(described('packs export')),
+  ]),
+)
+
+const skillsModule = () => import('./commands/skills.ts')
+
+const skills = Command.make('skills').pipe(
+  described('skills'),
+  Command.withSubcommands([
+    Command.make('list', { query: Argument.optional(Argument.String('query')).pipe(Argument.withDescription('Filter by name or description.')) }, config =>
+      run(skillsModule, module => module.skills.list({ query: Option.getOrUndefined(config.query) })),
+    ).pipe(described('skills list')),
+    Command.make(
+      'show',
+      {
+        name: Argument.String('name').pipe(Argument.withDescription('A skill (`mao skills list`).')),
+        files: Flag.Boolean('files').pipe(Flag.withDefault(false), Flag.withDescription("Print every file's text too.")),
+      },
+      config => run(skillsModule, module => module.skills.show({ name: config.name, files: config.files })),
+    ).pipe(described('skills show')),
   ]),
 )
 
@@ -888,6 +1090,204 @@ const inbox = Command.make('inbox', { all: Flag.Boolean('all').pipe(Flag.withDef
 )
 
 const repeated = (name: string, description: string) => Flag.String(name).pipe(Flag.atLeast(0), Flag.withDescription(description))
+
+/** Mirrors `ReviewStatus` in `@maocode/reviews`; the contract stays the source of truth. */
+const reviewStatuses = ['reviewing', 'pending', 'accepted', 'changes-requested', 'rejected'] as const
+const reviewArgument = Argument.String('review').pipe(Argument.withDescription('Review id from `mao review list`.'))
+const envelopeArgument = Argument.String('envelope').pipe(Argument.withDescription('Envelope id from `mao envelopes list`.'))
+
+const review = Command.make('review').pipe(
+  described('review'),
+  Command.withSubcommands([
+    Command.make(
+      'list',
+      {
+        status: Flag.optional(Flag.Literals('status', reviewStatuses)).pipe(Flag.withDescription('Only reviews in this status (default pending).')),
+        thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only this thread.')),
+        all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Every status, decided ones included.')),
+      },
+      config =>
+        run(
+          () => import('./commands/review.ts'),
+          module => module.review.list({ status: Option.getOrUndefined(config.status), threadId: Option.getOrUndefined(config.thread), all: config.all }),
+        ),
+    ).pipe(described('review list')),
+    Command.make('show', { id: reviewArgument }, config =>
+      run(
+        () => import('./commands/review.ts'),
+        module => module.review.show(config.id),
+      ),
+    ).pipe(described('review show')),
+    Command.make(
+      'accept',
+      {
+        id: reviewArgument,
+        integrate: Flag.optional(Flag.Boolean('integrate')).pipe(
+          Flag.withDescription('Also integrate the thread workspace onto its base (default: the plugin setting).'),
+        ),
+      },
+      config =>
+        run(
+          () => import('./commands/review.ts'),
+          module => module.review.accept({ reviewId: config.id, integrate: Option.getOrUndefined(config.integrate) }),
+        ),
+    ).pipe(described('review accept')),
+    Command.make(
+      'changes',
+      {
+        id: reviewArgument,
+        text: Flag.optional(Flag.String('text')).pipe(Flag.withDescription('What to change; the pending line comments are sent with it.')),
+      },
+      config =>
+        run(
+          () => import('./commands/review.ts'),
+          module => module.review.requestChanges({ reviewId: config.id, text: Option.getOrUndefined(config.text) }),
+        ),
+    ).pipe(described('review changes')),
+    Command.make('reject', { id: reviewArgument, reason: Flag.optional(Flag.String('reason')).pipe(Flag.withDescription('Why, for the record.')) }, config =>
+      run(
+        () => import('./commands/review.ts'),
+        module => module.review.reject({ reviewId: config.id, reason: Option.getOrUndefined(config.reason) }),
+      ),
+    ).pipe(described('review reject')),
+    Command.make(
+      'comment',
+      {
+        id: reviewArgument,
+        at: Argument.String('file:line').pipe(Argument.withDescription('The line, as path:line of the reviewed diff.')),
+        body: Argument.String('text').pipe(Argument.withDescription('The comment.')),
+        old: Flag.Boolean('old').pipe(Flag.withDefault(false), Flag.withDescription('The line number is on the old side (a deleted line).')),
+      },
+      config =>
+        run(
+          () => import('./commands/review.ts'),
+          module => module.review.comment({ reviewId: config.id, at: config.at, body: config.body, old: config.old }),
+        ),
+    ).pipe(described('review comment')),
+  ]),
+)
+
+const envelopes = Command.make('envelopes').pipe(
+  described('envelopes'),
+  Command.withSubcommands([
+    Command.make(
+      'create',
+      {
+        thread: Flag.String('thread').pipe(Flag.withDescription('The thread whose runs the envelope covers.')),
+        run: Flag.optional(Flag.String('run')).pipe(Flag.withDescription('Only this run.')),
+        op: repeated('op', 'Operation id or prefix.* it admits (repeatable; !pattern excludes).'),
+        path: repeated('path', 'Glob every path in a call must match (repeatable), e.g. src/**.'),
+        command: repeated('command', 'Glob a shell command must match (repeatable), e.g. "pnpm test*".'),
+        maxCalls: Flag.optional(Flag.Int('max-calls')).pipe(Flag.withDescription('Calls it admits before it is used up.')),
+        budget: Flag.optional(Flag.String('budget')).pipe(Flag.withDescription('The budget the run should stay inside, recorded with the envelope.')),
+        for: Flag.optional(Flag.String('for')).pipe(Flag.withDescription('How long it lasts: "30 minutes", "2 hours" (default 1 hour, at most 24).')),
+      },
+      config =>
+        run(
+          () => import('./commands/review.ts'),
+          module =>
+            module.envelopes.create({
+              threadId: config.thread,
+              runId: Option.getOrUndefined(config.run),
+              operations: config.op,
+              paths: config.path,
+              commands: config.command,
+              maxCalls: Option.getOrUndefined(config.maxCalls),
+              budget: Option.getOrUndefined(config.budget),
+              duration: Option.getOrUndefined(config.for),
+            }),
+        ),
+    ).pipe(described('envelopes create')),
+    Command.make(
+      'list',
+      {
+        thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only this thread.')),
+        all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Expired and revoked ones too.')),
+      },
+      config =>
+        run(
+          () => import('./commands/review.ts'),
+          module => module.envelopes.list({ threadId: Option.getOrUndefined(config.thread), all: config.all }),
+        ),
+    ).pipe(described('envelopes list')),
+    Command.make('show', { id: envelopeArgument }, config =>
+      run(
+        () => import('./commands/review.ts'),
+        module => module.envelopes.show(config.id),
+      ),
+    ).pipe(described('envelopes show')),
+    Command.make('revoke', { id: envelopeArgument }, config =>
+      run(
+        () => import('./commands/review.ts'),
+        module => module.envelopes.revoke(config.id),
+      ),
+    ).pipe(described('envelopes revoke')),
+  ]),
+)
+
+const pair = Command.make(
+  'pair',
+  {
+    expose: Flag.String('expose').pipe(
+      Flag.withDefault('@default'),
+      Flag.withDescription('Comma-separated exposure for the device: @default, @admin, or operation ids. @admin only when listed.'),
+    ),
+    ttl: Flag.Int('ttl').pipe(Flag.withDefault(600), Flag.withDescription('Seconds the single-use link stays valid (30–86400).')),
+  },
+  config =>
+    run(
+      () => import('./commands/relay.ts'),
+      module => module.relay.pair({ expose: commaList(config.expose), ttlSeconds: config.ttl }),
+    ),
+).pipe(described('pair'))
+
+const devices = Command.make('devices').pipe(
+  described('devices'),
+  Command.withSubcommands([
+    Command.make('list', { all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Include revoked devices.')) }, config =>
+      run(
+        () => import('./commands/relay.ts'),
+        module => module.relay.list({ all: config.all }),
+      ),
+    ).pipe(described('devices list')),
+    Command.make(
+      'revoke',
+      {
+        id: Argument.String('id').pipe(Argument.withDescription('Device id from `mao devices list`.')),
+        yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Revoke without asking (scripts).')),
+      },
+      config =>
+        run(
+          () => import('./commands/relay.ts'),
+          module => module.relay.revoke({ id: config.id, yes: config.yes }),
+        ),
+    ).pipe(described('devices revoke')),
+    Command.make(
+      'self',
+      {
+        revoke: Flag.Boolean('revoke').pipe(Flag.withDefault(false), Flag.withDescription('Revoke the device this command runs as.')),
+        yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Revoke without asking (scripts).')),
+      },
+      config =>
+        run(
+          () => import('./commands/relay.ts'),
+          module => module.relay.self({ revoke: config.revoke, yes: config.yes }),
+        ),
+    ).pipe(described('devices self')),
+  ]),
+)
+
+const relay = Command.make('relay').pipe(
+  described('relay'),
+  Command.withSubcommands([
+    Command.make('status', {}, () =>
+      run(
+        () => import('./commands/relay.ts'),
+        module => module.relay.status(),
+      ),
+    ).pipe(described('relay status')),
+  ]),
+)
 
 const mcp = Command.make('mcp').pipe(
   described('mcp'),
@@ -1733,6 +2133,7 @@ export const cli = Command.make('mao', root, rootHandler).pipe(
     serve,
     plugins,
     packs,
+    skills,
     setup,
     workspaces,
     trust,
@@ -1740,6 +2141,9 @@ export const cli = Command.make('mao', root, rootHandler).pipe(
     ps,
     processes,
     inbox,
+    review,
+    envelopes,
+    budgets,
     mcp,
     tools,
     tool,
@@ -1751,6 +2155,9 @@ export const cli = Command.make('mao', root, rootHandler).pipe(
     federation,
     share,
     accept,
+    pair,
+    devices,
+    relay,
     configCommand,
     identity,
     watchtower,

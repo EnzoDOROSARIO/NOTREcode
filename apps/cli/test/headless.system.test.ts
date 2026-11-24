@@ -105,7 +105,7 @@ describe('mao as a process', () => {
         const dirs = yield* workspace
         // `shell.run` parks on approval; --yes answers it, and `runs.approve` then drives the resumed run in this process.
         // The interrupt lands there (the second `running`), while the approved tool runs: the driver must survive it.
-        const script = yield* dirs.script('slow.json', [{ toolCalls: [{ name: 'shell_run', params: { command: 'sleep 1' } }] }, { text: ['never'] }])
+        const script = yield* dirs.script('slow.json', [{ toolCalls: [{ name: 'shell_run', params: { command: '/bin/sleep 1' } }] }, { text: ['never'] }])
         const env = { MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SCRIPTED_MODEL: script }
         const sent = yield* Deferred.make<void>()
         let running = 0

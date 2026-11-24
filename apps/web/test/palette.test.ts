@@ -23,6 +23,8 @@ const context = {
   runId: 'run-1',
   busy: true,
   pendingApproval: { runId: 'run-1', approval: 'approval-1' },
+  pendingReview: null,
+  heldBudgets: [],
 }
 
 describe('command palette rows', () => {
@@ -30,7 +32,29 @@ describe('command palette rows', () => {
     const rows = Palette.rows({ query: '', hits: [hit('t2', 'Other thread')], context })
     assert.deepStrictEqual(
       rows.map(row => row.key),
-      ['action:new-thread', 'action:change-model', 'action:open-settings', 'action:approve', 'action:reject', 'action:interrupt'],
+      ['action:new-thread', 'action:change-model', 'action:open-settings', 'action:approve', 'action:reject', 'action:wake-me', 'action:interrupt'],
+    )
+  })
+
+  it('offers the pending review decision, the resume of each budget holding runs, and nothing on a new thread', () => {
+    const rows = Palette.rows({
+      query: '',
+      hits: [],
+      context: { ...context, busy: false, pendingApproval: null, pendingReview: { reviewId: 'review-1' }, heldBudgets: [{ budgetId: 'daily', runs: 2 }] },
+    })
+    assert.deepStrictEqual(
+      rows.slice(3).map(row => [row.key, row.label, row.action]),
+      [
+        ['action:accept-review', 'Accept review', { _tag: 'AcceptReview', reviewId: 'review-1' }],
+        ['action:reject-review', 'Reject review', { _tag: 'RejectReview', reviewId: 'review-1' }],
+        ['action:resume-budget:daily', 'Resume runs held by daily', { _tag: 'ResumeBudget', budgetId: 'daily' }],
+        ['action:wake-me', 'Wake me when…', { _tag: 'WakeMe', threadId: 't1' }],
+      ],
+    )
+    assert.deepStrictEqual(
+      Palette.rows({ query: 'wake', hits: [], context: { ...context, threadId: '' } }).map(row => row.key),
+      [],
+      'no thread, nothing to wake on',
     )
   })
 
@@ -75,7 +99,7 @@ describe('command palette rows', () => {
     const rows = Palette.rows({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null } })
     assert.strictEqual(Palette.nextKey(rows, '', 1), 'action:new-thread')
     assert.strictEqual(Palette.nextKey(rows, 'action:new-thread', 1), 'action:change-model')
-    assert.strictEqual(Palette.nextKey(rows, 'action:open-settings', 1), 'action:new-thread')
-    assert.strictEqual(Palette.nextKey(rows, 'action:new-thread', -1), 'action:open-settings')
+    assert.strictEqual(Palette.nextKey(rows, 'action:wake-me', 1), 'action:new-thread')
+    assert.strictEqual(Palette.nextKey(rows, 'action:new-thread', -1), 'action:wake-me')
   })
 })

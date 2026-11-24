@@ -29,7 +29,7 @@ type Draft = typeof Draft.Type
 const DraftField = Schema.Literals(['id', 'scope', 'metric', 'window', 'limit'])
 
 const Model = Schema.Struct({
-  /** `off` while the budgets plugin is not loaded: the panel offers to turn it on. */
+  /** `off` while no budget is defined (the plugin is not loaded): saving the first one turns it on. */
   available: Schema.Literals(['loading', 'off', 'on']),
   entries: Schema.Array(BudgetEntry),
   statuses: Schema.Array(BudgetStatus),
@@ -44,7 +44,6 @@ const Message = defineMessageUnion({
   Loaded: { entries: Schema.Array(BudgetEntry), statuses: Schema.Array(BudgetStatus) },
   Off: {},
   Failed: { message: Schema.String },
-  TurnedOn: {},
   Drafted: { field: DraftField, value: Schema.String },
   Saved: {},
   Removed: { id: Schema.String },
@@ -68,20 +67,19 @@ const writeThenLoad = <A, E>(write: Effect.Effect<A, E, KernelClient>) =>
     Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
   )
 
-const TurnOn = Command.define('TurnOnBudgets', {
-  messages: [Message.Loaded, Message.Off, Message.Failed],
-  execute: writeThenLoad(KernelClient.use(client => client.invoke(configSet, { key: 'budgets.enabled', value: true }))),
-})
-
+/** Defining the first budget is the opt-in: while the plugin is off, saving turns it on (live) before storing the budget. */
 const Save = Command.define('SaveBudget', {
-  args: { draft: Draft },
+  args: { draft: Draft, enable: Schema.Boolean },
   messages: [Message.Loaded, Message.Off, Message.Failed],
-  execute: ({ draft }: { readonly draft: Draft }) =>
+  execute: ({ draft, enable }: { readonly draft: Draft; readonly enable: boolean }) =>
     writeThenLoad(
       KernelClient.use(client =>
-        client.invoke(budgetsSet, {
-          budget: { id: draft.id.trim(), scope: draft.scope, metric: draft.metric, window: draft.window, limit: Number(draft.limit) },
-        }),
+        Effect.andThen(
+          enable ? client.invoke(configSet, { key: 'budgets.enabled', value: true }) : Effect.void,
+          client.invoke(budgetsSet, {
+            budget: { id: draft.id.trim(), scope: draft.scope, metric: draft.metric, window: draft.window, limit: Number(draft.limit) },
+          }),
+        ),
       ),
     ),
 })
@@ -106,12 +104,11 @@ const update = (model: Model, message: Message) =>
     Loaded: ({ entries, statuses }) => ({ model: { ...model, available: 'on', entries, statuses, busy: false, error: '' } }),
     Off: () => ({ model: { ...model, available: 'off', busy: false } }),
     Failed: ({ message: error }) => ({ model: { ...model, busy: false, error } }),
-    TurnedOn: () => (model.busy ? { model } : { model: { ...model, busy: true, error: '' }, commands: [TurnOn()] }),
     Drafted: ({ field, value }) => ({ model: { ...model, draft: Schema.decodeUnknownSync(Draft)({ ...model.draft, [field]: value }) } }),
     Saved: () =>
       model.busy || model.draft.id.trim() === '' || model.draft.limit.trim() === ''
         ? { model: { ...model, error: model.busy ? model.error : 'Give the budget an id and a limit.' } }
-        : { model: { ...model, busy: true, error: '' }, commands: [Save({ draft: model.draft })] },
+        : { model: { ...model, busy: true, error: '' }, commands: [Save({ draft: model.draft, enable: model.available === 'off' })] },
     Removed: ({ id }) => (model.busy ? { model } : { model: { ...model, busy: true }, commands: [Remove({ id })] }),
     Resumed: ({ id }) => (model.busy ? { model } : { model: { ...model, busy: true }, commands: [Resume({ id })] }),
   })
@@ -200,6 +197,7 @@ const styles = {
   heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   chip: css.class({
     display: 'inline-flex',
+    flex: 'none',
     alignItems: 'center',
     gap: 0.5,
     height: '30px',
@@ -211,6 +209,7 @@ const styles = {
     color: 'fg-muted',
     fontSize: 'xs',
     fontVariantNumeric: 'tabular-nums',
+    phone: { paddingInline: 0.75 },
     '&[data-state="alert"]': { borderColor: 'warning', color: 'fg' },
     '&[data-state="exhausted"]': { borderColor: 'danger', color: 'danger-ink' },
   }),
@@ -286,18 +285,6 @@ const statusRow = (status: BudgetStatus, entry: BudgetEntry | undefined, h: Html
   )
 
 const view = defineView<Model, Message>((model, h) => {
-  if (model.available === 'off')
-    return h.section(
-      [h.Id('budgets'), h.Class(settingsPanel)],
-      [
-        h.p([h.Class(settingsNote)], ['Budgets are off.']),
-        h.div(
-          [h.Class(styles.actions)],
-          [Button.view({ label: 'Turn on budgets', style: PrimaryStyle, onClick: Message.TurnedOn(), attributes: { button: [h.Id('budgets-turn-on')] } }, h)],
-        ),
-        model.error === '' ? h.p([h.Id('budgets-error')], []) : h.p([h.Id('budgets-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
-      ],
-    )
   const byId = new Map(model.entries.map(entry => [entry.budget.id, entry] as const))
   const shown = new Set(model.statuses.map(status => status.id))
   return h.section(

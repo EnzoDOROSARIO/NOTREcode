@@ -31,6 +31,15 @@ scripts/vps-deploy.sh     ships the repo over SSH, installs the unit, restarts, 
 scripts/maocode-threads.service  systemd unit for `node deploy/src/vps.ts`
 ```
 
+## Relay
+
+`src/relay-object.ts` is the Cloudflare relay: one `RelayRoom` Durable Object per rendezvous id, routed by the Worker
+from `/v1/rendezvous/<id>` (when the `RELAY` binding exists), driving the same hub as the Node relay
+(`@maocode/relay/hub`). It stores nothing and forwards ciphertext only. Point an installation at it with
+`mao config set relay.url wss://<worker host>`. `test/relay.system.test.ts` pairs a device and calls `threads.list`
+through it in local workerd and checks the bundle stays free of `node:`. Not yet proven on the edge (RL2 in
+[plans/17-verification-debt.md](../plans/17-verification-debt.md)).
+
 ## Public API
 
 | Export                    | What                                                                                                                                                                |

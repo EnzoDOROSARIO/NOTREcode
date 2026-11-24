@@ -142,6 +142,9 @@ const subtypeOf = (state: string) => {
       return 'error_cancelled'
     case 'waitingApproval':
       return 'error_waiting_approval'
+    // An agent turn parks in `waiting` only when a review gate holds it: `mao review list` shows the decision to make.
+    case 'waiting':
+      return 'error_waiting_review'
     default:
       return 'error_during_execution'
   }
@@ -313,6 +316,14 @@ const stateFailure = (outcome: TurnOutcome) => {
         `the turn was cancelled${run.reason === null ? '' : `: ${run.reason}`}`,
         `Continue the thread with \`mao -c -p "<prompt>"\`.`,
         'cancelled',
+      ),
+    )
+  if (run.state === 'waiting')
+    return Effect.fail(
+      cliErrors.failure(
+        'the turn is held for review',
+        `Decide it with \`mao review list\`, then \`mao review accept|changes|reject <review>\`; the run continues or ends from there.`,
+        'not_applied',
       ),
     )
   return Effect.fail(

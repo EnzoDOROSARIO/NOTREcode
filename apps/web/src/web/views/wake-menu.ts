@@ -29,6 +29,8 @@ type Choice = typeof Choice.Type
 
 const Message = defineMessageUnion({
   Toggled: { threadId: Schema.String },
+  /** The palette's "Wake me when…": opens the menu, never closes it. */
+  Opened: { threadId: Schema.String },
   Closed: {},
   Listed: { wakes: Schema.Array(Wake) },
   Chose: { choice: Choice },
@@ -76,6 +78,8 @@ const update = (model: Model, message: Message) =>
       model.open
         ? { model: { ...model, open: false } }
         : { model: { ...model, open: true, threadId, wakes: [], busy: true, error: '' }, commands: [List({ threadId })] },
+    Opened: ({ threadId }) =>
+      model.open ? { model } : { model: { ...model, open: true, threadId, wakes: [], busy: true, error: '' }, commands: [List({ threadId })] },
     Closed: () => ({ model: { ...model, open: false } }),
     Listed: ({ wakes }) => ({ model: { ...model, wakes, busy: false, error: '' } }),
     Chose: ({ choice }) =>
@@ -267,3 +271,6 @@ export const WakeMenu = Bundle.make('WakeMenu', {
 })
 
 export const wakeMenuInitial: Model = { open: false, threadId: '', wakes: [], pr: '', busy: false, error: '' }
+
+/** The message that opens the menu for a thread, for the shell's command palette. */
+export const openWakeMenu = (threadId: string) => Message.Opened({ threadId })

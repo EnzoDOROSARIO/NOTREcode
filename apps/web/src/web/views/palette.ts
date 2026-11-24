@@ -16,6 +16,10 @@ export const PaletteAction = Schema.Union([
   Schema.TaggedStruct('Approve', { runId: Schema.String, approval: Schema.String }),
   Schema.TaggedStruct('Reject', { runId: Schema.String, approval: Schema.String }),
   Schema.TaggedStruct('Interrupt', { runId: Schema.String }),
+  Schema.TaggedStruct('AcceptReview', { reviewId: Schema.String }),
+  Schema.TaggedStruct('RejectReview', { reviewId: Schema.String }),
+  Schema.TaggedStruct('ResumeBudget', { budgetId: Schema.String }),
+  Schema.TaggedStruct('WakeMe', { threadId: Schema.String }),
 ])
 export type PaletteAction = typeof PaletteAction.Type
 
@@ -38,6 +42,10 @@ export interface PaletteContext {
   readonly runId: string
   readonly busy: boolean
   readonly pendingApproval: { readonly runId: string; readonly approval: string } | null
+  /** The thread's review waiting for a decision. */
+  readonly pendingReview: { readonly reviewId: string } | null
+  /** Budgets holding runs (paused or refused), with how many. */
+  readonly heldBudgets: ReadonlyArray<{ readonly budgetId: string; readonly runs: number }>
 }
 
 export interface PaletteRow {
@@ -77,6 +85,39 @@ const actionRows = (context: PaletteContext): ReadonlyArray<PaletteRow> => {
       action: { _tag: 'Reject', runId, approval },
     })
   }
+  if (context.pendingReview !== null) {
+    const { reviewId } = context.pendingReview
+    rows.push({
+      key: 'action:accept-review',
+      label: 'Accept review',
+      description: '',
+      keywords: 'approve merge land',
+      action: { _tag: 'AcceptReview', reviewId },
+    })
+    rows.push({
+      key: 'action:reject-review',
+      label: 'Reject review',
+      description: '',
+      keywords: 'deny decline discard',
+      action: { _tag: 'RejectReview', reviewId },
+    })
+  }
+  for (const held of context.heldBudgets)
+    rows.push({
+      key: `action:resume-budget:${held.budgetId}`,
+      label: `Resume runs held by ${held.budgetId}`,
+      description: `${held.runs} run${held.runs === 1 ? '' : 's'} held`,
+      keywords: 'budget continue unpause spend',
+      action: { _tag: 'ResumeBudget', budgetId: held.budgetId },
+    })
+  if (context.threadId !== '')
+    rows.push({
+      key: 'action:wake-me',
+      label: 'Wake me when…',
+      description: '',
+      keywords: 'notify trigger ci pr timer',
+      action: { _tag: 'WakeMe', threadId: context.threadId },
+    })
   if (context.busy && context.runId !== '') {
     rows.push({
       key: 'action:interrupt',

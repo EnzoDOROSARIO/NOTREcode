@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
+    "./identity": "./src/identity.ts",
     "./node": "./src/node.ts"
   },
   "dependencies": {

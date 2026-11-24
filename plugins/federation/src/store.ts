@@ -1,4 +1,4 @@
-import type { Migration } from '@maocode/storage-sqlite'
+import { type Migration, migrate } from '@maocode/storage-sqlite'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -128,3 +128,14 @@ export type FederationStore = ReturnType<typeof makeFederationStore>
 
 /** Restores the installation key, creating it on first start. Its did is the installation id and the first half of every resource id. */
 export const installationIdentity = (store: FederationStore): Effect.Effect<KeyIdentity, FederationStorageFailure> => store.identity('installation')
+
+/**
+ * The installation key on this installation's own sqlite file, for plugins that sign as the installation without loading
+ * federation (the relay host). Applies federation's migrations first, so the key is the same one federation uses.
+ */
+export const loadInstallationIdentity: Effect.Effect<KeyIdentity, FederationStorageFailure | SqlError, SqlClient.SqlClient | KeyIdentities> = Effect.gen(
+  function* () {
+    yield* migrate({ plugin: 'federation', migrations })
+    return yield* installationIdentity(makeFederationStore({ sql: yield* SqlClient.SqlClient, identities: yield* KeyIdentities }))
+  },
+)

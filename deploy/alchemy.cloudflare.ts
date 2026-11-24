@@ -18,6 +18,8 @@ export const ThreadsWorker = Cloudflare.Worker('MaocodeThreads', {
   build: { input: { treeshake: { moduleSideEffects: keepSideEffects } } },
   env: {
     THREADS: Cloudflare.DurableObject('ThreadsObject'),
+    // One relay room per rendezvous id: phones reach installations behind NAT through it, end-to-end encrypted.
+    RELAY: Cloudflare.DurableObject('RelayRoom'),
     // Resolved at deploy time from the environment and bound as a `secret_text`: never in state, never in the repo.
     MAOCODE_TOKEN: Config.Redacted('MAOCODE_TOKEN'),
     MAOCODE_PARTICIPANT: Config.String('MAOCODE_PARTICIPANT').pipe(Config.withDefault('cloudflare-worker')),

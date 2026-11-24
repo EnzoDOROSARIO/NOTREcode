@@ -1,5 +1,6 @@
-import { contribute, CurrentInvocation, defineOperation, definePlugin, invoke, Verdict } from '@maocode/kernel'
+import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, invoke, Verdict } from '@maocode/kernel'
 import { notificationsTerminal } from '@maocode/inbox/contracts'
+import { reviewsChanges } from '@maocode/reviews/contracts'
 import { Effect, Ref, Schema } from 'effect'
 
 /** A journal of what the demo tool wrote, kept outside `setup` so it survives a kernel generation. */
@@ -57,6 +58,42 @@ export const demoToolsPlugin = definePlugin({
           { written: input.text },
         ),
     }),
+    // The dev app has no repository: what a review shows is the demo journal, one added line per note. Only when the
+    // reviews plugin is loaded (contributeEach skips an operation nobody registered).
+    ...[
+      contribute(reviewsChanges).impl({
+        name: 'journal',
+        run: () =>
+          Effect.map(Ref.get(journal), notes =>
+            notes.length === 0
+              ? { source: 'none' as const, files: [], truncated: false }
+              : {
+                  source: 'tool-calls' as const,
+                  truncated: false,
+                  files: [
+                    {
+                      path: 'JOURNAL.md',
+                      oldPath: null,
+                      status: 'modified' as const,
+                      additions: notes.length,
+                      deletions: 0,
+                      binary: false,
+                      hunks: [
+                        {
+                          header: `@@ -0,0 +1,${notes.length} @@`,
+                          oldStart: 0,
+                          oldLines: 0,
+                          newStart: 1,
+                          newLines: notes.length,
+                          lines: notes.map((text, index) => ({ kind: 'add' as const, text, oldLine: null, newLine: index + 1 })),
+                        },
+                      ],
+                    },
+                  ],
+                },
+          ),
+      }),
+    ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
     contribute(demoWrite).admit({
       name: 'ask-before-write',
       guard: () => Effect.succeed(Verdict.ask('demo.write appends to the demo journal; approve this call to let the turn continue.')),

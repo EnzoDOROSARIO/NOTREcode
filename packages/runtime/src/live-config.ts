@@ -1,4 +1,5 @@
 import { Context, Effect, Option, Schema, type Stream } from 'effect'
+import { isBuiltinEnabled } from './builtin-enabled.ts'
 import type { BuiltinPlugin } from './builtins.ts'
 import type { MaocodeConfig } from './config.ts'
 import { ConfigResolveFailed, type ResolvedSetting, type ResolvedSource } from './config-resolve.ts'
@@ -79,7 +80,7 @@ const keyInfoOf = (key: string, catalog: ReadonlyArray<BuiltinPlugin>): KeyInfo 
       path: ['plugins', 'builtin', id, 'enabled'],
       apply: 'live',
       thread: false,
-      effective: config => config.plugins.builtin[id]?.enabled ?? entry.enabledByDefault,
+      effective: config => isBuiltinEnabled(entry, config),
     }
   return {
     path: ['plugins', 'builtin', id, 'config', ...field],

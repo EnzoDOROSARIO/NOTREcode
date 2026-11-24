@@ -44,6 +44,14 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-run-overrides',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE budget_run_overrides (budget_id TEXT NOT NULL, root_run TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (budget_id, root_run)) WITHOUT ROWID`,
+      ),
+    ),
+  },
 ]
 
 /** The ledger column a budget scope reads. Installation reads every row. */
@@ -286,6 +294,18 @@ export const makeStore = Effect.gen(function* () {
           }
           return false
         }),
+      ),
+    /** Lets every call of the run tree rooted at `rootRun` through the budget. */
+    grantRun: (input: { readonly budgetId: string; readonly rootRun: string; readonly at: number }) =>
+      query('grant run override')(
+        sql`INSERT OR IGNORE INTO budget_run_overrides (budget_id, root_run, at) VALUES (${input.budgetId}, ${input.rootRun}, ${input.at})`,
+      ),
+    hasRunOverride: (input: { readonly budgetId: string; readonly rootRun: string }) =>
+      query('read run override')(
+        Effect.map(
+          sql`SELECT root_run FROM budget_run_overrides WHERE budget_id = ${input.budgetId} AND root_run = ${input.rootRun}`,
+          found => found.length > 0,
+        ),
       ),
     overrides: (budgetId: string) =>
       query('read overrides')(

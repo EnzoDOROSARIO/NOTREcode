@@ -27,10 +27,9 @@ describe('mao budgets', () => {
           })
 
         const off = yield* mao(['budgets'])
-        assert.include(off.failure?.hint, 'mao plugins enable budgets')
-        assert.isTrue((yield* mao(['config', 'set', 'budgets.enabled', 'true'])).success)
+        assert.include(off.failure?.hint, 'mao budgets set')
 
-        // One model call a day; never pause (the demo shows the refusal before a call instead).
+        // One model call a day; never pause (the demo shows the refusal before a call instead). Defining it turns budgets on.
         const created = yield* mao([
           'budgets',
           'set',
@@ -46,7 +45,7 @@ describe('mao budgets', () => {
           '--pause',
           '1000',
         ])
-        assert.include(created.stdout, 'created\tdaily-calls\ton\tinstallation\tcalls\tday\t1 calls\talert 80% pause 1000% deny\tstored')
+        assert.include(created.stdout, 'enabled budgets\ncreated\tdaily-calls\ton\tinstallation\tcalls\tday\t1 calls\talert 80% pause 1000% deny\tstored')
         const invalid = yield* mao(['budgets', 'set', 'hourly', '--scope', 'installation', '--metric', 'tokens', '--window', 'rolling', '--limit', '10'])
         assert.include(invalid.failure?.message, 'a rolling window needs rollingMinutes')
 

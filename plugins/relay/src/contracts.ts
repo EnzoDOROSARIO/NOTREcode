@@ -84,6 +84,16 @@ export const RelayStatus = Schema.Struct({
 })
 export type RelayStatus = typeof RelayStatus.Type
 
+export const devicesSelf = defineOperation({
+  id: 'devices.self',
+  kind: 'mutation',
+  description:
+    'The paired device making this call: its name, exposure and last use. With `revoke: true` the device revokes itself (its token and key stop working and its sessions close); that part runs only when the user asked. Fails for a caller that is not a paired device.',
+  input: Schema.Struct({ revoke: Schema.optionalKey(Schema.Literal(true)) }),
+  output: Device,
+  error: RelayFailure,
+})
+
 export const relayStatus = defineOperation({
   id: 'relay.status',
   kind: 'query',
@@ -114,4 +124,4 @@ export const relayServe = defineOperation({
   error: RelayFailure,
 })
 
-export const operations = [devicesPair, devicesList, devicesRevoke, relayStatus, relayServe] as const
+export const operations = [devicesPair, devicesList, devicesRevoke, devicesSelf, relayStatus, relayServe] as const

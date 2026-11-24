@@ -413,6 +413,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop
+      '@maocode/budgets':
+        specifier: workspace:*
+        version: link:../../plugins/budgets
       '@maocode/checkpoints':
         specifier: workspace:*
         version: link:../../plugins/checkpoints
@@ -467,6 +470,15 @@ importers:
       '@maocode/processes':
         specifier: workspace:*
         version: link:../../plugins/processes
+      '@maocode/prompt-stash':
+        specifier: workspace:*
+        version: link:../../plugins/prompt-stash
+      '@maocode/relay':
+        specifier: workspace:*
+        version: link:../../plugins/relay
+      '@maocode/reviews':
+        specifier: workspace:*
+        version: link:../../plugins/reviews
       '@maocode/runs':
         specifier: workspace:*
         version: link:../../plugins/runs
@@ -476,6 +488,9 @@ importers:
       '@maocode/sessions':
         specifier: workspace:*
         version: link:../../plugins/sessions
+      '@maocode/skills':
+        specifier: workspace:*
+        version: link:../../plugins/skills
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../plugins/storage-sqlite
@@ -518,6 +533,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop
+      '@maocode/budgets':
+        specifier: workspace:*
+        version: link:../../plugins/budgets
       '@maocode/config':
         specifier: workspace:*
         version: link:../../plugins/config
@@ -539,6 +557,12 @@ importers:
       '@maocode/plugin-manager':
         specifier: workspace:*
         version: link:../../plugins/plugin-manager
+      '@maocode/relay':
+        specifier: workspace:*
+        version: link:../../plugins/relay
+      '@maocode/reviews':
+        specifier: workspace:*
+        version: link:../../plugins/reviews
       '@maocode/runs':
         specifier: workspace:*
         version: link:../../plugins/runs
@@ -588,6 +612,9 @@ importers:
       '@foldkit/vite-plugin':
         specifier: 'catalog:'
         version: 0.29.1(effect@4.1.5)(foldkit@0.171.0(@effect/platform-browser@4.1.5(effect@4.1.5))(effect@4.1.5))(redis@6.3.1)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1))
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../plugins/storage-sqlite
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.1
@@ -621,6 +648,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../packages/kernel
+      '@maocode/relay':
+        specifier: workspace:*
+        version: link:../plugins/relay
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../packages/runtime
@@ -704,6 +734,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/host':
+        specifier: workspace:*
+        version: link:../host
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../kernel
@@ -716,6 +749,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/budgets':
+        specifier: workspace:*
+        version: link:../../plugins/budgets
       '@maocode/delegation':
         specifier: workspace:*
         version: link:../../plugins/delegation
@@ -743,9 +779,21 @@ importers:
       '@maocode/plugin-manager':
         specifier: workspace:*
         version: link:../../plugins/plugin-manager
+      '@maocode/prompt-stash':
+        specifier: workspace:*
+        version: link:../../plugins/prompt-stash
+      '@maocode/relay':
+        specifier: workspace:*
+        version: link:../../plugins/relay
+      '@maocode/reviews':
+        specifier: workspace:*
+        version: link:../../plugins/reviews
       '@maocode/runs':
         specifier: workspace:*
         version: link:../../plugins/runs
+      '@maocode/skills':
+        specifier: workspace:*
+        version: link:../../plugins/skills
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../plugins/storage-sqlite
@@ -917,6 +965,55 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+
+  plugins/budgets:
+    dependencies:
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../inbox
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../observability
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
+      '@maocode/ai-accounts':
+        specifier: workspace:*
+        version: link:../ai-accounts
+      '@maocode/delegation':
+        specifier: workspace:*
+        version: link:../delegation
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../triggers
 
   plugins/checkpoints:
     dependencies:
@@ -1237,12 +1334,25 @@ importers:
       '@maocode/plugin-host':
         specifier: workspace:*
         version: link:../../packages/plugin-host
+      '@maocode/prompt-stash':
+        specifier: workspace:*
+        version: link:../prompt-stash
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@maocode/skills':
+        specifier: workspace:*
+        version: link:../skills
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../triggers
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
 
   plugins/processes:
     dependencies:
@@ -1289,6 +1399,86 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+
+  plugins/relay:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/federation':
+        specifier: workspace:*
+        version: link:../federation
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+      uqr:
+        specifier: 0.1.3
+        version: 0.1.3
+    devDependencies:
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
+
+  plugins/reviews:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../tools-core
+      '@maocode/workspace-jj':
+        specifier: workspace:*
+        version: link:../workspace-jj
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
+      '@maocode/instructions':
+        specifier: workspace:*
+        version: link:../instructions
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../observability
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
 
   plugins/runs:
     dependencies:
@@ -1369,6 +1559,24 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+
+  plugins/skills:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/storage-sqlite:
     dependencies:
@@ -3498,6 +3706,9 @@ packages:
   humanize-ms@1.2.1:
     resolution: {integrity: sha512-Fl70vYtsAFb/C06PTS9dZBo7ihau+Tu/DNCk/OyHhea07S+aeMWpFFkUaXRa8fI+ScZbEI8dfSxwY7gxZ9SAVQ==}
 
+  jsqr@1.4.0:
+    resolution: {integrity: sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A==}
+
   kleur@4.1.5:
     resolution: {integrity: sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ==}
     engines: {node: '>=6'}
@@ -5364,6 +5575,8 @@ snapshots:
   humanize-ms@1.2.1:
     dependencies:
       ms: 2.1.3
+
+  jsqr@1.4.0: {}
 
   kleur@4.1.5: {}
 

@@ -109,12 +109,12 @@ describe('mao plugins, packs and setup', () => {
         assert.strictEqual(missing.exitCode, 4, 'unloaded: the operation is gone')
         assert.include((yield* mao('plugins', 'enable', 'greeter')).stdout, '+greeter')
 
+        // Budgets' defaults are a valid config (no budget yet), so it enables like any built-in; defining a budget would too.
         const enableArgs = ['plugins', 'enable', 'budgets']
-        const unconfigured = yield* mao(...enableArgs)
-        assert.strictEqual(unconfigured.failure?.code, 'config_invalid')
-        assert.include(unconfigured.failure?.message, 'budgets needs a config before it can be enabled')
-        assert.include(unconfigured.failure?.hint, 'mao plugins configure budgets')
-        yield* record('plugins-enable-unconfigured', enableArgs, unconfigured)
+        const budgets = yield* mao(...enableArgs)
+        assert.isTrue(budgets.success, budgets.output)
+        assert.include(budgets.stdout, 'plugins.builtin.budgets.enabled = true')
+        yield* record('plugins-enable-budgets', enableArgs, budgets)
 
         const listArgs = ['plugins', 'list']
         const listed = yield* mao(...listArgs)

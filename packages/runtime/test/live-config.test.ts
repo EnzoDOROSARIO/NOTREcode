@@ -74,19 +74,23 @@ describe('live configuration', () => {
   )
 
   // Live clock: the watcher debounces real file-system events.
-  it.live('an edit of the config file on disk applies through the watcher', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      yield* dirs.writeJson(dirs.installationFile, {})
-      yield* Effect.gen(function* () {
-        assert.isTrue(yield* hasOperation('inbox.list'))
-        const applied = yield* nextApplied(dirs.writeJson(dirs.installationFile, { plugins: { builtin: { inbox: { enabled: false } } } }))
-        assert.include(applied.changed, 'plugins.builtin.inbox')
-        assert.isFalse(yield* hasOperation('inbox.list'))
-      }).pipe(
-        Effect.provide(local({ project: dirs.project, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home })))),
-      )
-    }).pipe(Effect.provide(platform)),
+  it.live(
+    'an edit of the config file on disk applies through the watcher',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, {})
+        yield* Effect.gen(function* () {
+          assert.isTrue(yield* hasOperation('inbox.list'))
+          const applied = yield* nextApplied(dirs.writeJson(dirs.installationFile, { plugins: { builtin: { inbox: { enabled: false } } } }))
+          assert.include(applied.changed, 'plugins.builtin.inbox')
+          assert.isFalse(yield* hasOperation('inbox.list'))
+        }).pipe(
+          Effect.provide(local({ project: dirs.project, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home })))),
+        )
+      }).pipe(Effect.provide(platform)),
+    // Boots the whole local runtime and waits on a real file-system event: over 2 s when the full suite saturates the CPU.
+    10_000,
   )
 
   it.effect('a rejected configuration keeps the previous generation serving', () =>
@@ -97,7 +101,7 @@ describe('live configuration', () => {
         const live = yield* LiveConfig
         const kernel = yield* Kernel
         const before = (yield* kernel.generation).id
-        yield* store.write({ scope: 'installation' }, { plugins: { builtin: { budgets: { enabled: true, config: { budgets: [] } } } } })
+        yield* store.write({ scope: 'installation' }, { plugins: { builtin: { budgets: { enabled: true, config: { budgets: [{ id: 'daily' }] } } } } })
         const failed = yield* Effect.flip(live.apply())
         assert.include(failed.message, 'plugins.builtin.budgets.config is invalid')
         assert.strictEqual((yield* kernel.generation).id, before)

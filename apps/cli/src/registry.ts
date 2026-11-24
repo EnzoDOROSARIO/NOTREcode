@@ -1,5 +1,6 @@
 import { definePlugin } from '@maocode/kernel'
 import { operations as agentLoopOperations } from '@maocode/agent-loop/contracts'
+import { operations as budgetsOperations } from '@maocode/budgets/contracts'
 import { checkpointOperations } from '@maocode/checkpoints/contracts'
 import { codeIntelOperations } from '@maocode/code-intel/contracts'
 import { operations as configOperations } from '@maocode/config/contracts'
@@ -13,6 +14,9 @@ import { modelsInvoke, modelsList } from '@maocode/models/contracts'
 import { decisionsRecent, usageRecord, usageReport } from '@maocode/observability'
 import { operations as pluginManagerOperations } from '@maocode/plugin-manager/contracts'
 import { processOperations } from '@maocode/processes/contracts'
+import { promptsList, promptsRemove, promptsSave } from '@maocode/prompt-stash/contracts'
+import { operations as relayOperations } from '@maocode/relay/contracts'
+import { operations as skillsOperations } from '@maocode/skills/contracts'
 import { operations as sessionsOperations } from '@maocode/sessions/contracts'
 import { operationsExplain, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '@maocode/runtime'
 import {
@@ -33,6 +37,7 @@ import {
 import { operations as threadsOperations } from '@maocode/threads/contracts'
 import { operations as triggersOperations } from '@maocode/triggers/contracts'
 import { operations as delegationOperations } from '@maocode/delegation/contracts'
+import { envelopeOperations, reviewOperations } from '@maocode/reviews/contracts'
 import { approvalOperations, toolOperations } from '@maocode/tools-core/contracts'
 import { workspaceOperations } from '@maocode/workspace-jj/contracts'
 import { watchtowerOperations } from '@maocode/watchtower/contracts'
@@ -68,6 +73,7 @@ const cliContracts = [
   usageRecord,
   usageReport,
   decisionsRecent,
+  ...budgetsOperations,
   modelsList,
   modelsInvoke,
   ...toolOperations,
@@ -75,6 +81,7 @@ const cliContracts = [
   instructionsResolve,
   instructionsList,
   ...memoryOperations,
+  ...relayOperations,
   ...workspaceOperations,
   ...inboxOperations,
   ...mcpOperations,
@@ -93,6 +100,12 @@ const cliContracts = [
   ...sessionsOperations,
   ...triggersOperations,
   ...delegationOperations,
+  ...reviewOperations,
+  ...envelopeOperations,
+  ...skillsOperations,
+  promptsList,
+  promptsSave,
+  promptsRemove,
 ]
 
 export const contractsPlugin = definePlugin({

@@ -29,9 +29,9 @@ export const layout = Effect.map(Path.Path, path => {
 type Layout = Effect.Success<typeof layout>
 
 /** The real dev entry in a child process, so Vite and the runtime run exactly as `pnpm run dev` runs them. */
-const startDev = (options: { readonly paths: Layout; readonly home: string; readonly scriptFile: string }) =>
+const startDev = (options: { readonly paths: Layout; readonly home: string; readonly scriptFile: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
-    const child = yield* ChildProcess.make(process.execPath, [options.paths.dev, '--port', '0', '--home', options.home], {
+    const child = yield* ChildProcess.make(process.execPath, [options.paths.dev, '--port', '0', '--home', options.home, ...options.args], {
       cwd: options.paths.root,
       env: { MAOCODE_SCRIPTED_MODEL: options.scriptFile },
       extendEnv: true,
@@ -58,7 +58,7 @@ export interface Viewport {
  * concurrently. `open` gives a page at a viewport, connected; page errors are collected for the test's final
  * assertion. Closing the scope kills the dev process and the browser.
  */
-export const openSession = (script: string) =>
+export const openSession = (script: string, options: { readonly devArgs?: ReadonlyArray<string> } = {}) =>
   Effect.gen(function* () {
     const paths = yield* layout
     const fs = yield* FileSystem.FileSystem
@@ -74,7 +74,7 @@ export const openSession = (script: string) =>
       Effect.promise(() => chromium.launch()),
       browser => Effect.promise(() => browser.close()),
     )
-    const [ready, browser] = yield* Effect.all([startDev({ paths, home, scriptFile }), launch], { concurrency: 'unbounded' })
+    const [ready, browser] = yield* Effect.all([startDev({ paths, home, scriptFile, args: options.devArgs ?? [] }), launch], { concurrency: 'unbounded' })
     const pageErrors: Array<string> = []
     const open = (viewport: Viewport) =>
       Effect.promise(async () => {
@@ -88,7 +88,15 @@ export const openSession = (script: string) =>
         await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 })
         return page
       })
-    return { paths, open, pageErrors }
+    /** A page at a viewport on any path of the dev server, not waiting for a connection (the pairing page has none). */
+    const openAt = (viewport: Viewport, path: string) =>
+      Effect.promise(async () => {
+        const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, reducedMotion: 'reduce' })
+        page.on('pageerror', error => pageErrors.push(error.message))
+        await page.goto(`${ready.url}${path}`)
+        return page
+      })
+    return { paths, open, openAt, pageErrors }
   })
 
 /** Waits on a DOM signal (no timeout of its own); the test's deadline bounds a hung run. */

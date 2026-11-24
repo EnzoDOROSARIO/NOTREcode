@@ -3,7 +3,7 @@ import { sqlDecisionRing, sqlUsageStore } from '@maocode/observability'
 import { recoverRuns, type RecoveryReport, runsRecover } from '@maocode/runs'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugin-host'
 import type { RunningServer } from '@maocode/transport'
-import { Clock, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Ref, Semaphore, Stream } from 'effect'
+import { Clock, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -27,7 +27,7 @@ import { type ConfigApplied, LiveConfig, LiveConfigRules, type LiveConfigShape, 
 import { withLocalParticipant } from './participant.ts'
 import { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
-import { layerEnvSecrets } from './secrets.ts'
+import { layerEnvSecrets, Secrets } from './secrets.ts'
 import type { MountedRoute, ServerControl } from './server.ts'
 import { makeProjectTrust, type TrustChange, type TrustInfo, type TrustReport, TrustStore } from './trust.ts'
 import { approvalIssuers, coreScopeModel } from './vocabulary.ts'
@@ -386,12 +386,18 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               if (!directories.has(source.directory)) return true
               return Option.exists(yield* Ref.get(trustReport), report => report.status === 'trusted')
             })
+          const secrets = yield* Secrets
           const hostOptions: PluginHostOptions = {
             kernel: shape,
             base,
             sources: candidates,
             sourceTrust,
             historyDirectory: config.plugins.historyDirectory,
+            // Isolated plugins reach secrets and their own config only through the host, which checks their grant first.
+            isolation: {
+              resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value),
+              settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
+            },
           }
           const probation = config.plugins.probation
           const host = yield* makePluginHost(
@@ -612,6 +618,16 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ),
             )
         }
+        // A served installation with the relay built-in on keeps its outbound relay connection while it serves.
+        if (profile === 'server' && operations.some(operation => operation.id === 'relay.serve'))
+          yield* Effect.forkScoped(
+            shape.streamEncoded('relay.serve', {}).pipe(
+              Stream.runDrain,
+              Effect.catchCause(cause =>
+                Effect.logWarning('the relay connection stopped; check plugins.builtin.relay.config.url, then restart mao serve', cause),
+              ),
+            ),
+          )
         const watchConfig = options.watchConfig ?? (profile === 'server' || load === 'watch')
         if (watchConfig && profile !== 'worker')
           yield* Effect.forkScoped(

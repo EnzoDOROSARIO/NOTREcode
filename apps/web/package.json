@@ -18,6 +18,7 @@
     "@effect/platform-node": "catalog:",
     "@foldkit/ui": "catalog:",
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/budgets": "workspace:*",
     "@maocode/config": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
@@ -25,6 +26,8 @@
     "@maocode/observability": "workspace:*",
     "@maocode/plugin-host": "workspace:*",
     "@maocode/plugin-manager": "workspace:*",
+    "@maocode/relay": "workspace:*",
+    "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/threads": "workspace:*",
@@ -43,6 +46,7 @@
   "devDependencies": {
     "@foldkit/devtools": "catalog:",
     "@foldkit/vite-plugin": "catalog:",
+    "@maocode/storage-sqlite": "workspace:*",
     "@playwright/test": "catalog:",
     "oxc-parser": "catalog:",
     "vite": "catalog:"

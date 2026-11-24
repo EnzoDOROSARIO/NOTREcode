@@ -33,8 +33,6 @@ const channelHints: Record<typeof ChannelErrorReason.Type, string> = {
 /** A channel failure with the recovery path its reason calls for. */
 export const channelError = (reason: typeof ChannelErrorReason.Type, message: string) => new ChannelError({ reason, message, hint: channelHints[reason] })
 
-const failChannel = channelError
-
 /** The crypto every side of the channel needs, all on WebCrypto, so the same code runs in Node, workerd and a browser. */
 export const relayCryptoLayer = Layer.mergeAll(
   KeyAgreement.layerWebCrypto,
@@ -98,7 +96,7 @@ const decodeJson =
   <S extends Schema.Codec<unknown, unknown>>(schema: S) =>
   (bytes: Uint8Array) =>
     Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(fromUtf8.decode(bytes)).pipe(
-      Effect.mapError(error => failChannel('handshake', `undecodable handshake message: ${error.message}`)),
+      Effect.mapError(error => channelError('handshake', `undecodable handshake message: ${error.message}`)),
     )
 
 interface Transcript {
@@ -174,14 +172,14 @@ const makeSession = Effect.fn('relay session make')(function* (options: {
     open: record =>
       receiveLock.withPermit(
         Effect.gen(function* () {
-          if (record.length < 8 + 16) return yield* failChannel('tampered', 'a record is shorter than its counter and tag')
+          if (record.length < 8 + 16) return yield* channelError('tampered', 'a record is shorter than its counter and tag')
           const counter = new DataView(record.buffer, record.byteOffset, 8).getBigUint64(0)
           if (counter !== receiving.counter)
-            return yield* failChannel('replayed', `record ${counter} arrived where ${receiving.counter} was expected; the session ends`)
+            return yield* channelError('replayed', `record ${counter} arrived where ${receiving.counter} was expected; the session ends`)
           yield* ratchet(receiving)
           const plaintext = yield* aead
             .decrypt(receiving.key, record.subarray(8), { nonce: nonceOf(1 - options.sendDirection, counter), aad: record.subarray(0, 8) })
-            .pipe(Effect.mapError(() => failChannel('tampered', 'a record failed authentication; the session ends')))
+            .pipe(Effect.mapError(() => channelError('tampered', 'a record failed authentication; the session ends')))
           receiving.counter += 1n
           return plaintext
         }),
@@ -226,13 +224,13 @@ const sharedSecret = (privateKey: KeyAgreement.PrivateKey<KeyAgreement.X25519>, 
   Effect.gen(function* () {
     const agreement = yield* KeyAgreement.KeyAgreement
     const raw = bytesOfBase64Url(peer)
-    if (raw === undefined) return yield* failChannel('handshake', 'the peer key is not base64url')
+    if (raw === undefined) return yield* channelError('handshake', 'the peer key is not base64url')
     const publicKey = yield* KeyAgreement.publicKey(KeyAgreement.x25519, raw).pipe(
-      Effect.mapError(() => failChannel('handshake', 'the peer key is not an X25519 key')),
+      Effect.mapError(() => channelError('handshake', 'the peer key is not an X25519 key')),
     )
     return yield* agreement
       .deriveSharedSecret(privateKey, publicKey)
-      .pipe(Effect.mapError(() => failChannel('handshake', 'the peer key gives no shared secret')))
+      .pipe(Effect.mapError(() => channelError('handshake', 'the peer key gives no shared secret')))
   })
 
 export interface ClientStart {
@@ -268,7 +266,7 @@ export const startClient = Effect.fn('relay client handshake')(function* (
       Effect.gen(function* () {
         const reply = yield* decodeJson(HostHello)(bytes)
         if (reply.did !== options.installationDid)
-          return yield* failChannel(
+          return yield* channelError(
             'handshake',
             `the installation answered as ${reply.did}, not the paired ${options.installationDid}; pair again from a fresh link`,
           )
@@ -284,7 +282,7 @@ export const startClient = Effect.fn('relay client handshake')(function* (
         const identities = yield* KeyIdentities
         const valid = yield* identities.verify({ did: options.installationDid, payload: transcript, signature: reply.sig })
         if (!valid)
-          return yield* failChannel('handshake', 'the installation signature does not match the transcript; someone between you and it changed the keys')
+          return yield* channelError('handshake', 'the installation signature does not match the transcript; someone between you and it changed the keys')
         const shared = yield* sharedSecret(own.pair.privateKey, reply.e)
         return yield* deriveSession({
           transcript,
@@ -318,9 +316,9 @@ export const acceptClient = Effect.fn('relay host handshake')(function* (
   const hello = yield* decodeJson(ClientHello)(options.hello)
   let psk: Uint8Array = new Uint8Array(0)
   if (hello.mode === 'pair') {
-    if (hello.pairing === undefined) return yield* failChannel('refused', 'pair mode needs a pairing id')
+    if (hello.pairing === undefined) return yield* channelError('refused', 'pair mode needs a pairing id')
     const secret = yield* options.pairingSecret(hello.pairing)
-    if (secret === undefined) return yield* failChannel('refused', 'this pairing link expired or was already used; run mao pair again')
+    if (secret === undefined) return yield* channelError('refused', 'this pairing link expired or was already used; run mao pair again')
     psk = secret
   }
   const own = yield* ephemeral
@@ -367,7 +365,7 @@ const decodeMessage =
   <S extends Schema.Codec<unknown, unknown>>(schema: S) =>
   (bytes: Uint8Array) =>
     Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(fromUtf8.decode(bytes)).pipe(
-      Effect.mapError(error => failChannel('handshake', `undecodable channel message: ${error.message}`)),
+      Effect.mapError(error => channelError('handshake', `undecodable channel message: ${error.message}`)),
     )
 
 const textBytes = (text: string) => utf8.encode(text)

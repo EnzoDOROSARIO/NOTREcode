@@ -17,15 +17,15 @@ Recorded CLI session: [`apps/cli/artifacts/budgets-session.txt`](../../apps/cli/
 Every operation is an agent tool and an MCP tool (`exposeTools`), a `mao budgets …` command, and in the runtime's client
 exposure (web). Writes refuse a caller that is not a person (`BudgetsRefused`): an agent cannot raise its own budget.
 
-| Operation                                                   | Kind     | What                                                                                                                                                                           |
-| ----------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `budgets.list`                                              | query    | Every definition, `source: config \| stored`.                                                                                                                                  |
-| `budgets.get { id }`                                        | query    | One definition and its status per subject.                                                                                                                                     |
-| `budgets.status { id?, thread? }`                           | query    | Spent, remaining, percent, `ok \| alert \| exhausted`, window, forecast, held runs, unused overrides; fullest first. `thread` keeps what a call on that thread counts against. |
-| `budgets.set { budget, resume?, wait? }`                    | mutation | Creates or replaces a stored budget (shadows a config one with the same id). Resumes the runs it held whose subject is now under the limit.                                    |
-| `budgets.remove { id, confirm: true }`                      | mutation | Deletes a stored budget; its spend history stays. A config budget says to edit config.                                                                                         |
-| `budgets.override { id, subject?, calls?, resume?, wait? }` | mutation | Lets `calls` (default 1) refused calls through, then resumes held runs. The approval path: no limit changes.                                                                   |
-| `budgets.resume { id, subject?, wait? }`                    | mutation | Paused runs continue (`runs.resume`), refused ones retry (`runs.retry`); their next call is checked again.                                                                     |
+| Operation                                                                   | Kind     | What                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `budgets.list`                                                              | query    | Every definition, `source: config \| stored`.                                                                                                                                                                                                                         |
+| `budgets.get { id }`                                                        | query    | One definition and its status per subject.                                                                                                                                                                                                                            |
+| `budgets.status { id?, thread? }`                                           | query    | Spent, remaining, percent, `ok \| alert \| exhausted`, window, forecast, held runs, unused overrides; fullest first. `thread` keeps what a call on that thread counts against.                                                                                        |
+| `budgets.set { budget, resume?, wait? }`                                    | mutation | Creates or replaces a stored budget (shadows a config one with the same id). Resumes the runs it held whose subject is now under the limit.                                                                                                                           |
+| `budgets.remove { id, confirm: true }`                                      | mutation | Deletes a stored budget; its spend history stays. A config budget says to edit config.                                                                                                                                                                                |
+| `budgets.override { id, scope?, subject?, calls?, runId?, resume?, wait? }` | mutation | `scope: 'call'` (default) lets `calls` (default 1) refused calls through; `scope: 'run'` lets every call of a run tree through until it ends (`runId`, or each held run), and its spend never pauses it. Then resumes held runs. The approval path: no limit changes. |
+| `budgets.resume { id, subject?, wait? }`                                    | mutation | Paused runs continue (`runs.resume`), refused ones retry (`runs.retry`); their next call is checked again.                                                                                                                                                            |
 
 `wait: true` drives the resumed runs before answering and reports the ones that could not resume (a `PlanDrift`, …);
 the CLI always waits, since its process ends with the command. The default resumes in the background.
@@ -33,7 +33,8 @@ the CLI always waits, since its process ends with the command. The default resum
 `mao budgets [status] [--id] [--thread]`, `list`, `show <id>`, `set <id> [--scope --subject --metric --window
 --rolling-minutes --limit --alert --pause --on-exceed --account --quota-window --notify --disable|--enable
 --no-resume]` (flags override the current definition, so `mao budgets set daily --limit 9000` only raises it),
-`remove <id> --confirm`, `override <id> [--subject] [--calls]`, `resume <id> [--subject]`.
+`remove <id> --confirm`, `override <id> [--scope call|run] [--subject] [--calls] [--run]`, `resume <id> [--subject]`.
+`mao budgets set` turns the built-in on first when it is off (`enabled budgets` in its output).
 
 ## A budget
 
@@ -56,7 +57,7 @@ the CLI always waits, since its process ends with the command. The default resum
 4. `alertPercent` (80) sends one inbox notification per window; `pausePercent` (100) pauses running runs in scope at their next activity boundary, once per window; `onExceed` (`deny`) or `ask` decides what a call that would go over gets.
 5. Incoherent combinations are refused at the boundary with what to change (`a rolling window needs rollingMinutes`, …).
 
-Config: `plugins.builtin.budgets` — `enabled` (off by default), `config.budgets` (definitions), `config.operations`
+Config: `plugins.builtin.budgets` — `enabled` (unset: on as soon as `config.budgets` defines one; `false` keeps it off), `config.budgets` (definitions), `config.operations`
 (guarded operations, default `models.invoke`, `agent.run`, `code.run`, `triggers.admit`), `config.maxOutputTokens` (4096),
 `config.cacheMillis` (5000, for definitions and prices).
 
@@ -100,6 +101,12 @@ Config: `plugins.builtin.budgets` — `enabled` (off by default), `config.budget
 3. **An override is a one-shot approval on the budget, not a kernel grant.** A kernel `ApprovalGrant` covers one exact
    input; a retried model step has a new prompt, so the allowance is counted per budget and subject instead.
 4. **Fail closed.** If spend cannot be read the guard denies with a recovery hint.
+5. **Defining a budget is the opt-in.** A built-in may declare `enabledWhen(config)` (`@maocode/runtime`); budgets is
+   on when its config defines a budget, and `mao budgets set` enables it before storing the first one. An explicit
+   `enabled` still wins. Nothing loads, migrates or guards until a budget exists.
+6. **A run-scoped override is per run tree.** `scope: 'run'` records the root run; every guarded call attributed to
+   that tree passes the budget and the pause skips it, so a long turn a person approved finishes instead of stopping
+   after one call. Another run is still refused.
 
 ## Tests
 

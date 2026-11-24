@@ -35,7 +35,11 @@ describe('local profile', () => {
           const kernel = yield* Kernel
           const runtime = yield* Runtime
           // Await the boot recovery before starting any work: otherwise this test's own run could be listed as stranded.
-          assert.deepStrictEqual(yield* runtime.recovery, Option.some({ resumed: [], drifted: [], failed: [] }), 'recovery ran at boot, with nothing to resume')
+          assert.deepStrictEqual(
+            yield* runtime.recovery,
+            Option.some({ resumed: [], drifted: [], failed: [], leased: [] }),
+            'recovery ran at boot, with nothing to resume',
+          )
           const info = yield* kernel.invoke(runtimeInfo, {})
           assert.deepInclude(info, {
             profile: 'local',
@@ -49,7 +53,7 @@ describe('local profile', () => {
           assert.deepStrictEqual(info.plugins, {
             load: 'off',
             sources: [],
-            builtin: ['threads', 'runs', 'inbox', 'mcp', 'usage', 'decisions', 'plugin-manager', 'triggers', 'delegation'],
+            builtin: ['threads', 'runs', 'inbox', 'mcp', 'usage', 'decisions', 'plugin-manager', 'triggers', 'delegation', 'reviews', 'skills'],
           })
           assert.isNumber(info.bootMillis)
 
