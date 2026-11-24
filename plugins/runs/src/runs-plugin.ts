@@ -1,11 +1,24 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, KernelHandle, type Pin, type PinRef, withInvocation } from '@maocode/kernel'
+import {
+  contribute,
+  CurrentInvocation,
+  definePlugin,
+  type InvokeError,
+  Kernel,
+  KernelHandle,
+  type KernelShape,
+  type Pin,
+  type PinRef,
+  withInvocation,
+} from '@maocode/kernel'
 import { migrate } from '@maocode/storage-sqlite'
-import { Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision } from './approval.ts'
 import {
+  type JournalError,
   type RecoveryReport,
   RunNotFound,
+  type StaleEpoch,
   RunStateConflict,
   RunSuspended,
   type RunDetail,
@@ -25,13 +38,21 @@ import {
   runsSignal,
   runsStart,
   runsWatch,
+  runsChildren,
+  runsCompensate,
+  runsSkip,
+  runsTimeline,
+  type RunTreeEntry,
   type SignalDelivery,
+  SkipRejected,
   UnknownRunKind,
   WaitOutcome,
 } from './contracts.ts'
+import { describe } from './run-control.ts'
+import { buildTimeline } from './timeline.ts'
 import { type Journal, makeJournal, migrations, type RunRow, type SignalRow } from './journal.ts'
 import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machine.ts'
-import { CurrentRunScope, type RunScopeShape } from './run-scope.ts'
+import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
 const StoredApproval = Schema.Union([Schema.Struct({ decision: ApprovalDecision }), Schema.Struct({ value: Schema.String })])
@@ -56,8 +77,21 @@ const summary = (row: RunRow): RunSummary => {
     pendingWait: view.pendingWait,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    ...(row.parent_run_id === null ? {} : { parentRunId: row.parent_run_id }),
+    ...(row.compensation === null ? {} : { compensation: { state: row.compensation, error: row.compensation_error } }),
   }
 }
+
+const isSettled = (state: RunSummary['state']) => state === 'completed' || state === 'failed' || state === 'cancelled'
+
+/** The event a parent's child wait listens for. */
+const childEvent = (childRunId: string) => `run.child:${childRunId}`
+
+const defaultCompensateOn: ReadonlyArray<'failed' | 'cancelled'> = ['failed', 'cancelled']
+
+/** A saga step that undid an activity: journaled under this name, so a repeat or a restart skips it. */
+const compensationName = (name: string) => `compensate:${name}`
+const compensationResult = '{"value":null}'
 
 const lifecycleEvent = (view: LifecycleView) => ({
   _tag: 'Lifecycle' as const,
@@ -75,6 +109,15 @@ const conflict = (runId: string, state: RunSummary['state'], message: string) =>
  * resumes on the plugins it started with. Outlives generations (the runs plugin's own setup runs again on each one).
  */
 type ParkedPins = Map<string, Pin>
+
+/** What driving a run can fail with: the engine's own refusals and journal, and the kernel refusing the pinned call. */
+type EngineError = RunNotFound | RunStateConflict | JournalError | StaleEpoch | InvokeError
+
+/** A committed activity's undo, collected by a saga replay. */
+interface Compensation {
+  readonly name: string
+  readonly effect: Effect.Effect<void, unknown>
+}
 
 const isParked = (state: RunSummary['state']) => state === 'waitingApproval' || state === 'waiting' || state === 'paused'
 
@@ -107,6 +150,8 @@ type Advanced = { readonly _tag: 'Advanced'; readonly run: RunSummary } | { read
 
 /** Who a wake from the timer fiber is recorded as. */
 const timerParticipant = { id: 'runs:timer', kind: 'service' } as const
+/** Who wakes a parent when its child run settles. */
+const childParticipant = 'runs:child'
 
 const makeEngine = (options: {
   readonly journal: Journal
@@ -140,7 +185,7 @@ const makeEngine = (options: {
     )
 
   /** A drive's handle on one claimed run: every write is fenced on `epoch`. */
-  const makeCursor = (row: RunRow, epoch: number) => {
+  const makeCursor = (row: RunRow, epoch: number, kernel?: KernelShape) => {
     const runId = row.run_id
     let snapshot = row.snapshot
     const view = () => RunLifecycle.read(snapshot)
@@ -211,7 +256,8 @@ const makeEngine = (options: {
         }
         const waiting = current.state === 'waiting' ? current.pendingWait : null
         if (signal.kind === 'wake' && waiting !== null && waiting.key === signal.payload.key) {
-          if (Option.isNone(yield* outcomeOf(waiting.key))) {
+          // A child wait has no outcome of its own: the body reads the child's state when it resumes.
+          if (waiting.kind !== 'child' && Option.isNone(yield* outcomeOf(waiting.key))) {
             const at = yield* Clock.currentTimeMillis
             const outcome: WaitOutcome =
               signal.payload.reason === 'event'
@@ -231,25 +277,49 @@ const makeEngine = (options: {
 
     const drain = Effect.flatMap(journal.pendingSignals(runId), signals => Effect.forEach(signals, applySignal, { discard: true }))
 
-    const scope = (): RunScopeShape => {
+    const withKernel = <A, E>(effect: Effect.Effect<A, E, Kernel>): Effect.Effect<A, E> =>
+      kernel === undefined ? Effect.die('runs: a child run needs the kernel of the drive') : Effect.provideService(effect, Kernel, kernel)
+
+    const scope = (mode: 'forward' | 'compensate' = 'forward', compensations: Array<Compensation> = []): RunScopeShape => {
       let approvals = 0
       let waits = 0
+      let children = 0
       const boundary = Effect.andThen(
         drain,
         Effect.suspend(() => (view().state === 'running' ? Effect.void : Effect.fail(new RunSuspended()))),
       )
+      const activityEvent = (name: string, idempotencyKey: string, status: 'started' | 'failed', error: string | null, attempt: number) =>
+        journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status, error, attempt })
       return {
         runId,
+        mode,
         lookup: name => journal.findActivity(runId, name),
         boundary,
-        started: (name, idempotencyKey) => journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status: 'started', error: null }),
-        failed: (name, idempotencyKey, error) => journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status: 'failed', error }),
-        commit: (name, idempotencyKey, result) => journal.commitActivity({ runId, epoch, name, idempotencyKey, result }),
+        started: (name, idempotencyKey, attempt) => activityEvent(name, idempotencyKey, 'started', null, attempt),
+        failed: (name, idempotencyKey, error, attempt) => activityEvent(name, idempotencyKey, 'failed', error, attempt),
+        commit: (name, idempotencyKey, result, compensable) => journal.commitActivity({ runId, epoch, name, idempotencyKey, result, compensable }),
+        registerCompensation: (name, compensation) =>
+          Effect.sync(() => {
+            if (!compensations.some(entry => entry.name === name)) compensations.push({ name, effect: compensation })
+          }),
+        pendingSkip: name =>
+          Effect.map(
+            journal.pendingSkip(runId, name),
+            Option.map(signal => ({ signalId: signal.signal_id, value: signal.payload.data ?? null })),
+          ),
+        settleSkip: (name, idempotencyKey, signalId, outcome) =>
+          Effect.andThen(
+            outcome._tag === 'Accepted'
+              ? journal.commitActivity({ runId, epoch, name, idempotencyKey, result: outcome.result, status: 'skipped' })
+              : activityEvent(name, idempotencyKey, 'failed', outcome.error, 1),
+            journal.consumeSignal({ runId, epoch, signalId }),
+          ),
         nextApprovalKey: Effect.sync(() => `approval:${++approvals}`),
         approval: (key, reason, onReject) =>
           Effect.gen(function* () {
             const already = yield* decisionOf(key)
             if (Option.isSome(already)) return already.value
+            if (mode === 'compensate') return yield* new RunSuspended()
             yield* boundary
             yield* transition({ type: 'approvalRequested', key, reason, onReject: onReject === 'return' ? 'return' : null })
             // An approval delivered before the wait was persisted is applied here instead of being lost.
@@ -263,6 +333,7 @@ const makeEngine = (options: {
           Effect.gen(function* () {
             const already = yield* outcomeOf(key)
             if (Option.isSome(already)) return already.value
+            if (mode === 'compensate') return yield* new RunSuspended()
             yield* boundary
             const now = yield* Clock.currentTimeMillis
             // A deadline that already passed (a replay after a long restart, a timer of 0) settles without parking.
@@ -280,6 +351,24 @@ const makeEngine = (options: {
             if (Option.isSome(decided)) return decided.value
             return yield* new RunSuspended()
           }),
+        nextChildKey: Effect.sync(() => `child:${++children}`),
+        child: spec => withKernel(ensureChild({ parent: row, childRunId: spec.childRunId, kind: spec.kind, input: spec.input })),
+        awaitChild: childRunId =>
+          Effect.gen(function* () {
+            // A fresh key per wait: the child may park again after a retry, and each wait takes one wake.
+            const key = `child-wait:${childRunId.slice(runId.length + 1)}:${crypto.randomUUID().slice(0, 8)}`
+            const event = childEvent(childRunId)
+            yield* journal.recordWait({ runId, key, kind: 'child', until: null, event })
+            yield* transition({ type: 'waitRequested', key, kind: 'child', until: null, event })
+            // The child may have settled between the parent's look and the parked wait: wake now instead of never.
+            const child = yield* journal.loadRun(childRunId)
+            if (Option.isSome(child) && isSettled(RunLifecycle.read(child.value.snapshot).state))
+              yield* journal.recordSignal({ runId, signalId: `wake:${key}`, kind: 'wake', payload: { key, by: childParticipant, reason: 'child' } })
+            yield* drain
+            if (view().state === 'running') return
+            return yield* new RunSuspended()
+          }),
+        compensateChild: childRunId => withKernel(compensateRun(childRunId, { rePin: false })),
       }
     }
 
@@ -287,11 +376,12 @@ const makeEngine = (options: {
   }
 
   /** Runs on the run's pin (the kernel refused with PlanDrift otherwise); every nested call inherits the pin. */
-  const drive = (input: { readonly runId: string; readonly epoch: number }) =>
+  const drive = (input: typeof runsDrive.input.Type) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const row = yield* load(input.runId)
-      const cursor = makeCursor(row, input.epoch)
+      const cursor = makeCursor(row, input.epoch, kernel)
+      if (input.mode === 'compensate') return yield* runCompensations(row, input.epoch, cursor)
       const fail = (reason: string) => Effect.as(cursor.transition({ type: 'fail', reason }), Option.none<typeof Schema.Json.Type>())
       const result = yield* kernel.invoke(runsBody, { runId: row.run_id, kind: row.kind, input: row.input }).pipe(
         Effect.provideService(CurrentRunScope, cursor.scope()),
@@ -310,7 +400,135 @@ const makeEngine = (options: {
       yield* cursor.drain
       if (cursor.view().state === 'running') yield* cursor.transition({ type: 'finish' }, result.value)
       return {}
-    }).pipe(Effect.withSpan('run drive', { attributes: { runId: input.runId, epoch: input.epoch } }))
+    }).pipe(Effect.withSpan('run drive', { attributes: { runId: input.runId, epoch: input.epoch, mode: input.mode ?? 'forward' } }))
+
+  /**
+   * The saga: replays the body in compensate mode (committed activities register their undo, the first step that never
+   * committed ends the replay), then runs the undos newest first. Each is journaled as `compensate:<name>`, so a repeat
+   * or a restart continues where the last one stopped; a failing undo stops the saga as `failed`.
+   */
+  const runCompensations = (row: RunRow, epoch: number, cursor: ReturnType<typeof makeCursor>) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const runId = row.run_id
+      const collected: Array<Compensation> = []
+      const replay = yield* kernel.invoke(runsBody, { runId, kind: row.kind, input: row.input }).pipe(
+        Effect.provideService(CurrentRunScope, cursor.scope('compensate', collected)),
+        Effect.as(Option.none<string>()),
+        Effect.catchTags({
+          RunSuspended: () => Effect.succeedNone,
+          RunBodyFailed: () => Effect.succeedNone,
+          ResolutionError: error => Effect.succeedSome(`${error._tag}: ${error.message}`),
+          OperationDenied: error => Effect.succeedSome(`${error._tag}: ${error.reason}`),
+          ApprovalRequired: error => Effect.succeedSome(`${error._tag}: ${error.reason}`),
+          InvalidInput: error => Effect.succeedSome(`${error._tag}: ${error.message}`),
+        }),
+      )
+      if (Option.isSome(replay)) {
+        yield* journal.setCompensation({ runId, epoch, state: 'failed', steps: 0, error: `the saga replay failed: ${replay.value}` })
+        return {}
+      }
+      const steps = [...collected].reverse()
+      yield* journal.setCompensation({ runId, epoch, state: 'running', steps: steps.length, error: null })
+      for (const step of steps) {
+        const name = compensationName(step.name)
+        if (Option.isSome(yield* journal.findActivity(runId, name))) continue
+        const idempotencyKey = `${runId}/${name}`
+        yield* journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status: 'started', error: null, attempt: 1 })
+        const exit = yield* Effect.exit(step.effect.pipe(Effect.withSpan('run compensate', { attributes: { runId, name: step.name } })))
+        if (exit._tag === 'Failure') {
+          const error = `${name}: ${describe(Cause.squash(exit.cause))}`
+          yield* journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status: 'failed', error, attempt: 1 })
+          yield* journal.setCompensation({ runId, epoch, state: 'failed', steps: steps.length, error })
+          return {}
+        }
+        yield* journal.commitActivity({ runId, epoch, name, idempotencyKey, result: compensationResult })
+      }
+      yield* journal.setCompensation({ runId, epoch, state: 'done', steps: steps.length, error: null })
+      return {}
+    })
+
+  /**
+   * After a run settled in a drive: a cancelled run cancels its live children, and a failed or cancelled run whose
+   * committed activities declared compensations starts its saga when its kind's `compensateOn` includes that state.
+   */
+  const afterSettled = (row: RunRow, epoch: number, pin: PinRef) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const state = RunLifecycle.read(row.snapshot).state
+      if (state === 'cancelled') yield* cancelChildren(row.run_id)
+      if ((state !== 'failed' && state !== 'cancelled') || row.compensation !== null) return
+      if ((yield* journal.compensableCount(row.run_id)) === 0) return
+      const kinds = yield* kernel.invoke(runsKinds, {}, { pin })
+      const compensateOn = kinds.find(entry => entry.kind === row.kind)?.compensateOn ?? defaultCompensateOn
+      if (!compensateOn.includes(state)) return
+      yield* journal.setCompensation({ runId: row.run_id, epoch, state: 'pending', steps: 0, error: null })
+      yield* kernel.invoke(runsDrive, { runId: row.run_id, epoch, mode: 'compensate' }, { pin })
+    })
+
+  /** A child that cannot be cancelled now is logged, not fatal: the parent is cancelled either way. */
+  const cancelChildren = (parentRunId: string): Effect.Effect<void, JournalError, Kernel> =>
+    Effect.gen(function* () {
+      const children = yield* journal.children(parentRunId)
+      yield* Effect.forEach(
+        children.filter(child => !isSettled(RunLifecycle.read(child.snapshot).state)),
+        child =>
+          Effect.andThen(
+            journal.recordSignal({
+              runId: child.run_id,
+              signalId: 'cancel',
+              kind: 'cancel',
+              payload: { key: null, by: childParticipant, reason: `parent ${parentRunId} was cancelled` },
+            }),
+            Effect.catchCause(kick(child.run_id), cause =>
+              Effect.logWarning(`child ${child.run_id} of cancelled run ${parentRunId} was not cancelled yet; cancel it with runs.cancel`, cause),
+            ),
+          ),
+        { discard: true },
+      )
+    })
+
+  /**
+   * The child of `parent` named `childRunId`: created once on the parent's pin and thread, then driven (inline, under
+   * its own lock) until it settles or parks. A child another fiber drives is reported as it stands.
+   */
+  const ensureChild = (spec: {
+    readonly parent: RunRow
+    readonly childRunId: string
+    readonly kind: string
+    readonly input: typeof Schema.Json.Type
+  }): Effect.Effect<ChildStatus, JournalError, Kernel> =>
+    Effect.gen(function* () {
+      const existing = yield* journal.loadRun(spec.childRunId)
+      if (Option.isNone(existing)) {
+        const initial = RunLifecycle.initial(spec.childRunId)
+        yield* exclusive(
+          spec.childRunId,
+          Effect.gen(function* () {
+            const created = yield* journal.createRun({
+              runId: spec.childRunId,
+              kind: spec.kind,
+              threadId: spec.parent.thread_id,
+              input: spec.input,
+              snapshot: initial.persisted,
+              pin: pinOf(spec.parent),
+              parentRunId: spec.parent.run_id,
+            })
+            if (created) yield* journal.appendEvent(spec.childRunId, lifecycleEvent(initial.view))
+          }),
+        )
+      }
+      const run = yield* exclusiveAdvance(spec.childRunId, { rePin: false, steal: false })
+      const row = yield* load(run.runId)
+      const compensable = (yield* journal.compensableCount(row.run_id)) > 0
+      const status: ChildStatus = { state: run.state, reason: run.reason, output: row.output, compensable }
+      return status
+    }).pipe(
+      Effect.catch(error =>
+        error._tag === 'JournalError' ? Effect.fail(error) : Effect.die(`child run ${spec.childRunId} could not be driven: ${error._tag}: ${error.message}`),
+      ),
+      Effect.withSpan('run child drive', { attributes: { runId: spec.childRunId, kind: spec.kind } }),
+    )
 
   const lockOf = (runId: string) => {
     const lock = locks.get(runId) ?? Semaphore.makeUnsafe(1)
@@ -343,12 +561,14 @@ const makeEngine = (options: {
   const advanceOrLeased = (
     runId: string,
     request: { readonly event?: 'resume' | 'retry'; readonly rePin: boolean; readonly steal: boolean; readonly respectLease?: boolean },
-  ) =>
+  ): Effect.Effect<Advanced, EngineError, Kernel> =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const row = yield* load(runId)
       const state = RunLifecycle.read(row.snapshot).state
       if (request.event === 'retry' && state !== 'failed') return yield* conflict(runId, state, `run ${runId} is ${state}; only a failed run can be retried`)
+      if (request.event === 'retry' && row.compensation !== null)
+        return yield* conflict(runId, state, `run ${runId} was compensated (${row.compensation}); start a new run instead of retrying it`)
       if (RunLifecycle.isFinal(state) || (!request.steal && state === 'running')) return advanced(summary(row))
       // A run another process drives is not stranded, whatever its plan: checked before drift, then again by the claim.
       if (
@@ -367,33 +587,162 @@ const makeEngine = (options: {
       // Interrupted or done, the drive gives the run up at once; only a crash leaves the lease to lapse.
       yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
       yield* Effect.forkScoped(heartbeat(runId, epoch))
-      const cursor = makeCursor(row, epoch)
+      const cursor = makeCursor(row, epoch, kernel)
       if (request.event !== undefined) yield* cursor.transition({ type: request.event })
+      // A retried parent retries its failed children first; the body then finds them completed or parked again.
+      if (request.event === 'retry') {
+        const failedChildren = (yield* journal.children(runId)).filter(child => RunLifecycle.read(child.snapshot).state === 'failed')
+        yield* Effect.forEach(failedChildren, child => exclusiveAdvance(child.run_id, { event: 'retry', rePin: request.rePin, steal: true }), { discard: true })
+      }
       yield* cursor.drain
       if (cursor.view().state === 'queued') yield* cursor.transition({ type: 'start' })
+      const pin = request.rePin ? yield* Effect.acquireRelease(kernel.pin, held => held.release) : pinOf(row)
+      const pinRef = { identity: pin.identity, plugins: pin.plugins }
       if (cursor.view().state === 'running') {
-        const pin = request.rePin ? yield* Effect.acquireRelease(kernel.pin, held => held.release) : pinOf(row)
         if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
-        yield* kernel.invoke(runsDrive, { runId, epoch }, { pin: { identity: pin.identity, plugins: pin.plugins } })
+        yield* kernel.invoke(runsDrive, { runId, epoch }, { pin: pinRef })
       }
+      const settled = yield* load(runId)
+      yield* afterSettled(settled, epoch, pinRef)
       const after = yield* load(runId)
       yield* settlePin(after)
       return advanced(summary(after))
     }).pipe(Effect.scoped)
 
   /** Every caller but recovery takes the run regardless of leases: an explicit resume supersedes the old driver by epoch. */
-  const advance = (runId: string, request: { readonly event?: 'resume' | 'retry'; readonly rePin: boolean; readonly steal: boolean }) =>
+  const advance = (
+    runId: string,
+    request: { readonly event?: 'resume' | 'retry'; readonly rePin: boolean; readonly steal: boolean },
+  ): Effect.Effect<RunSummary, EngineError, Kernel> =>
     Effect.flatMap(advanceOrLeased(runId, request), result =>
       result._tag === 'Advanced' ? Effect.succeed(result.run) : Effect.die(`run ${runId} was leased although the lease was not respected`),
     )
 
+  /**
+   * A run that settled wakes the parent waiting for it. Called after the run's lock is released, so the parent's drive
+   * can take the child's lock again when its body looks at the child.
+   */
+  const notifyParent = (run: RunSummary): Effect.Effect<void, never, Kernel> =>
+    run.parentRunId === undefined || !isSettled(run.state)
+      ? Effect.void
+      : Effect.gen(function* () {
+          const waits = yield* journal.waitingFor({ event: childEvent(run.runId), runId: run.parentRunId })
+          yield* Effect.forEach(waits, wait => wakeWait({ runId: wait.run_id, key: wait.key }, { by: childParticipant, reason: 'child' }), { discard: true })
+        }).pipe(
+          // runs.recover redelivers a lost wake (settledChildWaits), so a failure here only delays the parent.
+          Effect.catchCause(cause =>
+            Effect.logWarning(`run ${run.runId} settled but could not wake its parent ${run.parentRunId}; runs.recover retries it`, cause),
+          ),
+        )
+
+  /** `advance` under the run's lock, then the parent learns about a child that settled. */
+  const exclusiveAdvance = (runId: string, request: { readonly event?: 'resume' | 'retry'; readonly rePin: boolean; readonly steal: boolean }) =>
+    Effect.tap(exclusive(runId, advance(runId, request)), notifyParent)
+
   /** After a signal: applies it at once to a parked run; a running run applies it at its next activity boundary. */
-  const kick = (runId: string) =>
+  const kick = (runId: string): Effect.Effect<RunSummary, EngineError, Kernel> =>
     Effect.gen(function* () {
       const row = yield* load(runId)
       const state = RunLifecycle.read(row.snapshot).state
       if (RunLifecycle.isFinal(state) || state === 'running') return summary(row)
-      return yield* exclusive(runId, advance(runId, { rePin: false, steal: false }))
+      return yield* exclusiveAdvance(runId, { rePin: false, steal: false })
+    })
+
+  /**
+   * `runs.compensate`: claims a failed, cancelled or completed run and runs its saga (again, when one failed). A saga
+   * that is done returns at once. `respectLease` (recovery) leaves a run another live process drives.
+   */
+  const compensateRun = (
+    runId: string,
+    request: { readonly rePin: boolean; readonly respectLease?: boolean },
+  ): Effect.Effect<RunSummary, EngineError, Kernel> =>
+    exclusive(
+      runId,
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const row = yield* load(runId)
+        const state = RunLifecycle.read(row.snapshot).state
+        if (!isSettled(state)) return yield* conflict(runId, state, `run ${runId} is ${state}; cancel it with runs.cancel before compensating it`)
+        if (row.compensation === 'done') return summary(row)
+        if (!request.rePin) yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) })
+        const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: request.respectLease === true })
+        if (Option.isNone(claimed)) return summary(row)
+        const epoch = claimed.value
+        yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
+        yield* Effect.forkScoped(heartbeat(runId, epoch))
+        const pin = request.rePin ? yield* Effect.acquireRelease(kernel.pin, held => held.release) : pinOf(row)
+        if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
+        if (row.compensation === null) yield* journal.setCompensation({ runId, epoch, state: 'pending', steps: 0, error: null })
+        yield* kernel.invoke(runsDrive, { runId, epoch, mode: 'compensate' }, { pin: { identity: pin.identity, plugins: pin.plugins } })
+        return summary(yield* load(runId))
+      }).pipe(Effect.scoped),
+    ).pipe(Effect.withSpan('run compensate', { attributes: { runId } }))
+
+  /**
+   * `runs.skip`: records the replacement value for the failed activity and retries the run; the body validates it with
+   * the activity's output Schema when it gets there. A rejected value leaves the run failed and answers SkipRejected.
+   */
+  const skip = (input: typeof runsSkip.input.Type) =>
+    Effect.gen(function* () {
+      const run = yield* exclusive(
+        input.runId,
+        Effect.gen(function* () {
+          const row = yield* load(input.runId)
+          const state = RunLifecycle.read(row.snapshot).state
+          if (state !== 'failed') return yield* conflict(input.runId, state, `run ${input.runId} is ${state}; only an activity of a failed run can be skipped`)
+          const events = yield* journal.runEvents(input.runId)
+          const last = events.findLast(entry => entry.body._tag === 'Activity' && entry.body.name === input.activity)
+          const committed = yield* journal.findActivity(input.runId, input.activity)
+          if (last === undefined || last.body._tag !== 'Activity' || last.body.status !== 'failed' || Option.isSome(committed))
+            return yield* conflict(input.runId, state, `activity ${input.activity} of run ${input.runId} did not fail; runs.timeline lists its failed activity`)
+          yield* journal.recordSignal({
+            runId: input.runId,
+            signalId: `skip:${input.activity}:${crypto.randomUUID()}`,
+            kind: 'skip',
+            payload: { key: input.activity, by: yield* caller, data: input.value },
+          })
+          return yield* advance(input.runId, { event: 'retry', rePin: input.rePin ?? false, steal: true })
+        }),
+      )
+      yield* notifyParent(run)
+      const marker = `runs.skip value for ${input.activity}`
+      if (run.state === 'failed' && run.reason !== null && run.reason.includes(marker))
+        return yield* new SkipRejected({ runId: input.runId, activity: input.activity, message: run.reason })
+      return run
+    }).pipe(Effect.withSpan('run skip', { attributes: { runId: input.runId, activity: input.activity } }))
+
+  const childrenOf = (runId: string) =>
+    Effect.gen(function* () {
+      yield* load(runId)
+      const tree: Array<RunTreeEntry> = []
+      const visit = (parent: string, depth: number): Effect.Effect<void, JournalError> =>
+        Effect.gen(function* () {
+          if (depth > 8) return
+          // Depth first in creation order: each child is listed before its own children.
+          yield* Effect.forEach(
+            yield* journal.children(parent),
+            child =>
+              Effect.andThen(
+                Effect.sync(() => tree.push({ ...summary(child), depth })),
+                visit(child.run_id, depth + 1),
+              ),
+            { discard: true },
+          )
+        })
+      yield* visit(runId, 1)
+      return tree
+    })
+
+  const timeline = (runId: string) =>
+    Effect.gen(function* () {
+      const row = yield* load(runId)
+      const [events, waits, signals, children] = yield* Effect.all([
+        journal.runEvents(runId),
+        journal.runWaits(runId),
+        journal.runSignals(runId),
+        journal.children(runId),
+      ])
+      return buildTimeline({ run: summary(row), events, waits, signals, children: children.map(summary), now: yield* Clock.currentTimeMillis })
     })
 
   const caller = Effect.map(Effect.service(CurrentInvocation), invocation => invocation.participant.id)
@@ -463,7 +812,7 @@ const makeEngine = (options: {
         }),
       ),
       Option.flatten,
-    )
+    ).pipe(Effect.tap(result => (Option.isSome(result) && result.value._tag === 'Advanced' ? notifyParent(result.value.run) : Effect.void)))
 
   const recover = (input: { readonly concurrency?: number }) =>
     Effect.gen(function* () {
@@ -490,6 +839,34 @@ const makeEngine = (options: {
             ),
           ),
         { concurrency: input.concurrency ?? 4 },
+      )
+      // Sagas a crash interrupted continue where their journal stopped; a run another process drives is left to it.
+      const sagas = yield* journal.listRuns({ compensations: ['pending', 'running'], limit: 1000 })
+      const compensated = yield* Effect.forEach(
+        sagas.filter(row => isSettled(RunLifecycle.read(row.snapshot).state)),
+        row =>
+          compensateRun(row.run_id, { rePin: false, respectLease: true }).pipe(
+            Effect.map(run => ({ _tag: 'resumed' as const, run })),
+            Effect.catch(error =>
+              Effect.succeed(
+                error._tag === 'PlanDrift'
+                  ? { _tag: 'drifted' as const, drift: { runId: row.run_id, added: error.added, removed: error.removed } }
+                  : { _tag: 'failed' as const, failure: { runId: row.run_id, error: `${error._tag}: ${error.message}` } },
+              ),
+            ),
+          ),
+        { concurrency: input.concurrency ?? 4 },
+      )
+      results.push(...compensated)
+      // A child that settled while its parent's wake was lost (a crash in between) wakes the parent now.
+      const lostWakes = yield* journal.settledChildWaits
+      yield* Effect.forEach(
+        lostWakes,
+        wait =>
+          wakeWait({ runId: wait.run_id, key: wait.key }, { by: childParticipant, reason: 'child' }).pipe(
+            Effect.catchCause(cause => Effect.logWarning(`run ${wait.run_id} could not be woken by its settled child; resume it with runs.resume`, cause)),
+          ),
+        { discard: true },
       )
       const report: RecoveryReport = {
         resumed: results.flatMap(result => (result._tag === 'resumed' ? [result.run] : [])),
@@ -555,7 +932,7 @@ const makeEngine = (options: {
   /** One `wake` signal per wait: the first of the deadline and the event wins, a redelivery records nothing. */
   const wakeWait = (
     wait: { readonly runId: string; readonly key: string },
-    payload: { readonly by: string; readonly reason: 'timer' | 'event'; readonly data?: typeof Schema.Json.Type },
+    payload: { readonly by: string; readonly reason: 'timer' | 'event' | 'child'; readonly data?: typeof Schema.Json.Type },
   ) =>
     Effect.gen(function* () {
       const recorded = yield* journal.recordSignal({
@@ -613,7 +990,7 @@ const makeEngine = (options: {
     }
   }).pipe(Effect.scoped, withInvocation({ participant: timerParticipant, scope: {}, correlationId: 'runs:timer' }))
 
-  return { drive, exclusive, advance, kick, answer, watch, recover, start, get, load, caller, signal, timerLoop }
+  return { drive, exclusiveAdvance, kick, answer, watch, recover, start, get, load, caller, signal, timerLoop, compensateRun, skip, childrenOf, timeline }
 }
 
 export interface RunsOptions {
@@ -655,6 +1032,10 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsKinds,
       runsRecover,
       runsSignal,
+      runsCompensate,
+      runsSkip,
+      runsChildren,
+      runsTimeline,
       runsDrive,
       runsBody,
     ],
@@ -688,11 +1069,11 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsDrive).impl({ name: 'journal', run: engine.drive }),
         contribute(runsResume).impl({
           name: 'journal',
-          run: input => engine.exclusive(input.runId, engine.advance(input.runId, { event: 'resume', rePin: input.rePin ?? false, steal: true })),
+          run: input => engine.exclusiveAdvance(input.runId, { event: 'resume', rePin: input.rePin ?? false, steal: true }),
         }),
         contribute(runsRetry).impl({
           name: 'journal',
-          run: input => engine.exclusive(input.runId, engine.advance(input.runId, { event: 'retry', rePin: input.rePin ?? false, steal: true })),
+          run: input => engine.exclusiveAdvance(input.runId, { event: 'retry', rePin: input.rePin ?? false, steal: true }),
         }),
         contribute(runsPause).impl({
           name: 'journal',
@@ -739,6 +1120,10 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsWatch).impl({ name: 'journal', run: engine.watch }),
         contribute(runsRecover).impl({ name: 'journal', run: engine.recover }),
         contribute(runsSignal).impl({ name: 'journal', run: engine.signal }),
+        contribute(runsCompensate).impl({ name: 'journal', run: input => engine.compensateRun(input.runId, { rePin: input.rePin ?? false }) }),
+        contribute(runsSkip).impl({ name: 'journal', run: engine.skip }),
+        contribute(runsChildren).impl({ name: 'journal', run: input => engine.childrenOf(input.runId) }),
+        contribute(runsTimeline).impl({ name: 'journal', run: input => engine.timeline(input.runId) }),
       ]
     }),
   })

@@ -3,7 +3,7 @@ import { type Migration, transaction } from '@maocode/storage-sqlite'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { JournalError, RunEventBody, StaleEpoch } from './contracts.ts'
-import { RunState } from './run-schemas.ts'
+import { CompensationState, RunState } from './run-schemas.ts'
 
 const statements = (...texts: ReadonlyArray<string>): Migration['run'] =>
   Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.forEach(texts, text => sql.unsafe(text), { discard: true }))
@@ -75,6 +75,17 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '003-lease',
     run: statements(`ALTER TABLE runs ADD COLUMN owner TEXT`, `ALTER TABLE runs ADD COLUMN lease_until INTEGER`),
   },
+  {
+    id: '004-sagas-and-children',
+    run: statements(
+      `ALTER TABLE runs ADD COLUMN parent_run_id TEXT`,
+      `ALTER TABLE runs ADD COLUMN compensation TEXT`,
+      `ALTER TABLE runs ADD COLUMN compensation_error TEXT`,
+      `CREATE INDEX runs_parent ON runs (parent_run_id, created_at)`,
+      `CREATE INDEX runs_compensation ON runs (compensation)`,
+      `ALTER TABLE run_activities ADD COLUMN compensable INTEGER NOT NULL DEFAULT 0`,
+    ),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -93,10 +104,14 @@ const RunRow = Schema.Struct({
   /** The process driving the run and until when; both null when no process drives it. */
   owner: Schema.NullOr(Schema.String),
   lease_until: Schema.NullOr(Schema.Number),
+  parent_run_id: Schema.NullOr(Schema.String),
+  compensation: Schema.NullOr(CompensationState),
+  compensation_error: Schema.NullOr(Schema.String),
 })
 export type RunRow = typeof RunRow.Type
 
-const SignalKind = Schema.Literals(['approve', 'reject', 'cancel', 'pause', 'wake'])
+/** `skip` carries a `runs.skip` value for one activity; the body consumes it there, never at a boundary. */
+const SignalKind = Schema.Literals(['approve', 'reject', 'cancel', 'pause', 'wake', 'skip'])
 export type SignalKind = typeof SignalKind.Type
 /** `reason` is absent when a rejection did not give one; approve, cancel and pause always set one. */
 /** `data` is what a `wake` signal carries to the waiting body (the event payload); other kinds have none. */
@@ -107,6 +122,9 @@ export const SignalPayload = Schema.Struct({
   data: Schema.optionalKey(Schema.Json),
 })
 const SignalRow = Schema.Struct({ signal_id: Schema.String, kind: SignalKind, payload: Schema.fromJsonString(SignalPayload) })
+const SignalHistoryRow = Schema.Struct({ ...SignalRow.fields, received_at: Schema.Number, consumed_at: Schema.NullOr(Schema.Number) })
+export type SignalHistoryRow = typeof SignalHistoryRow.Type
+const decodeSignalHistory = Schema.decodeUnknownEffect(Schema.Array(SignalHistoryRow))
 export type SignalRow = typeof SignalRow.Type
 const EventRow = Schema.Struct({ seq: Schema.Number, run_id: Schema.String, at: Schema.Number, body: Schema.fromJsonString(RunEventBody) })
 export type EventRow = typeof EventRow.Type
@@ -128,6 +146,10 @@ const WaitRow = Schema.Struct({
 })
 export type WaitRow = typeof WaitRow.Type
 const decodeWaits = Schema.decodeUnknownEffect(Schema.Array(WaitRow))
+const WaitHistoryRow = Schema.Struct({ ...WaitRow.fields, created_at: Schema.Number, settled_at: Schema.NullOr(Schema.Number) })
+export type WaitHistoryRow = typeof WaitHistoryRow.Type
+const decodeWaitHistory = Schema.decodeUnknownEffect(Schema.Array(WaitHistoryRow))
+const decodeCount = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ count: Schema.Number })))
 const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ due: Schema.NullOr(Schema.Number) })))
 
 export interface NewRun {
@@ -137,6 +159,7 @@ export interface NewRun {
   readonly input: typeof Schema.Json.Type
   readonly snapshot: string
   readonly pin: PinRef
+  readonly parentRunId?: string | undefined
 }
 
 export interface Snapshot {
@@ -187,8 +210,8 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
             const at = yield* now
             const input = yield* encodeJson(run.input)
             const rows =
-              yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at)
-              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at})
+              yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, parent_run_id)
+              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${run.parentRunId ?? null})
               RETURNING run_id`
             return rows.length > 0
           }),
@@ -199,6 +222,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
 
       listRuns: (filter: {
         readonly states?: ReadonlyArray<string> | undefined
+        readonly compensations?: ReadonlyArray<string> | undefined
         readonly kind?: string | undefined
         readonly threadId?: string | undefined
         readonly limit: number
@@ -207,6 +231,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           Effect.flatMap(
             sql`SELECT * FROM runs WHERE ${sql.and([
               ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
+              ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
               ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
               ...(filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
             ])} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`,
@@ -289,20 +314,23 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
         readonly name: string
         readonly idempotencyKey: string
         readonly result: string
+        /** The activity declared a `compensate` effect: a saga replay collects it. */
+        readonly compensable?: boolean | undefined
+        readonly status?: 'committed' | 'skipped' | undefined
       }) =>
         atomically(
           'commitActivity',
           Effect.gen(function* () {
             const at = yield* now
-            const rows = yield* sql`INSERT INTO run_activities (run_id, name, result, epoch, committed_at)
-              SELECT ${options.runId}, ${options.name}, ${options.result}, ${options.epoch}, ${at}
+            const rows = yield* sql`INSERT INTO run_activities (run_id, name, result, epoch, committed_at, compensable)
+              SELECT ${options.runId}, ${options.name}, ${options.result}, ${options.epoch}, ${at}, ${options.compensable === true ? 1 : 0}
               WHERE (SELECT epoch FROM runs WHERE run_id = ${options.runId}) = ${options.epoch} RETURNING run_id`
             yield* fenced(options.runId, options.epoch)(rows)
             yield* insertEvent(options.runId, at, {
               _tag: 'Activity',
               name: options.name,
               idempotencyKey: options.idempotencyKey,
-              status: 'committed',
+              status: options.status ?? 'committed',
               error: null,
             })
           }),
@@ -339,7 +367,7 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
       pendingSignals: (runId: string) =>
         query('pendingSignals')(
           Effect.flatMap(
-            sql`SELECT signal_id, kind, payload FROM run_signals WHERE run_id = ${runId} AND consumed_at IS NULL ORDER BY received_at, signal_id`,
+            sql`SELECT signal_id, kind, payload FROM run_signals WHERE run_id = ${runId} AND consumed_at IS NULL AND kind != 'skip' ORDER BY received_at, signal_id`,
             decodeSignals,
           ),
         ),
@@ -398,6 +426,81 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
               : sql`SELECT w.run_id, w.key, w.kind, w.due_at, w.event FROM run_waits w JOIN runs r ON r.run_id = w.run_id
                   WHERE w.settled_at IS NULL AND r.state = 'waiting' AND w.event = ${options.event} AND w.run_id = ${options.runId}`,
             decodeWaits,
+          ),
+        ),
+
+      /** The unconsumed `runs.skip` value for one activity, if any. */
+      pendingSkip: (runId: string, activity: string) =>
+        query('pendingSkip')(
+          Effect.map(
+            Effect.flatMap(
+              sql`SELECT signal_id, kind, payload FROM run_signals WHERE run_id = ${runId} AND kind = 'skip' AND consumed_at IS NULL
+                AND json_extract(payload, '$.key') = ${activity} ORDER BY received_at LIMIT 1`,
+              decodeSignals,
+            ),
+            rows => Option.fromUndefinedOr(rows[0]),
+          ),
+        ),
+
+      /** How many committed activities declared a compensation and have not been compensated yet. */
+      compensableCount: (runId: string) =>
+        query('compensableCount')(
+          Effect.map(
+            Effect.flatMap(sql`SELECT COUNT(*) AS count FROM run_activities WHERE run_id = ${runId} AND compensable = 1`, decodeCount),
+            rows => rows[0]?.count ?? 0,
+          ),
+        ),
+
+      /** Moves the saga state and journals it, fenced on the claim. */
+      setCompensation: (options: {
+        readonly runId: string
+        readonly epoch: number
+        readonly state: CompensationState
+        readonly steps: number
+        readonly error: string | null
+      }) =>
+        atomically(
+          'setCompensation',
+          Effect.gen(function* () {
+            const at = yield* now
+            const rows = yield* sql`UPDATE runs SET compensation = ${options.state}, compensation_error = ${options.error}, updated_at = ${at}
+              WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING run_id`
+            yield* fenced(options.runId, options.epoch)(rows)
+            yield* insertEvent(options.runId, at, { _tag: 'Compensation', state: options.state, steps: options.steps, error: options.error })
+          }),
+        ),
+
+      children: (parentRunId: string) =>
+        query('children')(Effect.flatMap(sql`SELECT * FROM runs WHERE parent_run_id = ${parentRunId} ORDER BY created_at, run_id LIMIT 1000`, decodeRuns)),
+
+      /** Open child waits of parked parents whose child already settled: a crash lost the wake, recovery redelivers it. */
+      settledChildWaits: query('settledChildWaits')(
+        Effect.flatMap(
+          sql`SELECT w.run_id, w.key, w.kind, w.due_at, w.event FROM run_waits w
+            JOIN runs p ON p.run_id = w.run_id
+            JOIN runs c ON w.event = 'run.child:' || c.run_id
+            WHERE w.kind = 'child' AND w.settled_at IS NULL AND p.state = 'waiting' AND c.state IN ('completed', 'failed', 'cancelled')
+            LIMIT 1000`,
+          decodeWaits,
+        ),
+      ),
+
+      runEvents: (runId: string) =>
+        query('runEvents')(Effect.flatMap(sql`SELECT seq, run_id, at, body FROM run_events WHERE run_id = ${runId} ORDER BY seq LIMIT 10000`, decodeEvents)),
+
+      runWaits: (runId: string) =>
+        query('runWaits')(
+          Effect.flatMap(
+            sql`SELECT run_id, key, kind, due_at, event, created_at, settled_at FROM run_waits WHERE run_id = ${runId} ORDER BY created_at, key`,
+            decodeWaitHistory,
+          ),
+        ),
+
+      runSignals: (runId: string) =>
+        query('runSignals')(
+          Effect.flatMap(
+            sql`SELECT signal_id, kind, payload, received_at, consumed_at FROM run_signals WHERE run_id = ${runId} ORDER BY received_at, signal_id`,
+            decodeSignalHistory,
           ),
         ),
 

@@ -1,8 +1,8 @@
 import { defineOperation, PlanDrift } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-import { PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState } from './run-schemas.ts'
+import { CompensationState, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState } from './run-schemas.ts'
 
-export { PendingApproval, PendingWait, RunState }
+export { CompensationState, PendingApproval, PendingWait, RunState }
 
 export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', {
   runId: Schema.String,
@@ -57,6 +57,40 @@ export class RunBodyFailed extends Schema.TaggedError<RunBodyFailed>()('RunBodyF
 // audit-justified error-hint: control flow inside a run body, caught by the engine and never shown to a person
 export class RunSuspended extends Schema.TaggedError<RunSuspended>()('RunSuspended', {}) {}
 
+/** One attempt of an activity ran past the `timeout` it declared; its `retry` schedule decides whether it runs again. */
+export class ActivityTimedOut extends Schema.TaggedError<ActivityTimedOut>()('ActivityTimedOut', {
+  activity: Schema.String,
+  timeoutMillis: Schema.Number,
+  attempt: Schema.Number,
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed('Raise the activity timeout or give it a retry schedule, then runs.retry the run; runs.skip replaces its result by hand.'),
+    ),
+  ),
+}) {}
+
+/** A child run a body awaited (`runChild`) ended failed or cancelled; the parent fails with this unless the body catches it. */
+export class ChildRunFailed extends Schema.TaggedError<ChildRunFailed>()('ChildRunFailed', {
+  childRunId: Schema.String,
+  state: RunState,
+  reason: Schema.NullOr(Schema.String),
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Inspect the child with runs.get; runs.retry on the parent retries the failed child too.')),
+  ),
+}) {}
+
+/** The value `runs.skip` gave does not decode with the skipped activity's output Schema; the run stays failed. */
+export class SkipRejected extends Schema.TaggedError<SkipRejected>()('SkipRejected', {
+  runId: Schema.String,
+  activity: Schema.String,
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('Pass a `value` of the activity output type (runs.timeline shows the activity), then runs.skip again.')),
+  ),
+}) {}
+
 const RunError = Schema.Union([RunNotFound, UnknownRunKind, RunStateConflict, PlanDrift, JournalError, StaleEpoch])
 
 export const RunPin = Schema.Struct({ identity: Schema.String, plugins: Schema.Array(Schema.String) })
@@ -72,6 +106,10 @@ export const RunSummary = Schema.Struct({
   pendingWait: Schema.NullOr(PendingWait),
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
+  /** The run that started this one with `runChild`; absent for a top-level run. */
+  parentRunId: Schema.optionalKey(Schema.String),
+  /** The saga compensation of a failed, cancelled or explicitly compensated run; absent when none was decided. */
+  compensation: Schema.optionalKey(Schema.Struct({ state: CompensationState, error: Schema.NullOr(Schema.String) })),
 })
 export type RunSummary = typeof RunSummary.Type
 
@@ -95,9 +133,13 @@ export const RunEventBody = Schema.Union([
   Schema.TaggedStruct('Activity', {
     name: Schema.String,
     idempotencyKey: Schema.String,
-    status: Schema.Literals(['started', 'committed', 'failed']),
+    /** `skipped`: committed from a `runs.skip` value instead of running. */
+    status: Schema.Literals(['started', 'committed', 'failed', 'skipped']),
     error: Schema.NullOr(Schema.String),
+    /** 1 for the first attempt; a `retry` schedule adds attempts. Absent on events journaled before retries existed. */
+    attempt: Schema.optionalKey(Schema.Number),
   }),
+  Schema.TaggedStruct('Compensation', { state: CompensationState, steps: Schema.Number, error: Schema.NullOr(Schema.String) }),
 ])
 export type RunEventBody = typeof RunEventBody.Type
 
@@ -242,7 +284,15 @@ export const runsSignal = defineOperation({
   error: RunError,
 })
 
-export const RunKindInfo = Schema.Struct({ kind: Schema.String, description: Schema.String })
+/** The terminal states that start a run's compensation on their own; `runs.compensate` works in any of them regardless. */
+export const CompensateOn = Schema.Array(Schema.Literals(['failed', 'cancelled']))
+
+export const RunKindInfo = Schema.Struct({
+  kind: Schema.String,
+  description: Schema.String,
+  /** Absent means the default, `['failed', 'cancelled']`. */
+  compensateOn: Schema.optionalKey(CompensateOn),
+})
 
 export const runsKinds = defineOperation({
   id: 'runs.kinds',
@@ -271,13 +321,96 @@ export const runsRecover = defineOperation({
   error: RunError,
 })
 
+export const runsCompensate = defineOperation({
+  id: 'runs.compensate',
+  kind: 'mutation',
+  description:
+    'Undoes a failed, cancelled or completed run: replays its journal and runs the `compensate` effect of every committed activity, newest first, each journaled once (a repeat or a restart continues where it stopped). Completed child runs are compensated too. A compensated run cannot be retried. Requires `confirm: true`. Runs only when the user asked.',
+  input: Schema.Struct({
+    runId: Schema.String,
+    rePin,
+    confirm: Schema.Literal(true).annotate({
+      description: 'Required: compensation undoes side effects (deploys, payments, writes) and cannot be retried afterwards.',
+    }),
+  }),
+  output: RunSummary,
+  error: RunError,
+})
+
+export const RunTreeEntry = Schema.Struct({ ...RunSummary.fields, depth: Schema.Number })
+export type RunTreeEntry = typeof RunTreeEntry.Type
+
+export const runsChildren = defineOperation({
+  id: 'runs.children',
+  kind: 'query',
+  description: 'The child runs a run started with runChild, and theirs, depth first in creation order (`depth` 1 is a direct child).',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: Schema.Array(RunTreeEntry),
+  error: RunError,
+})
+
+const runsSkipError = Schema.Union([RunNotFound, UnknownRunKind, RunStateConflict, PlanDrift, JournalError, StaleEpoch, SkipRejected])
+
+export const runsSkip = defineOperation({
+  id: 'runs.skip',
+  kind: 'mutation',
+  description:
+    "Skips the failed activity of a failed run: `value` becomes its committed result (decoded with the activity's output Schema; a mismatch is SkipRejected and the run stays failed) and the run continues after it. Runs only when the user asked.",
+  input: Schema.Struct({
+    runId: Schema.String,
+    activity: Schema.String.annotate({ description: 'The failed activity name, as runs.timeline shows it.' }),
+    value: Schema.Json.annotate({ description: "The replacement result, in the activity output's JSON encoding." }),
+    rePin,
+  }),
+  output: RunSummary,
+  error: runsSkipError,
+})
+
+export const TimelineEntry = Schema.Struct({
+  kind: Schema.Literals(['state', 'activity', 'approval', 'wait', 'signal', 'compensation', 'child']),
+  name: Schema.String,
+  status: Schema.String,
+  startedAt: Schema.Number,
+  endedAt: Schema.NullOr(Schema.Number),
+  /** Milliseconds since the run was created, and the entry's duration, both preformatted (`+1.2s`, `350ms`) for text views. */
+  offset: Schema.String,
+  duration: Schema.NullOr(Schema.String),
+  durationMillis: Schema.NullOr(Schema.Number),
+  attempts: Schema.Number,
+  detail: Schema.NullOr(Schema.String),
+  childRunId: Schema.NullOr(Schema.String),
+})
+export type TimelineEntry = typeof TimelineEntry.Type
+
+export const RunTimeline = Schema.Struct({
+  run: RunSummary,
+  duration: Schema.String,
+  entries: Schema.Array(TimelineEntry),
+})
+export type RunTimeline = typeof RunTimeline.Type
+
+export const runsTimeline = defineOperation({
+  id: 'runs.timeline',
+  kind: 'query',
+  description:
+    'The inspector view of one run, oldest first: lifecycle states, activities (attempts, skips), approvals, timer/event/child waits, signals, compensations and child runs, each with start, end and duration.',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: RunTimeline,
+  error: RunError,
+})
+
 /** Internal: drives a claimed run on its pin. Its version names the lifecycle machine, so a machine change is drift too. */
 export const runsDrive = defineOperation({
   id: 'runs.drive',
   kind: 'mutation',
   version: `${runMachineId}@${runMachineVersion}`,
   description: 'Internal to the runs plugin: runs.start, runs.resume and runs.retry call it on the run pin. Runs only when the user asked.',
-  input: Schema.Struct({ runId: Schema.String, epoch: Schema.Number }),
+  input: Schema.Struct({
+    runId: Schema.String,
+    epoch: Schema.Number,
+    /** `compensate` replays the body to collect the committed activities' compensations, then runs them newest first. */
+    mode: Schema.optionalKey(Schema.Literals(['forward', 'compensate'])),
+  }),
   output: Schema.Struct({}),
   error: Schema.Union([RunNotFound, JournalError, StaleEpoch]),
 })

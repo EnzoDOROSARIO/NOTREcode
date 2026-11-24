@@ -14,16 +14,24 @@ export const PendingApproval = Schema.Struct({ key: Schema.String, reason: Schem
 export type PendingApproval = typeof PendingApproval.Type
 
 /**
- * A durable wait that is not a human decision: a timer (`until`, epoch millis) or a named event (`event`, delivered by
- * `runs.signal`), optionally bounded by `until` as a timeout. Nothing in memory has to survive for it to fire.
+ * A durable wait that is not a human decision: a timer (`until`, epoch millis), a named event (`event`, delivered by
+ * `runs.signal`), optionally bounded by `until` as a timeout, or a child run (`event` is `run.child:<childRunId>`; the
+ * engine wakes the parent when the child settles). Nothing in memory has to survive for it to fire.
  */
 export const PendingWait = Schema.Struct({
   key: Schema.String,
-  kind: Schema.Literals(['timer', 'event']),
+  kind: Schema.Literals(['timer', 'event', 'child']),
   until: Schema.NullOr(Schema.Number),
   event: Schema.NullOr(Schema.String),
 })
 export type PendingWait = typeof PendingWait.Type
+
+/**
+ * Where a run's saga compensation stands: `pending` (decided, not started), `running`, `done` (every committed
+ * compensable activity was undone, newest first) or `failed` (a compensation failed; `runs.compensate` continues).
+ */
+export const CompensationState = Schema.Literals(['pending', 'running', 'done', 'failed'])
+export type CompensationState = typeof CompensationState.Type
 
 /** The machine's `id` and `version`; `runs.drive` names them, so a machine change is plan drift. */
 export const runMachineId = 'durable-run'

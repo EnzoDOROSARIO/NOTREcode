@@ -6,13 +6,18 @@ import { CurrentRunScope, RunScope } from './run-scope.ts'
 
 /**
  * Registers a run kind: `runs.start { kind }` runs `run` as a durable body. Put the result in a plugin's setup. The body
- * may use `activity` and `awaitApproval`; any other failure fails the run with its message, and `runs.retry` replays it.
+ * may use `activity`, `awaitApproval`, `awaitTimer`, `awaitEvent` and `runChild`; any other failure fails the run with its message, and `runs.retry` replays it.
  */
 export const runKind = <I, O, E>(definition: {
   readonly kind: string
   readonly description: string
   readonly input: Schema.Codec<I, unknown>
   readonly output: Schema.Codec<O, unknown>
+  /**
+   * The states that start the saga on their own when a committed activity declared `compensate` (default both).
+   * `['cancelled']` keeps a failed run retryable; `[]` leaves every saga to an explicit `runs.compensate`.
+   */
+  readonly compensateOn?: ReadonlyArray<'failed' | 'cancelled'>
   readonly run: (input: I) => Effect.Effect<O, E, RunScope | Kernel>
 }): ReadonlyArray<Contribution> => {
   const decodeInput = Schema.decodeUnknownEffect(Schema.toCodecJson(definition.input))
@@ -41,7 +46,13 @@ export const runKind = <I, O, E>(definition: {
     }),
     contribute(runsKinds).finalize({
       name: definition.kind,
-      map: kinds => Effect.succeed([...kinds, { kind: definition.kind, description: definition.description }]),
+      map: kinds =>
+        Effect.succeed([
+          ...kinds,
+          definition.compensateOn === undefined
+            ? { kind: definition.kind, description: definition.description }
+            : { kind: definition.kind, description: definition.description, compensateOn: [...definition.compensateOn] },
+        ]),
     }),
   ]
 }

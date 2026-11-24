@@ -12,7 +12,11 @@ const waitKey = (options: AwaitOptions | undefined) =>
   Effect.flatMap(RunScope, scope => (options?.key === undefined ? scope.nextWaitKey : Effect.succeed(`wait:${options.key}`)))
 
 /** The deadline is computed once and journaled, so a replay after a restart waits for the same instant. */
-const deadline = (key: string, compute: Effect.Effect<number>) => activity(`${key}:until`, compute, { output: Schema.Number })
+const deadline = (key: string, compute: Effect.Effect<number>) =>
+  activity(`${key}:until`, compute, { output: Schema.Number }).pipe(
+    // Computing a deadline cannot fail, so it is never timed out or skipped.
+    Effect.catchTags({ ActivityTimedOut: Effect.die, SkipRejected: Effect.die }),
+  )
 
 /**
  * Sleeps inside a run body without holding a fiber: the run parks in `waiting` with its deadline in the journal and the
