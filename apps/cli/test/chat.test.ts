@@ -13,7 +13,27 @@ const script = JSON.stringify([
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-describe('chat', () => {
+describe.concurrent('chat', () => {
+  live(
+    'an unknown agent fails with a message that names it, not an empty line',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const scriptFile = dirs.file('turns.json')
+        yield* dirs.writeFile(scriptFile, script)
+        const result = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['chat', 'new', 'hi', '--agent', 'nobody'],
+          env: { MAOCODE_SCRIPTED_MODEL: scriptFile },
+        })
+        assert.isFalse(result.success)
+        assert.include(result.failure?.message ?? '', 'nobody')
+        assert.include(result.failure?.hint ?? '', 'agents.list')
+      }),
+    30_000,
+  )
+
   live(
     'runs a scripted turn that edits a file in the project, streaming its text deltas, approving with --yes',
     () =>
@@ -98,6 +118,21 @@ describe('chat', () => {
         assert.include(result.failure?.message ?? '', 'needs approval')
         assert.include(result.failure?.hint ?? '', '--yes')
         assert.strictEqual(yield* dirs.read('notes.txt'), 'hello world\n', 'the edit did not run')
+
+        // The hint's other path: approve from another shell. That process resumes the turn on the plugins it pinned.
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
+        const runId = /^([0-9a-f-]{36})\twaitingApproval\tagent\.turn/m.exec(listed.output)?.[1] ?? ''
+        assert.notStrictEqual(runId, '', listed.output)
+        const rest = dirs.file('rest.json')
+        yield* dirs.writeFile(rest, JSON.stringify([{ text: ['Done after approval.'] }]))
+        const approved = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'approve', runId], env: { MAOCODE_SCRIPTED_MODEL: rest } })
+        assert.isTrue(approved.success, approved.output)
+        assert.include(approved.output, 'approved\tcompleted', 'no PlanDrift: the approving command boots the plugins the turn pinned')
+        // The approved edit itself is refused in this process: read receipts are per process (tools-core never allows a
+        // blind write), so the model gets FileNotRead and would re-read. The turn still reached its final answer.
+        const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list'] })
+        const threadId = shown.output.split('\t')[0] ?? ''
+        assert.include((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', threadId] })).output, 'Done after approval.')
       }),
     30_000,
   )

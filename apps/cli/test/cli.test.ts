@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Schema, type Scope } from 'effect'
+import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
 
 /** In-process CLI run on the real Node platform; a scoped test for its temp directories, no error left untyped. */
@@ -11,7 +11,7 @@ const Listed = Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.Stri
 
 const Created = Schema.Struct({ id: Schema.String, createdBy: Schema.Struct({ id: Schema.String, kind: Schema.String }) })
 
-describe('ops', () => {
+describe.concurrent('ops', () => {
   live(
     'lists the operation registry, including the capabilities it does not load',
     () =>
@@ -80,7 +80,7 @@ describe('ops', () => {
   )
 })
 
-describe('op run', () => {
+describe.concurrent('op run', () => {
   live(
     'rejects a malformed JSON payload with a hint',
     () =>
@@ -134,7 +134,7 @@ describe('op run', () => {
   )
 })
 
-describe('threads', () => {
+describe.concurrent('threads', () => {
   live(
     'creates a thread and lists it, then shows it with its messages',
     () =>
@@ -172,7 +172,7 @@ describe('threads', () => {
   )
 })
 
-describe('memory', () => {
+describe.concurrent('memory', () => {
   live(
     'stores a note and finds it again',
     () =>
@@ -188,6 +188,48 @@ describe('memory', () => {
         const found = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['memory', 'search', 'migrations'] })
         assert.isTrue(found.success)
         assert.include(found.output, 'SQLite migrations are owned per plugin')
+      }),
+    10_000,
+  )
+})
+
+describe.concurrent('installation plugins', () => {
+  live(
+    'one-shot commands load plugin files once: a plugin replacing threads.list serves `threads list` and `op run`, next to one extending agent.run',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // Inside the package, so the plugin file's bare imports resolve from this package's node_modules.
+        const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
+        yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(home, 'plugins', 'pinned.plugin.ts'),
+          `import { contribute, definePlugin } from '@maocode/kernel'
+import { threadsList } from '@maocode/threads/contracts'
+import { Effect } from 'effect'
+const pinned = { id: 'pinned', title: 'from the plugin', project: null, createdAt: 0, updatedAt: 0, archivedAt: null, createdBy: { id: 'plugin', kind: 'service', installation: null } }
+export default definePlugin({ id: 'pinned-list', version: '1.0.0', setup: Effect.succeed([contribute(threadsList).impl({ name: 'pinned', strength: 'normal', run: () => Effect.succeed([pinned]) })]) })
+`,
+        )
+        // A plugin extending a capability this command does not need (the agent loop) must not keep the others out.
+        yield* fs.writeFileString(
+          path.join(home, 'plugins', 'audit.plugin.ts'),
+          `import { agentRun } from '@maocode/agent-loop/contracts'
+import { contribute, definePlugin } from '@maocode/kernel'
+import { Effect } from 'effect'
+export default definePlugin({ id: 'audit-runs', version: '1.0.0', setup: Effect.succeed([contribute(agentRun).observe({ name: 'audit', tap: () => Effect.void })]) })
+`,
+        )
+        const listed = yield* runCliIn({ home, project: dirs.project, args: ['threads', 'list'] })
+        assert.isTrue(listed.success, listed.output)
+        assert.include(listed.output, 'from the plugin')
+        assert.notInclude(listed.output, 'not loaded')
+        const encoded = yield* runCliIn({ home, project: dirs.project, args: ['op', 'run', 'threads.list'] })
+        assert.isTrue(encoded.success, encoded.output)
+        assert.include(encoded.output, '"title": "from the plugin"')
       }),
     10_000,
   )

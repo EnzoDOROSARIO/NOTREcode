@@ -49,7 +49,7 @@ const initRepo = (root: string) =>
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
-describe('automatic thread workspaces', () => {
+describe.concurrent('automatic thread workspaces', () => {
   live(
     'threads.create provisions the workspace and the agent edits inside it, not the project root',
     () =>

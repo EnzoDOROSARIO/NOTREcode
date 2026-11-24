@@ -17,7 +17,11 @@ const detailOf = (value: unknown): ErrorDetail | undefined => Option.getOrUndefi
 
 const hintOf = (value: unknown): string | undefined => detailOf(value)?.hint
 
-const messageOf = (value: unknown): string => detailOf(value)?.message ?? JSON.stringify(value) ?? String(value)
+/** A tagged error without a `message` field still has the empty `Error.message`; its fields then say what went wrong. */
+const messageOf = (value: unknown): string => {
+  const message = detailOf(value)?.message
+  return message === undefined || message.length === 0 ? (JSON.stringify(value) ?? String(value)) : message
+}
 
 const renderWireError = (error: WireError): CliFailure => {
   switch (error._tag) {

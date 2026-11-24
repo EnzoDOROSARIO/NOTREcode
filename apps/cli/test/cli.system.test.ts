@@ -31,13 +31,15 @@ describe('mao bundle', () => {
           const fs = yield* FileSystem.FileSystem
           const project = yield* path.fromFileUrl(root)
           const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cli-bundle-' })
+          // The test owns its bundle (`--out-dir`), so it never races another build writing `apps/cli/dist`.
+          const dist = path.join(home, 'dist')
 
-          const built = yield* node([path.join(project, 'apps/cli/build.ts')], { cwd: project, env: {} })
+          const built = yield* node([path.join(project, 'apps/cli/build.ts'), '--out-dir', dist], { cwd: project, env: {} })
           assert.strictEqual(built.exitCode, 0, built.stderr)
-          assert.isTrue(yield* fs.exists(path.join(project, 'apps/cli/dist/mao.mjs')))
-          assert.isTrue(yield* fs.exists(path.join(project, 'apps/cli/dist/chunks')), 'dynamic imports are separate chunks, so lazy commands stay lazy')
+          assert.isTrue(yield* fs.exists(path.join(dist, 'mao.mjs')))
+          assert.isTrue(yield* fs.exists(path.join(dist, 'chunks')), 'dynamic imports are separate chunks, so lazy commands stay lazy')
 
-          const ran = yield* node([path.join(project, 'apps/cli/dist/mao.mjs'), 'ops', '--json'], {
+          const ran = yield* node([path.join(dist, 'mao.mjs'), 'ops', '--json'], {
             cwd: project,
             env: { MAOCODE_HOME: home, MAOCODE_PROJECT: project },
           })

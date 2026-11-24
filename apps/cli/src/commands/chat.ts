@@ -177,7 +177,6 @@ export const runChat = (options: ChatOptions) => {
         yield* Fiber.interrupt(events)
       }),
     {
-      pluginLoad: 'once',
       capabilities: ['models', 'tools', 'instructions', 'memory', 'workspace', 'agent-loop'],
       autoWorkspace: options.workspace,
     },

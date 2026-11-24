@@ -28,7 +28,7 @@ export interface ServeOptions {
 }
 
 /**
- * Prints the address and stays up. Always the runtime's server profile: `server.host` / `server.port` from config, or
+ * Prints the address and stays up, hot-reloading plugin files as `plugins.load` says (default `watch`). Always the runtime's server profile: `server.host` / `server.port` from config, or
  * `--port` through the profile's `server` override, so the exposure list and token resolution have one owner.
  */
 export const runServe = (options: ServeOptions) =>
@@ -47,5 +47,5 @@ export const runServe = (options: ServeOptions) =>
         yield* out.line(running.wsUrl)
         return yield* Effect.scoped(whenStopped)
       }),
-    { mode: 'server', pluginLoad: 'once', ...(options.port === undefined ? {} : { server: { port: options.port } }) },
+    { mode: 'server', pluginLoad: 'config', ...(options.port === undefined ? {} : { server: { port: options.port } }) },
   )

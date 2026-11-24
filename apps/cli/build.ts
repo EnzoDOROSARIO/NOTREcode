@@ -3,12 +3,15 @@
 // This is a build script, so it may use node:* (repo rule: benchmarks and build scripts are exempt).
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, statSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'rolldown'
 
 const root = dirname(fileURLToPath(import.meta.url))
-const dist = join(root, 'dist')
+// `--out-dir <dir>` builds elsewhere, so a test can own its bundle while another build rewrites `dist/`.
+const outDirFlag = process.argv.indexOf('--out-dir')
+const dist = outDirFlag === -1 ? join(root, 'dist') : resolve(process.argv[outDirFlag + 1] ?? 'dist')
+const binaries = !process.argv.includes('--no-binaries')
 const entry = join(root, 'src/main.ts')
 
 rmSync(dist, { recursive: true, force: true })
@@ -29,9 +32,11 @@ process.stdout.write(`dist/mao.mjs\t${(statSync(bundle).size / 1024).toFixed(0)}
 
 // Release binary: `bun build --compile --bytecode --format=esm` clears the startup budgets the Node bundle cannot.
 const bun = (args: ReadonlyArray<string>) => execFileSync('bun', ['build', '--compile', '--minify', ...args, entry], { cwd: root, stdio: 'inherit' })
-try {
-  bun(['--outfile', join(dist, 'mao-bun')])
-  bun(['--bytecode', '--format=esm', '--outfile', join(dist, 'mao-bun-bytecode')])
-} catch {
-  process.stdout.write('bun not available (nix run nixpkgs#bun -- node apps/cli/build.ts); skipped the compiled binaries\n')
+if (binaries) {
+  try {
+    bun(['--outfile', join(dist, 'mao-bun')])
+    bun(['--bytecode', '--format=esm', '--outfile', join(dist, 'mao-bun-bytecode')])
+  } catch {
+    process.stdout.write('bun not available (nix run nixpkgs#bun -- node apps/cli/build.ts); skipped the compiled binaries\n')
+  }
 }

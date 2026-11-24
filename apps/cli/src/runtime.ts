@@ -1,7 +1,17 @@
 import { Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
 import { type DecisionRing, type UsageStore } from '@maocode/observability'
-import { Runtime, RuntimeConfig, Secrets, builtinPlugins, local, withLocalParticipant, type RuntimeServices, type RuntimeShape } from '@maocode/runtime'
-import { Effect, type Stdio, type Layer, type Terminal } from 'effect'
+import {
+  Runtime,
+  RuntimeConfig,
+  Secrets,
+  builtinPlugins,
+  loadConfig,
+  local,
+  withLocalParticipant,
+  type RuntimeServices,
+  type RuntimeShape,
+} from '@maocode/runtime'
+import { Effect, FileSystem, type Stdio, type Layer, type Terminal } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { cliErrors } from './errors.ts'
 import { Output } from './output.ts'
@@ -35,6 +45,29 @@ export interface CoreRuntimeOptions {
   readonly pluginLoad?: 'watch' | 'once' | 'off'
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
 }
+
+/**
+ * A one-shot command loads plugin files once (never watches), so an installation or project plugin that replaces or
+ * decorates an operation serves the CLI exactly as it serves the server. When no source directory holds a
+ * `*.plugin.ts` file, or `plugins.load` is `off`, the plugin host is not imported at all, which keeps the fast path fast.
+ */
+const oneShotPluginLoad = (project: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const config = yield* loadConfig({ project })
+    if (config.plugins.load === 'off') return 'off' as const
+    const holdsPlugins = yield* Effect.forEach(
+      config.plugins.sources,
+      source =>
+        fs.readDirectory(source.directory).pipe(
+          Effect.map(names => names.some(name => name.endsWith('.plugin.ts') && !name.startsWith('.'))),
+          // A missing directory holds no plugin; the runtime reports real configuration problems at boot.
+          Effect.orElseSucceed(() => false),
+        ),
+      { concurrency: 'unbounded' },
+    )
+    return holdsPlugins.some(Boolean) ? ('once' as const) : ('off' as const)
+  }).pipe(Effect.mapError(cliErrors.renderError))
 
 /** Runs `use` inside `layer`, under the configured participant, and renders an expected failure as `CliFailure`. */
 const boot = <A, E>(
@@ -82,7 +115,8 @@ export const withCoreRuntime = <A, E>(
 export interface CliRuntimeOptions {
   /** Capabilities to turn on by default; omitted means every one of them. */
   readonly capabilities?: ReadonlyArray<Capability>
-  readonly pluginLoad?: 'watch' | 'once' | 'off'
+  /** `config`: the installation's `plugins.load` (default `watch`), for long-running commands. Omitted: one-shot loading. */
+  readonly pluginLoad?: 'watch' | 'once' | 'off' | 'config'
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   readonly mode?: 'local' | 'server'
   /** New threads get their JJ workspace in `threads.create` (`mao chat new --workspace`). */
@@ -105,14 +139,18 @@ export const withCliRuntime = <A, E>(
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     // Imported here, not at the module top: a core-only command never evaluates the capability plugins.
     const { cliRuntimeLayer } = yield* Effect.promise(() => import('./profile.ts'))
-    const enabled = new Set<Capability>(options.capabilities ?? everyCapability)
+    const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project))
+    // Plugin files may extend any capability's operations (agent.run, models.invoke, ...): a command that loads them boots
+    // every capability, so a plugin is never rejected because this command did not need its target.
+    const capabilityList = pluginLoad === 'off' ? options.capabilities : undefined
+    const enabled = new Set<Capability>(capabilityList ?? everyCapability)
     // Only a command that can call a model loads the script; the file itself is read from MAOCODE_SCRIPTED_MODEL.
     const scriptedTurns = enabled.has('models') ? yield* loadScriptedTurns : undefined
     const layer: ProfileLayer = yield* cliRuntimeLayer({
       project,
       scriptedTurns,
-      ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }),
-      ...(options.pluginLoad === undefined ? {} : { pluginLoad: options.pluginLoad }),
+      ...(capabilityList === undefined ? {} : { capabilities: capabilityList }),
+      pluginLoad,
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
       ...(options.mode === undefined ? {} : { mode: options.mode }),
       autoWorkspace: options.autoWorkspace ?? false,

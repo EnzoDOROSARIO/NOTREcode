@@ -211,8 +211,8 @@ export interface CliRuntimeOptions {
   readonly capabilities?: ReadonlyArray<Capability>
   /** Extra plugins the runtime loads for every command (the ops registry, tests). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
-  /** Hot plugin loading. One-shot commands pass `off` so the plugin host is never imported. */
-  readonly pluginLoad?: 'watch' | 'once' | 'off'
+  /** Hot plugin loading. One-shot commands pass `off` so the plugin host is never imported; `config` keeps `plugins.load`. */
+  readonly pluginLoad?: 'watch' | 'once' | 'off' | 'config'
   /** Scripted model turns (`MAOCODE_SCRIPTED_MODEL`); turns on the scripted provider. */
   readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
   /** `chat new --workspace`: new threads get their JJ workspace in `threads.create`. */
@@ -240,7 +240,7 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
     const profileOptions = {
       project: options.project,
       builtins,
-      pluginLoad: options.pluginLoad ?? 'off',
+      ...(options.pluginLoad === 'config' ? {} : { pluginLoad: options.pluginLoad ?? 'off' }),
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
       ...(options.server === undefined ? {} : { server: options.server }),
       ...(platformSqlite === undefined ? {} : { sqlite: platformSqlite }),

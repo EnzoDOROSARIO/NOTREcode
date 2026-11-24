@@ -53,6 +53,14 @@ Two profiles compose the runtime (`@maocode/runtime`) with the CLI's built-in en
    `runOps` boots `makeKernel([contractsPlugin])` inside `Effect.scoped`. No SQLite, no model provider, no tools, no
    agent loop — the structural test asserts the built entry and the `ops` chunk do not contain the provider code.
 
+**Plugin files.** One-shot commands load the installation's and project's `*.plugin.ts` files once (never watch), so a
+plugin that replaces or decorates an operation serves `mao threads list` exactly as it serves `mao serve`. When no source
+directory holds a plugin file (or `plugins.load` is `off`) the plugin host is never imported and the command keeps its
+profile; when plugin files exist, the command boots every capability, because a plugin may extend any of them
+(`agent.run`, `models.invoke`…) and a missing target would reject the whole plugin set. `mao serve` honours
+`plugins.load` (default `watch`): an edited plugin becomes a new generation without a restart. `mao runs approve|cancel`
+boot every capability, so answering an agent turn from another shell resumes it on the plugins it pinned.
+
 Each command is a dynamic `import()` from `src/cli.ts`, and `profile.ts` (the only module that imports provider modules)
 is itself imported at run time by `withCliRuntime`. The rolldown bundle keeps those as separate chunks, so the laziness
 survives bundling, not just source execution.
@@ -112,7 +120,8 @@ so a broken script never affects `mao ops`.
 
 ## Build and packaging
 
-`node apps/cli/build.ts` (or `pnpm exec node apps/cli/build.ts`) builds:
+`node apps/cli/build.ts` (or `pnpm exec node apps/cli/build.ts`) builds the following; `--out-dir <dir>` writes elsewhere
+(the acceptance tests own their bundle while this package's system test rebuilds `dist/`), `--no-binaries` skips Bun:
 
 1. `dist/mao.mjs` — a minified, tree-shaken rolldown ESM bundle for Node with code-split chunks (dynamic imports stay
    lazy). Its entry is ~70 KiB; capability code lives in `dist/chunks/`.
@@ -223,6 +232,9 @@ buffered `Output` service — no mocks, no stdout scraping, no server.
 8. **No shell completion install or man page** beyond `--completions` (effect/cli generates the script).
 9. **Bun support is verified by hand** (`ops`, `threads new/list` in the compiled binary); no CI job builds the binaries,
    and `--bytecode` is slower than plain compile on a fresh install (one-time macOS first-exec cost).
+10. **`mao chat --agent <external>` waits 5 s after the turn.** The external runtimes publish no `agent.events`, so the
+    wait for `TurnFinished` only ends at its safety timeout. Waiting on the run's lifecycle instead would remove it.
+11. **Plugin load warnings are logged to stdout** (Effect's default logger), which mixes them into command results.
 
 ## Runtime / kernel changes wanted (not made)
 
