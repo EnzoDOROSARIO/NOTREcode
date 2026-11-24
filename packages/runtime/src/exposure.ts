@@ -8,6 +8,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'runtime.info',
   'operations.explain',
   'trust.status',
+  // Effective settings for a thread (references and variable names only, never a secret value).
+  'config.resolve',
   'threads.create',
   'threads.get',
   'threads.list',

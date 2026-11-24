@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
-import { approvalsGetMode, approvalsSetMode, fsRead, fsWrite, shellKill } from '../src/contracts.ts'
+import { Effect, Option, Schema } from 'effect'
+import { type ApprovalMode, approvalsGetMode, approvalsSetMode, fsRead, fsWrite, shellKill } from '../src/contracts.ts'
 import { approvalsPlugin } from '../src/index.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
@@ -73,6 +73,21 @@ describe('approvals', () => {
       yield* kernel.invoke(approvalsSetMode, { level: 'thread', id: 't1', mode: null }).pipe(withInvocation(alice))
       assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, {}).pipe(withInvocation(agent)), { mode: 'auto-edit', source: 'project' })
       assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'd.txt', content: 'd' }).pipe(withInvocation(agent))).created)
+    }),
+  )
+
+  it.live("a thread's configured mode (threadMode) sits under approvals.setMode for the thread and over the project", () =>
+    Effect.gen(function* () {
+      const configured = (thread: string) => Effect.succeed(thread === 'yolo' ? Option.some<ApprovalMode>('full-access') : Option.none<ApprovalMode>())
+      const { kernel } = yield* workspace({ approvals: { projects: { web: 'ask' }, threadMode: configured } })
+      assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'y.txt', content: 'y' }).pipe(withInvocation(agentIn('yolo', 'web')))).created)
+      assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, {}).pipe(withInvocation(agentIn('yolo', 'web'))), { mode: 'full-access', source: 'thread' })
+      assert.strictEqual(
+        (yield* Effect.flip(kernel.invoke(fsWrite, { path: 'z.txt', content: 'z' }).pipe(withInvocation(agentIn('other', 'web')))))._tag,
+        'ApprovalRequired',
+      )
+      yield* kernel.invoke(approvalsSetMode, { level: 'thread', id: 'yolo', mode: 'ask' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* kernel.invoke(approvalsGetMode, {}).pipe(withInvocation(agentIn('yolo', 'web'))), { mode: 'ask', source: 'thread' })
     }),
   )
 

@@ -1,5 +1,5 @@
 import { contribute, definePlugin, KernelHandle, type KernelHandleShape } from '@maocode/kernel'
-import { type BuiltinPlugin, RuntimeConfig, Secrets, TrustStore } from '@maocode/runtime'
+import { type BuiltinPlugin, ConfigStore, LiveConfig, RuntimeConfig, Secrets, TrustStore } from '@maocode/runtime'
 import { Config, ConfigProvider, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import {
   configChanges,
@@ -15,14 +15,15 @@ import {
   configWrite,
   operations,
 } from './contracts.ts'
+import type { Applied } from './contracts.ts'
 import { SettingsCatalog } from './registry.ts'
 import { makeConfigService } from './service.ts'
-import { ConfigStore, ConfigStores } from './store.ts'
+import { ConfigStores } from './store.ts'
 
 export interface ConfigPluginOptions {
   /** The built-in list the runtime booted with: their switches and config Schemas become settings. */
   readonly builtins: ReadonlyArray<BuiltinPlugin>
-  /** Where documents live. Default: the runtime's own files (`makeFileConfigStore`). */
+  /** Where documents live. Default: the runtime's `ConfigStore` (the one it boots and live-reloads from). */
   readonly store?: Layer.Layer<ConfigStore>
 }
 
@@ -54,10 +55,21 @@ export const configPlugin = (options: ConfigPluginOptions) =>
       const trust = yield* TrustStore
       const secrets = yield* Secrets
       const handle = yield* KernelHandle
+      const runtimeStore = yield* Effect.serviceOption(ConfigStore)
       const store =
-        options.store === undefined
-          ? yield* ConfigStores.file({ home: runtime.home, dataDir: runtime.dataDir })
-          : Context.get(yield* Layer.build(options.store), ConfigStore)
+        options.store !== undefined
+          ? Context.get(yield* Layer.build(options.store), ConfigStore)
+          : Option.isSome(runtimeStore)
+            ? runtimeStore.value
+            : yield* ConfigStores.file({ home: runtime.home, dataDir: runtime.dataDir })
+      // Writes through the runtime's own store apply to the running generation; a separate store only saves.
+      const live = options.store === undefined ? yield* Effect.serviceOption(LiveConfig) : Option.none()
+      const applyLive = Option.map(live, each =>
+        each.apply().pipe(
+          Effect.map((applied): Applied => ({ generation: applied.generation, pendingRestart: applied.pendingRestart, failed: null })),
+          Effect.catch(error => Effect.succeed<Applied>({ generation: null, pendingRestart: [], failed: { message: error.message, hint: error.hint } })),
+        ),
+      )
       // The environment the runtime booted with, not the caller's: `config.get` names the variables this process sees.
       const environment = yield* ConfigProvider.ConfigProvider
       // Built on first use: a boot that never touches configuration pays nothing for the registry.
@@ -83,6 +95,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
                 Effect.orElseSucceed(() => false),
               ),
             installedPlugins: installedFrom(handle),
+            ...(Option.isSome(applyLive) ? { applyLive: applyLive.value } : {}),
           })
         }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, environment), Effect.orDie),
       )

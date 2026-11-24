@@ -1,7 +1,7 @@
-import { contribute, definePlugin } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { contribute, definePlugin, type Kernel } from '@maocode/kernel'
+import { Effect, type Option } from 'effect'
 import { allowedOperations } from './allowlist.ts'
-import { codeApi, codemodeOperations, codeRun, type CodemodeSettings } from './contracts.ts'
+import { codeApi, codemodeOperations, codeRun, type CodemodeSettings, type ToolMode } from './contracts.ts'
 import { declarationsFor } from './declarations.ts'
 import { makeJournal } from './journal.ts'
 import { makeProgramRunner } from './program.ts'
@@ -47,9 +47,12 @@ export const codemodePlugin = (settings: CodemodeSettings = {}, options: Codemod
  * The agent-loop integration, a separate plugin because it extends `models.invoke`: load it next to the models plugin
  * and agent-loop. It applies `toolMode` / `agents` from the same settings; without it every agent stays in `tools` mode.
  */
-export const codemodeToolModePlugin = (settings: CodemodeSettings = {}) =>
+export const codemodeToolModePlugin = (
+  settings: CodemodeSettings = {},
+  options: { readonly threadMode?: (thread: string) => Effect.Effect<Option.Option<ToolMode>, never, Kernel> } = {},
+) =>
   definePlugin({
     id: 'codemode-tool-mode',
     version: '0.1.0',
-    setup: Effect.sync(() => [toolModeContribution({ toolMode: settings.toolMode ?? 'tools', agents: settings.agents ?? {} })]),
+    setup: Effect.sync(() => [toolModeContribution({ toolMode: settings.toolMode ?? 'tools', agents: settings.agents ?? {}, threadMode: options.threadMode })]),
   })

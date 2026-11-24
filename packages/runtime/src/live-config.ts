@@ -1,0 +1,190 @@
+import { Context, Effect, Option, Schema, type Stream } from 'effect'
+import type { BuiltinPlugin } from './builtins.ts'
+import type { MaocodeConfig } from './config.ts'
+import { ConfigResolveFailed, type ResolvedSetting, type ResolvedSource } from './config-resolve.ts'
+import type { ConfigStoreShape, JsonObject } from './config-store.ts'
+import type { PluginApplyFailed } from './plugin-control.ts'
+import { runtimeSettingOf, runtimeSettings, type SettingApply } from './settings.ts'
+
+/** A changed setting the running process keeps until it restarts, with why and what to do. */
+export const PendingRestart = Schema.Struct({ key: Schema.String, reason: Schema.String, hint: Schema.String })
+export type PendingRestart = typeof PendingRestart.Type
+
+/** What one apply did: the keys whose effective value changed, the generation it swapped in, what waits for a restart. */
+export interface ConfigApplied {
+  /** `null` when nothing that applies live changed, so no generation was built. */
+  readonly generation: number | null
+  readonly changed: ReadonlyArray<string>
+  readonly pendingRestart: ReadonlyArray<PendingRestart>
+}
+
+/** The configuration the running generation was built from, and the raw documents it came from. */
+export interface LiveState {
+  readonly config: MaocodeConfig
+  readonly installation: JsonObject
+  /** `null` without a project or while it is untrusted. */
+  readonly project: JsonObject | null
+}
+
+export interface LiveConfigShape {
+  /** The effective configuration of the current generation. */
+  readonly current: Effect.Effect<MaocodeConfig>
+  /**
+   * Re-reads the configuration through the `ConfigStore` and applies what changed: one make-before-break generation
+   * with the rebuilt built-ins, the server rebound or re-keyed, trust re-evaluated. A rejected generation keeps the
+   * previous one serving and fails with a hint. Unchanged documents are a no-op unless `force` (the plugin manager
+   * changed plugin files, not config).
+   */
+  readonly apply: (options?: { readonly force?: boolean }) => Effect.Effect<ConfigApplied, PluginApplyFailed>
+  /** `config.resolve`: one setting for a thread (thread layer first), else as the current generation applies it. */
+  readonly resolve: (input: { readonly key: string; readonly threadId?: string | undefined }) => Effect.Effect<ResolvedSetting, ConfigResolveFailed>
+  /** Every apply that changed something, as it lands. */
+  readonly applied: Stream.Stream<ConfigApplied>
+}
+
+export class LiveConfig extends Context.Service<LiveConfig, LiveConfigShape>()('maocode/runtime/LiveConfig') {}
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const getAt = (root: unknown, path: ReadonlyArray<string>): unknown =>
+  path.reduce<unknown>((current, segment) => (isRecord(current) ? current[segment] : undefined), root)
+
+const asJson = (value: unknown): Schema.Json | undefined =>
+  value === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Json)(value))
+
+const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
+
+interface KeyInfo {
+  /** Path inside a config document (installation, project or thread). */
+  readonly path: ReadonlyArray<string>
+  readonly apply: SettingApply
+  readonly thread: boolean
+  readonly effective: (config: MaocodeConfig) => unknown
+}
+
+/**
+ * Where a key lives: a runtime key keeps its file path (`approvals.mode`), a built-in's `<id>.enabled` and `<id>.<field>`
+ * live under `plugins.builtin.<id>`, the same keys `@maocode/config` registers.
+ */
+const keyInfoOf = (key: string, catalog: ReadonlyArray<BuiltinPlugin>): KeyInfo | undefined => {
+  const segments = key.split('.')
+  const runtimeKey = runtimeSettingOf(segments)
+  const setting = runtimeKey === undefined ? undefined : runtimeSettings[runtimeKey]
+  if (setting !== undefined) return { path: segments, apply: setting.apply, thread: setting.thread === true, effective: config => getAt(config, segments) }
+  const [id, ...field] = segments
+  const entry = catalog.find(candidate => candidate.id === id)
+  if (entry === undefined || id === undefined || field.length === 0) return undefined
+  if (field.length === 1 && field[0] === 'enabled')
+    return {
+      path: ['plugins', 'builtin', id, 'enabled'],
+      apply: 'live',
+      thread: false,
+      effective: config => config.plugins.builtin[id]?.enabled ?? entry.enabledByDefault,
+    }
+  return {
+    path: ['plugins', 'builtin', id, 'config', ...field],
+    apply: 'live',
+    thread: field.length === 1 && (entry.threadSettings ?? []).some(name => name === field[0]),
+    effective: config => getAt(config.plugins.builtin[id]?.config, field),
+  }
+}
+
+/** `config.resolve` over the live state and the thread documents of the store. */
+const makeResolver =
+  (options: { readonly catalog: ReadonlyArray<BuiltinPlugin>; readonly state: Effect.Effect<LiveState>; readonly store: ConfigStoreShape }) =>
+  (input: { readonly key: string; readonly threadId?: string | undefined }) =>
+    Effect.gen(function* () {
+      const info = keyInfoOf(input.key, options.catalog)
+      if (info === undefined)
+        return yield* new ConfigResolveFailed({
+          key: input.key,
+          message: `no setting is named ${input.key}`,
+          hint: '`mao config search <words>` finds a setting; built-in keys are `<plugin>.<field>` and `<plugin>.enabled`.',
+        })
+      const result = (value: unknown, source: ResolvedSource): ResolvedSetting => ({
+        key: input.key,
+        value: asJson(value) ?? null,
+        source,
+        apply: info.apply,
+        threadScoped: info.thread,
+      })
+      if (input.threadId !== undefined && info.thread) {
+        const document = yield* options.store.read({ scope: 'thread', thread: input.threadId }).pipe(
+          Effect.mapError(
+            error =>
+              new ConfigResolveFailed({
+                key: input.key,
+                message: `the settings of thread ${input.threadId} could not be read: ${error.message}`,
+                hint: error.hint,
+              }),
+          ),
+        )
+        const own = Option.match(document, { onNone: () => undefined, onSome: each => getAt(each, info.path) })
+        if (own !== undefined) return result(own, 'thread')
+      }
+      const state = yield* options.state
+      const effective = info.effective(state.config)
+      const projectValue = state.project === null ? undefined : getAt(state.project, info.path)
+      const installationValue = getAt(state.installation, info.path)
+      const source: ResolvedSource =
+        projectValue !== undefined && sameJson(projectValue, effective)
+          ? 'project'
+          : installationValue !== undefined
+            ? 'installation'
+            : projectValue !== undefined
+              ? 'project'
+              : 'default'
+      return result(effective, source)
+    })
+
+/** The runtime keys whose effective value differs between two configurations, by the table in `settings.ts`. */
+const changedRuntimeKeys = (before: MaocodeConfig, after: MaocodeConfig) =>
+  Object.keys(runtimeSettings).filter(key => !sameJson(getAt(before, key.split('.')), getAt(after, key.split('.'))))
+
+/** Built-in ids whose switch or config differs. */
+const changedBuiltins = (before: MaocodeConfig, after: MaocodeConfig) => {
+  const ids = new Set([...Object.keys(before.plugins.builtin), ...Object.keys(after.plugins.builtin)])
+  return [...ids].filter(id => !sameJson(before.plugins.builtin[id], after.plugins.builtin[id]))
+}
+
+/**
+ * The next configuration with every `restart` key kept at its running value, and what was held back. Applying a new
+ * database path to a running process would split its state across two files; the change waits for a restart instead.
+ */
+const holdRestartKeys = (options: {
+  /** What the process runs with (process-local overrides included). */
+  readonly running: MaocodeConfig
+  /** The documents as last applied and as read now, before process-local overrides: only a real edit is reported. */
+  readonly previous: MaocodeConfig
+  readonly next: MaocodeConfig
+}) => {
+  const running = options.running
+  const next = options.next
+  const held = changedRuntimeKeys(options.previous, next).flatMap(key => {
+    const setting = runtimeSettings[key]
+    return setting?.apply === 'restart' && setting.restart !== undefined ? [{ key, reason: setting.restart.reason, hint: setting.restart.hint }] : []
+  })
+  const keep = new Set(held.map(each => each.key))
+  const config: MaocodeConfig = {
+    ...next,
+    dataDir: keep.has('dataDir') ? running.dataDir : next.dataDir,
+    sqlite: keep.has('sqlite') || keep.has('dataDir') ? running.sqlite : next.sqlite,
+    participant: keep.has('participant') ? running.participant : next.participant,
+    planCacheCapacity: running.planCacheCapacity,
+    plugins: {
+      ...next.plugins,
+      load: running.plugins.load,
+      probation: keep.has('plugins.probation') ? running.plugins.probation : next.plugins.probation,
+      historyDirectory: running.plugins.historyDirectory,
+    },
+  }
+  return { config, held }
+}
+
+/** How the runtime turns documents into a live configuration: key lookup, diffs, and the restart-only hold. */
+export class LiveConfigRules {
+  static readonly resolver = makeResolver
+  static readonly changedRuntimeKeys = changedRuntimeKeys
+  static readonly changedBuiltins = changedBuiltins
+  static readonly holdRestartKeys = holdRestartKeys
+}

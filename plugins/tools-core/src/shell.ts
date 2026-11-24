@@ -1,5 +1,7 @@
 import { Host } from '@maocode/host'
-import { contribute } from '@maocode/kernel'
+import { contribute, CurrentInvocation, Kernel } from '@maocode/kernel'
+import { notificationsTerminal } from '@maocode/inbox/contracts'
+import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { JobNotFound, type ShellJob, shellKill, shellOutput, shellRun, type shellStatuses, ShellFailure } from './contracts.ts'
@@ -39,6 +41,48 @@ const makeTail = (limit: number) => {
 }
 
 type Tail = ReturnType<typeof makeTail>
+
+/**
+ * Strips terminal notification escapes (OSC 9/99/777) from one output stream before it reaches its tail, and hands each
+ * notification to `notify`. A sequence split across chunks is held until it completes.
+ */
+const escapeFilter = (tail: Tail, notify: (found: ReadonlyArray<TerminalNotification>) => Effect.Effect<void>) => {
+  const decoder = new TextDecoder()
+  const encoder = new TextEncoder()
+  const scanner = makeOscScanner()
+  return {
+    push: (chunk: Uint8Array) =>
+      Effect.suspend(() => {
+        const result = scanner.push(decoder.decode(chunk, { stream: true }))
+        if (result.text !== '') tail.push(encoder.encode(result.text))
+        return result.notifications.length === 0 ? Effect.void : notify(result.notifications)
+      }),
+    end: Effect.sync(() => {
+      const rest = scanner.flush() + decoder.decode()
+      if (rest !== '') tail.push(encoder.encode(rest))
+    }),
+  }
+}
+
+/** Records a command's terminal notifications for the human behind the call; nothing when the inbox is not loaded. */
+const notifyTerminal = (command: string) => (found: ReadonlyArray<TerminalNotification>) =>
+  Effect.gen(function* () {
+    const [first, ...rest] = found.map(notification => ({ title: notification.title, body: notification.body }))
+    if (first === undefined) return
+    const kernel = yield* Effect.serviceOption(Kernel)
+    if (kernel._tag === 'None' || (yield* Effect.option(kernel.value.operation(notificationsTerminal.id)))._tag === 'None') return
+    const thread = (yield* Effect.serviceOption(CurrentInvocation)).pipe(invocation => (invocation._tag === 'Some' ? invocation.value.scope.thread : undefined))
+    const id = command.length <= 200 ? command : `${command.slice(0, 199)}…`
+    yield* kernel.value.invoke(notificationsTerminal, {
+      source: { kind: 'shell', id },
+      ...(thread === undefined ? {} : { thread }),
+      notifications: [first, ...rest],
+    })
+  }).pipe(
+    Effect.catchCause(cause =>
+      Effect.logWarning('shell.run: a terminal notification could not be recorded; the output is unaffected', { cause: String(cause) }),
+    ),
+  )
 
 interface Job {
   readonly id: string
@@ -111,8 +155,11 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
             ChildProcess.make(params.command, { cwd: params.cwd, env, extendEnv: false, shell, stdin: 'ignore', forceKillAfter: '1 second' }),
           )
           if (params.spawned !== undefined) yield* Deferred.succeed(params.spawned, undefined)
-          const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, tail: Tail) =>
-            Stream.runForEach(stream, chunk => Effect.sync(() => tail.push(chunk)))
+          const notify = notifyTerminal(params.command)
+          const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, tail: Tail) => {
+            const filter = escapeFilter(tail, notify)
+            return Effect.ensuring(Stream.runForEach(stream, filter.push), filter.end)
+          }
           const finished = Effect.all([handle.exitCode, drain(handle.stdout, params.stdout), drain(handle.stderr, params.stderr)], {
             concurrency: 'unbounded',
           }).pipe(Effect.map(([exitCode]): Outcome => ({ status: 'exited', exitCode: Number(exitCode) })))

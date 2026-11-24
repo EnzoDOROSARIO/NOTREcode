@@ -1,20 +1,34 @@
-import { definePlugin, type GenerationInfo, Kernel, layer as kernelLayer, type Plugin } from '@maocode/kernel'
+import { definePlugin, Kernel, type KernelShape, layer as kernelLayer, type Plugin } from '@maocode/kernel'
 import { sqlDecisionRing, sqlUsageStore } from '@maocode/observability'
 import { recoverRuns, type RecoveryReport, runsRecover } from '@maocode/runs'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugin-host'
 import type { RunningServer } from '@maocode/transport'
-import { Clock, Context, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Semaphore } from 'effect'
+import { Clock, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Ref, Semaphore, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
 import { mcpEndpoint } from './mcp-endpoint.ts'
-import { loadConfig, loadInstallation, type MaocodeConfig, type PluginLoad, RuntimeConfig, runtimePaths } from './config.ts'
+import { TriggersRuntime } from './triggers-builtin.ts'
+import { webhookRoute } from './webhook-mount.ts'
+import {
+  type InstallationDocument,
+  type InvalidConfig,
+  ConfigLayers,
+  loadInstallation,
+  type MaocodeConfig,
+  type PluginLoad,
+  RuntimeConfig,
+  runtimePaths,
+} from './config.ts'
+import { ConfigStore, type ConfigStoreShape, ConfigStores, type JsonObject } from './config-store.ts'
 import { FederationMount, makeFederationMount } from './federation-mount.ts'
+import { type ConfigApplied, LiveConfig, LiveConfigRules, type LiveConfigShape, type LiveState, type PendingRestart } from './live-config.ts'
 import { withLocalParticipant } from './participant.ts'
 import { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets } from './secrets.ts'
+import type { MountedRoute, ServerControl } from './server.ts'
 import { makeProjectTrust, type TrustChange, type TrustInfo, type TrustReport, TrustStore } from './trust.ts'
 
 interface HostedExtras {
@@ -131,15 +145,28 @@ export interface ProfileOptions {
   readonly server?: { readonly host?: string; readonly port?: number }
   /** The SQLite driver. Default: `@maocode/storage-sqlite/node`, imported on demand so a Bun entry never loads it. */
   readonly sqlite?: (filename: string) => Layer.Layer<SqlClient.SqlClient, unknown>
+  /**
+   * Where configuration documents live. Default: the files under the home and the project (`ConfigStores.file`). A
+   * SQLite or Durable Object store boots and live-reloads the runtime the same way.
+   */
+  readonly configStore?: Layer.Layer<ConfigStore, unknown, FileSystem.FileSystem | Path.Path>
+  /**
+   * Apply configuration edits as they happen (`ConfigStore.changes`). Default: on for the server profile and whenever
+   * plugin files are watched (`plugins.load: watch`), off for one-shot commands. `config.set` applies either way.
+   */
+  readonly watchConfig?: boolean
 }
 
 export interface RuntimeShape {
   readonly profile: Profile
+  /** The configuration at boot. `LiveConfig.current` is the one the current generation runs with. */
   readonly config: MaocodeConfig
   readonly info: Effect.Effect<RuntimeInfo>
   /** The boot recovery (`runs.recover`, forked at boot): waits for it. `None` when the runs plugin is off or in a worker. */
   readonly recovery: Effect.Effect<Option.Option<RecoveryReport>, unknown>
+  /** The address at boot (server profile). `address` follows a rebind after `server.host` / `server.port` change. */
   readonly server: Option.Option<RunningServer>
+  readonly address: Effect.Effect<Option.Option<RunningServer>>
 }
 
 export class Runtime extends Context.Service<Runtime, RuntimeShape>()('maocode/runtime/Runtime') {}
@@ -152,44 +179,84 @@ const nodeSqlite = (filename: string) =>
     ),
   )
 
+const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
+
+/**
+ * Gives a plugin's setup the configuration of the generation it is built for, so a rebuilt built-in reads the new
+ * `RuntimeConfig` (the kernel captured the boot one). Getters keep plugins whose operations change at run time working.
+ */
+const withRuntimeConfig = <R>(plugin: Plugin<R>, current: Effect.Effect<MaocodeConfig>): Plugin<R> => ({
+  get id() {
+    return plugin.id
+  },
+  get version() {
+    return plugin.version
+  },
+  get operations() {
+    return plugin.operations ?? []
+  },
+  setup: Effect.flatMap(current, config => Effect.provideService(plugin.setup, RuntimeConfig, config)),
+})
+
+const applyFailed = (error: InvalidConfig | { readonly _tag: string; readonly message: string }) =>
+  error._tag === 'InvalidConfig' && 'hint' in error && typeof error.hint === 'string'
+    ? new PluginApplyFailed({ message: error.message, hint: error.hint })
+    : new PluginApplyFailed({
+        message: `the configuration could not be read: ${error.message}`,
+        hint: 'Check MAOCODE_HOME and the configuration store, then apply again.',
+      })
+
+/** The file store over this home, with thread documents under the configured data directory. */
+const defaultConfigStore = (paths: { readonly home: string; readonly project: string | null }) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const bootstrap = yield* ConfigStores.file({ home: paths.home })
+    const installation = yield* loadInstallation({ home: paths.home, store: bootstrap })
+    const dataDir = path.resolve(paths.home, installation.value.dataDir ?? 'data')
+    return yield* ConfigStores.file({ home: paths.home, dataDir, watchProject: paths.project })
+  })
+
 /** The composition root behind `local`, `server` and `worker`. */
 export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
       const started = yield* Clock.currentTimeMillis
       const paths = yield* runtimePaths({ project: options.project })
-      const installation = yield* loadInstallation({ home: paths.home })
-      // Trust is decided before the project file is read: an untrusted repository cannot even make boot fail through it.
+      const store: ConfigStoreShape =
+        options.configStore === undefined ? yield* defaultConfigStore(paths) : Context.get(yield* Layer.build(options.configStore), ConfigStore)
+      const installation = yield* loadInstallation({ home: paths.home, store })
+      // Trust is decided before the project document is read: an untrusted repository cannot even make boot fail through it.
       const trust = yield* makeProjectTrust({
         home: paths.home,
         policy: { default: installation.value.trust?.default ?? 'ask', reaskOnChange: installation.value.trust?.reaskOnChange ?? true },
       }).pipe(Effect.provide(Digest.layerWebCrypto))
       const bootTrust = paths.project === null ? null : yield* trust.status(paths.project)
       const includeProject = bootTrust === null || bootTrust.status === 'trusted'
-      const loaded = yield* loadConfig({ project: options.project, installation, includeProject })
+      const layers = yield* ConfigLayers.load({ project: options.project, installation, includeProject, store })
+      const loaded = layers.config
       // Project sources are installation sources plus what a (trusted) project contributes; the plugin host gates the latter.
-      const installationConfig = yield* loadConfig({ project: null, installation })
+      const installationConfig = (yield* ConfigLayers.load({ project: null, installation, store })).config
       const projectSources = bootTrust === null ? [] : projectSourcesOf(bootTrust)
       const candidates = candidateSources({ merged: loaded, installation: installationConfig, projectSources })
       const trustedNow = bootTrust === null || bootTrust.status === 'trusted'
       const activeSources = trustedNow ? candidates : installationConfig.plugins.sources
       // A worker serves what its coordinator pins; it never picks up plugin files on its own.
       const load: PluginLoad = profile === 'worker' ? 'off' : (options.pluginLoad ?? loaded.plugins.load)
-      const config: MaocodeConfig = {
-        ...loaded,
+      const withOverrides = (file: MaocodeConfig, sources: MaocodeConfig['plugins']['sources']): MaocodeConfig => ({
+        ...file,
         project: paths.project,
         server: {
-          ...loaded.server,
+          ...file.server,
           ...(options.server?.host === undefined ? {} : { host: options.server.host }),
           ...(options.server?.port === undefined ? {} : { port: options.server.port }),
         },
-        plugins: { ...loaded.plugins, load, sources: load === 'off' ? [] : activeSources },
-      }
+        plugins: { ...file.plugins, load, sources: load === 'off' ? [] : sources },
+      })
+      const config = withOverrides(loaded, activeSources)
       const catalog = options.builtins ?? builtinPlugins
       const builtins = yield* resolveBuiltins({ builtins: catalog, config })
-      const hosted = yield* loadHostedExtras({ profile, config })
+      const hostedRef = yield* Ref.make(yield* loadHostedExtras({ profile, config }))
       const federationMount = yield* makeFederationMount
       yield* fs.makeDirectory(config.dataDir, { recursive: true })
       const info = yield* Ref.make<RuntimeInfo>({
@@ -198,22 +265,53 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         project: config.project,
         participant: config.participant,
         sqlite: config.sqlite,
-        plugins: { load, sources: load === 'off' ? [] : activeSources, builtin: [...builtins.ids, ...hosted.ids] },
+        plugins: { load, sources: load === 'off' ? [] : activeSources, builtin: [...builtins.ids, ...(yield* Ref.get(hostedRef)).ids] },
         approvals: config.approvals.mode,
         trust: bootTrust === null ? null : trustInfoOf(bootTrust),
         bootMillis: null,
         server: null,
+        pendingRestart: [],
       })
-      const ownPlugin = runtimePlugin(info, paths.project)
-      const baseOf = (resolved: ReadonlyArray<Plugin<RuntimeServices>>): ReadonlyArray<Plugin<RuntimeServices | ChildProcessSpawner.ChildProcessSpawner>> => [
-        ownPlugin,
-        ...resolved,
-        ...hosted.plugins,
-        ...(options.plugins ?? []),
-      ]
-      const base = baseOf(builtins.plugins)
 
-      // Trust state the plugin host gates on, and the report the running info shows. Both change only through `trust.*`.
+      // What the current generation runs with. Setups read it through `withRuntimeConfig`; `config.resolve` and the
+      // live services (secrets, server, trust) read it per call.
+      const bootState: LiveState & { readonly file: MaocodeConfig } = {
+        config,
+        file: loaded,
+        installation: installation.raw,
+        project: layers.project?.raw ?? null,
+      }
+      const live = yield* Ref.make(bootState)
+      const currentConfig = Effect.map(Ref.get(live), state => state.config)
+      // audit-justified unbounded-queue: one event per applied config change, at human speed
+      const appliedHub = yield* PubSub.unbounded<ConfigApplied>()
+      const applyRef = yield* Ref.make<Option.Option<(force: boolean) => Effect.Effect<ConfigApplied, PluginApplyFailed>>>(Option.none())
+      const notBooted = new PluginApplyFailed({ message: 'the runtime is still booting', hint: 'Retry once the runtime is up.' })
+      const liveConfig: LiveConfigShape = {
+        current: currentConfig,
+        apply: applyOptions =>
+          Effect.flatMap(Ref.get(applyRef), bound =>
+            Option.match(bound, { onNone: () => Effect.fail(notBooted), onSome: run => run(applyOptions?.force ?? false) }),
+          ),
+        resolve: LiveConfigRules.resolver({ catalog, state: Ref.get(live), store }),
+        applied: Stream.fromPubSub(appliedHub),
+      }
+
+      const ownPlugin = runtimePlugin(info, paths.project)
+      const extraPlugins = (options.plugins ?? []).map(plugin => withRuntimeConfig(plugin, currentConfig))
+      const baseOf = (
+        resolved: ReadonlyArray<Plugin<RuntimeServices>>,
+        hosted: HostedExtras,
+      ): ReadonlyArray<Plugin<RuntimeServices | ChildProcessSpawner.ChildProcessSpawner>> => [
+        ownPlugin,
+        ...resolved.map(plugin => withRuntimeConfig(plugin, currentConfig)),
+        ...hosted.plugins.map(plugin => withRuntimeConfig(plugin, currentConfig)),
+        ...extraPlugins,
+      ]
+      const base = baseOf(builtins.plugins, yield* Ref.get(hostedRef))
+
+      // Trust state the plugin host gates on, and the report the running info shows. Both change only through `trust.*`
+      // or a changed trust policy.
       const trustReport = yield* Ref.make<Option.Option<TrustReport>>(Option.fromNullishOr(bootTrust))
       const projectDirectories = yield* Ref.make<ReadonlySet<string>>(new Set(projectSources.map(source => source.directory)))
       const hostRef = yield* Ref.make<Option.Option<PluginHost>>(Option.none())
@@ -221,47 +319,39 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
 
       // The plugin manager's view of this composition root; `apply` is bound once the kernel (and host) exist.
       const platform = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
-      const applyRef = yield* Ref.make<Option.Option<Effect.Effect<GenerationInfo, PluginApplyFailed>>>(Option.none())
-      const ownIds = [ownPlugin.id, ...hosted.plugins.map(plugin => plugin.id), ...(options.plugins ?? []).map(plugin => plugin.id)]
+      const ownIds = () => [ownPlugin.id, ...extraPlugins.map(plugin => plugin.id)]
       const activeRef = yield* Ref.make<ActivePlugins>({
         builtin: builtins.ids,
         members: builtins.members,
         installed: load === 'off' ? [] : installedIdsOf(activeSources),
-        base: ownIds,
+        base: [...ownIds(), ...(yield* Ref.get(hostedRef)).plugins.map(plugin => plugin.id)],
         hosting: load !== 'off',
       })
       const installedSettings = yield* Ref.make(config.plugins.installed)
+      const kernelRef = yield* Ref.make<Option.Option<KernelShape>>(Option.none())
       const projectTrusted = Effect.map(Ref.get(trustReport), report => Option.match(report, { onNone: () => true, onSome: each => each.status === 'trusted' }))
-      const readConfig = Effect.gen(function* () {
-        const trusted = yield* projectTrusted
-        const fresh = yield* loadConfig({ project: options.project, includeProject: trusted })
-        const freshInstallation = yield* loadConfig({ project: null })
-        return { fresh, freshInstallation }
-      }).pipe(
-        Effect.provideContext(platform),
-        Effect.mapError(error =>
-          error._tag === 'InvalidConfig'
-            ? new PluginApplyFailed({ message: error.message, hint: error.hint })
-            : new PluginApplyFailed({
-                message: `the config files could not be read: ${error.message}`,
-                hint: 'Check MAOCODE_HOME and the permissions of config.json.',
-              }),
-        ),
-      )
+      const readDocuments = (preloaded?: InstallationDocument) =>
+        Effect.gen(function* () {
+          const trusted = yield* projectTrusted
+          const freshInstallation = preloaded ?? (yield* loadInstallation({ home: paths.home, store }))
+          const fresh = yield* ConfigLayers.load({ project: options.project, installation: freshInstallation, includeProject: trusted, store })
+          const freshInstallationOnly = (yield* ConfigLayers.load({ project: null, installation: freshInstallation, store })).config
+          return { fresh, freshInstallation, freshInstallationOnly }
+        }).pipe(Effect.provideContext(platform), Effect.mapError(applyFailed))
       const pluginControl: PluginControlShape = {
         catalog,
         home: paths.home,
         project: paths.project,
-        files: { installation: installation.file, project: paths.project === null ? null : path.join(paths.project, '.maocode', 'config.json') },
+        files: {
+          installation: store.location({ scope: 'installation' }),
+          project: paths.project === null ? null : store.location({ scope: 'project', project: paths.project }),
+        },
         projectTrusted,
-        read: Effect.map(readConfig, each => ({ ...each.fresh, project: paths.project })),
+        read: Effect.map(readDocuments(), each => ({ ...each.fresh.config, project: paths.project })),
         active: Ref.get(activeRef),
         settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
-        apply: Effect.flatMap(Ref.get(applyRef), bound =>
-          Option.match(bound, {
-            onNone: () => Effect.fail(new PluginApplyFailed({ message: 'the runtime is still booting', hint: 'Retry once the runtime is up.' })),
-            onSome: run => run,
-          }),
+        apply: Effect.flatMap(liveConfig.apply({ force: true }), () =>
+          Effect.flatMap(Ref.get(kernelRef), kernel => Option.match(kernel, { onNone: () => Effect.fail(notBooted), onSome: shape => shape.generation })),
         ),
       }
 
@@ -270,19 +360,21 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const services = Layer.mergeAll(
         Layer.succeed(RuntimeConfig, config),
         Layer.succeed(TrustStore, trust),
-        layerEnvSecrets({ mapping: config.secrets }),
+        // Read per resolve, so a changed `secrets` mapping applies to the next lookup.
+        layerEnvSecrets({ mapping: Effect.map(currentConfig, each => each.secrets) }),
         // Persisted, so `decisions.recent` (and `mao decisions`) also lists what another process recorded.
         sqlDecisionRing(),
         sqlUsageStore,
         Layer.succeed(FederationMount, federationMount),
         Layer.succeed(PluginControl, pluginControl),
+        Layer.succeed(ConfigStore, store),
+        Layer.succeed(LiveConfig, liveConfig),
       ).pipe(Layer.provideMerge(storage))
-      const kernel = kernelLayer(base).pipe(Layer.provideMerge(services))
+      const kernel = kernelLayer(base, { planCacheCapacity: config.planCacheCapacity }).pipe(Layer.provideMerge(services))
 
       const boot = Effect.gen(function* () {
         const shape = yield* Kernel
-        const factory = Option.getOrUndefined(yield* Ref.get(federationMount))
-        const federation = factory === undefined ? undefined : factory(shape)
+        yield* Ref.set(kernelRef, Option.some(shape))
         if (load !== 'off') {
           const { makePluginHost } = yield* Effect.promise(() => import('@maocode/plugin-host'))
           const sourceTrust = (source: PluginSource) =>
@@ -319,7 +411,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             yield* Ref.set(projectDirectories, new Set(nextProjectSources.map(source => source.directory)))
             const hosting = yield* Ref.get(hostRef)
             if (Option.isSome(hosting)) {
-              yield* hosting.value.setSources(dedupeSources([...installationConfig.plugins.sources, ...nextProjectSources]))
+              const installationSources = (yield* readDocuments().pipe(Effect.option)).pipe(
+                Option.match({ onNone: () => installationConfig.plugins.sources, onSome: each => each.freshInstallationOnly.plugins.sources }),
+              )
+              yield* hosting.value.setSources(dedupeSources([...installationSources, ...nextProjectSources]))
               const outcome = yield* hosting.value.refreshSources
               if (outcome._tag === 'Kept')
                 yield* Effect.logWarning(
@@ -335,57 +430,155 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           })
         yield* trust.setReaction(applyTrust)
 
-        /** Turns the config files into a generation: built-ins re-resolved, installed sources re-listed, one swap. */
+        const federationRoutes = Effect.map(Ref.get(federationMount), factory =>
+          Option.match(factory, { onNone: (): ReadonlyArray<MountedRoute> => [], onSome: make => [{ prefix: '/federation/', app: make(shape) }] }),
+        )
+        const serverRef = yield* Ref.make<Option.Option<ServerControl>>(Option.none())
+
+        /**
+         * Turns the configuration documents into what runs: trust policy re-evaluated, built-ins and hosted extras
+         * re-resolved, installed sources re-listed, one make-before-break swap, then the server re-keyed or rebound.
+         * `restart` keys keep their running value and are listed in `runtime.info.pendingRestart`.
+         */
         const applyLock = yield* Semaphore.make(1)
-        const applyConfig = Effect.gen(function* () {
-          const read = yield* readConfig
-          const next: MaocodeConfig = { ...read.fresh, project: paths.project, server: config.server, plugins: { ...read.fresh.plugins, load } }
-          const resolved = yield* resolveBuiltins({ builtins: catalog, config: next }).pipe(
-            Effect.mapError(error => new PluginApplyFailed({ message: error.message, hint: error.hint })),
-          )
-          const nextBase = baseOf(resolved.plugins)
-          const report = Option.getOrNull(yield* Ref.get(trustReport))
-          const nextCandidates = candidateSources({
-            merged: next,
-            installation: read.freshInstallation,
-            projectSources: report === null ? [] : projectSourcesOf(report),
-          })
-          const hosting = yield* Ref.get(hostRef)
-          // Setups of the next generation read what is active (the manager marks MCP tools only when mcp loads).
-          const previousActive = yield* Ref.getAndUpdate(activeRef, current => ({ ...current, builtin: resolved.ids, members: resolved.members }))
-          const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)
-          const settle = <A, E>(swap: Effect.Effect<A, E>) =>
-            swap.pipe(Effect.onError(() => Effect.andThen(Ref.set(activeRef, previousActive), Ref.set(installedSettings, previousSettings))))
-          if (Option.isSome(hosting)) {
-            yield* settle(
-              Effect.flatMap(hosting.value.reconfigure({ base: nextBase, sources: nextCandidates }), outcome =>
-                outcome._tag === 'Kept'
-                  ? Effect.fail(
-                      new PluginApplyFailed({
-                        message: `the new plugin set was not loaded: ${outcome.reason}`,
-                        hint: 'The previous plugins keep serving; fix the reported plugin or config, then apply again.',
-                      }),
-                    )
-                  : Effect.void,
-              ),
-            )
-          } else {
-            yield* settle(shape.reload(nextBase, { strict: true })).pipe(
-              Effect.mapError(
-                error =>
-                  new PluginApplyFailed({
-                    message: `the new plugin set was rejected: ${error.errors.map(each => each.message).join('; ')}`,
-                    hint: 'The previous plugins keep serving; fix the reported plugin or config, then apply again.',
-                  }),
-              ),
-            )
-          }
-          const sources = Option.isSome(hosting) ? yield* hosting.value.sources : []
-          yield* Ref.update(activeRef, current => ({ ...current, installed: installedIdsOf(sources) }))
-          yield* Ref.update(info, current => ({ ...current, plugins: { ...current.plugins, sources, builtin: [...resolved.ids, ...hosted.ids] } }))
-          return yield* shape.generation
-        })
-        yield* Ref.set(applyRef, Option.some(applyLock.withPermit(applyConfig).pipe(Effect.withSpan('plugins apply'))))
+        const applyConfig = (force: boolean) =>
+          Effect.gen(function* () {
+            const previous = yield* Ref.get(live)
+            const freshInstallation = yield* loadInstallation({ home: paths.home, store }).pipe(Effect.provideContext(platform), Effect.mapError(applyFailed))
+            const policy = { default: freshInstallation.value.trust?.default ?? 'ask', reaskOnChange: freshInstallation.value.trust?.reaskOnChange ?? true }
+            const policyChanged = !sameJson(policy, { default: previous.config.trust.default, reaskOnChange: previous.config.trust.reaskOnChange })
+            yield* trust.setPolicy(policy)
+            // Only a changed policy re-decides trust here; a grant or revoke already applies through `trust.*`.
+            if (policyChanged && paths.project !== null && canonicalProject !== null) {
+              const before = Option.getOrNull(yield* Ref.get(trustReport))
+              const report = yield* Effect.option(trust.status(paths.project))
+              if (Option.isSome(report) && report.value.status !== before?.status) yield* applyTrust({ report: report.value, previous: before?.status ?? null })
+            }
+            const read = yield* readDocuments(freshInstallation)
+            const nextProject: JsonObject | null = read.fresh.project?.raw ?? null
+            const unchanged = sameJson(previous.installation, freshInstallation.raw) && sameJson(previous.project, nextProject)
+            if (unchanged && !force) return { generation: null, changed: [], pendingRestart: (yield* Ref.get(info)).pendingRestart } satisfies ConfigApplied
+            const held = LiveConfigRules.holdRestartKeys({ running: previous.config, previous: bootState.file, next: read.fresh.config })
+            const report = Option.getOrNull(yield* Ref.get(trustReport))
+            const nextCandidates = candidateSources({
+              merged: read.fresh.config,
+              installation: read.freshInstallationOnly,
+              projectSources: report === null ? [] : projectSourcesOf(report),
+            })
+            const next = withOverrides(held.config, nextCandidates)
+            const changed = [
+              ...LiveConfigRules.changedRuntimeKeys(previous.file, read.fresh.config),
+              ...LiveConfigRules.changedBuiltins(previous.file, read.fresh.config).map(id => `plugins.builtin.${id}`),
+            ]
+            const resolved = yield* resolveBuiltins({ builtins: catalog, config: next }).pipe(Effect.mapError(applyFailed))
+            const previousHosted = yield* Ref.get(hostedRef)
+            const hostedChanged = !sameJson(previous.config.fleet, next.fleet) || !sameJson(previous.config.federation, next.federation)
+            const hosted = hostedChanged ? yield* loadHostedExtras({ profile, config: next }) : previousHosted
+            const nextBase = baseOf(resolved.plugins, hosted)
+            const hosting = yield* Ref.get(hostRef)
+            // Setups of the next generation read what is active (the manager marks MCP tools only when mcp loads) and the
+            // next configuration (`withRuntimeConfig`); a rejected generation restores all three.
+            const previousActive = yield* Ref.getAndUpdate(activeRef, current => ({
+              ...current,
+              builtin: resolved.ids,
+              members: resolved.members,
+              base: [...ownIds(), ...hosted.plugins.map(plugin => plugin.id)],
+            }))
+            const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)
+            yield* Ref.set(live, { config: next, file: read.fresh.config, installation: freshInstallation.raw, project: nextProject })
+            const pendingRestart: ReadonlyArray<PendingRestart> = held.held
+            // Published with the swap, so a client that sees the new generation reads the new info.
+            const previousInfo = yield* Ref.getAndUpdate(info, current => ({
+              ...current,
+              approvals: next.approvals.mode,
+              plugins: { ...current.plugins, builtin: [...resolved.ids, ...hosted.ids] },
+              pendingRestart,
+            }))
+            const previousMount = yield* Ref.getAndSet(federationMount, Option.none())
+            const settle = <A, E>(swap: Effect.Effect<A, E>) =>
+              swap.pipe(
+                Effect.onError(() =>
+                  Effect.all([
+                    Ref.set(activeRef, previousActive),
+                    Ref.set(installedSettings, previousSettings),
+                    Ref.set(live, previous),
+                    Ref.set(info, previousInfo),
+                    Ref.set(federationMount, previousMount),
+                  ]),
+                ),
+              )
+            if (Option.isSome(hosting)) {
+              yield* settle(
+                Effect.flatMap(hosting.value.reconfigure({ base: nextBase, sources: nextCandidates }), outcome =>
+                  outcome._tag === 'Kept'
+                    ? Effect.fail(
+                        new PluginApplyFailed({
+                          message: `the new plugin set was not loaded: ${outcome.reason}`,
+                          hint: 'The previous plugins keep serving; fix the reported plugin or config, then apply again.',
+                        }),
+                      )
+                    : Effect.void,
+                ),
+              )
+            } else {
+              yield* settle(shape.reload(nextBase, { strict: true })).pipe(
+                Effect.mapError(
+                  error =>
+                    new PluginApplyFailed({
+                      message: `the new plugin set was rejected: ${error.errors.map(each => each.message).join('; ')}`,
+                      hint: 'The previous plugins keep serving; fix the reported plugin or config, then apply again.',
+                    }),
+                ),
+              )
+            }
+            yield* Ref.set(hostedRef, hosted)
+            const sources = Option.isSome(hosting) ? yield* hosting.value.sources : []
+            yield* Ref.update(activeRef, current => ({ ...current, installed: installedIdsOf(sources) }))
+            const serving = yield* Ref.get(serverRef)
+            const address = Option.isSome(serving)
+              ? Option.some(
+                  (yield* serving.value
+                    .update({
+                      config: next,
+                      extraExpose: hosted.expose,
+                      mounts: [...(yield* federationRoutes), ...webhookRoutes(next)],
+                      mcpPath: mcpEndpoint(next),
+                    })
+                    .pipe(
+                      Effect.mapError(
+                        error =>
+                          new PluginApplyFailed({
+                            message: `the plugins applied, but the server kept its previous settings: ${error instanceof Error ? error.message : String(error)}`,
+                            hint: 'Fix server.tokens (each secret must be set) or free server.port, then save the config again.',
+                          }),
+                      ),
+                    )).address,
+                )
+              : Option.none()
+            yield* Ref.update(info, current => ({
+              ...current,
+              plugins: { ...current.plugins, sources },
+              server: Option.isSome(address) ? address.value : current.server,
+            }))
+            if (pendingRestart.length > 0)
+              yield* Effect.logWarning(
+                `config saved, but ${pendingRestart.map(each => `${each.key} (${each.reason})`).join('; ')} applies after a restart. ${pendingRestart[0]?.hint ?? ''}`,
+              )
+            const generation = yield* shape.generation
+            const applied: ConfigApplied = { generation: generation.id, changed, pendingRestart }
+            yield* PubSub.publish(appliedHub, applied)
+            return applied
+          }).pipe(Effect.withSpan('config apply', { attributes: { force } }))
+        yield* Ref.set(
+          applyRef,
+          Option.some((force: boolean) => applyLock.withPermit(applyConfig(force))),
+        )
+
+        /** `POST /hooks/<trigger id>` beside the transport while the triggers built-in and its webhooks are on. */
+        const webhookRoutes = (current: MaocodeConfig) => {
+          const prefix = TriggersRuntime.webhookPrefix(current)
+          return prefix === undefined ? [] : [webhookRoute({ kernel: shape, prefix })]
+        }
         // After the first plugin load: runs pinned on hot plugins resume on the same plan identity.
         const operations = yield* shape.operations
         const recover = profile !== 'worker' && operations.some(operation => operation.id === runsRecover.id)
@@ -396,30 +589,54 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ),
             )
           : undefined
-        const server: Option.Option<RunningServer> =
-          profile === 'server'
-            ? Option.some(
-                yield* Effect.flatMap(
-                  Effect.promise(() => import('./server.ts')),
-                  module =>
-                    module.startServer({
-                      config,
-                      kernel: shape,
-                      extraExpose: hosted.expose,
-                      mounts: federation === undefined ? [] : [{ prefix: '/federation/', app: federation }],
-                      mcpPath: mcpEndpoint(config),
-                    }),
+        if (profile === 'server') {
+          const module = yield* Effect.promise(() => import('./server.ts'))
+          const hosted = yield* Ref.get(hostedRef)
+          const control = yield* module.startServer({
+            config,
+            kernel: shape,
+            extraExpose: hosted.expose,
+            mounts: [...(yield* federationRoutes), ...webhookRoutes(config)],
+            mcpPath: mcpEndpoint(config),
+          })
+          yield* Ref.set(serverRef, Option.some(control))
+          // A served installation keeps its triggers firing for as long as it serves (`plugins.builtin.triggers.config.supervise`).
+          if (TriggersRuntime.supervise(config) && operations.some(operation => operation.id === 'triggers.run'))
+            yield* Effect.forkScoped(
+              shape.streamEncoded('triggers.run', {}).pipe(
+                Stream.runDrain,
+                Effect.catchCause(cause => Effect.logWarning('the trigger supervisor stopped; restart mao serve, or run mao triggers run', cause)),
+              ),
+            )
+        }
+        const watchConfig = options.watchConfig ?? (profile === 'server' || load === 'watch')
+        if (watchConfig && profile !== 'worker')
+          yield* Effect.forkScoped(
+            store.changes.pipe(
+              Stream.filter(target => target.scope !== 'thread'),
+              Stream.debounce('50 millis'),
+              Stream.runForEach(() =>
+                liveConfig.apply().pipe(
+                  Effect.catch(error => Effect.logWarning(`a config edit was not applied: ${error.message}. ${error.hint}`)),
+                  withLocalParticipant({ participant: config.participant, project: config.project }),
                 ),
-              )
-            : Option.none()
+              ),
+            ),
+            // Subscribed before boot returns: a write right after boot (a SQLite store never yields) is not missed.
+            { startImmediately: true },
+          )
+        const serving = yield* Ref.get(serverRef)
+        const address = Option.isSome(serving) ? Effect.map(serving.value.address, Option.some) : Effect.succeedNone
+        const bootAddress = yield* address
         const bootMillis = (yield* Clock.currentTimeMillis) - started
-        yield* Ref.update(info, current => ({ ...current, bootMillis, server: Option.getOrNull(server) }))
+        yield* Ref.update(info, current => ({ ...current, bootMillis, server: Option.getOrNull(bootAddress) }))
         const runtime: RuntimeShape = {
           profile,
           config,
           info: Ref.get(info),
           recovery: recovery === undefined ? Effect.succeedNone : Effect.map(Fiber.join(recovery), Option.some),
-          server,
+          server: bootAddress,
+          address,
         }
         return runtime
       }).pipe(Effect.withSpan('runtime boot', { attributes: { profile } }))

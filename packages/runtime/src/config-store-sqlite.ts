@@ -1,0 +1,71 @@
+import { migrate } from '@maocode/storage-sqlite'
+import { Effect, Layer, Option, PubSub, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { ConfigStore, ConfigStoreFailure, type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
+
+const JsonObjectFromString = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+
+const migrations = [
+  {
+    id: '001-config-documents',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE IF NOT EXISTS config_documents (target TEXT PRIMARY KEY, document TEXT NOT NULL, updated_at INTEGER NOT NULL)`),
+    ),
+  },
+]
+
+/**
+ * Configuration documents in SQLite, one row per target (`installation`, `project:<dir>`, `thread:<id>`). The same three
+ * calls as the file store, so a host without a writable home (a Durable Object, a container) boots and live-reloads
+ * from its database. `changes` carries the writes made through this store; another process writing the same table is
+ * seen at the next apply.
+ */
+const makeSqliteConfigStore = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  yield* migrate({ plugin: 'config-store', migrations })
+  // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
+  const written = yield* PubSub.unbounded<ConfigTarget>()
+  const location = (target: ConfigTarget) => `sqlite:config_documents/${ConfigStores.keyOf(target)}`
+  const failure = (target: ConfigTarget, verb: 'read' | 'write') => (error: { readonly message: string }) =>
+    new ConfigStoreFailure({
+      location: location(target),
+      reason: verb === 'read' ? 'unreadable' : 'unwritable',
+      message: `could not ${verb} ${location(target)}: ${error.message}`,
+      hint: 'Check that the database is open and writable; `mao config location` names the row.',
+    })
+  const store: ConfigStoreShape = {
+    location,
+    read: target =>
+      Effect.gen(function* () {
+        const rows = yield* sql<{ readonly document: string }>`SELECT document FROM config_documents WHERE target = ${ConfigStores.keyOf(target)}`
+        const row = rows[0]
+        if (row === undefined) return Option.none<JsonObject>()
+        return Option.some(
+          yield* Schema.decodeUnknownEffect(JsonObjectFromString)(row.document).pipe(
+            Effect.mapError(
+              error =>
+                new ConfigStoreFailure({
+                  location: location(target),
+                  reason: 'malformed',
+                  message: `${location(target)}: not a JSON object (${error.message})`,
+                  hint: 'Write the scope again with `mao config edit`, or delete the row to start from defaults.',
+                }),
+            ),
+          ),
+        )
+      }).pipe(Effect.catchTag('SqlError', failure(target, 'read'))),
+    write: (target, document) =>
+      Effect.gen(function* () {
+        const key = ConfigStores.keyOf(target)
+        const text = JSON.stringify(document)
+        yield* sql`INSERT INTO config_documents (target, document, updated_at) VALUES (${key}, ${text}, ${Date.now()})
+          ON CONFLICT (target) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`
+        yield* PubSub.publish(written, target)
+      }).pipe(Effect.mapError(failure(target, 'write'))),
+    changes: Stream.fromPubSub(written),
+  }
+  return store
+}).pipe(Effect.withSpan('config store open', { attributes: { store: 'sqlite' } }))
+
+/** `ConfigStore` over the `config_documents` table of the given `SqlClient` (migrated on open). */
+export const sqliteConfigStore = Layer.effect(ConfigStore, makeSqliteConfigStore)

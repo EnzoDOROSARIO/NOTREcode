@@ -1,6 +1,6 @@
 import { Kernel, type KernelShape } from '@maocode/kernel'
-import { type Authenticated, layerStaticTokens, makeNodeHttpServer, makeTransportApp, type RunningServer, serve } from '@maocode/transport'
-import { Effect, Path, Redacted, type Scope } from 'effect'
+import { Authenticate, type Authenticated, makeNodeHttpServer, makeTransportApp, type RunningServer, Unauthenticated } from '@maocode/transport'
+import { Effect, Exit, Layer, Path, Redacted, Ref, Scope, Semaphore } from 'effect'
 import { HttpServer, HttpServerRequest, type HttpServerResponse } from 'effect/http'
 import { invalidConfig, type MaocodeConfig } from './config.ts'
 import { exposureOf } from './exposure.ts'
@@ -15,9 +15,8 @@ export interface MountedRoute {
   readonly app: MountedApp
 }
 
-export interface StartServerOptions {
+export interface ServerSettings {
   readonly config: MaocodeConfig
-  readonly kernel: KernelShape
   /** Extra apps mounted on the same address (federation), path-split before the transport sees the request. */
   readonly mounts?: ReadonlyArray<MountedRoute>
   /** Operation ids a hosted plugin serves (the fleet coordinator), added to `server.expose`. */
@@ -26,7 +25,22 @@ export interface StartServerOptions {
   readonly mcpPath?: `/${string}` | undefined
 }
 
-/** Resolves every `server.tokens` reference once, at boot; a missing secret or a reused value stops the server from starting. */
+export interface StartServerOptions extends ServerSettings {
+  readonly kernel: KernelShape
+}
+
+/**
+ * The running server of the server profile. Tokens, exposure and mounts are read per request, so `update` re-keys them
+ * without dropping a connection; a changed `server.host` / `server.port` binds the new address first, then closes the
+ * old one, whose open connections drain (WebSockets get 1001 Going Away and reconnect).
+ */
+export interface ServerControl {
+  readonly address: Effect.Effect<RunningServer>
+  /** Resolves the new token table before anything changes: a missing secret fails and keeps the running settings. */
+  readonly update: (settings: ServerSettings) => Effect.Effect<{ readonly rebound: boolean; readonly address: RunningServer }, unknown>
+}
+
+/** Resolves every `server.tokens` reference; a missing secret or a reused value stops the server from starting. */
 const tokenTable = (config: MaocodeConfig) =>
   Effect.gen(function* () {
     const configFile = (yield* Path.Path).join(config.home, 'config.json')
@@ -52,46 +66,99 @@ const tokenTable = (config: MaocodeConfig) =>
     return table
   })
 
-const routeOf = (routes: ReadonlyArray<MountedRoute>, transportApp: MountedApp): MountedApp =>
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    const path = request.url.split('?')[0] ?? ''
-    const mounted = routes.find(route => path.startsWith(route.prefix))
-    return yield* mounted === undefined ? transportApp : mounted.app
-  })
+interface Live {
+  tokens: ReadonlyMap<string, Authenticated>
+  expose: ReadonlySet<string>
+  routes: ReadonlyArray<MountedRoute>
+}
 
 /**
- * Binds the transport for the server profile; lives as long as the runtime's scope. With `mounts` (federation) it binds
- * one `HttpServer` for both apps, so peers reach federation and clients reach the WebSocket transport on one port.
+ * Binds the transport for the server profile; lives as long as the runtime's scope. One `HttpServer` carries the
+ * transport and every mount (federation, MCP), so peers, MCP clients and WebSocket clients reach one port.
  */
 export const startServer = Effect.fn('runtime server start')(function* (options: StartServerOptions) {
-  const tokens = yield* tokenTable(options.config)
-  const transport = {
-    expose: exposureOf([...options.config.server.expose, ...(options.extraExpose ?? [])]),
-    host: options.config.server.host,
-    port: options.config.server.port,
-    health: true,
-  }
-  const mcpPath = options.mcpPath
-  const mcpMount: ReadonlyArray<MountedRoute> =
-    mcpPath === undefined
-      ? []
-      : [
-          {
-            prefix: mcpPath,
-            app: yield* Effect.flatMap(
-              Effect.promise(() => import('@maocode/mcp')),
-              mcp => mcp.makeHttpApp({ kernel: options.kernel, onBehalfOf: options.config.participant, path: mcpPath }),
-            ).pipe(Effect.provide(layerStaticTokens(tokens))),
-          },
-        ]
-  const mounts = [...(options.mounts ?? []), ...mcpMount]
-  if (mounts.length === 0) return yield* serve(transport).pipe(Effect.provideService(Kernel, options.kernel), Effect.provide(layerStaticTokens(tokens)))
+  const runtimeScope = yield* Scope.Scope
+  const services = yield* Effect.context<Path.Path | Secrets>()
+  const live: Live = { tokens: new Map(), expose: new Set(), routes: [] }
+  const authenticate = Layer.succeed(Authenticate, {
+    authenticate: (token: string) => {
+      const found = live.tokens.get(token)
+      return found ? Effect.succeed(found) : Effect.fail(new Unauthenticated({ reason: 'unknown token; check the token the client connects with' }))
+    },
+  })
+  const transportApp = yield* makeTransportApp({ expose: operation => live.expose.has(operation.id), health: true }).pipe(
+    Effect.provideService(Kernel, options.kernel),
+    Effect.provide(authenticate),
+  )
+  const app: MountedApp = Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    const path = request.url.split('?')[0] ?? ''
+    const mounted = live.routes.find(route => path.startsWith(route.prefix))
+    return yield* mounted === undefined ? transportApp : mounted.app
+  })
+  /** The MCP app for one path, built once per path: its tokens are the live table, like the transport's. */
+  const mcpApps = new Map<string, MountedApp>()
+  const mcpRoute = (path: `/${string}`, participant: MaocodeConfig['participant']) =>
+    Effect.gen(function* () {
+      const existing = mcpApps.get(path)
+      if (existing !== undefined) return { prefix: path, app: existing } satisfies MountedRoute
+      const mcp = yield* Effect.promise(() => import('@maocode/mcp'))
+      const built = yield* mcp.makeHttpApp({ kernel: options.kernel, onBehalfOf: participant, path }).pipe(Effect.provide(authenticate))
+      mcpApps.set(path, built)
+      return { prefix: path, app: built } satisfies MountedRoute
+    })
 
-  const transportApp = yield* makeTransportApp(transport).pipe(Effect.provideService(Kernel, options.kernel), Effect.provide(layerStaticTokens(tokens)))
-  // Without client tracking the lazily created WebSocketServer closes at once; the transport binds it on upgrade.
-  const server = yield* makeNodeHttpServer({ port: transport.port, host: transport.host, websocket: { clientTracking: false } })
-  yield* server.serve(routeOf(mounts, transportApp))
-  const url = HttpServer.formatAddress(server.address)
-  return { url, wsUrl: url.replace(/^http/, 'ws') } satisfies RunningServer
+  const bind = (config: MaocodeConfig) =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make()
+      const bound = yield* Effect.gen(function* () {
+        // Without client tracking the lazily created WebSocketServer closes at once; the transport binds it on upgrade.
+        const server = yield* makeNodeHttpServer({ port: config.server.port, host: config.server.host, websocket: { clientTracking: false } })
+        yield* server.serve(app)
+        const url = HttpServer.formatAddress(server.address)
+        return { url, wsUrl: url.replace(/^http/, 'ws') } satisfies RunningServer
+      }).pipe(
+        Scope.provide(scope),
+        Effect.onError(() => Scope.close(scope, Exit.void)),
+      )
+      return { scope, address: bound, host: config.server.host, port: config.server.port }
+    })
+
+  const prepare = (settings: ServerSettings) =>
+    Effect.gen(function* () {
+      const tokens = yield* tokenTable(settings.config)
+      const mcp = settings.mcpPath === undefined ? [] : [yield* mcpRoute(settings.mcpPath, settings.config.participant)]
+      return {
+        tokens,
+        expose: new Set(exposureOf([...settings.config.server.expose, ...(settings.extraExpose ?? [])])),
+        routes: [...(settings.mounts ?? []), ...mcp],
+      }
+    })
+
+  const first = yield* prepare(options)
+  Object.assign(live, first)
+  const current = yield* Ref.make(yield* bind(options.config))
+  yield* Effect.addFinalizer(() => Effect.flatMap(Ref.get(current), each => Scope.close(each.scope, Exit.void)))
+  const lock = yield* Semaphore.make(1)
+
+  const control: ServerControl = {
+    address: Effect.map(Ref.get(current), each => each.address),
+    update: settings =>
+      lock.withPermit(
+        Effect.gen(function* () {
+          const next = yield* prepare(settings)
+          const running = yield* Ref.get(current)
+          const rebound = running.host !== settings.config.server.host || running.port !== settings.config.server.port
+          // Make before break: the new address listens before the old one stops accepting.
+          const fresh = rebound ? yield* bind(settings.config) : running
+          Object.assign(live, next)
+          if (rebound) {
+            yield* Ref.set(current, fresh)
+            yield* Effect.forkIn(Scope.close(running.scope, Exit.void), runtimeScope)
+          }
+          return { rebound, address: fresh.address }
+        }).pipe(Effect.provideContext(services), Effect.provideService(Scope.Scope, runtimeScope), Effect.withSpan('runtime server update')),
+      ),
+  }
+  return control
 })

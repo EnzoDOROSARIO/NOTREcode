@@ -1,5 +1,6 @@
 import { Config, ConfigProvider, Context, Effect, Layer, type Redacted, Schema } from 'effect'
 
+// audit-justified error-hint: `message` names the variable to export and the config key to change
 export class SecretNotFound extends Schema.TaggedError<SecretNotFound>()('SecretNotFound', {
   ref: Schema.String,
   variable: Schema.String,
@@ -26,25 +27,31 @@ const secretVariable = (ref: string, mapping: Readonly<Record<string, string>>) 
  * Secrets from the environment, read through Effect's `ConfigProvider` (process env by default; tests provide their
  * own). The provider is captured once, so `resolve` needs nothing from its caller.
  */
-export const layerEnvSecrets = (options: { readonly mapping?: Readonly<Record<string, string>> } = {}) =>
+export const layerEnvSecrets = (
+  options: {
+    /** `secrets` from the installation config; an effect is read per resolve, so the runtime can change it live. */
+    readonly mapping?: Readonly<Record<string, string>> | Effect.Effect<Readonly<Record<string, string>>>
+  } = {},
+) =>
   Layer.effect(
     Secrets,
     Effect.map(Effect.service(ConfigProvider.ConfigProvider), provider => ({
-      resolve: (ref: string) => {
-        const variable = secretVariable(ref, options.mapping ?? {})
-        return Config.Redacted(variable)
-          .parse(provider)
-          .pipe(
-            Effect.mapError(
-              () =>
-                new SecretNotFound({
-                  ref,
-                  variable,
-                  message: `${ref} is not set: export ${variable} in the server's environment, or map the alias to another variable under "secrets" in the installation config.json`,
-                }),
-            ),
-            Effect.withSpan('secret resolve', { attributes: { ref } }),
-          )
-      },
+      resolve: (ref: string) =>
+        Effect.flatMap(Effect.isEffect(options.mapping) ? options.mapping : Effect.succeed(options.mapping ?? {}), mapping => {
+          const variable = secretVariable(ref, mapping)
+          return Config.Redacted(variable)
+            .parse(provider)
+            .pipe(
+              Effect.mapError(
+                () =>
+                  new SecretNotFound({
+                    ref,
+                    variable,
+                    message: `${ref} is not set: export ${variable} in the server's environment, or map the alias to another variable under "secrets" in the installation config.json`,
+                  }),
+              ),
+              Effect.withSpan('secret resolve', { attributes: { ref } }),
+            )
+        }),
     })),
   )

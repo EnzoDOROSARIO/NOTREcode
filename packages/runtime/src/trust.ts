@@ -83,6 +83,8 @@ export interface TrustStoreShape {
   readonly revoke: (input: { readonly project: string }) => Effect.Effect<TrustReport, TrustError>
   /** Installed once by the runtime, so a grant applies to the plugin host without a restart. */
   readonly setReaction: (reaction: TrustReaction) => Effect.Effect<void>
+  /** Replaces `trust.default` / `trust.reaskOnChange` when the installation config changes; the next `status` uses them. */
+  readonly setPolicy: (policy: TrustPolicy) => Effect.Effect<void>
 }
 
 export class TrustStore extends Context.Service<TrustStore, TrustStoreShape>()('maocode/runtime/TrustStore') {}
@@ -189,6 +191,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
   const digest = yield* Digest.Digest
   const storeFile = path.join(options.home, 'trust.json')
   const reaction = yield* Ref.make<Option.Option<TrustReaction>>(Option.none())
+  const policy = yield* Ref.make(options.policy)
   const trustAll = yield* Config.option(Config.String('MAOCODE_TRUST_ALL')).pipe(
     Effect.map(Option.exists(value => value === '1' || value.toLowerCase() === 'true')),
   )
@@ -345,6 +348,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
 
   const statusOf = (project: string) =>
     Effect.gen(function* () {
+      const current = yield* Ref.get(policy)
       const inspected = yield* inspect(project)
       const projects = yield* readStore({ fs, file: storeFile })
       const stored = Option.fromNullishOr(projects[project])
@@ -352,18 +356,18 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const empty = inspected.loads.files.length === 0 && inspected.loads.plugins.length === 0
       const status: TrustLevel = trustAll
         ? 'trusted'
-        : options.policy.default === 'trusted'
+        : current.default === 'trusted'
           ? 'trusted'
           : empty
             ? 'trusted'
             : Option.isNone(stored)
               ? 'untrusted'
-              : options.policy.reaskOnChange && stored.value.fingerprint !== inspected.fingerprint
+              : current.reaskOnChange && stored.value.fingerprint !== inspected.fingerprint
                 ? 'changed'
                 : 'trusted'
       const source: TrustSource = trustAll
         ? 'environment'
-        : options.policy.default === 'trusted'
+        : current.default === 'trusted'
           ? 'default'
           : empty
             ? 'nothing-to-load'
@@ -382,7 +386,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         source,
         fingerprint: inspected.fingerprint,
         trustedFingerprint,
-        reaskOnChange: options.policy.reaskOnChange,
+        reaskOnChange: current.reaskOnChange,
         loads: inspected.loads,
         hint,
       } satisfies TrustReport
@@ -451,5 +455,6 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
     grant,
     revoke,
     setReaction: (next: TrustReaction) => Ref.set(reaction, Option.some(next)),
+    setPolicy: (next: TrustPolicy) => Ref.set(policy, next),
   } satisfies TrustStoreShape
 })

@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { contribute, definePlugin, withInvocation } from '@maocode/kernel'
+import { notificationsTerminal, operations as inboxOperations } from '@maocode/inbox/contracts'
+import { Effect, Queue } from 'effect'
 import { fsWrite, shellKill, shellOutput, shellRun } from '../src/contracts.ts'
 import { agentIn, workspace } from './harness.ts'
 
@@ -119,6 +120,35 @@ describe.concurrent('background jobs', () => {
         assert.strictEqual((yield* kernel.invoke(shellKill, { jobId: started.jobId })).status, 'killed', 'killing again is a no-op')
         const missing = yield* Effect.flip(kernel.invoke(shellOutput, { jobId: 'job-404' }))
         assert.isTrue(missing._tag === 'JobNotFound' && missing.hint.includes('background: true'))
+      }),
+    spawns(1),
+  )
+
+  it.live(
+    'strips terminal notification escapes from the output and records them with the command and thread as source',
+    () =>
+      Effect.gen(function* () {
+        const recorded = yield* Queue.unbounded<typeof notificationsTerminal.input.Type>()
+        // The contract as the inbox defines it, implemented by a capture so the test needs no database.
+        const inbox = definePlugin({
+          id: 'capture-inbox',
+          version: '1.0.0',
+          operations: inboxOperations,
+          setup: Effect.succeed([
+            contribute(notificationsTerminal).impl({ name: 'capture', run: input => Effect.as(Queue.offer(recorded, input), { items: [] }) }),
+          ]),
+        })
+        const { kernel } = yield* workspace({ plugins: [inbox] })
+        const command = "printf 'a\\033]9;tests passed\\007b\\n'; printf '\\033]777;notify;Build;done\\033\\\\' >&2"
+        const result = yield* kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('thread-9')))
+        assert.deepInclude(result, { stdout: 'ab\n', stderr: '', exitCode: 0 })
+        const calls = [yield* Queue.take(recorded), yield* Queue.take(recorded)].sort((left, right) =>
+          left.notifications[0].body.localeCompare(right.notifications[0].body),
+        )
+        assert.deepStrictEqual(calls, [
+          { source: { kind: 'shell', id: command }, thread: 'thread-9', notifications: [{ title: 'Build', body: 'done' }] },
+          { source: { kind: 'shell', id: command }, thread: 'thread-9', notifications: [{ title: '', body: 'tests passed' }] },
+        ])
       }),
     spawns(1),
   )

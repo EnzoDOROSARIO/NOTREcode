@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
-import { builtinPlugins, local } from '@maocode/runtime'
+import { Kernel, withInvocation } from '@maocode/kernel'
+import { builtinPlugins, local, runtimeInfo } from '@maocode/runtime'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import {
@@ -73,7 +73,7 @@ const one = (settings: ReadonlyArray<EffectiveSetting>) => {
 describe('settings registry', () => {
   it('registers the runtime settings, every built-in switch and its config fields, with defaults and scopes', () => {
     const port = registry.byKey.get('server.port')?.info
-    assert.deepInclude(port, { plugin: 'runtime', default: 7340, hasDefault: true, scopes: ['installation'], apply: 'restart', secret: false })
+    assert.deepInclude(port, { plugin: 'runtime', default: 7340, hasDefault: true, scopes: ['installation'], apply: 'reconnect', secret: false })
     assert.strictEqual(port?.jsonSchema['type'], 'integer')
     assert.deepInclude(registry.byKey.get('approvals.mode')?.info, { scopes: ['installation', 'project', 'thread'], default: 'ask' })
     assert.deepInclude(registry.byKey.get('tracing.enabled')?.info, { plugin: 'tracing', default: false, path: ['plugins', 'builtin', 'tracing', 'enabled'] })
@@ -82,7 +82,9 @@ describe('settings registry', () => {
       hasDefault: false,
       path: ['plugins', 'builtin', 'runs', 'config', 'pollIntervalMillis'],
     })
-    assert.deepInclude(registry.byKey.get('server.tokens')?.info, { secret: true })
+    assert.deepInclude(registry.byKey.get('server.tokens')?.info, { secret: true, apply: 'live' })
+    assert.deepInclude(registry.byKey.get('sqlite')?.info, { apply: 'restart' })
+    assert.deepInclude(registry.byKey.get('runs.pollIntervalMillis')?.info, { apply: 'live', scopes: ['installation', 'project'] })
     // A Schema's own `description`/`default` annotations win, and a plugin may read a field live.
     assert.deepInclude(registry.byKey.get('config.shareMaxBytes')?.info, { default: 4096, apply: 'live' })
     assert.include(registry.byKey.get('config.shareMaxBytes')?.info.description, 'share-string')
@@ -138,6 +140,20 @@ describe('provenance', () => {
       assert.deepInclude(one((yield* fixture.service.get({ key: 'approvals.mode' })).settings), { value: 'ask', source: 'project' })
       yield* fixture.service.set({ key: 'approvals.mode', value: 'ask', scope: 'thread', thread: 't1' })
       assert.deepInclude(one((yield* fixture.service.get({ key: 'approvals.mode', thread: 't1' })).settings), { value: 'ask', source: 'thread' })
+      // A thread's own value wins for that thread even when it is looser; other threads keep the project's.
+      yield* fixture.service.set({ key: 'approvals.mode', value: 'full-access', scope: 'thread', thread: 't2' })
+      const loose = one((yield* fixture.service.get({ key: 'approvals.mode', thread: 't2' })).settings)
+      assert.deepInclude(loose, { value: 'full-access', source: 'thread' })
+      assert.include(loose.note, 'for this thread only')
+      assert.deepInclude(one((yield* fixture.service.get({ key: 'approvals.mode', thread: 't3' })).settings), { value: 'ask', source: 'project' })
+      // Only a person loosens approvals, at any scope.
+      const agent = yield* Effect.flip(
+        fixture.service
+          .set({ key: 'approvals.mode', value: 'full-access', scope: 'thread', thread: 't1' })
+          .pipe(withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: {}, correlationId: 'c' })),
+      )
+      assert.strictEqual(agent._tag, 'ConfigScopeRefused')
+      assert.include(agent.hint, 'Only a person')
     }),
   )
 })
@@ -147,7 +163,9 @@ describe('set and unset', () => {
     Effect.gen(function* () {
       const fixture = yield* setup()
       const set = yield* fixture.service.set({ key: 'runs.pollIntervalMillis', value: 250 })
-      assert.deepInclude(set, { scope: 'installation', previous: null, value: 250, restartRequired: true, location: fixture.installationFile })
+      assert.deepInclude(set, { scope: 'installation', previous: null, value: 250, apply: 'live', restartRequired: false, location: fixture.installationFile })
+      assert.isTrue((yield* fixture.service.set({ key: 'sqlite', value: 'other.sqlite' })).restartRequired, 'the database path is restart-only')
+      yield* fixture.service.unset({ key: 'sqlite' })
       assert.deepStrictEqual(yield* fixture.readJson(fixture.installationFile), { plugins: { builtin: { runs: { config: { pollIntervalMillis: 250 } } } } })
 
       const invalid = yield* Effect.flip(fixture.service.set({ key: 'runs.pollIntervalMillis', value: 1 }))
@@ -270,7 +288,8 @@ describe('export and import', () => {
 
       const applied = yield* target.service.import({ document: exported.document, apply: true, confirm: true })
       assert.isTrue(applied.applied)
-      assert.isTrue(applied.restartRequired)
+      assert.isTrue(applied.restartRequired, 'plugins.load is restart-only')
+      assert.strictEqual(applied.changes.find(change => change.key === 'server.port')?.apply, 'reconnect')
       const roundTrip = yield* target.service.export({})
       assert.deepStrictEqual(roundTrip.document.settings, exported.document.settings)
     }),
@@ -367,7 +386,9 @@ describe('config plugin in a runtime', () => {
         assert.deepInclude(port.settings[0], { value: 8080, source: 'installation' })
         assert.deepInclude((yield* kernel.invoke(configGet, { key: 'trust.default' })).settings[0], { value: 'trusted', source: 'env' })
         const written = yield* kernel.invoke(configSet, { key: 'tracing.enabled', value: true })
-        assert.isTrue(written.restartRequired)
+        assert.isFalse(written.restartRequired)
+        assert.isNotNull(written.live?.generation, 'the running runtime swapped a generation for it')
+        assert.include((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, 'tracing', 'enabled without a restart')
         // The subscriber attaches when its stream starts: write until it has seen one change, instead of guessing when.
         const changes = yield* kernel.stream(configChanges, {}).pipe(Stream.take(1), Stream.runCollect, Effect.forkScoped)
         const seen = yield* Fiber.join(changes).pipe(

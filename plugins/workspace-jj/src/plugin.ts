@@ -6,7 +6,7 @@ import { SqlClient } from 'effect/sql'
 import { workspaceOperations } from './contracts.ts'
 import { makeJj } from './jj.ts'
 import { makeRecipeStore, makeStore, migrations } from './store.ts'
-import { workspaceContributions } from './workspaces.ts'
+import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'
 
 export interface WorkspaceJjOptions {
   /** Revision a new workspace branches from unless `workspaces.create` names one. Default `main`. */
@@ -15,7 +15,7 @@ export interface WorkspaceJjOptions {
    * Provision a workspace when `threads.create` creates the thread, instead of waiting for `workspaces.create`.
    * Off by default: an installation that wants per-thread isolation passes the project root here.
    */
-  readonly autoWorkspace?: { readonly projectRoot: string; readonly base?: string }
+  readonly autoWorkspace?: AutoWorkspace
   /** Parent directory for `thread-<id>` workspace folders. Default `<project>/../<project name>-threads`. */
   readonly workspacesDirectory?: string
   /** Extra environment for the `jj` child process, for example `JJ_USER` / `JJ_EMAIL`. Merged over the host's. */

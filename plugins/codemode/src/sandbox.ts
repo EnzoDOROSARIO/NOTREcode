@@ -134,7 +134,8 @@ export const makeSandbox = (options: SandboxOptions = {}) =>
                 }),
             ),
           )
-          const outbox = yield* Queue.unbounded<string>()
+          // Replies waiting for the sandbox's stdin; a full queue makes the next reply wait for the child to read.
+          const outbox = yield* Queue.bounded<string>(256)
           yield* Stream.fromQueue(outbox).pipe(
             Stream.map(line => `${line}\n`),
             Stream.encodeText,

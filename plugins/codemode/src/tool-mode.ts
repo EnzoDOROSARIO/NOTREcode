@@ -1,7 +1,7 @@
 import { toolNameOf } from '@maocode/agent-loop'
 import { type AnyOperation, contribute, CurrentInvocation, Kernel } from '@maocode/kernel'
 import { type ModelRequest, modelsInvoke, type ToolSpec } from '@maocode/models/contracts'
-import { Effect, Stream } from 'effect'
+import { Effect, Option, Stream } from 'effect'
 import { agentIdOf } from './allowlist.ts'
 import { codeApi, codeRun, type ToolMode } from './contracts.ts'
 import { type Declarations, declarationsFor } from './declarations.ts'
@@ -43,7 +43,12 @@ const makeCache = () => {
  * the typed API of the other offered tools to the system prompt; `both` keeps every tool and adds the API. An agent
  * whose allowlist lacks `code.run` is left unchanged in every mode.
  */
-export const toolModeContribution = (settings: { readonly toolMode: ToolMode; readonly agents: Readonly<Record<string, ToolMode>> }) => {
+export const toolModeContribution = (settings: {
+  readonly toolMode: ToolMode
+  readonly agents: Readonly<Record<string, ToolMode>>
+  /** A thread's own tool mode (`codemode.toolMode` set with `config.set --thread`); it wins over the agent's and the default. */
+  readonly threadMode?: ((thread: string) => Effect.Effect<Option.Option<ToolMode>, never, Kernel>) | undefined
+}) => {
   const declarations = makeCache()
   const warned = new Set<string>()
 
@@ -51,7 +56,11 @@ export const toolModeContribution = (settings: { readonly toolMode: ToolMode; re
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       const agentId = agentIdOf(invocation.participant.id)
-      const mode = Object.hasOwn(settings.agents, agentId) ? (settings.agents[agentId] ?? settings.toolMode) : settings.toolMode
+      const thread = invocation.scope.thread
+      const threadMode = thread === undefined || settings.threadMode === undefined ? Option.none<ToolMode>() : yield* settings.threadMode(thread)
+      const mode = Option.getOrElse(threadMode, () =>
+        Object.hasOwn(settings.agents, agentId) ? (settings.agents[agentId] ?? settings.toolMode) : settings.toolMode,
+      )
       const tools = request.tools ?? []
       const run = tools.find(tool => tool.name === runTool)
       const others = tools.filter(tool => tool.name !== runTool && tool.name !== apiTool)

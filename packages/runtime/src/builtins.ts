@@ -6,6 +6,8 @@ import { Effect, type FileSystem, type Path, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { invalidConfig, type MaocodeConfig, participantKinds, type RuntimeConfig } from './config.ts'
+import type { ConfigStore } from './config-store.ts'
+import type { LiveConfig } from './live-config.ts'
 import type { FederationMount } from './federation-mount.ts'
 import { McpConfig } from './mcp-endpoint.ts'
 import type { PluginManifest } from './manifest.ts'
@@ -13,6 +15,7 @@ import { drainObserversOnClose } from './observers.ts'
 import type { PluginControl } from './plugin-control.ts'
 import type { Secrets } from './secrets.ts'
 import type { TrustStore } from './trust.ts'
+import { TriggersRuntime } from './triggers-builtin.ts'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
 export type RuntimeServices =
@@ -27,6 +30,8 @@ export type RuntimeServices =
   | TrustStore
   | ChildProcessSpawner.ChildProcessSpawner
   | PluginControl
+  | ConfigStore
+  | LiveConfig
 
 /** What a built-in says about itself beyond its id, description and config: requirements, capabilities, onboarding. */
 export type BuiltinManifest = Omit<PluginManifest, 'id' | 'entry' | 'config'>
@@ -41,6 +46,11 @@ export interface BuiltinPlugin {
   readonly configSchema?: Schema.Codec<unknown, unknown>
   /** Requirements, capabilities and onboarding steps, read by the plugin manager (`plugins.info`, `onboarding.status`). */
   readonly manifest?: BuiltinManifest
+  /**
+   * Top-level config fields a thread may override (`config.set --thread`): the plugin reads them per call through
+   * `config.resolve { key: '<id>.<field>', threadId }`. Every other field applies to the whole installation or project.
+   */
+  readonly threadSettings?: ReadonlyArray<string>
 }
 
 type BuiltinOptions<A> = {
@@ -49,6 +59,7 @@ type BuiltinOptions<A> = {
   readonly enabledByDefault: boolean
   readonly config: Schema.Codec<A, unknown>
   readonly manifest?: BuiltinManifest
+  readonly threadSettings?: ReadonlyArray<string>
 } & (
   | { readonly plugins: (config: A) => ReadonlyArray<Plugin<RuntimeServices>> }
   /** Imported only when the entry is enabled, so a boot that leaves it off never evaluates its module. */
@@ -61,6 +72,7 @@ export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => ({
   enabledByDefault: options.enabledByDefault,
   configSchema: options.config,
   ...(options.manifest === undefined ? {} : { manifest: options.manifest }),
+  ...(options.threadSettings === undefined ? {} : { threadSettings: options.threadSettings }),
   resolve: config =>
     Effect.flatMap(Schema.decodeUnknownEffect(options.config)(config, { onExcessProperty: 'error', errors: 'all' }), decoded =>
       'load' in options ? Effect.promise(() => options.load(decoded)) : Effect.succeed(options.plugins(decoded)),
@@ -96,6 +108,8 @@ const InboxConfig = Schema.Struct({
       kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['needsApproval', 'failed', 'finished', 'mentioned', 'notification']))),
     }),
   ),
+  /** Record the notifications programs send with terminal escapes (OSC 9/99/777). On by default; the escapes are stripped from output either way. */
+  terminalNotifications: Schema.optionalKey(Schema.Boolean),
 })
 
 /**
@@ -123,9 +137,15 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
       const desktop = config.desktopNotifications
       // Its rows are written by detached observe taps: a closing runtime lets them finish before storage closes.
       return [
-        drainObserversOnClose(config.directory === undefined ? inbox.inboxPlugin : inbox.makeInboxPlugin({ directory: config.directory }), {
-          timeout: '2 seconds',
-        }),
+        drainObserversOnClose(
+          config.directory === undefined && config.terminalNotifications === undefined
+            ? inbox.inboxPlugin
+            : inbox.makeInboxPlugin({
+                ...(config.directory === undefined ? {} : { directory: config.directory }),
+                ...(config.terminalNotifications === undefined ? {} : { terminalNotifications: config.terminalNotifications }),
+              }),
+          { timeout: '2 seconds' },
+        ),
         ...(desktop?.enabled === true ? [inbox.desktopNotificationsPlugin(desktop)] : []),
       ]
     },
@@ -178,6 +198,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     manifest: { requires: { plugins: ['usage'] } },
     plugins: config => [budgetsPlugin(config)],
   }),
+  ...TriggersRuntime.builtins(),
 ]
 
 /** The enabled built-ins' plugins, in list order. Unknown ids and invalid plugin configs fail with a recovery hint. */

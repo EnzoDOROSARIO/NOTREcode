@@ -1,6 +1,8 @@
 import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, ResolutionError } from '@maocode/kernel'
 import { Effect, Ref, Schema } from 'effect'
 import { ApprovalMode, ConfiguredParticipant, PluginLoad, PluginSourceConfig } from './config.ts'
+import { configResolve } from './config-resolve.ts'
+import { LiveConfig, PendingRestart } from './live-config.ts'
 import { TrustError, TrustInfo, trustGrant, trustRevoke, TrustStore, trustStatus } from './trust.ts'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
@@ -20,6 +22,8 @@ export const RuntimeInfo = Schema.Struct({
   /** Milliseconds from loading config to a ready kernel with storage, plugins and recovery started. `null` while booting. */
   bootMillis: Schema.NullOr(Schema.Number),
   server: Schema.NullOr(Schema.Struct({ url: Schema.String, wsUrl: Schema.String })),
+  /** Settings saved since boot that this process keeps at their old value until it restarts (`dataDir`, `sqlite`, …). */
+  pendingRestart: Schema.Array(PendingRestart),
 })
 export type RuntimeInfo = typeof RuntimeInfo.Type
 
@@ -27,7 +31,7 @@ export const runtimeInfo = defineOperation({
   id: 'runtime.info',
   kind: 'query',
   description:
-    'Describes the running installation: profile, home, project, the participant local calls run as, database file, plugin sources, enabled built-ins, approval mode, project trust, boot time and server address.',
+    'Describes the running installation: profile, home, project, the participant local calls run as, database file, plugin sources, enabled built-ins, approval mode, project trust, boot time, server address and settings waiting for a restart.',
   input: Schema.Struct({}),
   output: RuntimeInfo,
 })
@@ -71,9 +75,10 @@ export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null
   definePlugin({
     id: 'runtime',
     version: '0.1.0',
-    operations: [runtimeInfo, operationsExplain, trustStatus, trustGrant, trustRevoke],
+    operations: [runtimeInfo, operationsExplain, trustStatus, trustGrant, trustRevoke, configResolve],
     setup: Effect.gen(function* () {
       const trust = yield* TrustStore
+      const live = yield* LiveConfig
       const projectOf = (requested: string | undefined): Effect.Effect<string, TrustError> =>
         requested !== undefined
           ? Effect.succeed(requested)
@@ -87,6 +92,7 @@ export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null
             : Effect.succeed(project)
       return [
         contribute(runtimeInfo).impl({ name: 'runtime', run: () => Ref.get(info) }),
+        contribute(configResolve).impl({ name: 'live', run: input => live.resolve(input) }),
         contribute(operationsExplain).impl({
           name: 'runtime',
           run: request =>

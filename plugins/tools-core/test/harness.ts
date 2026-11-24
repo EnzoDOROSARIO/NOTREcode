@@ -1,5 +1,5 @@
 import { NodeServices } from '@effect/platform-node'
-import { type Invocation, makeKernel } from '@maocode/kernel'
+import { type Invocation, makeKernel, type Plugin } from '@maocode/kernel'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type ApprovalsOptions, approvalsPlugin, ShellJobs, type ToolsCoreOptions, toolsCorePlugin, Workspace } from '../src/index.ts'
 
@@ -16,7 +16,12 @@ export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, 
  * call is admitted, which is what the tool behavior tests want.
  */
 export const workspace = (
-  options: { readonly tools?: ToolsCoreOptions; readonly approvals?: ApprovalsOptions; readonly files?: Readonly<Record<string, string>> } = {},
+  options: {
+    readonly tools?: ToolsCoreOptions
+    readonly approvals?: ApprovalsOptions
+    readonly files?: Readonly<Record<string, string>>
+    readonly plugins?: ReadonlyArray<Plugin<never>>
+  } = {},
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -29,7 +34,7 @@ export const workspace = (
       { concurrency: 'unbounded', discard: true },
     )
     const tools = toolsCorePlugin(options.tools)
-    const plugins = options.approvals === undefined ? [tools] : [tools, approvalsPlugin(options.approvals)]
+    const plugins = [...(options.approvals === undefined ? [tools] : [tools, approvalsPlugin(options.approvals)]), ...(options.plugins ?? [])]
     // Built in the test scope, as an entry point would: background jobs outlive the call that started them.
     const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
     const kernel = yield* makeKernel(plugins).pipe(Effect.provide(services))

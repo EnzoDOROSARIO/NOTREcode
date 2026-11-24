@@ -1,5 +1,8 @@
 import { defineOperation } from '@maocode/kernel'
+import { ConfigStoreFailure, PendingRestart, SettingApply } from '@maocode/runtime'
 import { Schema } from 'effect'
+
+export { ConfigStoreFailure }
 
 /**
  * Configuration as operations: the settings registry, provenance, diff, search, export and import. The CLI
@@ -15,9 +18,23 @@ export type ConfigScope = typeof ConfigScope.Type
 export const ValueSource = Schema.Literals(['default', 'installation', 'project', 'thread', 'env'])
 export type ValueSource = typeof ValueSource.Type
 
-/** `live`: the next read sees it. `restart`: a running process reads it at boot (a one-shot `mao` command always does). */
-export const ApplyMode = Schema.Literals(['live', 'restart'])
+/**
+ * `live`: the running process applies it at once (a new generation, or the next read). `reconnect`: applied at once, but
+ * clients or workers on the old address reconnect. `restart`: kept until the process restarts. One-shot `mao` commands
+ * always read the current value.
+ */
+export const ApplyMode = SettingApply
 export type ApplyMode = typeof ApplyMode.Type
+
+/** What the running runtime did with a write: the generation it swapped in, what waits for a restart, or why it kept the old settings. */
+export const Applied = Schema.Struct({
+  /** `null` when nothing that applies live changed. */
+  generation: Schema.NullOr(Schema.Number),
+  pendingRestart: Schema.Array(PendingRestart),
+  /** The write is saved but the runtime kept its previous settings (a missing secret, a port in use): what to fix. */
+  failed: Schema.NullOr(Schema.Struct({ message: Schema.String, hint: Schema.String })),
+})
+export type Applied = typeof Applied.Type
 
 /** A JSON Schema object, as `Schema.toJsonSchemaDocument` produces it. */
 const JsonSchemaObject = Schema.Record(Schema.String, Schema.Json)
@@ -107,12 +124,6 @@ export class ConfigValueInvalid extends Schema.TaggedError<ConfigValueInvalid>()
   hint: Schema.String,
 }) {}
 
-export class ConfigStoreFailure extends Schema.TaggedError<ConfigStoreFailure>()('ConfigStoreFailure', {
-  location: Schema.String,
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
-
 export class ConfigImportInvalid extends Schema.TaggedError<ConfigImportInvalid>()('ConfigImportInvalid', {
   message: Schema.String,
   hint: Schema.String,
@@ -131,7 +142,7 @@ export const configSchema = defineOperation({
   id: 'config.schema',
   kind: 'query',
   description:
-    'The settings registry: every plugin with its settings (key, description, JSON Schema, default, scopes, live or restart, secret). Filter by plugin or key.',
+    'The settings registry: every plugin with its settings (key, description, JSON Schema, default, scopes, live, reconnect or restart, secret). Filter by plugin or key.',
   input: Schema.Struct({ plugin: Schema.optionalKey(Schema.String), key: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({ plugins: Schema.Array(PluginSettings) }),
   error: ConfigKeyUnknown,
@@ -158,6 +169,8 @@ export const SetResult = Schema.Struct({
   restartRequired: Schema.Boolean,
   effective: EffectiveSetting,
   note: Schema.NullOr(Schema.String),
+  /** How the running runtime applied it; `null` for a thread value (read per call) or without a live runtime. */
+  live: Schema.NullOr(Applied),
 })
 export type SetResult = typeof SetResult.Type
 
@@ -171,7 +184,7 @@ export const configSet = defineOperation({
   id: 'config.set',
   kind: 'mutation',
   description:
-    'Write one setting at a scope (installation by default), validated against its Schema before anything is written. Run only when the user asked to change configuration. Says whether it applies live or after a restart.',
+    'Write one setting at a scope (installation by default), validated against its Schema before anything is written. Run only when the user asked to change configuration. A running runtime applies it at once (a new generation) unless the setting is restart-only; the result says which.',
   input: Schema.Struct({ key: Schema.String, value: Schema.Json, ...ScopeInput }),
   output: SetResult,
   error: WriteErrors,
@@ -306,6 +319,7 @@ export const ImportResult = Schema.Struct({
   missingSecrets: Schema.Array(Schema.String),
   restartRequired: Schema.Boolean,
   hint: Schema.String,
+  live: Schema.NullOr(Applied),
 })
 export type ImportResult = typeof ImportResult.Type
 
@@ -332,6 +346,7 @@ export const WriteResult = Schema.Struct({
   location: Schema.String,
   changes: Schema.Array(ImportChange),
   restartRequired: Schema.Boolean,
+  live: Schema.NullOr(Applied),
 })
 export type WriteResult = typeof WriteResult.Type
 

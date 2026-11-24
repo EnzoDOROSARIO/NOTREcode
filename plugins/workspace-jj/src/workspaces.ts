@@ -1,5 +1,5 @@
 import { contribute, CurrentInvocation, type Contribution, type InvokeError, Kernel } from '@maocode/kernel'
-import { threadsArchive, threadsCreate, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { messagesSend, threadsArchive, threadsCreate, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Clock, Effect, type FileSystem, Option, type Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -35,6 +35,12 @@ export interface AutoWorkspace {
   readonly projectRoot: string
   /** Revision the workspace branches from; defaults to the plugin's `base`. */
   readonly base?: string
+  /**
+   * Decides per call instead of always: `{}` when `threads.create` runs (the project and installation setting), `{ thread }`
+   * before a message is posted to a thread that has no workspace yet (that thread's own setting). Without it every new
+   * thread gets one.
+   */
+  readonly when?: (scope: { readonly thread?: string }) => Effect.Effect<boolean, never, Kernel>
 }
 
 export interface WorkspaceDependencies {
@@ -139,7 +145,9 @@ export const workspaceContributions = ({
   }
 
   const hintOf = (error: ProvisionError): string =>
-    'hint' in error ? error.hint : 'Inspect the repository with `jj workspace list` and `jj status`, then call workspaces.create for the thread.'
+    'hint' in error && error.hint !== undefined
+      ? error.hint
+      : 'Inspect the repository with `jj workspace list` and `jj status`, then call workspaces.create for the thread.'
 
   /** Tracked paths as the project's repository root sees them, so a copy glob never overwrites a versioned file. */
   const trackedFiles = (project: string) =>
@@ -259,6 +267,7 @@ export const workspaceContributions = ({
             wrap: next => input =>
               Effect.gen(function* () {
                 const thread = yield* next(input)
+                if (autoWorkspace.when !== undefined && !(yield* autoWorkspace.when({}))) return thread
                 const kernel = yield* Kernel
                 const request =
                   autoWorkspace.base === undefined
@@ -266,6 +275,37 @@ export const workspaceContributions = ({
                     : { thread: thread.id, project: autoWorkspace.projectRoot, base: autoWorkspace.base }
                 yield* kernel.invoke(workspacesCreate, request).pipe(Effect.catch(error => compensateAutoWorkspace(error, thread.id)))
                 return thread
+              }),
+          }),
+        ]),
+    // A thread whose own settings turn autoWorkspace on gets its workspace before the first message lands in it.
+    ...(autoWorkspace?.when === undefined
+      ? []
+      : [
+          contribute(messagesSend).around({
+            name: 'thread-auto-workspace',
+            band: 'policy',
+            wrap: next => input =>
+              Effect.gen(function* () {
+                const when = autoWorkspace.when
+                if (when === undefined || Option.isSome(yield* store.find(input.thread).pipe(Effect.orDie)) || !(yield* when({ thread: input.thread })))
+                  return yield* next(input)
+                const kernel = yield* Kernel
+                const request =
+                  autoWorkspace.base === undefined
+                    ? { thread: input.thread, project: autoWorkspace.projectRoot }
+                    : { thread: input.thread, project: autoWorkspace.projectRoot, base: autoWorkspace.base }
+                yield* kernel.invoke(workspacesCreate, request).pipe(
+                  Effect.catch(error =>
+                    Effect.fail(
+                      new ThreadsStorageFailure({
+                        message: `the thread asks for its own JJ workspace, which could not be created: ${reasonOf(error)}`,
+                        hint: `Fix the JJ repository (${hintOf(error)}), or turn it off with \`mao config unset workspace.autoWorkspace --thread ${input.thread}\`, then send again.`,
+                      }),
+                    ),
+                  ),
+                )
+                return yield* next(input)
               }),
           }),
         ]),

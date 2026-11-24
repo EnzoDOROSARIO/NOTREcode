@@ -5,10 +5,12 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./config-resolve": "./src/config-resolve.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/delegation": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/fleet": "workspace:*",
     "@maocode/inbox": "workspace:*",
@@ -21,6 +23,7 @@
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
+    "@maocode/triggers": "workspace:*",
     "effect": "catalog:"
   }
 }

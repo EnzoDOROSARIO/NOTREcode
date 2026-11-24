@@ -1,5 +1,7 @@
+import { CurrentInvocation } from '@maocode/kernel'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
+  type Applied,
   type ConfigChange,
   ConfigConfirmationRequired,
   type ConfigExport,
@@ -34,7 +36,15 @@ export interface ConfigServiceOptions {
   readonly secretExists: (alias: string) => Effect.Effect<boolean>
   /** The plugin manager's installed list (`plugins.list`), when one serves it. */
   readonly installedPlugins: Effect.Effect<Schema.Json | null>
+  /**
+   * Applies what was just written to the running runtime (`LiveConfig.apply`). Without it (a store outside a runtime)
+   * writes are only saved.
+   */
+  readonly applyLive?: Effect.Effect<Applied>
 }
+
+/** Settings that loosen or widen what agents may do: only a person changes them, at any scope. */
+const humanOnlyKeys = new Set(['approvals.mode', 'trust.default', 'trust.reaskOnChange'])
 
 interface Where {
   readonly project?: string | null | undefined
@@ -55,6 +65,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
   Effect.gen(function* () {
     const registry = options.registry
     const store = options.store
+    // audit-justified unbounded-queue: one change per config write, at human speed; watchers need every scope that changed
     const changes = yield* PubSub.unbounded<ConfigChange>()
 
     const projectOf = (where: Where) => (where.project === undefined ? options.project : where.project)
@@ -172,6 +183,23 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         return { scope, project } satisfies ConfigTarget
       })
 
+    /** Runs the live apply after an installation or project write; thread values are read per call and need none. */
+    const applyAfter = (scopes: ReadonlyArray<ConfigScope>) =>
+      options.applyLive === undefined || scopes.every(scope => scope === 'thread') ? Effect.succeed(null) : options.applyLive
+
+    const ensureHuman = (key: string, scope: ConfigScope) =>
+      Effect.gen(function* () {
+        if (!humanOnlyKeys.has(key)) return
+        const invocation = yield* CurrentInvocation
+        if (invocation.participant.kind === 'human') return
+        return yield* new ConfigScopeRefused({
+          key,
+          scope,
+          message: `${invocation.participant.kind} "${invocation.participant.id}" cannot change ${key}`,
+          hint: `Only a person changes approval and trust settings. Ask the user to run \`mao config set ${key} …\` themselves.`,
+        })
+      })
+
     const writeValidated = (target: ConfigTarget, document: JsonObject) =>
       Effect.gen(function* () {
         yield* validateDocument({ registry, scope: target.scope, document })
@@ -193,8 +221,10 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       },
     ) {
       const definition = yield* definitionOf(input.key)
-      const scope = input.scope ?? 'installation'
+      // `--thread <id>` alone means the thread scope: writing the installation while naming a thread would surprise.
+      const scope = input.scope ?? (input.thread === undefined ? 'installation' : 'thread')
       const target = yield* targetOf(definition, scope, input)
+      yield* ensureHuman(definition.info.key, scope)
       const before = yield* readTarget(target)
       const previous = ConfigDocument.getAt(before, definition.info.path)
       const after =
@@ -207,6 +237,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         ),
       )
       yield* PubSub.publish(changes, { key: definition.info.key, scope, value: input.value ?? null })
+      const applied = ConfigDocument.sameJson(previous, input.value) ? null : yield* applyAfter([scope])
       const effective = resolveSetting(definition, yield* readLayers(whereOf(target, input)))
       const result: SetResult = {
         key: definition.info.key,
@@ -215,9 +246,10 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         previous: previous ?? null,
         value: input.value ?? null,
         apply: definition.info.apply,
-        restartRequired: definition.info.apply === 'restart' && !ConfigDocument.sameJson(previous, input.value),
+        restartRequired: definition.info.apply === 'restart' && scope !== 'thread' && !ConfigDocument.sameJson(previous, input.value),
         effective,
         note: effective.note,
+        live: applied,
       }
       return result
     })
@@ -423,6 +455,12 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       }
 
       for (const slot of targets.values()) yield* validateDocument({ registry, scope: slot.target.scope, document: slot.after })
+      if (input.apply === true)
+        yield* Effect.forEach(
+          changesList.filter(item => item.action !== 'unchanged'),
+          item => ensureHuman(item.key, item.scope),
+          { discard: true },
+        )
 
       const referenced = SecretReferences.aliases([...document.secrets.map(alias => `secret:${alias}`), ...entries.map(entry => entry.value)])
       const missingSecrets = yield* Effect.filter(referenced, alias => Effect.map(options.secretExists(alias), exists => !exists))
@@ -434,6 +472,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         for (const slot of targets.values()) if (!ConfigDocument.sameJson(slot.before, slot.after)) yield* store.write(slot.target, slot.after)
         for (const item of effective) yield* PubSub.publish(changes, { key: item.key, scope: item.scope, value: item.to })
       }
+      const appliedLive = applied && effective.length > 0 ? yield* applyAfter(effective.map(item => item.scope)) : null
       const result: ImportResult = {
         applied,
         mode,
@@ -442,8 +481,9 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         missingSecrets,
         restartRequired: applied && restartRequired,
         hint: applied
-          ? `Wrote ${effective.length} change${effective.length === 1 ? '' : 's'}.${restartRequired ? ' Restart `mao serve` or the web app for settings read at boot; one-shot `mao` commands see them now.' : ''}${missingSecrets.length === 0 ? '' : ` Provide ${missingSecrets.map(alias => `MAOCODE_SECRET_${alias}`).join(', ')} before the settings that use them work.`}`
+          ? `Wrote ${effective.length} change${effective.length === 1 ? '' : 's'}; a running runtime applies them now.${restartRequired ? ' Restart `mao serve` or the web app for the restart-only ones (`runtime.info.pendingRestart` lists them).' : ''}${missingSecrets.length === 0 ? '' : ` Provide ${missingSecrets.map(alias => `MAOCODE_SECRET_${alias}`).join(', ')} before the settings that use them work.`}`
           : `Nothing was written. ${effective.length} change${effective.length === 1 ? '' : 's'} would apply: re-run with apply and confirm (\`mao config import <file> --apply --yes\`).`,
+        live: appliedLive,
       }
       return result
     })
@@ -462,6 +502,13 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       const before = yield* readTarget(target)
       const after = input.document
       yield* validateDocument({ registry, scope, document: after })
+      yield* Effect.forEach(
+        registry.settings.filter(
+          definition => !ConfigDocument.sameJson(ConfigDocument.getAt(before, definition.info.path), ConfigDocument.getAt(after, definition.info.path)),
+        ),
+        definition => ensureHuman(definition.info.key, scope),
+        { discard: true },
+      )
       const changed: Array<ImportChange> = registry.settings.flatMap(definition => {
         const from = ConfigDocument.getAt(before, definition.info.path)
         const to = ConfigDocument.getAt(after, definition.info.path)
@@ -486,7 +533,8 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         scope,
         location: store.location(target),
         changes: changed,
-        restartRequired: input.dryRun !== true && changed.some(item => item.apply === 'restart'),
+        restartRequired: input.dryRun !== true && scope !== 'thread' && changed.some(item => item.apply === 'restart'),
+        live: input.dryRun === true || changed.length === 0 ? null : yield* applyAfter([scope]),
       }
       return result
     })

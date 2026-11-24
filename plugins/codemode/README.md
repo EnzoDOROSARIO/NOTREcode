@@ -106,6 +106,7 @@ Does not hold (be honest):
 3. `agent-loop.system.test.ts`: an agent in `codemode` gets only `code_run` and the API of its allowlist in the prompt; its program parks on `fs.write` (approval mode `ask`), `runs.approve` resumes it, the reads come from the journal (`replayed: true`), the file is written and the model receives the value.
 4. `tool-mode.test.ts`: `tools` hides code mode, `both` offers the tools plus `code_run` with the API, an agent without `code.run` is untouched.
 5. `declarations.test.ts`: namespaces, unions, nulls, tuples, records, quoted keys, recursive `$ref`, reserved words, comment escaping; `code.api` filtering; the runner is never imported.
+6. `wrapper.system.test.ts`: a `wrapper` prefix receives the real `node --permission … sandbox-runner` command line and the program still runs; a wrapper that cannot start fails with `SandboxUnavailable` and its recovery hint. Whether the OS sandbox denies the network is `pnpm run verify:periodic --only codemode/network-isolation` (macOS `sandbox-exec`).
 
 ## Open
 

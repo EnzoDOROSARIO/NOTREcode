@@ -1,5 +1,6 @@
 import { localParticipant, type Participant } from '@maocode/kernel'
-import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Config, Context, Effect, Option, Path, Schema } from 'effect'
+import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
 
 /**
  * Strictest first: a project file may move the mode towards `ask`, never away from it. `full-access` is the
@@ -107,6 +108,8 @@ export const InstallationConfigFile = Schema.Struct({
   plugins: Schema.optionalKey(Schema.Struct({ ...ProjectPlugins.fields, probation: Schema.optionalKey(Schema.NullOr(Probation)) })),
   dataDir: Schema.optionalKey(Schema.NonEmptyString),
   sqlite: Schema.optionalKey(Schema.NonEmptyString),
+  /** Keyed plans (scoped or matched contributions) each kernel generation keeps before the least recently used is dropped. Default 1024. */
+  planCacheCapacity: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))),
   server: Schema.optionalKey(
     Schema.Struct({
       host: Schema.optionalKey(Schema.NonEmptyString),
@@ -120,7 +123,7 @@ export const InstallationConfigFile = Schema.Struct({
 export type InstallationConfigFile = typeof InstallationConfigFile.Type
 
 /** Keys a project file may not set: they decide who the installation is, where data lives, who may connect, and where credentials come from. */
-const installationOnly = ['participant', 'dataDir', 'sqlite', 'server', 'secrets', 'fleet', 'federation', 'trust'] as const
+const installationOnly = ['participant', 'dataDir', 'sqlite', 'planCacheCapacity', 'server', 'secrets', 'fleet', 'federation', 'trust'] as const
 
 export const PluginSourceConfig = Schema.Struct({ name: Schema.String, directory: Schema.String })
 
@@ -132,6 +135,7 @@ export const MaocodeConfig = Schema.Struct({
   participant: ConfiguredParticipant,
   dataDir: Schema.String,
   sqlite: Schema.String,
+  planCacheCapacity: Schema.Int,
   plugins: Schema.Struct({
     load: PluginLoad,
     sources: Schema.Array(PluginSourceConfig),
@@ -169,6 +173,8 @@ export const invalidConfig = (options: { readonly file: string | null; readonly 
 /** Stands for the built-in default list in `server.expose`, so a config can add to it without copying it. */
 export const defaultExposure = '@default'
 export const defaultPort = 7340
+/** The kernel's own default, repeated so `runtime.info` and `config.get` can show it. */
+const defaultPlanCacheCapacity = 1_024
 
 const defaultProbation = { windowSeconds: 120, maxDefects: 3 }
 
@@ -228,6 +234,7 @@ export const mergeConfig = (options: {
     participant: installation.participant ?? localParticipant,
     dataDir,
     sqlite: options.resolve(dataDir, installation.sqlite ?? 'maocode.sqlite'),
+    planCacheCapacity: installation.planCacheCapacity ?? defaultPlanCacheCapacity,
     plugins: {
       load: project.plugins?.load ?? installation.plugins?.load ?? 'watch',
       sources,
@@ -255,27 +262,40 @@ export const mergeConfig = (options: {
   }
 }
 
-const JsonObject = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
-
-const readFile = <S extends Schema.Codec<unknown, unknown>>(options: {
-  readonly file: string
+/** Reads one document through the store and decodes it as boot does: unknown keys rejected, forbidden keys named. */
+const readDocument = <S extends Schema.Codec<unknown, unknown>>(options: {
+  readonly store: ConfigStoreShape
+  readonly target: ConfigTarget
   readonly schema: S
   readonly forbidden: ReadonlyArray<string>
   readonly hint: string
 }) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (!(yield* fs.exists(options.file))) return Option.none<S['Type']>()
-    const text = yield* fs.readFileString(options.file)
-    const raw = yield* Schema.decodeUnknownEffect(JsonObject)(text).pipe(
-      Effect.mapError(error =>
-        invalidConfig({
-          file: options.file,
-          problem: `not a JSON object (${error.message})`,
-          hint: 'Fix the JSON syntax, or move the file away to start from defaults.',
-        }),
-      ),
-    )
+    const file = options.store.location(options.target)
+    const read = yield* options.store
+      .read(options.target)
+      .pipe(
+        Effect.mapError(error =>
+          error.reason === 'malformed'
+            ? invalidConfig({ file, problem: error.message.replace(`${file}: `, ''), hint: error.hint })
+            : invalidConfig({ file, problem: error.message, hint: error.hint }),
+        ),
+      )
+    if (Option.isNone(read)) return Option.none<{ readonly raw: JsonObject; readonly value: S['Type'] }>()
+    const raw = read.value
+    const decoded = yield* decodeDocument({ file, raw, schema: options.schema, forbidden: options.forbidden, hint: options.hint })
+    return Option.some({ raw, value: decoded })
+  })
+
+const decodeDocument = <S extends Schema.Codec<unknown, unknown>>(options: {
+  readonly file: string
+  readonly raw: JsonObject
+  readonly schema: S
+  readonly forbidden: ReadonlyArray<string>
+  readonly hint: string
+}) =>
+  Effect.gen(function* () {
+    const raw = options.raw
     const misplaced = options.forbidden.filter(key => key in raw)
     if (misplaced.length > 0)
       return yield* invalidConfig({ file: options.file, problem: `${misplaced.join(', ')} cannot be set by a project`, hint: options.hint })
@@ -284,7 +304,7 @@ const readFile = <S extends Schema.Codec<unknown, unknown>>(options: {
         invalidConfig({ file: options.file, problem: error.message, hint: 'Fix or remove the reported keys; the runtime README lists every setting.' }),
       ),
     )
-    return Option.some(decoded)
+    return decoded
   })
 
 /** Where this process keeps its installation data and which project it acts on. The home is `MAOCODE_HOME`, else `$HOME/.maocode`. */
@@ -304,52 +324,76 @@ export const runtimePaths = Effect.fn('runtime paths')(function* (options: { rea
   return { home, project: options.project === null ? null : path.resolve(options.project ?? '.') }
 })
 
-/**
- * Decodes `<home>/config.json` once. The runtime reads it before deciding whether the project file may load, so it can
- * pass the decoded value to `loadConfig` instead of reading the file twice.
- */
-export const loadInstallation = Effect.fn('runtime installation config')(function* (options: { readonly home: string }) {
-  const path = yield* Path.Path
-  const file = path.join(options.home, 'config.json')
-  const decoded = yield* readFile({ file, schema: InstallationConfigFile, forbidden: [], hint: '' })
-  return { file, value: Option.getOrElse(decoded, (): InstallationConfigFile => ({})) }
-})
+/** The installation document: where it lives, what it holds (`{}` when absent) and its decoded value. */
+export interface InstallationDocument {
+  readonly file: string
+  readonly raw: JsonObject
+  readonly value: InstallationConfigFile
+}
+
+/** A store over this home's files, for callers that pass none (one-shot commands, tests of the merge). */
+const defaultStore = (home: string) => ConfigStores.file({ home })
 
 /**
- * Reads `<home>/config.json` and `<project>/.maocode/config.json`, decodes each once and merges them (`mergeConfig`).
- * A missing file means defaults. `includeProject: false` never reads the project file (its `.maocode/` is untrusted); the
- * resulting config still names the project, but carries installation settings only.
+ * Decodes the installation document once. The runtime reads it before deciding whether the project document may load,
+ * so it can pass the decoded value to `loadConfig` instead of reading it twice. `store` defaults to `<home>/config.json`.
  */
-export const loadConfig = Effect.fn('runtime config load')(function* (
+export const loadInstallation = Effect.fn('runtime installation config')(function* (options: { readonly home: string; readonly store?: ConfigStoreShape }) {
+  const store = options.store ?? (yield* defaultStore(options.home))
+  const target: ConfigTarget = { scope: 'installation' }
+  const read = yield* readDocument({ store, target, schema: InstallationConfigFile, forbidden: [], hint: '' })
+  return Option.match(read, {
+    onNone: (): InstallationDocument => ({ file: store.location(target), raw: {}, value: {} }),
+    onSome: (document): InstallationDocument => ({ file: store.location(target), raw: document.raw, value: document.value }),
+  })
+})
+
+/** The effective configuration plus the raw documents it came from (what `config.resolve` names as the source). */
+export interface LoadedConfig {
+  readonly config: MaocodeConfig
+  readonly installation: InstallationDocument
+  /** `null` without a project, or when the project is not loaded (untrusted). */
+  readonly project: { readonly file: string; readonly raw: JsonObject } | null
+}
+
+/**
+ * Reads the installation and project documents through `store` (default: the files under the home and the project),
+ * decodes each once and merges them (`mergeConfig`). A missing document means defaults. `includeProject: false` never
+ * reads the project document (its `.maocode/` is untrusted); the config still names the project, with installation
+ * settings only.
+ */
+const loadConfigLayers = Effect.fn('runtime config load')(function* (
   options: {
     readonly project?: string | null | undefined
-    /** A preloaded installation file: the runtime decodes it once to resolve project trust before `.maocode/` may load. */
-    readonly installation?: { readonly file: string; readonly value: InstallationConfigFile }
-    /** Default true. False skips the project file entirely. */
+    /** A preloaded installation document: the runtime decodes it once to resolve project trust before `.maocode/` may load. */
+    readonly installation?: InstallationDocument
+    /** Default true. False skips the project document entirely. */
     readonly includeProject?: boolean
+    readonly store?: ConfigStoreShape
   } = {},
 ) {
   const path = yield* Path.Path
   const paths = yield* runtimePaths({ project: options.project })
-  const loaded = options.installation ?? (yield* loadInstallation({ home: paths.home }))
-  const installationFile = loaded.file
-  const installation = Option.some(loaded.value)
+  const store = options.store ?? (yield* defaultStore(paths.home))
+  const installation = options.installation ?? (yield* loadInstallation({ home: paths.home, store }))
   const includeProject = options.includeProject ?? true
-  const projectFile =
-    paths.project === null || !includeProject
-      ? Option.none<ProjectConfigFile>()
-      : yield* readFile({
-          file: path.join(paths.project, '.maocode', 'config.json'),
+  const projectTarget: ConfigTarget | null = paths.project === null || !includeProject ? null : { scope: 'project', project: paths.project }
+  const projectDocument =
+    projectTarget === null
+      ? Option.none()
+      : yield* readDocument({
+          store,
+          target: projectTarget,
           schema: ProjectConfigFile,
           forbidden: installationOnly,
-          hint: `Move them to ${installationFile}: where data lives, who may connect and where secrets come from belong to the installation owner.`,
+          hint: `Move them to ${installation.file}: where data lives, who may connect and where secrets come from belong to the installation owner.`,
         })
   const merged = {
     ...mergeConfig({
       home: paths.home,
       project: includeProject ? paths.project : null,
-      installation: Option.getOrElse(installation, () => ({})),
-      projectFile: Option.getOrElse(projectFile, () => ({})),
+      installation: installation.value,
+      projectFile: Option.match(projectDocument, { onNone: (): ProjectConfigFile => ({}), onSome: document => document.value }),
       join: (...segments) => path.join(...segments),
       resolve: (base, target) => path.resolve(base, target),
     }),
@@ -362,9 +406,27 @@ export const loadConfig = Effect.fn('runtime config load')(function* (
     (merged.server.port === 0 || merged.server.host === '0.0.0.0' || merged.server.host === '::')
   )
     return yield* invalidConfig({
-      file: installationFile,
+      file: installation.file,
       problem: `federation.enabled needs a fixed, reachable address, but server is ${merged.server.host}:${merged.server.port}`,
       hint: 'Set server.port to the fixed port the transport binds, or federation.publicUrl to the URL peers reach this installation at.',
     })
-  return merged
+  const loaded: LoadedConfig = {
+    config: merged,
+    installation,
+    project:
+      projectTarget === null
+        ? null
+        : { file: store.location(projectTarget), raw: Option.match(projectDocument, { onNone: (): JsonObject => ({}), onSome: document => document.raw }) },
+  }
+  return loaded
 })
+
+/** `ConfigLayers.load` without the raw documents: the effective configuration only. */
+export const loadConfig = Effect.fn('runtime config effective')(function* (options: Parameters<typeof loadConfigLayers>[0] = {}) {
+  return (yield* loadConfigLayers(options)).config
+})
+
+/** Loading with the raw documents kept, for the runtime's live state and `config.resolve` provenance. */
+export class ConfigLayers {
+  static readonly load = loadConfigLayers
+}

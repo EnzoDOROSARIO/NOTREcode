@@ -111,7 +111,12 @@ export const makeProgramRunner = (options: {
             Effect.catchTag('ApprovalRequired', error =>
               Effect.gen(function* () {
                 yield* options.journal.save(key, { entries: [...completed], pending: { operationId, input: inputText } }).pipe(Effect.orDie)
-                return yield* new ApprovalRequired({ operationId: codeRun.id, reason: `the program calls ${operationId}: ${error.reason}`, by: error.by })
+                return yield* new ApprovalRequired({
+                  operationId: codeRun.id,
+                  reason: `the program calls ${operationId}: ${error.reason}`,
+                  by: error.by,
+                  hint: 'Approve the parked code run (runs.approve); the program resumes from its journal and calls the operation with the grant.',
+                })
               }),
             ),
           )

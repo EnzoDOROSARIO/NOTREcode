@@ -1,0 +1,117 @@
+import { definePlugin } from '@maocode/kernel'
+import { Effect, Redacted, Schema } from 'effect'
+import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { RuntimeConfig } from './config.ts'
+import { Secrets, type SecretsShape } from './secrets.ts'
+import { TrustStore, type TrustStoreShape } from './trust.ts'
+
+const Millis = (maximum: number) => Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum })))
+
+const TriggersConfig = Schema.Struct({
+  /** Trigger hops one outside event may cause (a trigger whose action feeds another trigger) before a fire is refused as a loop. */
+  maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 }))),
+  /** How often `triggers.run` re-reads triggers another process created or changed. Default 5000. */
+  reconcileIntervalMillis: Millis(3_600_000),
+  /** Pause before a stopped source (an exited script) restarts; doubles on repeated failures. Default 5000. */
+  restartDelayMillis: Millis(3_600_000),
+  /** `mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true. */
+  supervise: Schema.optionalKey(Schema.Boolean),
+  /** `POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`. */
+  webhooks: Schema.optionalKey(Schema.Struct({ enabled: Schema.Boolean, path: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\/[\w/-]*\/$/))) })),
+})
+
+const DelegationConfig = Schema.Struct({
+  maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))),
+  maxChildren: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))),
+})
+
+/**
+ * The wake primitive (`triggers.*`, `wake.me`) and subagent delegation (`agent.delegate`). Both load lazily; nothing runs
+ * until a trigger exists and a long-lived entry (`mao serve`, `mao triggers run`) opens `triggers.run`. A function, so
+ * `builtins.ts` (which this module imports `builtin` from) can call it while building its list.
+ */
+const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
+  builtin({
+    id: 'triggers',
+    description:
+      'Wake anything on anything: triggers (source + filter + action) over timers, runs, threads, processes, tests, events, webhooks, polls and scripts; wake.me.',
+    enabledByDefault: true,
+    config: TriggersConfig,
+    manifest: { requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['triggers.*', 'wake.me'], permissions: ['process', 'net'] } },
+    load: async config => {
+      const { triggersPlugin } = await import('@maocode/triggers')
+      // Filled by each generation's setup; the inner plugin is built once so its supervisor is shared across generations.
+      const services: { secrets?: SecretsShape; trust?: TrustStoreShape; project?: string | null } = {}
+      const inner = triggersPlugin({
+        ...(config.maxDepth === undefined ? {} : { maxDepth: config.maxDepth }),
+        ...(config.reconcileIntervalMillis === undefined ? {} : { reconcileInterval: config.reconcileIntervalMillis }),
+        ...(config.restartDelayMillis === undefined ? {} : { restartDelay: config.restartDelayMillis }),
+        resolveSecret: ref =>
+          services.secrets === undefined
+            ? Effect.fail('no secrets service')
+            : services.secrets.resolve(ref).pipe(
+                Effect.map(Redacted.value),
+                Effect.mapError(error => error.message),
+              ),
+        project: Effect.suspend(() => {
+          const directory = services.project
+          const trust = services.trust
+          if (directory === undefined || directory === null || trust === undefined) return Effect.succeed(undefined)
+          return trust.status(directory).pipe(
+            Effect.map(report => ({ directory, trusted: report.status === 'trusted' })),
+            Effect.orElseSucceed(() => ({ directory, trusted: false })),
+          )
+        }),
+      })
+      return [
+        definePlugin({
+          id: inner.id,
+          version: inner.version,
+          operations: inner.operations ?? [],
+          setup: Effect.gen(function* () {
+            services.secrets = yield* Secrets
+            services.trust = yield* TrustStore
+            services.project = (yield* RuntimeConfig).project
+            return yield* inner.setup
+          }),
+        }),
+      ]
+    },
+  }),
+  builtin({
+    id: 'delegation',
+    description: 'Coordinator and subagents: agent.delegate starts child threads and turns; a run trigger wakes the coordinator with their results.',
+    enabledByDefault: true,
+    config: DelegationConfig,
+    manifest: {
+      requires: { plugins: ['threads', 'runs', 'triggers'] },
+      capabilities: { operations: ['agent.delegate', 'agent.children', 'delegation.report'] },
+    },
+    load: async config => [(await import('@maocode/delegation')).delegationPlugin(config)],
+  }),
+]
+
+/** The webhook route prefix the server profile mounts, or undefined when the triggers built-in or its webhooks are off. */
+const webhookPrefix = (config: {
+  readonly plugins: { readonly builtin: Readonly<Record<string, { readonly enabled?: boolean; readonly config?: unknown } | undefined>> }
+}) => {
+  const entry = config.plugins.builtin['triggers']
+  if (entry?.enabled === false) return undefined
+  const decoded = Schema.decodeUnknownOption(TriggersConfig)(entry?.config ?? {})
+  if (decoded._tag === 'None') return undefined
+  if (decoded.value.webhooks?.enabled === false) return undefined
+  return decoded.value.webhooks?.path ?? '/hooks/'
+}
+
+/** Whether the server profile keeps the trigger supervisor running. */
+const superviseTriggers = (config: {
+  readonly plugins: { readonly builtin: Readonly<Record<string, { readonly enabled?: boolean; readonly config?: unknown } | undefined>> }
+}) => {
+  const entry = config.plugins.builtin['triggers']
+  if (entry?.enabled === false) return false
+  const decoded = Schema.decodeUnknownOption(TriggersConfig)(entry?.config ?? {})
+  return decoded._tag === 'Some' && decoded.value.supervise !== false
+}
+
+/** The triggers and delegation built-ins, and what the server profile reads from their config. */
+export const TriggersRuntime = { builtins: triggersBuiltins, webhookPrefix, supervise: superviseTriggers }

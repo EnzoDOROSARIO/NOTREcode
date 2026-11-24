@@ -1,0 +1,22 @@
+$ mao serve --port 0 (running) while another shell runs mao config set …
+# mao serve is running (pid <pid>); every check below asks that same process over its WebSocket.
+server: approvals=ask builtins=[threads,runs,inbox,mcp,usage,decisions,plugin-manager,triggers,delegation,models,tools,instructions,memory,workspace,checkpoints,processes,code-intel,agent-loop,watchtower,sessions,config] pendingRestart=[]
+$ mao config set approvals.mode auto-edit
+approvals.mode = auto-edit  [installation: <home>/config.json]
+A running `mao serve` or web app applies it now, without a restart.
+server: approvals=auto-edit builtins=[threads,runs,inbox,mcp,usage,decisions,plugin-manager,triggers,delegation,models,tools,instructions,memory,workspace,checkpoints,processes,code-intel,agent-loop,watchtower,sessions,config] pendingRestart=[]  (generation 3, no restart)
+$ mao config set inbox.enabled false
+inbox.enabled = false  [installation: <home>/config.json]
+A running `mao serve` or web app applies it now, without a restart.
+server: approvals=auto-edit builtins=[threads,runs,mcp,usage,decisions,plugin-manager,triggers,delegation,models,tools,instructions,memory,workspace,checkpoints,processes,code-intel,agent-loop,watchtower,sessions,config] pendingRestart=[]  (generation 4)
+$ mao config set sqlite elsewhere.sqlite
+sqlite = elsewhere.sqlite  [installation: <home>/config.json]
+A running `mao serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.
+server: approvals=auto-edit builtins=[threads,runs,mcp,usage,decisions,plugin-manager,triggers,delegation,models,tools,instructions,memory,workspace,checkpoints,processes,code-intel,agent-loop,watchtower,sessions,config] pendingRestart=[sqlite]
+  sqlite: the database file is opened once and shared by every generation. Stop the process, move the file if you want to keep it, then start again.
+$ mao config set approvals.mode full-access --thread <yolo-thread>
+approvals.mode = full-access  [thread: <home>/data/config/threads/<yolo-thread>.json]
+Set for this thread only; elsewhere "auto-edit" from installation applies.
+Applies to this thread from its next call.
+server: config.resolve approvals.mode thread=yolo → full-access (thread); thread=careful → auto-edit (installation)
+# still pid <pid>: nothing restarted

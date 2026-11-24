@@ -1,4 +1,4 @@
-import { type BuiltinPlugin, InstallationConfigFile } from '@maocode/runtime'
+import { type BuiltinPlugin, InstallationConfigFile, runtimeSettings } from '@maocode/runtime'
 import { Schema } from 'effect'
 import type { ConfigScope, PluginSettings, SettingInfo } from './contracts.ts'
 
@@ -61,7 +61,7 @@ interface CoreSetting {
   readonly jsonSchema?: JsonSchema
 }
 
-/** The runtime's own settings (`packages/runtime/README.md`, Configuration). Every one is read at boot. */
+/** The runtime's own settings (`packages/runtime/README.md`, Configuration). How each applies comes from `runtimeSettings`. */
 const coreSettings: ReadonlyArray<CoreSetting> = [
   { path: ['plugins', 'load'], description: 'Hot plugin loading: watch the plugin directories, load them once, or never.', default: 'watch', scopes: both },
   {
@@ -82,7 +82,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     default: 'ask',
     // Strictest first; `full-auto` is the old name of `full-access`, kept last.
     jsonSchema: { type: 'string', enum: ['ask', 'auto-edit', 'full-access', 'full-auto'] },
-    scopes: ['installation', 'project', 'thread'],
+    scopes: both,
     merge: 'stricter',
   },
   {
@@ -119,6 +119,11 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   { path: ['dataDir'], description: 'Where data lives, relative to the installation home.', default: 'data' },
   { path: ['sqlite'], description: 'The SQLite file, relative to dataDir.', default: 'maocode.sqlite' },
   {
+    path: ['planCacheCapacity'],
+    description: 'Keyed plans (scoped or matched contributions) each kernel generation keeps before the least recently used is dropped.',
+    default: 1024,
+  },
+  {
     path: ['secrets'],
     description: 'secret:ALIAS → the environment variable holding it (default MAOCODE_SECRET_<ALIAS>). Names only, never values.',
     default: {},
@@ -127,23 +132,28 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
 
 const coreDefinition =
   (fileSchema: JsonSchema) =>
-  (setting: CoreSetting): SettingDefinition => ({
-    info: {
-      key: setting.path.join('.'),
-      plugin: 'runtime',
-      description: setting.description,
-      path: setting.path,
-      scopes: setting.scopes ?? installationOnly,
-      apply: 'restart',
-      secret: setting.secret ?? false,
-      hasDefault: setting.default !== undefined,
-      default: setting.default ?? null,
-      env: setting.env?.name ?? null,
-      jsonSchema: setting.jsonSchema ?? schemaAt(fileSchema, setting.path),
-    },
-    merge: setting.merge ?? 'override',
-    ...(setting.env === undefined ? {} : { fromEnv: setting.env.read }),
-  })
+  (setting: CoreSetting): SettingDefinition => {
+    const key = setting.path.join('.')
+    const runtime = runtimeSettings[key]
+    const scopes = setting.scopes ?? installationOnly
+    return {
+      info: {
+        key,
+        plugin: 'runtime',
+        description: setting.description,
+        path: setting.path,
+        scopes: runtime?.thread === true ? [...scopes, 'thread'] : scopes,
+        apply: runtime?.apply ?? 'restart',
+        secret: setting.secret ?? false,
+        hasDefault: setting.default !== undefined,
+        default: setting.default ?? null,
+        env: setting.env?.name ?? null,
+        jsonSchema: setting.jsonSchema ?? schemaAt(fileSchema, setting.path),
+      },
+      merge: setting.merge ?? 'override',
+      ...(setting.env === undefined ? {} : { fromEnv: setting.env.read }),
+    }
+  }
 
 /**
  * Descriptions and defaults of built-in fields whose Schemas carry them only as code comments. A plugin's own
@@ -183,9 +193,6 @@ const builtinFieldNotes: Readonly<Record<string, { readonly description: string;
 /** Settings whose value holds credentials, so export and import treat them as references only. */
 const secretFields = new Set(['models.accounts'])
 
-/** Fields their plugin reads on every call instead of at boot. */
-const liveFields = new Set(['config.shareMaxBytes'])
-
 const plainString = (value: Schema.Json | undefined) => (typeof value === 'string' ? value : undefined)
 
 /** `<id>.enabled`, then one setting per top-level field of the built-in's config Schema (or one `<id>.config` when it has none). */
@@ -197,7 +204,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
       description: `Load the ${entry.id} plugin. ${entry.description}`,
       path: ['plugins', 'builtin', entry.id, 'enabled'],
       scopes: both,
-      apply: 'restart',
+      apply: 'live',
       secret: false,
       hasDefault: true,
       default: entry.enabledByDefault,
@@ -221,7 +228,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
           description: `The ${entry.id} plugin's configuration.`,
           path: ['plugins', 'builtin', entry.id, 'config'],
           scopes: both,
-          apply: 'restart',
+          apply: 'live',
           secret: false,
           hasDefault: false,
           default: null,
@@ -244,8 +251,9 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
           plugin: entry.id,
           description: plainString(fieldSchema['description']) ?? note?.description ?? `${entry.id} ${field}.`,
           path: ['plugins', 'builtin', entry.id, 'config', field],
-          scopes: both,
-          apply: liveFields.has(key) ? 'live' : 'restart',
+          scopes: (entry.threadSettings ?? []).includes(field) ? [...both, 'thread'] : both,
+          // The runtime rebuilds the built-in with its new config in the next generation.
+          apply: 'live',
           secret: secretFields.has(key),
           hasDefault: defaultValue !== undefined,
           default: defaultValue ?? null,

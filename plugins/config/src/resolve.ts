@@ -124,6 +124,13 @@ export const resolveSetting = (definition: SettingDefinition, layers: Layers): E
     }
   }
 
+  // A thread's own value wins for that thread, whatever the merge rule: it is local to one thread and only a person sets it.
+  const threadValue = active.find(layer => layer.source === 'thread')
+  if (threadValue !== undefined) {
+    if (effective.source !== 'thread') note = `Set for this thread only; elsewhere ${JSON.stringify(effective.value)} from ${effective.source} applies.`
+    effective = { value: threadValue.value, source: 'thread' }
+  }
+
   if (info.env !== null && definition.fromEnv !== undefined) {
     const raw = layers.env(info.env)
     const fromEnv = raw === undefined ? undefined : definition.fromEnv(raw)
@@ -157,7 +164,7 @@ export const resolveSetting = (definition: SettingDefinition, layers: Layers): E
 const decodeOptions = { onExcessProperty: 'error', errors: 'all' } as const
 
 /** Keys only the installation owner may set (`mergeConfig` rule 5). */
-const installationOnlyKeys = ['participant', 'dataDir', 'sqlite', 'server', 'secrets', 'fleet', 'federation', 'trust']
+const installationOnlyKeys = ['participant', 'dataDir', 'sqlite', 'planCacheCapacity', 'server', 'secrets', 'fleet', 'federation', 'trust']
 
 const invalid = (options: { readonly key: string | null; readonly message: string; readonly hint: string }) => new ConfigValueInvalid(options)
 

@@ -11,7 +11,10 @@ export {
   FleetSettings,
   InstallationConfigFile,
   InvalidConfig,
+  type InstallationDocument,
   loadConfig,
+  ConfigLayers,
+  type LoadedConfig,
   loadInstallation,
   MaocodeConfig,
   mergeConfig,
@@ -24,7 +27,20 @@ export {
   TrustSettings,
 } from './config.ts'
 export { adminExposure, adminOperations, clientOperations, exposureOf } from './exposure.ts'
-export type { MountedApp, MountedRoute } from './server.ts'
+export {
+  ConfigStore,
+  ConfigStoreFailure,
+  type ConfigStoreShape,
+  ConfigStores,
+  type ConfigTarget,
+  type FileConfigStoreOptions,
+  type JsonObject,
+} from './config-store.ts'
+export { sqliteConfigStore } from './config-store-sqlite.ts'
+export { ConfigResolveFailed, configResolve, ResolvedSetting, ResolvedSource, resolveSetting } from './config-resolve.ts'
+export { type ConfigApplied, LiveConfig, LiveConfigRules, type LiveConfigShape, PendingRestart } from './live-config.ts'
+export { type RuntimeSetting, runtimeSettings, SettingApply } from './settings.ts'
+export type { MountedApp, MountedRoute, ServerControl } from './server.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
 export { operationsExplain, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
 export {
