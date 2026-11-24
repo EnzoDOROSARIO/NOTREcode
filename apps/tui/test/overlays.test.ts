@@ -33,12 +33,12 @@ describe('overlays, inbox and mouse', () => {
           yield* Effect.addFinalizer(() => connection.close)
           const term = yield* makeTestTerminal({ columns: 100, rows: 30 })
           const frames = yield* makeFrames
-          const tui = yield* runTui({ connection, color: 'truecolor', mouse: true, onFrame: frames.onFrame }).pipe(
+          const tui = yield* runTui({ connection, color: 'truecolor', onFrame: frames.onFrame }).pipe(
             Effect.provideService(Terminal.Terminal, term.terminal),
             Effect.forkScoped,
           )
           yield* frames.until(seen => seen.model.connection === 'ready')
-          assert.include(term.output[0] ?? '', '\u001b[?1006h', 'SGR mouse reporting is on with mouse: true')
+          assert.include(term.output[0] ?? '', '\u001b[?1006h', 'SGR mouse reporting is on by default')
 
           // A parked approval lands in the inbox as "needs you": the badge counts it, ctrl+t lists it.
           yield* term.type('Touch a.txt')

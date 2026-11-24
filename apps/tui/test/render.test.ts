@@ -102,6 +102,12 @@ describe('input decoder', () => {
     assert.deepStrictEqual(decode(key('', 'é')), [{ _tag: 'Key', key: { id: 'char', text: 'é' } }])
   })
 
+  it('a lone Esc is `escape`, though Node reports it with meta set (and Esc Esc the same)', () => {
+    const decode = makeInputDecoder()
+    assert.deepStrictEqual(decode(key('escape', undefined, { meta: true })), [{ _tag: 'Key', key: { id: 'escape', text: '' } }])
+    assert.deepStrictEqual(decode(key('escape')), [{ _tag: 'Key', key: { id: 'escape', text: '' } }])
+  })
+
   it('reassembles an SGR mouse report that the keypress parser split', () => {
     const decode = makeInputDecoder()
     const events = [key('undefined'), ...chars('65;10;5M')].flatMap(decode)

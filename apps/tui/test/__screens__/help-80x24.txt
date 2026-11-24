@@ -1,24 +1,24 @@
 ┌─ threads 4 ──────────┐┌─ new thread ─────────────────────────────────────────┐
-│/ search              ││                                                      │
-│  Fi┌─ keys ─────────────────────────────────────────────────────────────┐    │
-│  Po│ ctrl+k / ctrl+p     palette: actions and every exposed operation   │    │
-│  Bu│ ctrl+o              choose agent or model                          │    │
-│  Wh│ ctrl+n              new thread                                     │    │
-│    │ ctrl+f, /           search threads                                 │    │
+│/ se┌─ keys ─────────────────────────────────────────────────────────────┐    │
+│  Fi│ ctrl+k / ctrl+p     palette: actions and every exposed operation   │    │
+│  Po│ ctrl+o              choose agent or model                          │    │
+│  Bu│ ctrl+n              new thread                                     │    │
+│  Wh│ ctrl+f, /           search threads                                 │    │
 │    │ ctrl+b              toggle sidebar                                 │    │
 │    │ ctrl+t              inbox                                          │    │
 │    │ tab / shift+tab     move focus                                     │    │
 │    │ enter               send; while running: steer at the next step    │    │
 │    │ meta+enter, ctrl+s  steer now (interrupts the model call)          │    │
 │    │ ctrl+j              newline in the composer                        │    │
+│    │ /                   commands: ↑↓ tab pick, enter runs, esc hides   │    │
+│    │ esc                 close the overlay or list on top               │    │
 │    │ a / r               approve / reject a pending call                │    │
 │    │ ↑↓ enter            select and expand tool rows                    │    │
 │    │ pgup / pgdn         scroll the timeline                            │    │
 │    │ ctrl+c              interrupt the run, clear, or quit              │    │
 │    │ ctrl+q              quit                                           │    │
-│    └────────────────────────────────────────────────────────────────────┘    │
-│                      │└──────────────────────────────────────────────────────┘
-│                      │┌─ new thread · enter sends ───────────────────────────┐
+│    │ mouse               click, wheel; shift+drag selects text          │────┘
+│    └────────────────────────────────────────────────────────────────────┘────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
  local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus

@@ -34,6 +34,18 @@ export type Overlay =
   | { readonly _tag: 'OpForm'; readonly tool: ToolDescriptor; readonly input: Field; readonly confirming: boolean; readonly error: string }
   | { readonly _tag: 'OpResult'; readonly operation: string; readonly text: string; readonly isError: boolean; readonly scroll: number }
 
+/** What a mouse event lands on; the view records one per drawn region, row and button (`Frame.hits`). */
+export type Target =
+  | { readonly _tag: 'Region'; readonly focus: Focus }
+  | { readonly _tag: 'Thread'; readonly id: string }
+  | { readonly _tag: 'Item'; readonly index: number }
+  /** A button of the approval or review card: the key it stands for (`a`, `r`, `c`, `x`, `esc`). */
+  | { readonly _tag: 'CardKey'; readonly key: string }
+  /** A row of the open overlay's list, or of the slash completion list. */
+  | { readonly _tag: 'Row'; readonly list: 'overlay' | 'slash'; readonly index: number }
+  /** Inside the open overlay, not on a row. A press anywhere else closes it. */
+  | { readonly _tag: 'Overlay' }
+
 export interface ActiveRun {
   readonly runId: string
   readonly state: RunState
@@ -69,6 +81,8 @@ export interface Model {
   readonly review: ReviewSummary | null
   readonly focus: Focus
   readonly composer: Field
+  /** The slash completion list under a composer holding `/word`: its selection, and whether Esc dismissed it. */
+  readonly slash: { readonly index: number; readonly dismissed: boolean }
   readonly timeline: { readonly scroll: number; readonly selected: number | null; readonly follow: boolean; readonly expanded: ReadonlyArray<string> }
   readonly agents: ReadonlyArray<AgentInfo>
   readonly models: ReadonlyArray<ModelInfo>
@@ -108,6 +122,7 @@ const initialModel = (options: { readonly width: number; readonly height: number
   review: null,
   focus: 'composer',
   composer: emptyField,
+  slash: { index: 0, dismissed: false },
   timeline: { scroll: 0, selected: null, follow: false, expanded: [] },
   agents: [],
   models: [],
@@ -126,6 +141,8 @@ const initialModel = (options: { readonly width: number; readonly height: number
 /** What happened: input, kernel answers and subscription events. `update` is the only place they change the model. */
 export type Msg =
   | { readonly _tag: 'Input'; readonly event: InputEvent }
+  /** A mouse event resolved against the last frame drawn: what it landed on, or null for nothing clickable. */
+  | { readonly _tag: 'Pointer'; readonly action: Extract<InputEvent, { _tag: 'Mouse' }>['action']; readonly target: Target | null }
   | { readonly _tag: 'Resized'; readonly width: number; readonly height: number }
   /** The terminal's input closed (stdin ended): nothing can be typed any more, so the TUI quits. */
   | { readonly _tag: 'InputEnded' }

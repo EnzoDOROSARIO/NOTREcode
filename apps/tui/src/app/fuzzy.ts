@@ -31,3 +31,28 @@ export const fuzzyRank = <Item>(items: ReadonlyArray<Item>, query: string, textO
     .sort((left, right) => right.score - left.score || left.index - right.index)
     .map(entry => entry.item)
 }
+
+/**
+ * Typed names win over loose matches: an exact label first, then labels starting with the query, then labels containing
+ * it, then the other fuzzy matches of `textOf` (which must contain the label). `runs.kinds` finds `runs.kinds`, not a longer fuzzy hit.
+ */
+export const rankByLabel = <Item>(
+  items: ReadonlyArray<Item>,
+  query: string,
+  labelOf: (item: Item) => string,
+  textOf: (item: Item) => string,
+): ReadonlyArray<Item> => {
+  const needle = query.trim().toLowerCase()
+  if (needle === '') return items
+  const tier = (item: Item) => {
+    const label = labelOf(item).toLowerCase()
+    if (label === needle) return 0
+    if (label.startsWith(needle)) return 1
+    return label.includes(needle) ? 2 : 3
+  }
+  // `textOf` contains the label, so every label hit is also a fuzzy hit: re-tier the fuzzy order, stable within a tier.
+  return fuzzyRank(items, query, textOf)
+    .map((item, index) => ({ item, index, tier: tier(item) }))
+    .sort((left, right) => left.tier - right.tier || left.index - right.index)
+    .map(entry => entry.item)
+}

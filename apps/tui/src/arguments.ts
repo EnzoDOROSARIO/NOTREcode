@@ -9,8 +9,26 @@ export interface TuiArguments {
   readonly project: string | undefined
   /** `--color`, else what `NO_COLOR`, `COLORTERM` and `TERM` say. */
   readonly color: ColorDepth
-  readonly mouse: boolean
+  /** `--mouse` / `--no-mouse`; undefined leaves it to `tui.mouse` and the terminal (`mouseEnabled`). */
+  readonly mouse: boolean | undefined
   readonly measure: boolean
+}
+
+/** Terminals known not to speak xterm mouse reporting: their input would fill with stray `[<0;3;4M` text. */
+const noMouseTerms = /^(?:dumb|linux|vt\d+|cons\d+)$/u
+
+/**
+ * Whether the TUI turns on SGR mouse reporting: the flag, else the `tui.mouse` setting, else on, and never on a terminal
+ * that cannot report it (`TERM` dumb, the Linux console, VT100-style terminals).
+ */
+export const mouseEnabled = (options: {
+  readonly flag: boolean | undefined
+  readonly setting: boolean | undefined
+  readonly env: Readonly<Record<string, string | undefined>>
+}): boolean => {
+  const term = options.env['TERM'] ?? ''
+  if (noMouseTerms.test(term)) return false
+  return options.flag ?? options.setting ?? true
 }
 
 export type Parsed =
@@ -21,11 +39,12 @@ export type Parsed =
 export const usage = `maocode TUI
 
   mao tui [--url <server>] [--token-env NAME] [--home DIR] [--project DIR]
-          [--color auto|truecolor|256|16|none] [--mouse] [--measure]
+          [--color auto|truecolor|256|16|none] [--[no-]mouse] [--measure]
 
   --url        drive a server started with \`mao serve\` (token from $MAOCODE_TOKEN or --token-env)
   --color      color depth; auto reads NO_COLOR, COLORTERM and TERM
-  --mouse      wheel scrolling and clicks (turns off the terminal's own text selection)
+  --no-mouse   no mouse reporting (default on, \`tui.mouse\`): plain drag selects text;
+               with it on, shift+drag selects (option+drag in iTerm2, fn+drag in Terminal.app)
   --measure    draw until connected, print startup timings as JSON on stderr, exit`
 
 const colorDepths: ReadonlyArray<string> = ['truecolor', '256', '16', 'none']
@@ -39,7 +58,7 @@ export const parseArguments = (argv: ReadonlyArray<string>, env: Readonly<Record
   let home: string | undefined
   let project: string | undefined
   let color: ColorDepth | undefined
-  let mouse = false
+  let mouse: boolean | undefined
   let measure = false
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index] ?? ''
@@ -53,6 +72,9 @@ export const parseArguments = (argv: ReadonlyArray<string>, env: Readonly<Record
         return { _tag: 'Help' }
       case '--mouse':
         mouse = true
+        continue
+      case '--no-mouse':
+        mouse = false
         continue
       case '--measure':
         measure = true

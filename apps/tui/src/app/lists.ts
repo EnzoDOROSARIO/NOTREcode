@@ -1,6 +1,6 @@
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import type { Thread } from '@maocode/threads/contracts'
-import { fuzzyRank } from './fuzzy.ts'
+import { fuzzyRank, rankByLabel } from './fuzzy.ts'
 import type { Model } from './model.ts'
 
 /** What a palette row does: a TUI action, opening a thread, or invoking an exposed operation. */
@@ -14,6 +14,7 @@ export type PaletteAction =
   | { readonly _tag: 'Reject' }
   | { readonly _tag: 'Interrupt' }
   | { readonly _tag: 'SteerNow' }
+  | { readonly _tag: 'Branches'; readonly tool: ToolDescriptor; readonly thread: string }
   | { readonly _tag: 'Help' }
   | { readonly _tag: 'Quit' }
   | { readonly _tag: 'OpenThread'; readonly id: string }
@@ -49,6 +50,14 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
     actions.push({ key: 'interrupt', label: 'Interrupt run', detail: 'ctrl+c', action: { _tag: 'Interrupt' } })
     if (model.composer.text.trim() !== '') actions.push({ key: 'steer-now', label: 'Steer now', detail: 'meta+enter', action: { _tag: 'SteerNow' } })
   }
+  const tree = model.tools?.find(tool => tool.operation === 'threads.tree')
+  if (tree !== undefined && model.selected !== null)
+    actions.push({
+      key: 'branches',
+      label: 'Branches of this thread',
+      detail: 'threads.tree',
+      action: { _tag: 'Branches', tool: tree, thread: model.selected },
+    })
   actions.push({ key: 'help', label: 'Keys', detail: 'f1', action: { _tag: 'Help' } })
   actions.push({ key: 'quit', label: 'Quit', detail: 'ctrl+q', action: { _tag: 'Quit' } })
 
@@ -67,7 +76,12 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
           detail: 'thread',
           action: { _tag: 'OpenThread', id: thread.id },
         }))
-  return fuzzyRank([...actions, ...operations, ...threads], query, row => `${row.label} ${row.detail}`)
+  return rankByLabel(
+    [...actions, ...operations, ...threads],
+    query,
+    row => row.label,
+    row => `${row.label} ${row.detail}`,
+  )
 }
 
 export type PickerAction = { readonly _tag: 'Agent'; readonly id: string } | { readonly _tag: 'Model'; readonly id: string } | { readonly _tag: 'Defaults' }

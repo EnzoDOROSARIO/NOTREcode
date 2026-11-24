@@ -4,8 +4,8 @@ import * as Terminal from 'effect/Terminal'
 import type * as Commands from './app/commands.ts'
 import { type Model, type Msg, TuiModel } from './app/model.ts'
 import { darkTheme, monoTheme, type Theme } from './app/theme.ts'
-import { Update } from './app/update.ts'
-import { type Frame, view } from './app/view.ts'
+import { step } from './app/loop.ts'
+import { type Frame, type Hit, view } from './app/view.ts'
 import { makeInputDecoder } from './input/keys.ts'
 import { type Cursor, Paint } from './render/paint.ts'
 import type { Screen } from './render/screen.ts'
@@ -16,7 +16,10 @@ export interface TuiOptions {
   readonly connection: Connection
   /** Color depth of the terminal. `none` also switches to the monochrome theme. */
   readonly color: ColorDepth
-  /** SGR mouse reporting (wheel scrolls, clicks focus and open threads). Off by default: it disables the terminal's own selection. */
+  /**
+   * SGR mouse reporting (1000 + 1006): the wheel scrolls, clicks focus, select and press. On by default (`tui.mouse`);
+   * the terminal's own selection then needs a modifier (shift+drag in most terminals). Turned off again on exit.
+   */
   readonly mouse?: boolean
   readonly theme?: Theme
   /** Every frame drawn, with the model it shows and the bytes written (tests, recordings, startup measurement). */
@@ -34,7 +37,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
     Effect.gen(function* () {
       const terminal = yield* Terminal.Terminal
       const connection = options.connection
-      const mouse = options.mouse ?? false
+      const mouse = options.mouse ?? true
       const theme = options.theme ?? (options.color === 'none' ? monoTheme : darkTheme)
       // Bounded: a flood of deltas makes producers wait for the loop (which drains everything per frame) instead of growing memory.
       const inbox = yield* Queue.bounded<Msg>(4096)
@@ -78,12 +81,14 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
         })
 
       let previous: Screen | undefined
+      let hits: ReadonlyArray<Hit> = []
       let previousCursor: Cursor = null
       const render = Effect.gen(function* () {
         const frame = view(model, theme)
         const bytes = Paint.frame({ previous, next: frame.screen, depth: options.color, cursor: frame.cursor, previousCursor })
         if (bytes !== '') yield* terminal.display(bytes).pipe(Effect.ignore)
         previous = frame.screen
+        hits = frame.hits
         previousCursor = frame.cursor
         if (options.onFrame !== undefined) yield* options.onFrame(frame, model, bytes)
       })
@@ -100,7 +105,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
         for (const msg of batch) {
           // A resize can reflow what the terminal shows: repaint everything instead of trusting the last frame.
           if (msg._tag === 'Resized') previous = undefined
-          const next = Update.apply(model, msg)
+          const next = step(model, msg, hits)
           model = next.model
           for (const command of next.commands) yield* Effect.forkScoped(runCommand(connection, command, emit))
         }

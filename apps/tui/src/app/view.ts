@@ -6,15 +6,27 @@ import { Text } from '../render/text.ts'
 import { Layout } from './layout.ts'
 import { Lists, type Row } from './lists.ts'
 import { type Line, markdownLines, type Span } from './markdown.ts'
-import type { Field, Model } from './model.ts'
+import type { Field, Model, Target } from './model.ts'
+import { Slash } from './slash.ts'
 import type { Theme } from './theme.ts'
 import type { Item } from './timeline.ts'
 import { Update } from './update.ts'
 
+/** A drawn region a mouse event can land on. Later entries are drawn on top. */
+export interface Hit {
+  readonly rect: Rect
+  readonly target: Target
+}
+
 export interface Frame {
   readonly screen: Screen
   readonly cursor: Cursor
+  /** What each drawn region, row and button stands for, so a click lands on what is drawn (`hitTest`). */
+  readonly hits: ReadonlyArray<Hit>
 }
+
+/** The topmost target under a cell, or null. */
+export const hitTest = (hits: ReadonlyArray<Hit>, x: number, y: number): Target | null => hits.findLast(hit => Layout.contains(hit.rect, x, y))?.target ?? null
 
 /** Draws spans left to right from `x`, clipped at `maxX`; returns the next column. */
 const drawSpans = (screen: Screen, x: number, y: number, spans: ReadonlyArray<Span>, maxX: number): number => {
@@ -61,6 +73,8 @@ const statusGlyph = (status: Extract<Item, { _tag: 'Tool' }>['status'], theme: T
 
 interface TimelineLine extends Line {
   readonly item?: number
+  /** A line of the inline card; `buttons` marks its `[a] approve  [r] reject …` line. */
+  readonly card?: 'body' | 'buttons'
 }
 
 const capLines = (text: string, width: number, max: number, style: Style, theme: Theme): ReadonlyArray<TimelineLine> => {
@@ -161,10 +175,15 @@ const cardLines = (model: Model, width: number, theme: Theme): ReadonlyArray<Tim
   const title = (text: string): TimelineLine => ({
     spans: [{ text: ` ${text}`, style: { ...theme.card, ...theme.warn, bg: theme.card.bg } }],
     fill: theme.card,
+    card: 'body',
   })
   const body = (text: string): ReadonlyArray<TimelineLine> =>
-    Text.wrap(text, Math.max(1, width - 4)).map(row => ({ spans: [{ text: ` ${row}`, style: theme.card }], fill: theme.card }))
-  const keys = (text: string): TimelineLine => ({ spans: [{ text: ` ${text}`, style: { ...theme.card, bold: focused } }], fill: theme.card })
+    Text.wrap(text, Math.max(1, width - 4)).map(row => ({ spans: [{ text: ` ${row}`, style: theme.card }], fill: theme.card, card: 'body' }))
+  const keys = (text: string): TimelineLine => ({
+    spans: [{ text: ` ${text}`, style: { ...theme.card, bold: focused } }],
+    fill: theme.card,
+    card: focused ? 'buttons' : 'body',
+  })
   if (model.pending !== null)
     return [
       { spans: [] },
@@ -182,7 +201,16 @@ const cardLines = (model: Model, width: number, theme: Theme): ReadonlyArray<Tim
   return []
 }
 
-const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme) => {
+/** The `[k] label` buttons of a card line, as column ranges from the line's start. */
+const cardButtons = (text: string): ReadonlyArray<{ readonly key: string; readonly from: number; readonly width: number }> =>
+  [...text.matchAll(/\[(\w+)\] [^[]*?(?=\s{2}|$)/gu)].map(match => ({
+    key: match[1] ?? '',
+    from: Text.width(text.slice(0, match.index)),
+    width: Text.width(match[0]),
+  }))
+
+const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  hits.push({ rect, target: { _tag: 'Region', focus: 'timeline' } })
   const focused = model.focus === 'timeline' || model.focus === 'card'
   const thread = model.threads.find(entry => entry.id === model.selected)
   const title = model.selected === null ? 'new thread' : (thread?.title ?? 'thread')
@@ -204,6 +232,14 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme) =>
     const y = inner.y + banner.length + row
     if (line.fill !== undefined) Canvas.fill(screen, { x: inner.x, y, width: inner.width, height: 1 }, line.fill)
     drawSpans(screen, inner.x, y, line.spans, inner.x + inner.width)
+    const lineRect = { x: inner.x, y, width: inner.width, height: 1 }
+    if (line.item !== undefined) hits.push({ rect: lineRect, target: { _tag: 'Item', index: line.item } })
+    if (line.card !== undefined) hits.push({ rect: lineRect, target: { _tag: 'Region', focus: 'card' } })
+    if (line.card === 'buttons') {
+      const text = line.spans.map(span => span.text).join('')
+      for (const button of cardButtons(text))
+        hits.push({ rect: { x: inner.x + button.from, y, width: button.width, height: 1 }, target: { _tag: 'CardKey', key: button.key } })
+    }
     if (model.focus === 'timeline' && selected !== null && line.item === selected && line === lines.find(entry => entry.item === selected))
       Canvas.restyle(screen, { x: inner.x, y, width: inner.width, height: 1 }, style => ({ ...style, ...theme.selected }))
   })
@@ -212,7 +248,8 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme) =>
   if (start > 0 && rect.width > 30) Canvas.put(screen, rect.x + rect.width - 12, rect.y, ` ↑ ${start} `, theme.muted, rect.x + rect.width - 1)
 }
 
-const drawSidebar = (screen: Screen, rect: Rect, model: Model, theme: Theme) => {
+const drawSidebar = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  hits.push({ rect, target: { _tag: 'Region', focus: 'sidebar' } })
   const focused = model.focus === 'sidebar'
   Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, `threads ${model.threads.length}`)
   const x = rect.x + 1
@@ -231,6 +268,7 @@ const drawSidebar = (screen: Screen, rect: Rect, model: Model, theme: Theme) => 
     const marker = index === model.sidebar.index && focused ? '›' : current ? '●' : ' '
     const style = index === model.sidebar.index && focused ? theme.selected : current ? theme.accent : theme.text
     Canvas.put(screen, x, rect.y + 2 + offset, Text.fit(`${marker} ${thread.title}`, width), style)
+    hits.push({ rect: { x, y: rect.y + 2 + offset, width, height: 1 }, target: { _tag: 'Thread', id: thread.id } })
   })
 }
 
@@ -249,7 +287,8 @@ const composerTitle = (model: Model): string => {
   return 'message · enter sends · ctrl+j newline'
 }
 
-const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme): Cursor => {
+const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>): Cursor => {
+  hits.push({ rect, target: { _tag: 'Region', focus: 'composer' } })
   const focused = model.focus === 'composer' && model.overlay._tag === 'None'
   Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, Text.truncate(composerTitle(model), rect.width - 6))
   const width = Math.max(1, rect.width - 4)
@@ -318,11 +357,20 @@ const overlayRect = (model: Model, wanted: { readonly width: number; readonly he
   return { x: Math.floor((model.width - width) / 2), y: Math.max(1, Math.floor((model.height - 1 - height) / 3)), width, height }
 }
 
-const drawList = <Action>(screen: Screen, rect: Rect, rows: ReadonlyArray<Row<Action>>, index: number, theme: Theme) => {
+const drawList = <Action>(
+  screen: Screen,
+  rect: Rect,
+  rows: ReadonlyArray<Row<Action>>,
+  index: number,
+  theme: Theme,
+  hits: Array<Hit>,
+  list: 'overlay' | 'slash' = 'overlay',
+) => {
   const visible = rect.height
   const start = Math.max(0, index - visible + 1)
   rows.slice(start, start + visible).forEach((row, offset) => {
     const y = rect.y + offset
+    hits.push({ rect: { x: rect.x, y, width: rect.width, height: 1 }, target: { _tag: 'Row', list, index: start + offset } })
     const active = start + offset === index
     const labelWidth = Math.min(Math.max(...rows.map(entry => Text.width(entry.label)), 10) + 2, Math.floor(rect.width * 0.55))
     Canvas.put(screen, rect.x, y, Text.fit(`${active ? '›' : ' '} ${row.label}`, labelWidth), active ? theme.selected : theme.overlay)
@@ -355,14 +403,23 @@ const helpRows: ReadonlyArray<readonly [string, string]> = [
   ['enter', 'send; while running: steer at the next step'],
   ['meta+enter, ctrl+s', 'steer now (interrupts the model call)'],
   ['ctrl+j', 'newline in the composer'],
+  ['/', 'commands: ↑↓ tab pick, enter runs, esc hides'],
+  ['esc', 'close the overlay or list on top'],
   ['a / r', 'approve / reject a pending call'],
   ['↑↓ enter', 'select and expand tool rows'],
   ['pgup / pgdn', 'scroll the timeline'],
   ['ctrl+c', 'interrupt the run, clear, or quit'],
   ['ctrl+q', 'quit'],
+  ['mouse', 'click, wheel; shift+drag selects text'],
 ]
 
-const drawOverlay = (screen: Screen, model: Model, theme: Theme): Cursor | undefined => {
+/** Fills an overlay's box and records it as the overlay's area (a press outside it closes the overlay). */
+const overlayBox = (screen: Screen, rect: Rect, theme: Theme, hits: Array<Hit>) => {
+  Canvas.fill(screen, rect, theme.overlay)
+  hits.push({ rect, target: { _tag: 'Overlay' } })
+}
+
+const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit>): Cursor | undefined => {
   const overlay = model.overlay
   switch (overlay._tag) {
     case 'None':
@@ -371,16 +428,16 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme): Cursor | undef
     case 'Picker': {
       const rows: ReadonlyArray<Row<unknown>> = overlay._tag === 'Palette' ? Lists.palette(model, overlay.query.text) : Lists.picker(model, overlay.query.text)
       const rect = overlayRect(model, { width: 76, height: Math.min(18, Math.max(6, rows.length + 3)) })
-      Canvas.fill(screen, rect, theme.overlay)
+      overlayBox(screen, rect, theme, hits)
       Canvas.box(screen, rect, theme.focusBorder, overlay._tag === 'Palette' ? 'palette' : 'agent · model')
       const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 3 }
       const cursor = drawQueryLine(screen, { ...inner, height: 1 }, '› ', overlay.query, theme)
-      drawList(screen, { ...inner, y: inner.y + 1, height: inner.height }, rows, overlay.index, theme)
+      drawList(screen, { ...inner, y: inner.y + 1, height: inner.height }, rows, overlay.index, theme, hits)
       return cursor
     }
     case 'Inbox': {
       const rect = overlayRect(model, { width: 76, height: 16 })
-      Canvas.fill(screen, rect, theme.overlay)
+      overlayBox(screen, rect, theme, hits)
       Canvas.box(screen, rect, theme.focusBorder, `inbox ${model.inbox?.unread ?? 0}`)
       const rows: ReadonlyArray<Row<string>> = model.inboxItems.map(item => ({
         key: item.id,
@@ -388,12 +445,12 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme): Cursor | undef
         detail: item.body.replace(/\s+/gu, ' '),
         action: item.id,
       }))
-      drawList(screen, { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }, rows, overlay.index, theme)
+      drawList(screen, { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }, rows, overlay.index, theme, hits)
       return null
     }
     case 'Help': {
       const rect = overlayRect(model, { width: 70, height: helpRows.length + 2 })
-      Canvas.fill(screen, rect, theme.overlay)
+      overlayBox(screen, rect, theme, hits)
       Canvas.box(screen, rect, theme.focusBorder, 'keys')
       helpRows.slice(0, rect.height - 2).forEach(([keys, what], index) => {
         Canvas.put(screen, rect.x + 2, rect.y + 1 + index, Text.fit(keys, 20), { ...theme.overlay, bold: true }, rect.x + rect.width - 1)
@@ -403,7 +460,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme): Cursor | undef
     }
     case 'OpForm': {
       const rect = overlayRect(model, { width: 76, height: 12 })
-      Canvas.fill(screen, rect, theme.overlay)
+      overlayBox(screen, rect, theme, hits)
       Canvas.box(screen, rect, theme.focusBorder, overlay.tool.operation)
       const inner = { x: rect.x + 2, width: rect.width - 4 }
       const description = Text.wrap(overlay.tool.description, inner.width).slice(0, rect.height - 6)
@@ -424,7 +481,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme): Cursor | undef
     }
     case 'OpResult': {
       const rect = overlayRect(model, { width: 90, height: model.height - 4 })
-      Canvas.fill(screen, rect, theme.overlay)
+      overlayBox(screen, rect, theme, hits)
       Canvas.box(screen, rect, overlay.isError ? theme.error : theme.focusBorder, `${overlay.operation}${overlay.isError ? ' failed' : ''}`)
       const rows = overlay.text.split('\n').flatMap(row => Text.wrap(row, rect.width - 4))
       const visible = rect.height - 2
@@ -437,6 +494,17 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme): Cursor | undef
   }
 }
 
+/** The slash completion list, drawn over the timeline's bottom edge right above the composer. */
+const drawSlash = (screen: Screen, composer: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  if (!Slash.isOpen(model)) return
+  const rows = Slash.rows(model)
+  const height = Math.min(Math.max(1, rows.length), 8, Math.max(1, composer.y - 2)) + 2
+  const rect: Rect = { x: composer.x, y: composer.y - height, width: Math.min(composer.width, 78), height }
+  overlayBox(screen, rect, theme, hits)
+  Canvas.box(screen, rect, theme.focusBorder, `commands ${rows.length}`)
+  drawList(screen, { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }, rows, model.slash.index, theme, hits, 'slash')
+}
+
 /** The whole frame for a model: pure, so a test renders any state at any size without a terminal. */
 export const view = (model: Model, theme: Theme): Frame => {
   const screen = Canvas.create(model.width, model.height)
@@ -444,13 +512,15 @@ export const view = (model: Model, theme: Theme): Frame => {
   if (layout.tooSmall) {
     const message = Text.truncate(`need ${Layout.minimum.width}×${Layout.minimum.height}, have ${model.width}×${model.height}`, model.width)
     Canvas.put(screen, Math.max(0, Math.floor((model.width - Text.width(message)) / 2)), Math.floor(model.height / 2), message, theme.warn)
-    return { screen, cursor: null }
+    return { screen, cursor: null, hits: [] }
   }
-  if (layout.sidebar !== null) drawSidebar(screen, layout.sidebar, model, theme)
-  drawTimeline(screen, layout.timeline, model, theme)
-  const composerCursor = drawComposer(screen, layout.composer, model, theme)
+  const hits: Array<Hit> = []
+  if (layout.sidebar !== null) drawSidebar(screen, layout.sidebar, model, theme, hits)
+  drawTimeline(screen, layout.timeline, model, theme, hits)
+  const composerCursor = drawComposer(screen, layout.composer, model, theme, hits)
+  drawSlash(screen, layout.composer, model, theme, hits)
   drawStatus(screen, layout.status, model, theme)
-  const overlayCursor = drawOverlay(screen, model, theme)
+  const overlayCursor = drawOverlay(screen, model, theme, hits)
   const searchCursor =
     model.sidebar.searching && model.focus === 'sidebar' && layout.sidebar !== null && overlayCursor === undefined
       ? {
@@ -458,5 +528,5 @@ export const view = (model: Model, theme: Theme): Frame => {
           y: layout.sidebar.y + 1,
         }
       : null
-  return { screen, cursor: overlayCursor !== undefined ? overlayCursor : (searchCursor ?? composerCursor) }
+  return { screen, cursor: overlayCursor !== undefined ? overlayCursor : (searchCursor ?? composerCursor), hits }
 }

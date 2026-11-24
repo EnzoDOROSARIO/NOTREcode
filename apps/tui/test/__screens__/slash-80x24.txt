@@ -1,0 +1,24 @@
+┌─ threads 2 ──────────┐┌─ Fix the flaky watcher test ─────────────────────────┐
+│/ search              ││ you                                                  │
+│● Fix the flaky watch…││  Why does the watcher test flake?                    │
+│  Port the inbox to t…││                                                      │
+│                      ││ default                                              │
+│                      ││  It races its first event with the ready line.       │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │┌─ commands 16 ────────────────────────────────────────┐
+│                      ││› /new           New thread: the next message creates…│
+│                      ││  /threads       Threads of this project in the sideb…│
+│                      ││  /search        Search threads by title and full text│
+│                      ││  /model         Use a model for the next turns, or p…│
+│                      ││  /agent         Use an agent for the next turns, or …│
+│                      ││  /inbox         What needs you                       │
+│                      ││  /palette       Every action and exposed operation   │
+│                      ││  /help          The keys                             │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││ /                                                    │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus

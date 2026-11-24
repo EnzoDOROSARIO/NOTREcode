@@ -6,7 +6,20 @@ import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { editField, insert } from './field.ts'
 import { Layout } from './layout.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
-import { type Command, emptyField, type Feature, type Focus, type Model, type Msg, type Overlay, type SteerMode, TuiModel } from './model.ts'
+import {
+  type Command,
+  emptyField,
+  type Feature,
+  type Field,
+  type Focus,
+  type Model,
+  type Msg,
+  type Overlay,
+  type SteerMode,
+  type Target,
+  TuiModel,
+} from './model.ts'
+import { Slash, type SlashRow } from './slash.ts'
 import { emptyLive, timelineItems } from './timeline.ts'
 
 export interface Next {
@@ -114,8 +127,13 @@ const titleOf = (text: string) => {
 
 /** Enter in the composer: a new thread, a new turn on an idle thread, or a steer of the running one. */
 const submit = (model: Model, mode: SteerMode): Next => {
-  const text = model.composer.text.trim()
-  if (text === '' || model.connection !== 'ready') return stay(model)
+  const typed = model.composer.text.trim()
+  if (typed === '' || model.connection !== 'ready') return stay(model)
+  const command = Slash.parse(model, typed)
+  if (command === 'unknown')
+    return stay({ ...model, notice: `unknown command ${typed.split(/\s/u)[0] ?? ''}: type / for the list, or // to send a message starting with /` })
+  if (command !== 'not-a-command') return runSlash({ ...model, composer: emptyField }, command.row, command.argument)
+  const text = typed.startsWith('//') ? typed.slice(1) : typed
   const cleared: Model = { ...model, composer: emptyField, timeline: { ...model.timeline, scroll: 0, follow: false } }
   if (model.selected === null) return run({ ...cleared, notice: 'creating thread' }, { _tag: 'CreateThread', title: titleOf(text), text })
   if (model.run !== null && model.run.state !== 'waitingApproval')
@@ -198,6 +216,8 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
       return interrupt(closed)
     case 'SteerNow':
       return submit(closed, 'now')
+    case 'Branches':
+      return run(closed, { _tag: 'Invoke', operation: action.tool.operation, input: JSON.stringify({ threadId: action.thread }), render: action.tool.render })
     case 'Help':
       return stay({ ...closed, overlay: { _tag: 'Help' } })
     case 'Quit':
@@ -205,15 +225,102 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
     case 'OpenThread':
       return openThread(closed, action.id)
     case 'Operation':
-      return stay({ ...closed, overlay: { _tag: 'OpForm', tool: action.tool, input: inputSkeleton(action.tool), confirming: false, error: '' } })
+      return stay({
+        ...closed,
+        overlay: { _tag: 'OpForm', tool: action.tool, input: inputSkeleton(action.tool, closed.selected), confirming: false, error: '' },
+      })
   }
+}
+
+/**
+ * An operation chosen from the slash list: it runs at once when the open thread is all it needs (`/tree`, `/context`,
+ * `/status`) and it is not destructive; otherwise its input form opens prefilled, as from the palette.
+ */
+const openOperation = (model: Model, tool: ToolDescriptor): Next => {
+  const input = inputSkeleton(tool, model.selected)
+  const missing = fieldsOf(tool.inputSchema).some(field => field.required && field.key.length === 1 && field.key[0] !== 'threadId')
+  if (missing || tool.destructive) return stay({ ...model, overlay: { _tag: 'OpForm', tool, input, confirming: false, error: '' } })
+  return run({ ...model, notice: `running ${tool.operation}` }, { _tag: 'Invoke', operation: tool.operation, input: input.text, render: tool.render })
+}
+
+const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
+  const action = row.action
+  if (action._tag === 'Operation') return openOperation(model, action.tool)
+  switch (action.name) {
+    case 'new':
+      return openThread(model, null)
+    case 'threads':
+      return stay({ ...model, focus: 'sidebar', showSidebar: Layout.of(model).sidebar === null ? true : model.showSidebar })
+    case 'search': {
+      const searching = startSearch(model)
+      if (argument === '') return stay(searching)
+      const next: Model = { ...searching, sidebar: { ...searching.sidebar, query: { text: argument, caret: argument.length } } }
+      return argument.length >= 2 && !model.unavailable.includes('search') ? run(next, { _tag: 'SearchThreads', query: argument }) : stay(next)
+    }
+    case 'model':
+    case 'agent': {
+      if (argument === '') {
+        const opened = openPicker(model)
+        const query = `${action.name} `
+        return run({ ...opened.model, overlay: { _tag: 'Picker', query: { text: query, caret: query.length }, index: 0 } }, ...opened.commands)
+      }
+      return stay({ ...model, choice: { ...model.choice, [action.name]: argument }, notice: `${action.name} ${argument} for the next turns` })
+    }
+    case 'approve':
+      return approve(model)
+    case 'reject':
+      return reject(model)
+    case 'interrupt':
+      return interrupt(model)
+    case 'steer':
+    case 'now':
+      return submit({ ...model, composer: { text: argument, caret: argument.length } }, action.name === 'now' ? 'now' : 'next-step')
+    case 'inbox':
+      return run({ ...model, overlay: { _tag: 'Inbox', index: 0 } }, { _tag: 'LoadInboxItems' })
+    case 'palette':
+      return openPalette(model)
+    case 'help':
+      return stay({ ...model, overlay: { _tag: 'Help' } })
+    case 'exit':
+    case 'quit':
+      return stay({ ...model, quit: true })
+  }
+}
+
+/** Enter (or a click) on a slash row: a command that needs its argument completes `/name ` instead of running. */
+const pickSlash = (model: Model, row: SlashRow): Next => {
+  if (row.argument === 'required') {
+    const text = `/${row.name} `
+    return stay({ ...model, composer: { text, caret: text.length } })
+  }
+  return runSlash({ ...model, composer: emptyField }, row, '')
+}
+
+/** Keys while the slash list shows: arrows and tab move, enter picks, esc dismisses (the text stays). Others edit. */
+const updateSlash = (model: Model, key: KeyPress): Next | undefined => {
+  if (key.id === 'escape') return stay({ ...model, slash: { ...model.slash, dismissed: true } })
+  const rows = Slash.rows(model)
+  const delta = key.id === 'up' || key.id === 'shift+tab' ? -1 : key.id === 'down' || key.id === 'tab' ? 1 : 0
+  if (delta !== 0) return stay({ ...model, slash: { ...model.slash, index: moveIndex(model.slash.index, delta, rows.length) } })
+  if (key.id === 'return') {
+    const row = rows[model.slash.index]
+    return row === undefined ? undefined : pickSlash(model, row)
+  }
+  return undefined
+}
+
+/** The composer after an edit: the slash list starts over, and the operations load when a `/` starts it. */
+const editComposer = (model: Model, composer: Field): Next => {
+  const next: Model = { ...model, composer, slash: { index: 0, dismissed: model.slash.dismissed && composer.text.startsWith('/') } }
+  const entering = Slash.queryOf(model.composer.text) === null && Slash.queryOf(composer.text) !== null
+  return entering && model.tools === null && !model.unavailable.includes('tools') ? run(next, { _tag: 'LoadTools' }) : stay(next)
 }
 
 /**
  * The operation's input as JSON to edit, prefilled from its schema with the fields the CLI flags and the web form come
  * from (`@maocode/mcp/schema-fields`): each required field with an empty value of its type, the destructive opt-in set.
  */
-const inputSkeleton = (tool: ToolDescriptor) => {
+const inputSkeleton = (tool: ToolDescriptor, thread: string | null) => {
   const empty = (field: FieldSpec): unknown =>
     field.confirm
       ? true
@@ -228,7 +335,10 @@ const inputSkeleton = (tool: ToolDescriptor) => {
               : ''
   const skeleton = fieldsOf(tool.inputSchema)
     .filter(field => field.required && field.key.length === 1)
-    .reduce<Record<string, unknown>>((input, field) => ({ ...input, [field.key[0] ?? '']: empty(field) }), {})
+    .reduce<Record<string, unknown>>(
+      (input, field) => ({ ...input, [field.key[0] ?? '']: field.key[0] === 'threadId' && thread !== null ? thread : empty(field) }),
+      {},
+    )
   const text = JSON.stringify(skeleton)
   return { text, caret: text === '{}' ? 1 : Math.max(1, text.indexOf('""') + 1 || text.length - 1) }
 }
@@ -378,9 +488,10 @@ const updateCard = (model: Model, key: KeyPress): Next => {
 const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'return') return submit(model, 'next-step')
   if (key.id === 'meta+return' || key.id === 'ctrl+s') return submit(model, 'now')
+  // Esc with nothing open never touches the draft.
   if (key.id === 'escape') return stay(model)
   const composer = editField(model.composer, key, { multiline: true })
-  return composer === undefined ? stay(model) : stay({ ...model, composer })
+  return composer === undefined ? stay(model) : editComposer(model, composer)
 }
 
 const globalKey = (model: Model, key: KeyPress): Next | undefined => {
@@ -424,6 +535,8 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
 const updateKey = (model: Model, key: KeyPress): Next => {
   const cleared = model.notice === '' ? model : { ...model, notice: '' }
   if (cleared.overlay._tag !== 'None') return updateOverlay(cleared, cleared.overlay, key)
+  const slash = Slash.isOpen(cleared) ? updateSlash(cleared, key) : undefined
+  if (slash !== undefined) return slash
   const global = globalKey(cleared, key)
   if (global !== undefined) return global
   switch (cleared.focus) {
@@ -447,30 +560,96 @@ const updateInput = (model: Model, event: InputEvent): Next => {
         return stay({ ...model, overlay: { ...model.overlay, query: insert(model.overlay.query, event.text.replace(/\n/gu, ' ')) } })
       if (model.overlay._tag === 'OpForm')
         return stay({ ...model, overlay: { ...model.overlay, input: insert(model.overlay.input, event.text.replace(/\n/gu, ' ')) } })
-      return stay({ ...model, focus: 'composer', composer: insert(model.composer, event.text) })
+      return editComposer({ ...model, focus: 'composer' }, insert(model.composer, event.text))
     }
-    case 'Mouse': {
-      const layout = Layout.of(model)
-      if (event.action === 'wheel-up' || event.action === 'wheel-down') {
-        if (Layout.contains(layout.timeline, event.x, event.y)) return stay(scrollBy(model, event.action === 'wheel-up' ? 3 : -3))
-        if (Layout.contains(layout.sidebar, event.x, event.y)) {
-          const max = Math.max(0, Lists.sidebarThreads(model).length - 1)
-          const index = Math.min(max, Math.max(0, model.sidebar.index + (event.action === 'wheel-up' ? -1 : 1)))
-          return stay({ ...model, sidebar: { ...model.sidebar, index } })
-        }
-        return stay(model)
-      }
-      if (event.action !== 'press' || model.overlay._tag !== 'None') return stay(model)
-      if (layout.sidebar !== null && Layout.contains(layout.sidebar, event.x, event.y)) {
-        // Rows start under the border and the search line (see the sidebar view).
-        const row = event.y - layout.sidebar.y - 2
-        const thread = Lists.sidebarThreads(model)[sidebarScrollStart(model) + row]
-        return thread === undefined ? stay({ ...model, focus: 'sidebar' }) : openThread({ ...model, focus: 'sidebar' }, thread.id)
-      }
-      if (Layout.contains(layout.composer, event.x, event.y)) return stay({ ...model, focus: 'composer' })
-      if (Layout.contains(layout.timeline, event.x, event.y)) return stay({ ...model, focus: 'timeline' })
+    case 'Mouse':
+      // The runtime resolves mouse events against the last frame (`Pointer`); a bare one has nothing to land on.
       return stay(model)
+  }
+}
+
+/** The list the wheel and clicks move in the open overlay, and its length. */
+const overlayListLength = (model: Model, overlay: Overlay): number | undefined => {
+  switch (overlay._tag) {
+    case 'Palette':
+      return Lists.palette(model, overlay.query.text).length
+    case 'Picker':
+      return Lists.picker(model, overlay.query.text).length
+    case 'Inbox':
+      return model.inboxItems.length
+    default:
+      return undefined
+  }
+}
+
+const withOverlayIndex = (model: Model, index: number): Model => {
+  const overlay = model.overlay
+  return overlay._tag === 'Palette' || overlay._tag === 'Picker' || overlay._tag === 'Inbox' ? { ...model, overlay: { ...overlay, index } } : model
+}
+
+const press = (id: string): KeyPress => ({ id, text: '' })
+const letter = (text: string): KeyPress => ({ id: 'char', text })
+
+const inTimeline = (target: Target | null) =>
+  target !== null &&
+  (target._tag === 'Item' || target._tag === 'CardKey' || (target._tag === 'Region' && (target.focus === 'timeline' || target.focus === 'card')))
+
+const inSidebar = (target: Target | null) => target !== null && (target._tag === 'Thread' || (target._tag === 'Region' && target.focus === 'sidebar'))
+
+/** A mouse event on what the last frame drew there: the wheel scrolls or moves a list, a press focuses, selects or runs. */
+const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['action'], target: Target | null): Next => {
+  const wheel = action === 'wheel-up' ? -1 : action === 'wheel-down' ? 1 : 0
+  const overlay = model.overlay
+  if (overlay._tag !== 'None') {
+    if (wheel !== 0) {
+      if (overlay._tag === 'OpResult') return stay({ ...model, overlay: { ...overlay, scroll: Math.max(0, overlay.scroll + wheel * 3) } })
+      const length = overlayListLength(model, overlay)
+      const index = 'index' in overlay ? overlay.index : 0
+      return length === undefined ? stay(model) : stay(withOverlayIndex(model, Math.min(Math.max(0, index + wheel), Math.max(0, length - 1))))
     }
+    if (action !== 'press') return stay(model)
+    if (target?._tag === 'Row' && target.list === 'overlay') {
+      const selected = withOverlayIndex(model, target.index)
+      return selected.overlay._tag === 'None' ? stay(selected) : updateOverlay(selected, selected.overlay, press('return'))
+    }
+    if (target?._tag === 'Overlay') return overlay._tag === 'Help' ? stay({ ...model, overlay: { _tag: 'None' } }) : stay(model)
+    // A press outside the overlay closes it, as Esc does.
+    return stay({ ...model, overlay: { _tag: 'None' } })
+  }
+  if (Slash.isOpen(model)) {
+    const length = Slash.rows(model).length
+    if (wheel !== 0 && target?._tag === 'Row' && target.list === 'slash')
+      return stay({ ...model, slash: { ...model.slash, index: Math.min(Math.max(0, model.slash.index + wheel), Math.max(0, length - 1)) } })
+    if (action === 'press' && target?._tag === 'Row' && target.list === 'slash') {
+      const row = Slash.rows(model)[target.index]
+      return row === undefined ? stay(model) : pickSlash({ ...model, slash: { ...model.slash, index: target.index } }, row)
+    }
+  }
+  if (wheel !== 0) {
+    if (inTimeline(target)) return stay(scrollBy(model, -wheel * 3))
+    if (inSidebar(target)) {
+      const max = Math.max(0, Lists.sidebarThreads(model).length - 1)
+      return stay({ ...model, sidebar: { ...model.sidebar, index: Math.min(max, Math.max(0, model.sidebar.index + wheel)) } })
+    }
+    return stay(model)
+  }
+  if (action !== 'press' || target === null) return stay(model)
+  switch (target._tag) {
+    case 'Thread':
+      return openThread({ ...model, focus: 'sidebar' }, target.id)
+    case 'Item': {
+      const focused: Model = { ...model, focus: 'timeline' }
+      // A press on the selected tool row folds or unfolds it, as enter does.
+      if (model.focus === 'timeline' && model.timeline.selected === target.index) return updateTimeline(focused, press('return'))
+      return stay({ ...focused, timeline: { ...model.timeline, selected: target.index, follow: true } })
+    }
+    case 'CardKey':
+      return updateCard({ ...model, focus: 'card' }, target.key === 'esc' ? press('escape') : letter(target.key))
+    case 'Region':
+      return stay({ ...model, focus: target.focus })
+    case 'Row':
+    case 'Overlay':
+      return stay(model)
   }
 }
 
@@ -490,6 +669,8 @@ const update = (model: Model, msg: Msg): Next => {
   switch (msg._tag) {
     case 'Input':
       return updateInput(model, msg.event)
+    case 'Pointer':
+      return updatePointer(model.notice === '' ? model : { ...model, notice: '' }, msg.action, msg.target)
     case 'Resized':
       return stay({ ...model, width: msg.width, height: msg.height })
     case 'InputEnded':

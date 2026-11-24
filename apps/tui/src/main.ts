@@ -6,7 +6,7 @@ import { Host } from '@maocode/host'
 import type { Connection } from '@maocode/sdk/client'
 import { Console, Deferred, Effect, Layer, Stdio, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { parseArguments, type TuiArguments, usage } from './arguments.ts'
+import { mouseEnabled, parseArguments, type TuiArguments, usage } from './arguments.ts'
 import { runTui } from './runtime.ts'
 
 /**
@@ -38,7 +38,7 @@ const connectionFor = (options: TuiArguments): Connection => {
   return lazyConnection('local', () => import('@maocode/sdk').then(sdk => sdk.localConnection(local)))
 }
 
-const run = (options: TuiArguments) =>
+const run = (options: TuiArguments, env: Readonly<Record<string, string | undefined>>) =>
   Effect.gen(function* () {
     const connection = connectionFor(options)
     const ready = yield* Deferred.make<void>()
@@ -46,7 +46,7 @@ const run = (options: TuiArguments) =>
     const tui = runTui({
       connection,
       color: options.color,
-      mouse: options.mouse,
+      mouse: mouseEnabled({ flag: options.mouse, setting: undefined, env }),
       onFrame: (_frame, model) =>
         Effect.gen(function* () {
           timings['firstFrameMs'] ??= performance.now()
@@ -63,13 +63,14 @@ const run = (options: TuiArguments) =>
 
 const program = Effect.gen(function* () {
   const host = yield* Host
-  const parsed = parseArguments(yield* (yield* Stdio.Stdio).args, yield* host.env)
+  const env = yield* host.env
+  const parsed = parseArguments(yield* (yield* Stdio.Stdio).args, env)
   if (parsed._tag === 'Help') return yield* Console.log(usage)
   if (parsed._tag === 'Invalid') {
     yield* Console.error(`${parsed.message}\n\n${usage}`)
     return yield* host.setExitCode(2)
   }
-  return yield* run(parsed.options)
+  return yield* run(parsed.options, env)
 })
 
 // Esc, Ctrl+C and Ctrl+D are keys the TUI handles, so the terminal's input never ends on them.

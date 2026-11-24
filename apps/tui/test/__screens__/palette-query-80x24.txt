@@ -3,10 +3,10 @@
 │● Fix the flaky watch…││  ready line. Fix:                                    │
 │ ┌─ palette ────────────────────────────────────────────────────────────────┐ │
 │ │ › thr                                                                    │ │
-│ │ › New thread                     ctrl+n                                  │'│
-│ │   Search threads                 ctrl+f                                  │ │
-│ │   threads.list                   One page of threads, most recently upd… │ │
+│ │ › threads.list                   One page of threads, most recently upd… │'│
 │ │   threads.rename                 Rename a thread.                        │ │
+│ │   New thread                     ctrl+n                                  │ │
+│ │   Search threads                 ctrl+f                                  │ │
 │ │   Fix the flaky watcher test     thread                                  │ │
 │ │   Budget alerts for nightly runs thread                                  │ │
 │ │   runs.list                      Runs, most recently updated first, fil… │ │

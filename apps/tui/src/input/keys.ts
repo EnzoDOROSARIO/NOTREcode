@@ -22,6 +22,8 @@ const keyIdOf = (input: UserInput): KeyPress => {
   const key = input.key
   const printable = text !== '' && !key.ctrl && !key.meta && !hasControl(text) && key.name !== 'return' && key.name !== 'enter'
   if (printable && key.name !== 'tab') return { id: 'char', text }
+  // Node's parser reports a lone Esc (after its escape-code timeout) and Esc Esc as `escape` with meta set.
+  if (key.name === 'escape' && !key.ctrl) return { id: 'escape', text: '' }
   const name = key.name === '' || key.name === 'undefined' ? text : key.name
   const id = `${key.ctrl ? 'ctrl+' : ''}${key.meta ? 'meta+' : ''}${key.shift && !printable ? 'shift+' : ''}${name}`
   return { id, text: '' }

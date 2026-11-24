@@ -8,7 +8,7 @@ MAOCODE_TOKEN=… node apps/tui/src/main.ts --url http://host:7340   # a server 
 node apps/tui/src/main.ts --help
 ```
 
-`mao tui` is the intended entry (the CLI wires it; see "Hook for `mao tui`" below). Flags: `--url`, `--token-env NAME` (default `MAOCODE_TOKEN`; a token is never taken from argv, so `ps` never shows it), `--home`, `--project`, `--color auto|truecolor|256|16|none`, `--mouse`, `--measure`.
+`mao tui` is the intended entry (the CLI wires it; see "Hook for `mao tui`" below). Flags: `--url`, `--token-env NAME` (default `MAOCODE_TOKEN`; a token is never taken from argv, so `ps` never shows it), `--home`, `--project`, `--color auto|truecolor|256|16|none`, `--mouse` / `--no-mouse` (default: the `tui.mouse` setting, on), `--measure`.
 
 Recorded output: [artifacts/](artifacts/) (`*.txt` plain frames, `*.ansi` the truecolor bytes, `cat` them in a terminal), refreshed with `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/tui/test/flows.test.ts`. Screens at fixed sizes: [test/\_\_screens\_\_/](test/__screens__/).
 
@@ -28,36 +28,61 @@ Recorded output: [artifacts/](artifacts/) (`*.txt` plain frames, `*.ansi` the tr
 
 ## Keys
 
-Keyboard first; the mouse is optional (`--mouse`: wheel scrolls, clicks focus a region and open a sidebar thread). `F1` shows the list in the app.
+Keyboard first, mouse on by default ([Mouse](#mouse)). `F1` shows the list in the app.
 
-| Keys                                    | What                                                                                                 |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `ctrl+k` / `ctrl+p`                     | Palette: actions that apply now, every exposed operation (`tools.list`), threads matching the query  |
-| `ctrl+o`                                | Agent and model picker (`agents.list`, `models.list`); the choice goes to the next `agent.run`       |
-| `ctrl+n`                                | New thread (the first message creates it and names it)                                               |
-| `ctrl+f`, `/` in the sidebar            | Search threads: fuzzy titles at once, `threads.search` full-text hits appended                       |
-| `ctrl+b`, `ctrl+t`                      | Toggle the sidebar; open the inbox (`inbox.list`, enter opens the item's thread and marks it read)   |
-| `tab` / `shift+tab`                     | Move focus: sidebar, timeline, card, composer                                                        |
-| `enter`                                 | Send; while a turn runs, steer it at the next step (`agent.steer mode: next-step`)                   |
-| `meta+enter`, `ctrl+s`                  | Steer now (`mode: now`: the model call in flight is cut and the next step starts with the message)   |
-| `ctrl+j`                                | Newline in the composer (a bracketed paste keeps its newlines and never submits)                     |
-| `a` / `r` on the approval card          | `runs.approve` / `runs.reject`; `esc` leaves it parked for later (another shell, the web, the inbox) |
-| `a` / `c` / `x` on the review card      | `reviews.accept` / `reviews.requestChanges` / `reviews.reject`                                       |
-| `↑↓` `j k` `g G`, `enter`/`space`       | In the timeline: select a row, expand or fold a tool row (input and output)                          |
-| `pgup` / `pgdn`, wheel                  | Scroll the timeline from any focus                                                                   |
-| `ctrl+c`                                | Interrupt the running turn (`agent.interrupt`), else clear the composer, else quit                   |
-| `ctrl+q`, `ctrl+d` on an empty composer | Quit                                                                                                 |
+| Keys                                    | What                                                                                                                                                                                |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ctrl+k` / `ctrl+p`                     | Palette: actions that apply now, every exposed operation (`tools.list`), threads matching the query                                                                                 |
+| `ctrl+o`                                | Agent and model picker (`agents.list`, `models.list`); the choice goes to the next `agent.run`                                                                                      |
+| `ctrl+n`                                | New thread (the first message creates it and names it)                                                                                                                              |
+| `ctrl+f`, `/` in the sidebar            | Search threads: fuzzy titles at once, `threads.search` full-text hits appended                                                                                                      |
+| `ctrl+b`, `ctrl+t`                      | Toggle the sidebar; open the inbox (`inbox.list`, enter opens the item's thread and marks it read)                                                                                  |
+| `tab` / `shift+tab`                     | Move focus: sidebar, timeline, card, composer                                                                                                                                       |
+| `enter`                                 | Send; while a turn runs, steer it at the next step (`agent.steer mode: next-step`)                                                                                                  |
+| `meta+enter`, `ctrl+s`                  | Steer now (`mode: now`: the model call in flight is cut and the next step starts with the message)                                                                                  |
+| `ctrl+j`                                | Newline in the composer (a bracketed paste keeps its newlines and never submits)                                                                                                    |
+| `/` in the composer                     | Slash commands: a filtered list of the REPL's commands and every exposed operation ([Slash commands](#slash-commands))                                                              |
+| `esc`                                   | Closes what is on top: an overlay (palette, picker, inbox, keys, operation form or result), the slash list, the sidebar search; with nothing open it does nothing (the draft stays) |
+| `a` / `r` on the approval card          | `runs.approve` / `runs.reject`; `esc` leaves it parked for later (another shell, the web, the inbox)                                                                                |
+| `a` / `c` / `x` on the review card      | `reviews.accept` / `reviews.requestChanges` / `reviews.reject`                                                                                                                      |
+| `↑↓` `j k` `g G`, `enter`/`space`       | In the timeline: select a row, expand or fold a tool row (input and output)                                                                                                         |
+| `pgup` / `pgdn`, wheel                  | Scroll the timeline from any focus                                                                                                                                                  |
+| `ctrl+c`                                | Interrupt the running turn (`agent.interrupt`), else clear the composer, else quit                                                                                                  |
+| `ctrl+q`, `ctrl+d` on an empty composer | Quit                                                                                                                                                                                |
+
+## Slash commands
+
+Typing `/` at the start of the composer opens a list above it, filtered as you type (the exact name first, then names starting with what you typed, then fuzzy matches). `↑↓` / `tab` / `shift+tab` move, `enter` runs the selected row, `esc` hides the list and keeps the text, a click runs a row. A complete line (`/model scripted/default`, `/steer also run the tests`) runs on `enter` without the list; `//text` sends a message starting with `/`; an unknown `/word` says so in the status line and keeps the draft.
+
+| Rows                                                                                                    | What                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/new` `/threads` `/search [q]` `/model [id]` `/agent [id]` `/inbox` `/palette` `/help` `/exit` `/quit` | The REPL's names (`apps/cli/src/command-table.ts` `replCommands`), done the TUI way (`/model` without an id opens the picker on the models)                                                              |
+| `/approve` `/reject`, `/interrupt` `/steer <message>` `/now <message>`                                  | Only while an approval waits / a turn runs; a command that needs its argument completes `/steer ` on enter instead of running                                                                            |
+| `/tree` `/fork` `/diff` `/handoff` `/compact` `/plan` `/context` `/rewind` `/status`                    | The REPL commands that are one exposed operation (`threads.tree`, …, `runtime.info`), shown when the connection exposes it                                                                               |
+| `/<operation id>`                                                                                       | Every exposed operation (`tools.list`, loaded on the first `/`). `threadId` is filled from the open thread; it runs at once when nothing else is required and it is not destructive, else its form opens |
+
+The TUI keeps its own table ([src/app/slash.ts](src/app/slash.ts)) with the REPL's names: `@maocode/cli` depends on `@maocode/tui`, so importing the REPL's table back would be a cycle.
+
+## Mouse
+
+SGR mouse reporting (DEC modes 1000 + 1006) is on unless `tui.mouse` is `false` (`mao config set tui.mouse false`), `--no-mouse` is given, or `TERM` names a terminal that cannot report it (`dumb`, `linux`, `vt*`). Every frame records what each drawn region, row and button stands for (`Frame.hits`); a report is resolved against the frame the user saw ([src/app/loop.ts](src/app/loop.ts)), so a click lands on what was drawn there.
+
+1. Press: a sidebar thread opens it; a timeline row selects it (again: folds or unfolds a tool row); a palette, picker, inbox or slash row runs it; `[a] approve` `[r] reject` `[esc] later` (and the review card's buttons) press that key; a click on the unfocused card focuses it; a press outside an open overlay closes it.
+2. Wheel: scrolls the timeline (3 rows) or the operation result, moves the selection in the sidebar, the palette, the picker, the inbox and the slash list.
+3. Text selection: with reporting on, the terminal gives plain drags to the app. Hold **shift** while dragging (kitty, Ghostty, WezTerm, Alacritty, GNOME Terminal, Windows Terminal, xterm), **option** in iTerm2, **fn** in Terminal.app; or turn reporting off with `tui.mouse: false`.
+4. Restore: the modes are switched off by the scope's finalizer, so quitting, an interrupt (`runMain` turns SIGINT/SIGTERM into one) and a defect inside the TUI all give the shell a clean terminal (`test/input.test.ts` kills the TUI with a defect and checks the bytes). `kill -9` cannot be handled: `printf '\e[?1000l\e[?1006l'` or `reset` restores it.
 
 ## Operations it calls
 
-| Where           | Operations                                                                                                                 |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Sidebar         | `threads.watch` (snapshot + upserts), `threads.search`                                                                     |
-| Timeline        | `messages.watch`, `agent.events` (live text, tool calls and statuses, steer delivery), `runs.list` (attach to a live run)  |
-| Composer        | `threads.create`, `messages.send`, `agent.run { wait: false }`, `agent.steer`, `agent.interrupt`                           |
-| Cards           | `runs.watch`, `runs.get` (the parked approval), `runs.approve`, `runs.reject`, `reviews.list/accept/requestChanges/reject` |
-| Picker, palette | `agents.list`, `models.list`, `tools.list`, then whichever operation a palette row names (`invokeEncoded`, JSON input)     |
-| Status line     | `inbox.watch` + `inbox.counts` (badge), `budgets.status { thread }` (the fullest budget)                                   |
+| Where           | Operations                                                                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sidebar         | `threads.watch` (snapshot + upserts), `threads.search`                                                                                            |
+| Timeline        | `messages.watch`, `agent.events` (live text, tool calls and statuses, steer delivery), `runs.list` (attach to a live run)                         |
+| Composer        | `threads.create`, `messages.send`, `agent.run { wait: false }`, `agent.steer`, `agent.interrupt`                                                  |
+| Cards           | `runs.watch`, `runs.get` (the parked approval), `runs.approve`, `runs.reject`, `reviews.list/accept/requestChanges/reject`                        |
+| Picker, palette | `agents.list`, `models.list`, `tools.list`, then whichever operation a palette row names (`invokeEncoded`, JSON input)                            |
+| Palette         | "Branches of this thread": `threads.tree` for the open thread, drawn with its exposure render (`test/branches.test.ts`, `artifacts/branches.txt`) |
+| Status line     | `inbox.watch` + `inbox.counts` (badge), `budgets.status { thread }` (the fullest budget)                                                          |
 
 A plugin that is not loaded (locally a `ResolutionError`, remotely an operation outside `server.expose`) hides its feature (no badge, no palette row, no review card) instead of failing. Any other failure is a banner with the error's recovery hint (`errorHint`).
 
@@ -84,7 +109,7 @@ A small renderer of our own on `effect/Terminal`, with frames diffed cell by cel
 1. **Elm-style loop** ([src/runtime.ts](src/runtime.ts)). Input, resizes, kernel answers and subscription events are `Msg`s in one bounded queue. `Update.apply` (pure) returns the next model and `Command`s; each command is a kernel call forked in the TUI's scope and answers with messages. Subscriptions are declared from the model (`TuiModel.subscriptions`: the thread list, the inbox, the open thread's messages and agent events, the active run) and diffed by key after every batch, like Foldkit's. A batch of messages draws one frame, so a burst of deltas costs one paint.
 2. **View and paint** ([src/app/view.ts](src/app/view.ts), [src/render/paint.ts](src/render/paint.ts)). The view draws the model into a fresh cell grid (grapheme, style); `Paint.frame` compares it with the previous grid and writes only changed runs (short unchanged gaps are rewritten instead of paying a cursor move), re-emitting SGR only where the style changes, inside one DEC 2026 synchronized update. A resize repaints in full.
 3. **Colors** ([src/render/style.ts](src/render/style.ts)). The theme is RGB; each frame is encoded for the terminal's depth: truecolor, the nearest xterm-256 index (cube or gray ramp), the nearest of 16, or none. `--color none` / `NO_COLOR` / `TERM=dumb` switch to the monochrome theme (bold and inverse only), so selection never depends on color. Every selected row also carries a `›` marker.
-4. **Input** ([src/input/keys.ts](src/input/keys.ts)). `effect/Terminal`'s Node implementation (readline keypress) splits SGR mouse reports into an unnamed key and its characters and brackets pastes with `paste-start`/`paste-end`; the decoder reassembles both, so a paste is one event and a click is one event.
+4. **Input** ([src/input/keys.ts](src/input/keys.ts)). `effect/Terminal`'s Node implementation (readline keypress) splits SGR mouse reports into an unnamed key and its characters and brackets pastes with `paste-start`/`paste-end`; the decoder reassembles both, so a paste is one event and a click is one event. A lone Esc arrives as `escape` **with meta set** (Node cannot tell it from the start of an Alt sequence until its 50 ms escape timeout; Esc Esc is the same), so the decoder names both `escape`. Before 2026-11-25 it named them `meta+escape`, which nothing handled: Esc closed no dialog in a real terminal while the tests, sending meta-less Esc, passed. The test harness now sends Esc the way Node does.
 5. **Timeline rows** ([src/app/timeline.ts](src/app/timeline.ts), ported from the web's `timeline.ts`): user messages, prose, one row per tool call with its result folded in, and the running step's streamed text until its durable message (stamped `{ runId, step }`) arrives. Markdown blocks (`parseBlocks`, ported from the web) are drawn as rows: code blocks on a shaded background with their language, never wrapped.
 6. **Fast first frame.** `main.ts` imports neither the runtime nor the contracts: the first frame is drawn, then `app/commands.ts` (kernel contracts, transport client) and, locally, `@maocode/sdk`'s runtime are imported. A lazy `Connection` loads its target on the first call.
 7. **Resize-safe, 80×24.** Layout is computed from the size on every frame (`Layout.of`), shared with mouse hit-testing. The sidebar shows from 80 columns (24 wide, 32 from 120), hides below (ctrl+b shows it); the composer grows to 8 rows; below 40×10 the screen says what it needs.
@@ -100,7 +125,7 @@ The bundle is how `mao` ships (rolldown + compile cache); running the sources pa
 
 ## Palette operations
 
-An exposed operation chosen in the palette opens with its JSON input prefilled from its schema (`@maocode/mcp/schema-fields`, the fields the CLI's flags and the web form come from: each required field with an empty value of its type, the destructive opt-in set), the caret in the first empty string. Its result shows with the exposure's `render` spec (the text `mao <group> <verb>` prints; a formatter spec is one more call), else pretty JSON. Proof: [test/operations.test.ts](test/operations.test.ts).
+An exposed operation chosen in the palette opens with its JSON input prefilled from its schema (`@maocode/mcp/schema-fields`, the fields the CLI's flags and the web form come from: each required field with an empty value of its type, the destructive opt-in set), the caret in the first empty string. Its result shows with the exposure's `render` spec (the text `mao <group> <verb>` prints; a formatter spec is one more call), else pretty JSON. Rows rank by what was typed: an exact label first, then labels starting with it, then labels containing it, then fuzzy matches on label and detail (`rankByLabel` in [src/app/fuzzy.ts](src/app/fuzzy.ts)), so `runs.kinds` picks `runs.kinds` and not a longer fuzzy hit such as `runs.diffRecords`. Proof: [test/operations.test.ts](test/operations.test.ts).
 
 ## Hook for `mao tui`
 
@@ -135,15 +160,16 @@ yield *
 1. [test/render.test.ts](test/render.test.ts): grapheme widths (combining, CJK, emoji), wrapping and truncation; `Paint.frame` writes a full repaint the first time, one cursor move and the changed cell for a one-cell change, nothing when nothing changed, a wide grapheme whose second cell changed; every case is replayed through a small VT interpreter (`test/harness.ts` `replay`) and compared with the frame. Colors at each depth, depth detection, the key/mouse/paste decoder.
 2. [test/screens.test.ts](test/screens.test.ts): 13 screens rendered by the renderer at fixed sizes (80×24, 100×30, 120×40, 60×20, 30×8) and compared with `__screens__/*.txt` (written by `vitest -u` from the renderer's output, never by hand), plus the 256-color bytes of one frame.
 3. [test/flows.test.ts](test/flows.test.ts): a real local runtime (SQLite, runs, the agent loop) with a scripted model, driven only by keys: send (a new thread from the first message), approve from the inline card (an `approvalMode: ask` agent calls a mutation), reopen the thread from the sidebar, steer a running turn while a tool blocks (`queued` → `applied`), resize to 60×20. Frames are snapshotted, and the bytes written after the resize, replayed through the VT interpreter, equal the frame.
-4. [test/overlays.test.ts](test/overlays.test.ts): the inbox badge and list from a parked approval, reject from the card, the model picker, SGR mouse wheel and clicks (focus, open a thread), `ctrl+c` quitting, mouse modes turned off on exit.
-5. [test/remote.system.test.ts](test/remote.system.test.ts): a server-profile runtime on loopback, the TUI over `connect(url, { token })`: calls run as the token's participant, a turn, the palette running `threads.list` over the socket.
+4. [test/overlays.test.ts](test/overlays.test.ts): the inbox badge and list from a parked approval, reject from the card, the model picker, SGR mouse (on by default) wheel and clicks (focus, open a thread), `ctrl+c` quitting, mouse modes turned off on exit.
+5. [test/input.test.ts](test/input.test.ts): keys and SGR reports as Node delivers them, through the decoder, `step` and the view (no runtime): Esc on each overlay (palette, picker, inbox, keys, operation form and result, slash list, sidebar search) brings back the screen as it was, Esc in the composer keeps the draft; the slash list (`__screens__/slash-*.txt`), filtering, arrows/tab, enter, argument completion, `/tree` on the open thread, `//`, unknown commands; clicks and the wheel on the timeline, sidebar, palette, slash rows and card buttons; `tui.mouse` / `--no-mouse` / `TERM` precedence; mouse on by default and off after a defect kills the TUI. Each group fails without its fix (checked by reverting the Esc decoding, the slash list and the pointer resolution one at a time: 10, 4 and 4 failures).
+6. [test/remote.system.test.ts](test/remote.system.test.ts): a server-profile runtime on loopback, the TUI over `connect(url, { token })`: calls run as the token's participant, a turn, the palette running `threads.list` over the socket.
 
 Tests wait on frames (`makeFrames().until(predicate)`: a `SubscriptionRef` of drawn frames), never on time.
 
 ## Open
 
-1. Real terminals are not in CI: iTerm2, Ghostty, kitty, tmux, Windows Terminal and an SSH session were not driven (plans/17-verification-debt.md T-TUI1). The renderer only emits CUP, SGR, ED 2 and DEC private modes 1049/25/2004/2026/1000/1006, which all of them support.
+1. Real terminals are not in CI: iTerm2, Ghostty, kitty, tmux, Windows Terminal and an SSH session were not driven (plans/17-verification-debt.md T-TUI1); Esc, clicks, the wheel, shift+drag selection and restoring the modes after quit / SIGTERM are checked by hand there (T-TUI4). The renderer only emits CUP, SGR, ED 2 and DEC private modes 1049/25/2004/2026/1000/1006, which all of them support.
 2. Grapheme width is a table (CJK, Hangul, emoji ranges, VS16), not the full East Asian Width data; rare symbols may be measured one column off (T-TUI2).
-3. No scrollback search, no copy mode, no image rendering, no diff view for edits (the web has none either); the review card shows counts, not the diff.
+3. No scrollback search, no copy mode (selection is the terminal's: shift+drag with the mouse on), no image rendering, no diff view for edits (the web has none either); the review card shows counts, not the diff.
 4. Quitting while this process drives a run (after `runs.approve` locally) leaves the run to boot recovery (`runs.recover`) instead of interrupting it first as the CLI's Ctrl-C does.
 5. The palette runs an operation with a JSON input line; flags generated from the input Schema (as `mao` does) would be friendlier.
