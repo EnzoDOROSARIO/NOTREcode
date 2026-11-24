@@ -1,4 +1,4 @@
-import { Context, Effect, type Stream } from 'effect'
+import { Context, Effect, Schema, type Stream } from 'effect'
 import type { GenerationRejected, InvokeError, ResolutionError, WireError } from './errors.ts'
 import type { PlanExplanation } from './explain.ts'
 import type { Invocation } from './invocation.ts'
@@ -58,10 +58,37 @@ export interface KernelShape {
    * is excluded with a diagnostic.
    */
   readonly reload: (plugins: ReadonlyArray<Plugin<unknown>>, options?: ReloadOptions) => Effect.Effect<GenerationInfo, GenerationRejected>
+  /**
+   * Rebuilds the current generation from the same plugin objects, make-before-break like `reload`. A plugin whose
+   * `operations` or `version` depend on state it learned at runtime (tools a remote server lists) calls it to publish
+   * the change. Reloads and refreshes are serialized, so a refresh never drops plugins a concurrent reload adds.
+   */
+  readonly refresh: (options?: ReloadOptions) => Effect.Effect<GenerationInfo, GenerationRejected>
   readonly pin: Effect.Effect<Pin>
 }
 
 export class Kernel extends Context.Service<Kernel, KernelShape>()('maocode/Kernel') {}
+
+export class KernelNotReady extends Schema.TaggedError<KernelNotReady>()('KernelNotReady', { message: Schema.String }) {}
+
+export interface KernelHandleShape {
+  /** The kernel, or `KernelNotReady` while `makeKernel` still builds generation 1. */
+  readonly current: Effect.Effect<KernelShape, KernelNotReady>
+  /** Waits until the kernel is live. Only for fibers a setup forks: a setup awaiting it during generation 1 never resumes. */
+  readonly ready: Effect.Effect<KernelShape>
+}
+
+/**
+ * Provided to every plugin setup, so a plugin that reacts to outside events (a server notification, a file watcher) can
+ * reach the kernel from the fibers it forks, e.g. to `refresh` after its operations changed. Contributions get `Kernel`
+ * at call time instead.
+ */
+export const KernelHandle = Context.Reference<KernelHandleShape>('maocode/KernelHandle', {
+  defaultValue: () => ({
+    current: Effect.fail(new KernelNotReady({ message: 'no kernel: KernelHandle is provided to plugin setups by makeKernel' })),
+    ready: Effect.never,
+  }),
+})
 
 export const invoke = <I, O, E>(
   operation: OperationDef<I, O, E, UnaryKind>,

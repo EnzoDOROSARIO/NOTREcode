@@ -135,6 +135,10 @@ The scope test shows the same operation returning the install default, the proje
 
 A file-based loader (discovery, content hashing, probation, revert) is [`packages/plugin-host`](../plugin-host/README.md), not the kernel.
 
+`refresh({ strict? })` rebuilds the current generation from the **same plugin objects**, with the same make-before-break rules. It is for a plugin whose `operations` or `version` are getters over state it learned at runtime (the tools a remote MCP server lists): the getters are read after setup, so a refresh publishes what the plugin learned since. Reloads and refreshes are serialized, so a refresh never swaps in a set that misses a concurrent reload's plugins ([test/refresh.test.ts](test/refresh.test.ts)).
+
+`KernelHandle` is provided to every plugin setup: `ready` resolves once the kernel is live, for fibers a setup forks (a notification watcher that calls `refresh`); `current` returns the kernel, or fails with `KernelNotReady` and a hint while generation 1 is still building. Contributions keep getting `Kernel` at call time.
+
 ## Pins, `PlanDrift` and `CurrentPin`
 
 A durable run pins the behavior it started with. `kernel.pin` returns `Pin` (`identity`, `plugins`, `generation`, and a `release` effect). Pass it as `invoke(..., { pin })` / `stream(..., { pin })`, or let it ride in `CurrentPin`: nested calls of a pinned call inherit it automatically, so a whole durable step stays on one behavior.

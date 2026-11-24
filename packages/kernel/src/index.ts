@@ -38,7 +38,19 @@ export {
   type ScopeRef,
 } from './invocation.ts'
 export { layer, makeKernel } from './kernel.ts'
-export { invoke, Kernel, type GenerationInfo, type InvokeOptions, type KernelShape, type ReloadOptions, type Pin, type PinRef } from './kernel-service.ts'
+export {
+  invoke,
+  Kernel,
+  KernelHandle,
+  KernelNotReady,
+  type KernelHandleShape,
+  type GenerationInfo,
+  type InvokeOptions,
+  type KernelShape,
+  type ReloadOptions,
+  type Pin,
+  type PinRef,
+} from './kernel-service.ts'
 export { defineOperation, type AnyOperation, type Kind, type OperationDef, type RunOf, type StreamKind, type UnaryKind } from './operation.ts'
 export { definePlugin, type Plugin } from './plugin.ts'
 export { isStreamingOperation, isUnaryOperation } from './operation-kind.ts'

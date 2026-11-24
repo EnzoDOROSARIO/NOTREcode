@@ -1,0 +1,100 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Deferred, Effect, Schema } from 'effect'
+import { type AnyOperation, contribute, defineOperation, definePlugin, KernelHandle, type KernelShape, makeKernel, type Plugin } from '../src/index.ts'
+import { coreThreads, threadsList } from './fixtures.ts'
+
+const toolOperation = (name: string) =>
+  defineOperation({ id: `remote.${name}`, kind: 'query', input: Schema.Struct({}), output: Schema.String, description: `remote tool ${name}` })
+
+/** A plugin whose operations and version follow a catalog it learns at runtime (a remote tool list). */
+const catalogPlugin = (catalog: { names: ReadonlyArray<string> }): Plugin => {
+  let operations: ReadonlyArray<AnyOperation> = []
+  return {
+    id: 'catalog',
+    get version() {
+      return `1.0.0+${catalog.names.join(',')}`
+    },
+    get operations() {
+      return operations
+    },
+    setup: Effect.sync(() => {
+      const defined = catalog.names.map(toolOperation)
+      operations = defined
+      return defined.map(operation => contribute(operation).impl({ name: 'remote', run: () => Effect.succeed(operation.id) }))
+    }),
+  }
+}
+
+const ids = (kernel: KernelShape) => Effect.map(kernel.operations, operations => operations.map(operation => operation.id).sort())
+
+describe('refresh', () => {
+  it.live('rebuilds the same plugin objects, so a getter-based plugin publishes operations it learned since', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const catalog = { names: ['a'] }
+        const kernel = yield* makeKernel([coreThreads, catalogPlugin(catalog)])
+        assert.include(yield* ids(kernel), 'remote.a')
+        catalog.names = ['a', 'b']
+        const info = yield* kernel.refresh()
+        assert.deepStrictEqual(info.changes.changed, ['catalog'])
+        assert.include(yield* ids(kernel), 'remote.b')
+        assert.strictEqual(yield* kernel.invokeEncoded('remote.b', {}), 'remote.b')
+      }),
+    ),
+  )
+
+  it.live('keeps the plugin set of a later reload (a hot plugin host swapping its files)', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const catalog = { names: ['a'] }
+        const dynamic = catalogPlugin(catalog)
+        const kernel = yield* makeKernel([dynamic])
+        yield* kernel.reload([dynamic, coreThreads])
+        catalog.names = ['c']
+        yield* kernel.refresh()
+        const now = yield* ids(kernel)
+        assert.include(now, threadsList.id)
+        assert.include(now, 'remote.c')
+        assert.notInclude(now, 'remote.a')
+      }),
+    ),
+  )
+})
+
+describe('KernelHandle', () => {
+  it.live('a forked fiber reaches the kernel once it is live; calling it during the first setup fails with a hint', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const reached = yield* Deferred.make<ReadonlyArray<string>>()
+        const duringSetup = yield* Deferred.make<string>()
+        const watcher = definePlugin({
+          id: 'watcher',
+          version: '1.0.0',
+          setup: Effect.gen(function* () {
+            const handle = yield* KernelHandle
+            const early = yield* Effect.flip(handle.current)
+            yield* Deferred.succeed(duringSetup, early.message)
+            yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.flatMap(ids(kernel), operations => Deferred.succeed(reached, operations))))
+            return []
+          }),
+        })
+        const kernel = yield* makeKernel([coreThreads, watcher])
+        assert.match(yield* Deferred.await(duringSetup), /KernelHandle\.ready/)
+        assert.deepStrictEqual(yield* Deferred.await(reached), yield* ids(kernel))
+        // A later generation's setup sees the live kernel at once.
+        const later = yield* Deferred.make<boolean>()
+        const second = definePlugin({
+          id: 'second',
+          version: '1.0.0',
+          setup: Effect.gen(function* () {
+            const exit = yield* Effect.exit((yield* KernelHandle).current)
+            yield* Deferred.succeed(later, exit._tag === 'Success')
+            return []
+          }),
+        })
+        yield* kernel.reload([coreThreads, second])
+        assert.isTrue(yield* Deferred.await(later))
+      }),
+    ),
+  )
+})

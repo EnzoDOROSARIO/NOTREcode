@@ -1,9 +1,9 @@
-import { Context, Effect, Exit, Layer, Schema, Scope, Stream, SubscriptionRef } from 'effect'
+import { Context, Deferred, Effect, Exit, Layer, Schema, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
 import { erase } from './erase.ts'
 import type { Contribution, EachContribution } from './contribution.ts'
 import { GenerationRejected, InvalidInput, type InvokeError, OperationFailed, PlanDrift, ResolutionError, type WireError } from './errors.ts'
 import { authorityRank, CurrentInvocation, type Invocation } from './invocation.ts'
-import { type GenerationInfo, Kernel, type KernelShape, type PinRef } from './kernel-service.ts'
+import { type GenerationInfo, Kernel, KernelHandle, KernelNotReady, type KernelShape, type PinRef, type ReloadOptions } from './kernel-service.ts'
 import { CurrentPin } from './pin.ts'
 import { DecisionLog, hashString } from './explain.ts'
 import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
@@ -14,6 +14,8 @@ import type { Plugin } from './plugin.ts'
 interface Generation {
   readonly id: number
   readonly info: GenerationInfo
+  /** The plugin objects this generation was built from, so `refresh` can rebuild it with the same set. */
+  readonly plugins: ReadonlyArray<Plugin<unknown>>
   readonly pluginKeys: ReadonlyArray<string>
   readonly scopes: ReadonlyArray<Scope.Closeable>
   readonly operations: ReadonlyMap<string, AnyOperation>
@@ -197,6 +199,7 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, se
         },
         diagnostics,
       },
+      plugins,
       pluginKeys,
       scopes,
       operations,
@@ -226,7 +229,25 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
   plugins: P,
 ): Effect.Effect<KernelShape, GenerationRejected, Scope.Scope | ServicesOf<P[number]>> =>
   Effect.gen(function* () {
-    const services = yield* Effect.context<ServicesOf<P[number]>>()
+    const ready = yield* Deferred.make<KernelShape>()
+    let live: KernelShape | undefined
+    // Setups capture the handle for fibers they fork; the kernel itself does not exist while generation 1 builds.
+    const handle = {
+      current: Effect.suspend(() =>
+        live === undefined
+          ? Effect.fail(
+              new KernelNotReady({
+                message:
+                  'the kernel is still building its first generation: fork a fiber that waits on KernelHandle.ready instead of calling the kernel during setup',
+              }),
+            )
+          : Effect.succeed(live),
+      ),
+      ready: Deferred.await(ready),
+    }
+    const services = Context.add(yield* Effect.context<ServicesOf<P[number]>>(), KernelHandle, handle)
+    // Reloads build one at a time, so `refresh` never swaps in a set that misses a concurrent reload's plugins.
+    const reloadLock = yield* Semaphore.make(1)
     let nextId = 1
     const first = yield* buildGeneration(nextId++, plugins, services, undefined)
     if (first.errors.length > 0) {
@@ -337,6 +358,35 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         Effect.orDie,
       )
     }
+
+    /** Make-before-break: builds and validates the next generation, then swaps; the old one closes once drained. */
+    const swap = (nextPlugins: ReadonlyArray<Plugin<unknown>>, options: ReloadOptions | undefined) =>
+      Effect.gen(function* () {
+        const built = yield* buildGeneration(nextId++, nextPlugins, services, current.info)
+        const failedSetups = options?.strict ? nextPlugins.filter(plugin => !built.generation.info.plugins.some(loaded => loaded.id === plugin.id)) : []
+        for (const plugin of failedSetups) {
+          built.errors.push(
+            new ResolutionError({
+              operationId: '*',
+              kind: 'SetupFailed',
+              involved: [plugin.id],
+              message: built.generation.info.diagnostics.find(line => line.includes(plugin.id)) ?? `${plugin.id} failed to set up`,
+            }),
+          )
+        }
+        if (built.errors.length > 0) {
+          yield* closeGeneration(built.generation)
+          return yield* new GenerationRejected({ errors: built.errors })
+        }
+        // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `current` is reassigned below
+        const previous = current
+        current = built.generation
+        retained.set(current.id, current)
+        previous.retired = true
+        yield* SubscriptionRef.set(infoRef, current.info)
+        yield* maybeClose(previous)
+        return current.info
+      })
 
     const kernel: KernelShape = {
       invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: { readonly pin?: PinRef }): Effect.Effect<O, E | InvokeError> => {
@@ -455,33 +505,9 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
       generation: Effect.sync(() => current.info),
       generations: SubscriptionRef.changes(infoRef),
 
-      reload: (nextPlugins, options) =>
-        Effect.gen(function* () {
-          const built = yield* buildGeneration(nextId++, nextPlugins, services, current.info)
-          const failedSetups = options?.strict ? nextPlugins.filter(plugin => !built.generation.info.plugins.some(loaded => loaded.id === plugin.id)) : []
-          for (const plugin of failedSetups) {
-            built.errors.push(
-              new ResolutionError({
-                operationId: '*',
-                kind: 'SetupFailed',
-                involved: [plugin.id],
-                message: built.generation.info.diagnostics.find(line => line.includes(plugin.id)) ?? `${plugin.id} failed to set up`,
-              }),
-            )
-          }
-          if (built.errors.length > 0) {
-            yield* closeGeneration(built.generation)
-            return yield* new GenerationRejected({ errors: built.errors })
-          }
-          // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `current` is reassigned below
-          const previous = current
-          current = built.generation
-          retained.set(current.id, current)
-          previous.retired = true
-          yield* SubscriptionRef.set(infoRef, current.info)
-          yield* maybeClose(previous)
-          return current.info
-        }),
+      reload: (nextPlugins, options) => reloadLock.withPermit(swap(nextPlugins, options)),
+
+      refresh: options => reloadLock.withPermit(Effect.suspend(() => swap(current.plugins, options))),
 
       pin: Effect.sync(() => {
         // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: release must target this generation even after a reload
@@ -498,6 +524,8 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         }
       }),
     }
+    live = kernel
+    yield* Deferred.succeed(ready, kernel)
     return kernel
   })
 
