@@ -18,12 +18,5 @@
     "@maocode/observability": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "@maocode/conformance": "workspace:*",
-    "@maocode/fleet": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/tools-core": "workspace:*"
   }
 }

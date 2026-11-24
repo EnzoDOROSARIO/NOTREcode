@@ -15,7 +15,7 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
-    "@maocode/runtime": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/transport": "workspace:*",
     "effect": "catalog:"

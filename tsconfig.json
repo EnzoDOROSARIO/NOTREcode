@@ -7,6 +7,9 @@
     "deploy/src",
     "deploy/test",
     "deploy/*.ts",
+    "docs/src",
+    "docs/test",
+    "docs/guide",
     "plugins/*/src",
     "plugins/*/test",
     "apps/*/src",
@@ -17,6 +20,7 @@
     "poc/*/test",
     "poc/*/*.ts",
     "verification/src",
+    "tooling/workspace-cycles",
     "vitest.config.ts"
   ]
 }

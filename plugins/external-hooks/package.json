@@ -11,6 +11,7 @@
     "./block": "./src/block.ts"
   },
   "dependencies": {
+    "@maocode/agent-loop": "workspace:*",
     "@maocode/compositions": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",

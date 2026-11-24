@@ -15,7 +15,6 @@
     "@maocode/models": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/runs": "workspace:*",
-    "@maocode/runtime": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:"

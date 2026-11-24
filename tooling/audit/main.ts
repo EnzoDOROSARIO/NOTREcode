@@ -39,12 +39,18 @@ const readSources = (files: ReadonlyArray<string>, repoRoot: string) =>
     )
   })
 
-/** Package roots at or below the target: directories holding a package.json. */
+/**
+ * Package roots at or below the target: directories holding a package.json. A `test/` directory with its own manifest
+ * is its parent's test suite, split out so its dependencies cannot close a workspace cycle: not a package to audit.
+ */
 const packagesUnder = (files: ReadonlyArray<string>, repoRoot: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const roots = files.filter(file => path.basename(file) === 'package.json').map(file => path.dirname(file))
+    const manifests = files.filter(file => path.basename(file) === 'package.json')
+    const roots = manifests
+      .map(file => path.dirname(file))
+      .filter(root => !(path.basename(root) === 'test' && manifests.includes(path.join(path.dirname(root), 'package.json'))))
     return yield* Effect.forEach(
       roots,
       root =>

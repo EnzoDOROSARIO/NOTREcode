@@ -29,8 +29,12 @@ export default defineConfig({
             'apps/*/test/**/*.test.ts',
             'deploy/test/**/*.test.ts',
             'poc/*/test/**/*.test.ts',
+            'docs/test/**/*.test.ts',
+            'docs/guide/*/test/**/*.test.ts',
+            'tooling/*/test/**/*.test.ts',
           ],
-          exclude: ['acceptance/**', ...system, '**/*.system.test.ts'],
+          // A test directory that is its own package links its parent under node_modules: never collect through it.
+          exclude: ['**/node_modules/**', 'acceptance/**', ...system, '**/*.system.test.ts'],
         },
       },
       {
@@ -43,6 +47,7 @@ export default defineConfig({
             'plugins/*/test/**/*.system.test.ts',
             'apps/*/test/**/*.system.test.ts',
             'deploy/test/**/*.system.test.ts',
+            'docs/test/**/*.system.test.ts',
             // Only the scripted dry run of the benchmark suite; a real model run is `pnpm run eval`.
             'evals/test/**/*.system.test.ts',
           ],

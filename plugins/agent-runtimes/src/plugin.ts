@@ -142,7 +142,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
               const session = definition.resume === false ? null : ExternalThreadHistory.session(messages, definition.id)
               return {
                 _tag: 'Claimed' as const,
-                runId: crypto.randomUUID(),
+                runId: input.runId ?? crypto.randomUUID(),
                 after,
                 through,
                 session,

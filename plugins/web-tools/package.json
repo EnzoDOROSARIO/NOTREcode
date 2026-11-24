@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./config": "./src/config.ts",
-    "./markdown": "./src/html-markdown.ts"
+    "./markdown": "./src/html-markdown.ts",
+    "./address-guard": "./src/address-guard.ts"
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",

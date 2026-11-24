@@ -1,0 +1,11 @@
+{
+  "name": "@maocode/agent-runtimes-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@maocode/agent-runtimes": "workspace:*",
+    "@maocode/runtime": "workspace:*"
+  }
+}

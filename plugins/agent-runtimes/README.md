@@ -155,7 +155,7 @@ on an ended Claude run starts a follow-up turn that resumes `sess-1`, and `now` 
 Opt-in smoke test, never run by vitest:
 
 ```sh
-MAOCODE_SMOKE_CLAUDE=1 node plugins/agent-runtimes/smoke.ts
+MAOCODE_SMOKE_CLAUDE=1 node plugins/agent-runtimes/test/smoke.ts
 # optional: MAOCODE_SMOKE_WORKSPACE=/path MAOCODE_CLAUDE_BIN=/path/to/claude
 ```
 

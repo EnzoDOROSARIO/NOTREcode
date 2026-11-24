@@ -13,7 +13,6 @@
     "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
-    "@maocode/runtime": "workspace:*",
     "effect": "catalog:"
   }
 }

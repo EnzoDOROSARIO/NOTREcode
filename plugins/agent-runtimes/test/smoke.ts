@@ -1,6 +1,6 @@
 /**
  * Opt-in smoke test against the real Claude Code CLI. It spends the user's subscription, so it never runs under
- * vitest: set MAOCODE_SMOKE_CLAUDE=1 and run `node plugins/agent-runtimes/smoke.ts`. MAOCODE_SMOKE_WORKSPACE picks the
+ * vitest: set MAOCODE_SMOKE_CLAUDE=1 and run `node plugins/agent-runtimes/test/smoke.ts`. MAOCODE_SMOKE_WORKSPACE picks the
  * workspace (default: the current directory); MAOCODE_CLAUDE_BIN picks the binary (default: `claude` on PATH).
  */
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
@@ -10,7 +10,7 @@ import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Config, ConfigProvider, Console, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
-import { claudeCodeRuntime } from './src/index.ts'
+import { claudeCodeRuntime } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
