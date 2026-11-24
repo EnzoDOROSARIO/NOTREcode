@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 const root = new URL('../../../', import.meta.url)
@@ -23,7 +23,7 @@ const node = (args: ReadonlyArray<string>, options: { readonly cwd: string; read
 
 describe('mao bundle', () => {
   it.live(
-    'builds dist/mao.mjs with the build script, then runs `ops --json` from it',
+    'builds dist/mao.mjs, runs `ops --json` from it, and keeps plugin-load warnings on stderr',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -47,9 +47,33 @@ describe('mao bundle', () => {
           assert.include(ran.stdout, '"id": "threads.create"')
           assert.include(ran.stdout, '"id": "runs.start"')
           assert.include(ran.stdout, '"id": "agent.run"')
+
+          // A plugin file that does not parse makes the plugin host keep the previous generation and the runtime log a
+          // warning. Diagnostics belong on stderr: stdout is the command's result, so JSON stays decodable.
+          const pluginHome = path.join(home, 'with-broken-plugin')
+          yield* fs.makeDirectory(path.join(pluginHome, 'plugins'), { recursive: true })
+          yield* fs.writeFileString(path.join(pluginHome, 'plugins', 'broken.plugin.ts'), 'export default {\n')
+          const brokenEnv = { MAOCODE_HOME: pluginHome, MAOCODE_PROJECT: project }
+          const Listed = Schema.Array(Schema.Struct({ id: Schema.String }))
+
+          const ops = yield* node([path.join(dist, 'mao.mjs'), 'ops', '--json'], { cwd: project, env: brokenEnv })
+          assert.strictEqual(ops.exitCode, 0, ops.stderr)
+          const registry = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(ops.stdout)
+          assert.include(
+            registry.map(operation => operation.id),
+            'threads.create',
+          )
+
+          // The command that boots the plugin host: its result is JSON, its warning is a stderr diagnostic.
+          const listed = yield* node([path.join(dist, 'mao.mjs'), 'op', 'run', 'threads.list'], { cwd: project, env: brokenEnv })
+          assert.strictEqual(listed.exitCode, 0, listed.stderr)
+          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))(listed.stdout)
+          assert.notInclude(listed.stdout, 'plugin files were not loaded')
+          assert.include(listed.stderr, 'plugin files were not loaded')
+          assert.include(listed.stderr, 'Fix the plugin file')
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
-    // Bundles every plugin with rolldown, then starts two Node processes.
+    // Bundles every plugin with rolldown, then starts four Node processes.
     120_000,
   )
 })

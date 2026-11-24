@@ -1,3 +1,4 @@
+import { capabilitiesList } from '@maocode/federation/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
 import { cliErrors } from '../errors.ts'
@@ -19,10 +20,10 @@ const list = () =>
 
 const create = (title: string) =>
   withCliRuntime(
-    ({ kernel }) =>
+    ({ kernel, project }) =>
       Effect.gen(function* () {
         const out = yield* Output
-        const thread = yield* kernel.invoke(threadsCreate, { title }).pipe(Effect.mapError(cliErrors.renderError))
+        const thread = yield* kernel.invoke(threadsCreate, { title, project }).pipe(Effect.mapError(cliErrors.renderError))
         yield* out.line(thread.id)
         yield* out.line(thread.title)
       }),
@@ -63,5 +64,27 @@ const show = (thread: string) =>
     { capabilities: [] },
   )
 
+/** Capabilities other installations granted a participant whose key lives here, with the current host. */
+const remoteList = () =>
+  withCliRuntime(
+    ({ kernel, runtime }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        if (!runtime.config.federation.enabled)
+          return yield* cliErrors.failure(
+            'federation is not enabled in this installation',
+            'Set "federation": { "enabled": true, "publicUrl": "http://<reachable host>:<port>" } in ~/.maocode/config.json, then run `mao accept` on the invitation another installation shared.',
+          )
+        const held = yield* kernel.invoke(capabilitiesList, {}).pipe(Effect.mapError(cliErrors.renderError))
+        if (held.length === 0)
+          return yield* out.line(
+            'no remote threads; ask another installation for an invitation and run `mao accept <invitation>`. You need a participant key here: `mao op run identities.ensure \'{"name":"you"}\'`.',
+          )
+        for (const capability of held)
+          yield* out.line(`${capability.resource}\t${capability.host}\t${capability.operations.join(',')}\t${formats.isoTime(capability.expiresAt)}`)
+      }),
+    { capabilities: [] },
+  )
+
 /** The thread commands, grouped so the module has one export. */
-export const threads = { list, create, show }
+export const threads = { list, create, show, remoteList }

@@ -1,5 +1,5 @@
 import { Argument, Command, Flag } from 'effect/cli'
-import { Effect, Option } from 'effect'
+import { Config, Effect, Logger, Option } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 import type { CliRequirements } from './runtime.ts'
 import { Output } from './output.ts'
@@ -29,6 +29,13 @@ const usage = [
   '  mao chat <threadId|new> <text>   send a message and run a turn (--agent, --model, --yes, --workspace)',
   '  mao runs list|show|approve|cancel',
   '  mao workspaces list|integrate      thread JJ workspaces',
+  '  mao fleet enroll|workers          enrollment token / connected workers (needs fleet.enabled)',
+  '  mao worker join <url> --token <t>  run a fleet worker on this machine',
+  '  mao tests run <files…> [--remote]  planned test run, here or on workers',
+  '  mao federation id                 this installation did:key and public URL',
+  '  mao share <threadId> --with <did> sign an invitation for another installation',
+  '  mao accept <invitation>           verify and store an invitation',
+  '  mao threads remote list           threads shared with this installation',
   '  mao serve [--port]               the transport, prints its URL',
   '  mao plugins history|revert       hot plugin versions',
   '  mao memory note|search           durable notes',
@@ -96,6 +103,17 @@ const threads = Command.make('threads').pipe(
         module => module.threads.show(config.thread),
       ),
     ).pipe(Command.withDescription('Show one thread and its newest messages.')),
+    Command.make('remote').pipe(
+      Command.withDescription('Threads another installation shared with a participant whose key lives here.'),
+      Command.withSubcommands([
+        Command.make('list', {}, () =>
+          run(
+            () => import('./commands/threads.ts'),
+            module => module.threads.remoteList(),
+          ),
+        ).pipe(Command.withDescription('Remote threads and their current hosts, from the capabilities this installation holds.')),
+      ]),
+    ),
   ]),
 )
 
@@ -212,6 +230,138 @@ const workspaces = Command.make('workspaces').pipe(
   ]),
 )
 
+const serverUrlFlag = Flag.optional(Flag.String('url')).pipe(
+  Flag.withDescription('`mao serve` address when it is not server.host:server.port (for example after `mao serve --port 0`).'),
+)
+
+const fleet = Command.make('fleet').pipe(
+  Command.withDescription("This installation's fleet coordinator (fleet.enabled in config.json, hosted by `mao serve`)."),
+  Command.withSubcommands([
+    Command.make('enroll', { url: serverUrlFlag }, config =>
+      run(
+        () => import('./commands/fleet.ts'),
+        module => module.enroll({ url: Option.getOrUndefined(config.url) }),
+      ),
+    ).pipe(Command.withDescription('Issue a short-lived token and print the `mao worker join` command for the other machine.')),
+    Command.make('workers', { url: serverUrlFlag }, config =>
+      run(
+        () => import('./commands/fleet.ts'),
+        module => module.workers({ url: Option.getOrUndefined(config.url) }),
+      ),
+    ).pipe(Command.withDescription('Workers connected to the coordinator, with capabilities and cached blobs.')),
+  ]),
+)
+
+const worker = Command.make('worker').pipe(
+  Command.withDescription('Fleet workers: dial out to a coordinator and serve its work.'),
+  Command.withSubcommands([
+    Command.make(
+      'join',
+      {
+        url: Argument.String('url').pipe(Argument.withDescription('Coordinator WebSocket URL from `mao fleet enroll`.')),
+        token: Flag.String('token').pipe(
+          Flag.withDescription('Enrollment token from `mao fleet enroll`; falls back to MAOCODE_ENROLLMENT_TOKEN.'),
+          Flag.withFallbackConfig(Config.String('MAOCODE_ENROLLMENT_TOKEN')),
+        ),
+        id: Flag.optional(Flag.String('id')).pipe(Flag.withDescription('Worker id, unique per coordinator (default: a random one).')),
+        slots: Flag.Int('slots').pipe(Flag.withDefault(1), Flag.withDescription('Concurrent test processes this worker runs (default 1).')),
+        home: Flag.optional(Flag.String('home')).pipe(Flag.withDescription('Blob cache and materialized snapshots (default: under TMPDIR).')),
+        tools: Flag.optional(Flag.String('tools')).pipe(Flag.withDescription('Comma-separated advertised tools (default: node).')),
+      },
+      config =>
+        run(
+          () => import('./commands/worker.ts'),
+          module =>
+            module.join({
+              url: config.url,
+              token: config.token,
+              id: Option.getOrUndefined(config.id),
+              slots: config.slots,
+              home: Option.getOrUndefined(config.home),
+              tools: Option.map(config.tools, value =>
+                value
+                  .split(',')
+                  .map(tool => tool.trim())
+                  .filter(tool => tool.length > 0),
+              ).pipe(Option.getOrUndefined),
+            }),
+        ),
+    ).pipe(Command.withDescription('Enroll with the coordinator and serve its snapshots, shards and commands; no inbound port.')),
+  ]),
+)
+
+const tests = Command.make('tests').pipe(
+  Command.withDescription('Run test files through the fleet: planned here or sharded across workers.'),
+  Command.withSubcommands([
+    Command.make(
+      'run',
+      {
+        files: Argument.variadic(Argument.String('files')).pipe(Argument.withDescription('Test files, relative to --workspace (or the server project).')),
+        workspace: Flag.optional(Flag.String('workspace')).pipe(Flag.withDescription('Snapshot root passed to tests.plan/tests.run.')),
+        remote: Flag.Boolean('remote').pipe(Flag.withDefault(false), Flag.withDescription('Require worker placement instead of letting tests.plan decide.')),
+        slots: Flag.Int('slots').pipe(Flag.withDefault(1), Flag.withDescription('Concurrent test processes when work falls back to the server.')),
+        url: serverUrlFlag,
+      },
+      config =>
+        run(
+          () => import('./commands/tests.ts'),
+          module =>
+            module.run({
+              files: config.files,
+              workspace: Option.getOrUndefined(config.workspace),
+              remote: config.remote,
+              slots: config.slots,
+              url: Option.getOrUndefined(config.url),
+            }),
+        ),
+    ).pipe(Command.withDescription('Plan, snapshot and run each test file as its own process; prints the placement and results as JSON.')),
+  ]),
+)
+
+const federation = Command.make('federation').pipe(
+  Command.withDescription('Share individual threads with another installation (federation.enabled in config.json).'),
+  Command.withSubcommands([
+    Command.make('id', {}, () =>
+      run(
+        () => import('./commands/federation.ts'),
+        module => module.id(),
+      ),
+    ).pipe(Command.withDescription("This installation's did:key and the URL peers reach it at; creates the key on first use.")),
+  ]),
+)
+
+const share = Command.make(
+  'share',
+  {
+    thread: Argument.String('thread').pipe(Argument.withDescription('Thread id (or owner-keyed mao:// resource id) this installation hosts.')),
+    grantee: Flag.String('with').pipe(Flag.withDescription("The other participant's did:key (mao op run identities.ensure on their installation).")),
+    ops: Flag.String('ops').pipe(Flag.withDefault('send,list,watch'), Flag.withDescription('Comma-separated operations: send, list, watch.')),
+  },
+  config =>
+    run(
+      () => import('./commands/federation.ts'),
+      module =>
+        module.share({
+          thread: config.thread,
+          grantee: config.grantee,
+          operations: config.ops
+            .split(',')
+            .map(name => name.trim())
+            .filter(name => name.length > 0),
+        }),
+    ),
+).pipe(Command.withDescription('Sign a capability for another installation and print the invitation as JSON. Hand it over out of band.'))
+
+const accept = Command.make(
+  'accept',
+  { invitation: Argument.String('invitation').pipe(Argument.withDescription('The invitation JSON `mao share` printed.')) },
+  config =>
+    run(
+      () => import('./commands/federation.ts'),
+      module => module.accept(config.invitation),
+    ),
+).pipe(Command.withDescription('Verify and store an invitation, so this installation can call the shared thread.'))
+
 const memory = Command.make('memory').pipe(
   Command.withDescription('Durable notes and ranked search.'),
   Command.withSubcommands([
@@ -271,7 +421,8 @@ const statusAndHelp = () =>
 export const cli = Command.make('mao', {}).pipe(
   Command.withDescription('maocode: operations, threads, durable runs and a native agent loop.'),
   Command.withHandler(statusAndHelp),
-  Command.withSubcommands([ops, op, threads, chat, runs, serve, plugins, workspaces, memory]),
+  Command.withSubcommands([ops, op, threads, chat, runs, serve, plugins, workspaces, memory, fleet, worker, tests, federation, share, accept]),
 )
 
-export const runCli = (args: ReadonlyArray<string>) => Command.runWith(cli, { version })(args)
+/** The `mao` command line. Effect log records (plugin-load warnings, failed boot recovery) are diagnostics: stderr, never results. */
+export const runCli = (args: ReadonlyArray<string>) => Command.runWith(cli, { version })(args).pipe(Effect.provideService(Logger.LogToStderr, true))

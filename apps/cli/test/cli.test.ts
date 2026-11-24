@@ -155,6 +155,8 @@ describe.concurrent('threads', () => {
         assert.isTrue(shown.success)
         assert.include(shown.output, 'fix login')
         assert.include(shown.output, 'no messages yet.')
+        // A thread created by the command records the project root `MAOCODE_PROJECT` resolved, not null.
+        assert.include(shown.output, `project ${dirs.project}`)
       }),
     10_000,
   )

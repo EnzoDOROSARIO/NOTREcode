@@ -1,7 +1,9 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, type Scope } from 'effect'
+import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
+
+const root = new URL('../../../', import.meta.url)
 
 /** Three scripted turns: read the file, edit it, answer. The edit parks the run on the tool approval until `--yes`. */
 const script = JSON.stringify([
@@ -56,6 +58,12 @@ describe.concurrent('chat', () => {
         assert.include(result.output, 'Done: renamed.')
         assert.include(result.output, 'completed')
         assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
+
+        // A thread created by the command records the project root it was created in, not null.
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list'] })
+        const created = listed.output.trim().split('\t')[0] ?? ''
+        const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', created] })
+        assert.include(shown.output, `project ${dirs.project}`)
       }),
     // Boots the full profile (SQLite, tools, agent loop) and runs a three-step turn.
     30_000,
@@ -135,5 +143,43 @@ describe.concurrent('chat', () => {
         assert.include((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', threadId] })).output, 'Done after approval.')
       }),
     30_000,
+  )
+
+  live(
+    'an external runtime finishes with its run: no wait for an agent.events TurnFinished it never publishes',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const project = yield* path.fromFileUrl(root)
+        // The plugin file lives inside @maocode/agent-runtimes, so its relative import (and that package's deps) resolve.
+        const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(plugins, { recursive: true })))
+        yield* fs.makeDirectory(plugins, { recursive: true })
+        const fakeCli = path.join(project, 'plugins', 'agent-runtimes', 'test', 'fixtures', 'fake-cli.mjs')
+        yield* fs.writeFileString(
+          path.join(plugins, 'external.plugin.ts'),
+          `import { claudeCodeRuntime } from '../../src/index.ts'
+const claude = claudeCodeRuntime({ binary: process.execPath, args: [${JSON.stringify(fakeCli)}] })
+export default claude
+`,
+        )
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { directories: [plugins] } }))
+
+        const result = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['chat', 'new', 'summarize the readme', '--agent', 'claude-code', '--yes'],
+        })
+
+        assert.isTrue(result.success, result.output)
+        // Completion comes from the run's terminal state (runs.watch replay + runs.get), not from agent.events.
+        assert.match(result.output, /^run [0-9a-f-]{36}: completed$/m)
+        const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
+        assert.match(runs.output, /\tagent\.external\.claude-code\t/)
+      }),
+    // Below the 5 s the old agent.events wait added: this command must finish as soon as its run is terminal.
+    4_000,
   )
 })

@@ -1,4 +1,4 @@
-import { agentEvents, agentRun } from '@maocode/agent-loop'
+import { agentEvents, agentRun, turnRunKind } from '@maocode/agent-loop'
 import { type KernelShape } from '@maocode/kernel'
 import { type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs'
 import { messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
@@ -129,12 +129,12 @@ export const runChat = (options: ChatOptions) => {
       ),
     )
   return withCliRuntime(
-    ({ kernel }) =>
+    ({ kernel, project }) =>
       Effect.gen(function* () {
         const out = yield* Output
         const threadId =
           options.thread === 'new'
-            ? (yield* kernel.invoke(threadsCreate, { title: titleOf(options.message) }).pipe(Effect.mapError(cliErrors.renderError))).id
+            ? (yield* kernel.invoke(threadsCreate, { title: titleOf(options.message), project }).pipe(Effect.mapError(cliErrors.renderError))).id
             : (yield* kernel.invoke(threadsGet, { thread: options.thread }).pipe(Effect.mapError(cliErrors.renderError))).id
 
         if (options.workspace) {
@@ -170,9 +170,11 @@ export const runChat = (options: ChatOptions) => {
 
         const following = yield* Effect.forkChild(followRun(kernel, started.runId), { startImmediately: true })
         const settled = yield* driveTurn(kernel, { runId: started.runId, yes: options.yes })
-        // A completed turn published TurnFinished before the run settled; waiting for it flushes the queued deltas.
-        // The timeout is a safety net only: a turn that published nothing must not hang the CLI.
-        if (settled.state === 'completed') yield* Deferred.await(finished).pipe(Effect.timeoutOption('5 seconds'))
+        // Only the native loop publishes agent.events; its completed turn published TurnFinished before the run settled,
+        // so waiting for it flushes the queued text deltas. An external runtime (`agent.external.<id>`) publishes none:
+        // its run's terminal state is the turn's completion signal, and waiting on the event stream would stall the CLI.
+        // The timeout is a safety net only: a native turn that published nothing must not hang the CLI.
+        if (settled.state === 'completed' && settled.kind === turnRunKind) yield* Deferred.await(finished).pipe(Effect.timeoutOption('5 seconds'))
         yield* Fiber.interrupt(following)
         yield* Fiber.interrupt(events)
       }),
