@@ -1,0 +1,382 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Kernel } from '@maocode/kernel'
+import { builtinPlugins, local } from '@maocode/runtime'
+import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { withConfigBuiltin } from '../src/builtin.ts'
+import {
+  configChanges,
+  configGet,
+  ConfigShare,
+  ConfigStores,
+  configSet,
+  type EffectiveSetting,
+  makeConfigService,
+  SecretReferences,
+  SettingsCatalog,
+} from '../src/index.ts'
+
+const builtins = withConfigBuiltin(builtinPlugins)
+const registry = SettingsCatalog.make({ builtins })
+
+interface Fixture {
+  readonly installation?: object
+  readonly project?: object
+  readonly trusted?: boolean
+  readonly env?: Readonly<Record<string, string>>
+  readonly secrets?: ReadonlyArray<string>
+}
+
+/** A fresh installation home and project on disk, the file store over them, and the service over that store. */
+const setup = (fixture: Fixture = {}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-config-' })
+    const home = path.join(root, 'home')
+    const project = path.join(root, 'project')
+    yield* fs.makeDirectory(path.join(project, '.maocode'), { recursive: true })
+    yield* fs.makeDirectory(home, { recursive: true })
+    if (fixture.installation !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(fixture.installation))
+    if (fixture.project !== undefined) yield* fs.writeFileString(path.join(project, '.maocode', 'config.json'), JSON.stringify(fixture.project))
+    const store = yield* ConfigStores.file({ home, dataDir: path.join(home, 'data') })
+    const service = yield* makeConfigService({
+      registry,
+      store,
+      project,
+      projectActive: () => Effect.succeed(fixture.trusted ?? true),
+      env: name => fixture.env?.[name],
+      secretExists: alias => Effect.succeed((fixture.secrets ?? []).includes(alias)),
+      installedPlugins: Effect.succeed(null),
+    })
+    const readJson = (file: string) => Effect.flatMap(fs.readFileString(file), text => Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text))
+    return {
+      service,
+      home,
+      project,
+      installationFile: path.join(home, 'config.json'),
+      projectFile: path.join(project, '.maocode', 'config.json'),
+      readJson,
+      exists: (file: string) => fs.exists(file),
+    }
+  })
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | import('effect').Scope.Scope>) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+
+const one = (settings: ReadonlyArray<EffectiveSetting>) => {
+  const [first] = settings
+  assert.isDefined(first)
+  return first ?? assert.fail('no setting')
+}
+
+describe('settings registry', () => {
+  it('registers the runtime settings, every built-in switch and its config fields, with defaults and scopes', () => {
+    const port = registry.byKey.get('server.port')?.info
+    assert.deepInclude(port, { plugin: 'runtime', default: 7340, hasDefault: true, scopes: ['installation'], apply: 'restart', secret: false })
+    assert.strictEqual(port?.jsonSchema['type'], 'integer')
+    assert.deepInclude(registry.byKey.get('approvals.mode')?.info, { scopes: ['installation', 'project', 'thread'], default: 'ask' })
+    assert.deepInclude(registry.byKey.get('tracing.enabled')?.info, { plugin: 'tracing', default: false, path: ['plugins', 'builtin', 'tracing', 'enabled'] })
+    assert.deepInclude(registry.byKey.get('runs.pollIntervalMillis')?.info, {
+      plugin: 'runs',
+      hasDefault: false,
+      path: ['plugins', 'builtin', 'runs', 'config', 'pollIntervalMillis'],
+    })
+    assert.deepInclude(registry.byKey.get('server.tokens')?.info, { secret: true })
+    // A Schema's own `description`/`default` annotations win, and a plugin may read a field live.
+    assert.deepInclude(registry.byKey.get('config.shareMaxBytes')?.info, { default: 4096, apply: 'live' })
+    assert.include(registry.byKey.get('config.shareMaxBytes')?.info.description, 'share-string')
+    assert.sameMembers(
+      registry.plugins.map(plugin => plugin.id),
+      ['runtime', ...builtins.map(entry => entry.id)],
+    )
+  })
+})
+
+describe('provenance', () => {
+  live('default, installation, project, an untrusted project and the environment each name themselves', () =>
+    Effect.gen(function* () {
+      const plain = yield* setup({ installation: { server: { port: 8080 } }, project: { plugins: { load: 'once' } } })
+      const port = one((yield* plain.service.get({ key: 'server.port' })).settings)
+      assert.deepInclude(port, { value: 8080, source: 'installation', default: 7340, modified: true })
+      assert.strictEqual(port.layers[0]?.location, plain.installationFile)
+      assert.deepInclude(one((yield* plain.service.get({ key: 'plugins.load' })).settings), { value: 'once', source: 'project' })
+      assert.deepInclude(one((yield* plain.service.get({ key: 'trust.default' })).settings), { value: 'ask', source: 'default', modified: false })
+
+      const untrusted = yield* setup({ project: { plugins: { load: 'off' } }, trusted: false })
+      const load = one((yield* untrusted.service.get({ key: 'plugins.load' })).settings)
+      assert.deepInclude(load, { value: 'watch', source: 'default', modified: true })
+      assert.isFalse(load.layers[0]?.active)
+      assert.include(load.note, 'mao trust')
+
+      const env = yield* setup({ installation: { trust: { default: 'ask' } }, env: { MAOCODE_TRUST_ALL: '1' } })
+      const trust = one((yield* env.service.get({ key: 'trust.default' })).settings)
+      assert.deepInclude(trust, { value: 'trusted', source: 'env' })
+      assert.deepStrictEqual(
+        trust.layers.map(layer => layer.source),
+        ['installation', 'env'],
+      )
+    }),
+  )
+
+  live('merge rules: the stricter approval wins, directories add up, a project config replaces a plugin config whole, threads layer on top', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({
+        installation: { approvals: { mode: 'ask' }, plugins: { directories: ['a'], builtin: { runs: { config: { pollIntervalMillis: 500 } } } } },
+        project: { approvals: { mode: 'full-auto' }, plugins: { directories: ['b'], builtin: { runs: { config: {} } } } },
+      })
+      const approvals = one((yield* fixture.service.get({ key: 'approvals.mode' })).settings)
+      assert.deepInclude(approvals, { value: 'ask', source: 'installation' })
+      assert.include(approvals.note, 'project asks for "full-auto"')
+      assert.deepInclude(one((yield* fixture.service.get({ key: 'plugins.directories' })).settings), { value: ['a', 'b'], source: 'project' })
+      const poll = one((yield* fixture.service.get({ key: 'runs.pollIntervalMillis' })).settings)
+      assert.deepInclude(poll, { value: null, source: 'default' })
+      assert.include(poll.note, 'replaces installation')
+
+      yield* fixture.service.set({ key: 'approvals.mode', value: 'ask', scope: 'project' })
+      yield* fixture.service.set({ key: 'approvals.mode', value: 'auto-edit', scope: 'installation' })
+      assert.deepInclude(one((yield* fixture.service.get({ key: 'approvals.mode' })).settings), { value: 'ask', source: 'project' })
+      yield* fixture.service.set({ key: 'approvals.mode', value: 'ask', scope: 'thread', thread: 't1' })
+      assert.deepInclude(one((yield* fixture.service.get({ key: 'approvals.mode', thread: 't1' })).settings), { value: 'ask', source: 'thread' })
+    }),
+  )
+})
+
+describe('set and unset', () => {
+  live('validates before writing, refuses a scope the setting does not take, and unsets back to the default', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup()
+      const set = yield* fixture.service.set({ key: 'runs.pollIntervalMillis', value: 250 })
+      assert.deepInclude(set, { scope: 'installation', previous: null, value: 250, restartRequired: true, location: fixture.installationFile })
+      assert.deepStrictEqual(yield* fixture.readJson(fixture.installationFile), { plugins: { builtin: { runs: { config: { pollIntervalMillis: 250 } } } } })
+
+      const invalid = yield* Effect.flip(fixture.service.set({ key: 'runs.pollIntervalMillis', value: 1 }))
+      assert.strictEqual(invalid._tag, 'ConfigValueInvalid')
+      assert.include(invalid.message, 'between 10 and 3600000')
+      const wrongType = yield* Effect.flip(fixture.service.set({ key: 'server.port', value: 'eighty' }))
+      assert.strictEqual(wrongType._tag, 'ConfigValueInvalid')
+      assert.deepStrictEqual(
+        yield* fixture.readJson(fixture.installationFile),
+        { plugins: { builtin: { runs: { config: { pollIntervalMillis: 250 } } } } },
+        'unchanged',
+      )
+
+      const refused = yield* Effect.flip(fixture.service.set({ key: 'server.port', value: 1, scope: 'project' }))
+      assert.strictEqual(refused._tag, 'ConfigScopeRefused')
+      assert.isFalse(yield* fixture.exists(fixture.projectFile))
+      const unknown = yield* Effect.flip(fixture.service.set({ key: 'sever.port', value: 1 }))
+      assert.strictEqual(unknown._tag, 'ConfigKeyUnknown')
+      assert.include(unknown.hint, 'server.port')
+
+      const unset = yield* fixture.service.unset({ key: 'runs.pollIntervalMillis' })
+      assert.deepInclude(unset, { previous: 250, value: null })
+      assert.isFalse(unset.effective.modified)
+      assert.deepStrictEqual(yield* fixture.readJson(fixture.installationFile), {}, 'no empty objects left behind')
+    }),
+  )
+
+  live('the store is pluggable: the same service over the in-memory store', () =>
+    Effect.gen(function* () {
+      const store = yield* ConfigStores.memory([[{ scope: 'installation' }, { server: { port: 9000 } }]])
+      const service = yield* makeConfigService({
+        registry,
+        store,
+        project: null,
+        projectActive: () => Effect.succeed(true),
+        env: () => undefined,
+        secretExists: () => Effect.succeed(false),
+        installedPlugins: Effect.succeed(null),
+      })
+      assert.deepInclude(one((yield* service.get({ key: 'server.port' })).settings), { value: 9000, source: 'installation' })
+      yield* service.set({ key: 'fleet.enabled', value: true })
+      assert.deepStrictEqual(Option.getOrNull(yield* store.read({ scope: 'installation' })), { server: { port: 9000 }, fleet: { enabled: true } })
+    }),
+  )
+})
+
+describe('diff and search', () => {
+  live('the diff lists every non-default grouped by plugin; search matches every word and @modified', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ installation: { server: { port: 8080 }, plugins: { builtin: { tracing: { enabled: true } } } } })
+      const diff = yield* fixture.service.diff({})
+      assert.strictEqual(diff.count, 2)
+      assert.deepStrictEqual(
+        diff.groups.map(group => [group.plugin, group.settings.map(setting => [setting.key, setting.value, setting.default, setting.source])]),
+        [
+          ['runtime', [['server.port', 8080, 7340, 'installation']]],
+          ['tracing', [['tracing.enabled', true, false, 'installation']]],
+        ],
+      )
+      assert.deepStrictEqual((yield* fixture.service.diff({ plugins: ['tracing'] })).count, 1)
+
+      const port = yield* fixture.service.search({ query: 'server port' })
+      assert.strictEqual(port.hits[0]?.setting.key, 'server.port')
+      assert.isTrue(port.hits.every(hit => hit.setting.key.startsWith('server.') || hit.setting.description.toLowerCase().includes('port')))
+      const modified = yield* fixture.service.search({ query: '@modified' })
+      assert.sameMembers(
+        modified.hits.map(hit => hit.setting.key),
+        ['server.port', 'tracing.enabled'],
+      )
+      assert.strictEqual((yield* fixture.service.search({ query: 'nothing-matches-this' })).total, 0)
+    }),
+  )
+})
+
+describe('export and import', () => {
+  live('round trip: secrets travel as references, the preview writes nothing, apply needs confirm, the result matches', () =>
+    Effect.gen(function* () {
+      const source = yield* setup({
+        installation: {
+          server: { port: 8080, tokens: [{ token: 'secret:CLI_TOKEN', participant: { id: 'me', kind: 'human' } }] },
+          secrets: { CLI_TOKEN: 'MY_TOKEN_VARIABLE' },
+          plugins: { builtin: { runs: { config: { pollIntervalMillis: 250 } }, tracing: { enabled: true } } },
+        },
+        project: { plugins: { load: 'once' } },
+      })
+      const exported = yield* source.service.export({})
+      assert.deepStrictEqual(exported.document.secrets, ['CLI_TOKEN'])
+      assert.deepStrictEqual(exported.redacted, [])
+      assert.notInclude(JSON.stringify(exported.document), 'secret-value')
+      assert.sameDeepMembers(
+        exported.document.settings.map(setting => [setting.key, setting.scope]),
+        [
+          ['server.port', 'installation'],
+          ['server.tokens', 'installation'],
+          ['secrets', 'installation'],
+          ['runs.pollIntervalMillis', 'installation'],
+          ['tracing.enabled', 'installation'],
+          ['plugins.load', 'project'],
+        ],
+      )
+      assert.deepInclude(
+        exported.document.plugins?.builtin.find(entry => entry.id === 'tracing'),
+        { enabled: true, enabledByDefault: false },
+      )
+      assert.isTrue(exported.share?.startsWith(ConfigShare.prefix))
+
+      const target = yield* setup({ installation: { server: { port: 9999 } } })
+      const preview = yield* target.service.import({ share: exported.share ?? '' })
+      assert.isFalse(preview.applied)
+      assert.deepInclude(
+        preview.changes.find(change => change.key === 'server.port'),
+        { action: 'set', from: 9999, to: 8080, scope: 'installation' },
+      )
+      assert.deepStrictEqual(preview.missingSecrets, ['CLI_TOKEN'])
+      assert.include(preview.hint, 'Nothing was written')
+      assert.deepStrictEqual(yield* target.readJson(target.installationFile), { server: { port: 9999 } }, 'a preview writes nothing')
+
+      const unconfirmed = yield* Effect.flip(target.service.import({ document: exported.document, apply: true }))
+      assert.strictEqual(unconfirmed._tag, 'ConfigConfirmationRequired')
+
+      const applied = yield* target.service.import({ document: exported.document, apply: true, confirm: true })
+      assert.isTrue(applied.applied)
+      assert.isTrue(applied.restartRequired)
+      const roundTrip = yield* target.service.export({})
+      assert.deepStrictEqual(roundTrip.document.settings, exported.document.settings)
+    }),
+  )
+
+  live('per-plugin selection, replace mode, unknown plugins with install hints, and a newer document version', () =>
+    Effect.gen(function* () {
+      const source = yield* setup({ installation: { server: { port: 8080 }, plugins: { builtin: { runs: { config: { pollIntervalMillis: 250 } } } } } })
+      const onlyRuns = yield* source.service.export({ plugins: ['runs'], includePlugins: false })
+      assert.deepStrictEqual(
+        onlyRuns.document.settings.map(setting => setting.key),
+        ['runs.pollIntervalMillis'],
+      )
+      assert.isNull(onlyRuns.document.plugins)
+
+      const target = yield* setup({ installation: { server: { port: 9999 }, plugins: { builtin: { runs: { enabled: false } } } } })
+      const document = {
+        ...onlyRuns.document,
+        settings: [...onlyRuns.document.settings, { key: 'acme.colour', scope: 'installation' as const, value: 'red' }],
+      }
+      const replaced = yield* target.service.import({ document, mode: 'replace', plugins: ['runs', 'acme'], apply: true, confirm: true })
+      assert.deepStrictEqual(
+        replaced.changes.map(change => [change.key, change.action]),
+        [
+          ['runs.pollIntervalMillis', 'set'],
+          ['runs.enabled', 'unset'],
+        ],
+      )
+      assert.deepStrictEqual(replaced.unknownPlugins, [
+        {
+          id: 'acme',
+          keys: ['acme.colour'],
+          hint: 'acme is not installed here: install it (`mao plugins install acme`), then import again; its settings are skipped until then.',
+        },
+      ])
+      assert.deepStrictEqual(
+        yield* target.readJson(target.installationFile),
+        { server: { port: 9999 }, plugins: { builtin: { runs: { config: { pollIntervalMillis: 250 } } } } },
+        'the other plugins are untouched',
+      )
+
+      const newer = yield* Effect.flip(target.service.import({ document: { ...onlyRuns.document, version: 2 } }))
+      assert.strictEqual(newer._tag, 'ConfigImportInvalid')
+      assert.include(newer.hint, 'Upgrade maocode')
+      const garbled = yield* Effect.flip(target.service.import({ share: `${ConfigShare.prefix}not-gzip` }))
+      assert.strictEqual(garbled._tag, 'ConfigImportInvalid')
+    }),
+  )
+
+  it('a value that looks like a credential is replaced by a reference and reported, references and variable names are kept', () => {
+    const redacted: Array<string> = []
+    const value = SecretReferences.redact(
+      { apiKey: 'sk-live-1234567890', token: 'secret:CLI_TOKEN', CLI_TOKEN: 'MY_TOKEN_VARIABLE', name: 'ok' },
+      'installation:models.accounts',
+      redacted,
+    )
+    assert.deepStrictEqual(value, { apiKey: 'secret:REDACTED_APIKEY', token: 'secret:CLI_TOKEN', CLI_TOKEN: 'MY_TOKEN_VARIABLE', name: 'ok' })
+    assert.deepStrictEqual(redacted, ['installation:models.accounts.apiKey'])
+  })
+
+  live('config.write replaces a scope file only when every key validates, and reports what changed', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({ installation: { server: { port: 8080 } } })
+      const dry = yield* fixture.service.write({ document: { server: { port: 9090 } }, dryRun: true })
+      assert.deepStrictEqual(
+        dry.changes.map(change => [change.key, change.from, change.to]),
+        [['server.port', 8080, 9090]],
+      )
+      assert.deepStrictEqual(yield* fixture.readJson(fixture.installationFile), { server: { port: 8080 } })
+      const unknownKey = yield* Effect.flip(fixture.service.write({ document: { serverr: {} } }))
+      assert.strictEqual(unknownKey._tag, 'ConfigValueInvalid')
+      const projectOnly = yield* Effect.flip(fixture.service.write({ document: { server: { port: 1 } }, scope: 'project' }))
+      assert.strictEqual(projectOnly._tag, 'ConfigValueInvalid')
+      assert.include(projectOnly.message, 'cannot be set by a project')
+      yield* fixture.service.write({ document: { server: { port: 9090 } } })
+      assert.deepStrictEqual(yield* fixture.readJson(fixture.installationFile), { server: { port: 9090 } })
+    }),
+  )
+})
+
+describe('config plugin in a runtime', () => {
+  live('the operations serve through the kernel: provenance, a write the changes stream sees, and the env layer', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-config-runtime-' })
+      const home = path.join(root, 'home')
+      yield* fs.makeDirectory(home, { recursive: true })
+      yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ server: { port: 8080 } }))
+      const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home, MAOCODE_TRUST_ALL: '1' } }))
+      yield* Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const port = yield* kernel.invoke(configGet, { key: 'server.port' })
+        assert.deepInclude(port.settings[0], { value: 8080, source: 'installation' })
+        assert.deepInclude((yield* kernel.invoke(configGet, { key: 'trust.default' })).settings[0], { value: 'trusted', source: 'env' })
+        const written = yield* kernel.invoke(configSet, { key: 'tracing.enabled', value: true })
+        assert.isTrue(written.restartRequired)
+        // The subscriber attaches when its stream starts: write until it has seen one change, instead of guessing when.
+        const changes = yield* kernel.stream(configChanges, {}).pipe(Stream.take(1), Stream.runCollect, Effect.forkScoped)
+        const seen = yield* Fiber.join(changes).pipe(
+          Effect.raceFirst(Effect.forever(Effect.andThen(kernel.invoke(configSet, { key: 'tracing.enabled', value: true }), Effect.yieldNow))),
+        )
+        assert.deepStrictEqual([...seen], [{ key: 'tracing.enabled', scope: 'installation', value: true }])
+        const encoded = yield* kernel.invokeEncoded('config.diff', {})
+        assert.include(JSON.stringify(encoded), 'tracing.enabled')
+      }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+    }),
+  )
+})

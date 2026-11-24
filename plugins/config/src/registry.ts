@@ -1,0 +1,319 @@
+import { type BuiltinPlugin, InstallationConfigFile } from '@maocode/runtime'
+import { Schema } from 'effect'
+import type { ConfigScope, PluginSettings, SettingInfo } from './contracts.ts'
+
+type JsonSchema = { readonly [key: string]: Schema.Json }
+
+/**
+ * How the layers of one setting combine, mirroring `mergeConfig` in `@maocode/runtime`:
+ * `override` (the strongest layer wins), `stricter` (the strictest approval mode wins), `concat` (directories add up),
+ * `builtin-config` (the strongest layer holding the plugin's `config` object replaces the others whole).
+ */
+export type MergeRule = 'override' | 'stricter' | 'concat' | 'builtin-config'
+
+export interface SettingDefinition {
+  readonly info: SettingInfo
+  readonly merge: MergeRule
+  /** Reads the environment variable named in `info.env` into a value; `undefined` leaves the files in charge. */
+  readonly fromEnv?: (raw: string) => Schema.Json | undefined
+}
+
+export interface SettingsRegistry {
+  readonly plugins: ReadonlyArray<PluginSettings>
+  readonly settings: ReadonlyArray<SettingDefinition>
+  readonly byKey: ReadonlyMap<string, SettingDefinition>
+  /** Built-in config Schemas by plugin id, for validating `plugins.builtin.<id>.config`. */
+  readonly builtinSchemas: ReadonlyMap<string, Schema.Codec<unknown, unknown>>
+  readonly builtins: ReadonlyArray<{ readonly id: string; readonly enabledByDefault: boolean }>
+}
+
+const both: ReadonlyArray<ConfigScope> = ['installation', 'project']
+const installationOnly: ReadonlyArray<ConfigScope> = ['installation']
+
+const JsonSchemaRecord = Schema.Record(Schema.String, Schema.Json)
+
+/** `Schema.toJsonSchemaDocument` output as plain JSON, so it can travel in an operation's output. */
+const jsonSchemaOf = (schema: Schema.Top): JsonSchema => Schema.decodeUnknownSync(JsonSchemaRecord)(Schema.toJsonSchemaDocument(schema).schema)
+
+const isObject = (value: Schema.Json | undefined): value is JsonSchema => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The JSON Schema of a nested key, following `properties`; an `anyOf` (a nullable key) is kept whole. */
+const schemaAt = (root: JsonSchema, path: ReadonlyArray<string>): JsonSchema =>
+  path.reduce<JsonSchema>((schema, segment) => {
+    const properties = schema['properties']
+    if (isObject(properties)) {
+      const next = properties[segment]
+      if (isObject(next)) return next
+    }
+    const additional = schema['additionalProperties']
+    return isObject(additional) ? additional : {}
+  }, root)
+
+interface CoreSetting {
+  readonly path: ReadonlyArray<string>
+  readonly description: string
+  readonly default?: Schema.Json
+  readonly scopes?: ReadonlyArray<ConfigScope>
+  readonly merge?: MergeRule
+  readonly secret?: boolean
+  readonly env?: { readonly name: string; readonly read: (raw: string) => Schema.Json | undefined }
+  /** Replaces the JSON Schema derived from the file Schema (an enum in a meaningful order). */
+  readonly jsonSchema?: JsonSchema
+}
+
+/** The runtime's own settings (`packages/runtime/README.md`, Configuration). Every one is read at boot. */
+const coreSettings: ReadonlyArray<CoreSetting> = [
+  { path: ['plugins', 'load'], description: 'Hot plugin loading: watch the plugin directories, load them once, or never.', default: 'watch', scopes: both },
+  {
+    path: ['plugins', 'directories'],
+    description: "Extra plugin directories, relative to the file's base. The installation's and the project's add up.",
+    default: [],
+    scopes: both,
+    merge: 'concat',
+  },
+  {
+    path: ['plugins', 'probation'],
+    description: 'A new plugin version that throws this many defects within the window is reverted automatically; null turns probation off.',
+    default: { windowSeconds: 120, maxDefects: 3 },
+  },
+  {
+    path: ['approvals', 'mode'],
+    description: 'When agents ask before acting: ask, auto-edit or full-access. The stricter of all layers wins, so a project cannot loosen it.',
+    default: 'ask',
+    // Strictest first; `full-auto` is the old name of `full-access`, kept last.
+    jsonSchema: { type: 'string', enum: ['ask', 'auto-edit', 'full-access', 'full-auto'] },
+    scopes: ['installation', 'project', 'thread'],
+    merge: 'stricter',
+  },
+  {
+    path: ['participant'],
+    description: 'The identity local calls run as: who threads, messages and notes are attributed to.',
+    default: { id: 'local', kind: 'human' },
+  },
+  {
+    path: ['trust', 'default'],
+    description: "Whether a project's .maocode/ loads before a human grants trust: ask (default) or trusted.",
+    default: 'ask',
+    env: { name: 'MAOCODE_TRUST_ALL', read: raw => (raw === '1' || raw === 'true' ? 'trusted' : undefined) },
+  },
+  { path: ['trust', 'reaskOnChange'], description: 'Ask again when the trusted project changed its config, hooks or plugin files.', default: true },
+  { path: ['server', 'host'], description: 'The address `mao serve` binds.', default: '127.0.0.1' },
+  { path: ['server', 'port'], description: 'The port `mao serve` binds; 0 picks a free one.', default: 7340 },
+  {
+    path: ['server', 'tokens'],
+    description: 'Who may connect: each token is a secret:ALIAS reference with the participant it authenticates.',
+    default: [],
+    secret: true,
+  },
+  { path: ['server', 'expose'], description: 'Operations clients may call; @default stands for the built-in client list.', default: ['@default'] },
+  { path: ['fleet', 'enabled'], description: 'Host the fleet coordinator in `mao serve`.', default: false },
+  { path: ['fleet', 'listen'], description: 'Where the fleet coordinator listens for workers.', default: { host: '127.0.0.1', port: 0 } },
+  { path: ['fleet', 'leaseTtlMs'], description: 'A worker silent this long loses its lease and its shard is rescheduled.', default: 10_000 },
+  { path: ['fleet', 'heartbeatMs'], description: 'How often workers heartbeat; keep it well under the lease.', default: 1_000 },
+  { path: ['federation', 'enabled'], description: "Publish this installation's identity and peer-facing app.", default: false },
+  { path: ['federation', 'publicUrl'], description: 'The URL peers reach this installation at; derived from server.host and server.port when unset.' },
+  { path: ['dataDir'], description: 'Where data lives, relative to the installation home.', default: 'data' },
+  { path: ['sqlite'], description: 'The SQLite file, relative to dataDir.', default: 'maocode.sqlite' },
+  {
+    path: ['secrets'],
+    description: 'secret:ALIAS → the environment variable holding it (default MAOCODE_SECRET_<ALIAS>). Names only, never values.',
+    default: {},
+  },
+]
+
+const coreDefinition =
+  (fileSchema: JsonSchema) =>
+  (setting: CoreSetting): SettingDefinition => ({
+    info: {
+      key: setting.path.join('.'),
+      plugin: 'runtime',
+      description: setting.description,
+      path: setting.path,
+      scopes: setting.scopes ?? installationOnly,
+      apply: 'restart',
+      secret: setting.secret ?? false,
+      hasDefault: setting.default !== undefined,
+      default: setting.default ?? null,
+      env: setting.env?.name ?? null,
+      jsonSchema: setting.jsonSchema ?? schemaAt(fileSchema, setting.path),
+    },
+    merge: setting.merge ?? 'override',
+    ...(setting.env === undefined ? {} : { fromEnv: setting.env.read }),
+  })
+
+/**
+ * Descriptions and defaults of built-in fields whose Schemas carry them only as code comments. A plugin's own
+ * `description` / `default` annotations win; this table fills the gap for the built-ins that predate the registry.
+ */
+const builtinFieldNotes: Readonly<Record<string, { readonly description: string; readonly default?: Schema.Json }>> = {
+  'runs.pollIntervalMillis': { description: 'How often a parked run checks for its approval or cancellation, in milliseconds.' },
+  'inbox.directory': { description: 'Participants @name mentions resolve to before they post in a thread.' },
+  'inbox.desktopNotifications': { description: 'OS notifications for inbox rows. Off by default: a popup interrupts and spawns a process.' },
+  'mcp.connectTimeoutSeconds': { description: 'How long connecting to an MCP server may take.' },
+  'mcp.retainEvents': { description: 'Events kept for events.watch.' },
+  'mcp.defaultExposures': { description: "Expose the harness's own reads, threads.create, messages.send and the live lists as MCP tools and resources." },
+  'mcp.http': { description: 'The Streamable HTTP MCP endpoint on the server profile, authenticated by server.tokens. Off by default.' },
+  'budgets.operations': { description: 'Operations the spend budgets guard.' },
+  'budgets.budgets': { description: 'Spend limits per participant or thread, in micro-dollars over an optional window.' },
+  'models.accounts': { description: 'Provider accounts; each apiKey is a secret:ALIAS reference.' },
+  'models.fallbacks': { description: 'Fallback chains: each starts with the model callers ask for; retryable failures move to the next.' },
+  'models.prices': { description: "Overrides a provider's default price for a model id." },
+  'models.attemptsPerModel': { description: 'Tries per model before falling back; 1 falls back on the first retryable failure.' },
+  'agent-loop.agents': { description: 'Agent presets: model, system prompt, tools, approval mode, steps.' },
+  'agent-loop.defaultAgent': { description: 'The agent agent.run uses without one.', default: 'default' },
+  'agent-loop.defaultModel': { description: 'Model for agents that name none.' },
+  'agent-loop.maxSteps': { description: 'Model calls per run before the loop stops; agents may set their own.' },
+  'agent-loop.compaction': { description: 'Automatic compaction before a prompt outgrows the context window.' },
+  'agent-loop.memory': { description: 'The memory digest included in every system prompt.' },
+  'checkpoints.eachTurn': { description: 'Take a checkpoint at every agent turn start.', default: true },
+  'processes.requestTimeoutMs': { description: 'How long a supervisor request may take.' },
+  'processes.spawnTimeoutMs': { description: 'How long starting the supervisor may take.' },
+  'processes.followPollMs': { description: 'How often `processes logs -f` reads new output.' },
+  'code-intel.fileMutations': { description: "Decorate tools-core's file mutations: format, then diagnostics.", default: true },
+  'code-intel.formatting': { description: 'Format-on-write: detection, timeout and extra formatters.' },
+  'code-intel.diagnostics': { description: 'Language-server diagnostics after an edit: wait, limits and files per mutation.' },
+  'code-intel.servers': { description: 'Language servers; an entry with the same language replaces the default.' },
+  'code-intel.symbolsLanguage': { description: 'Language whose server answers code.symbols.', default: 'typescript' },
+}
+
+/** Settings whose value holds credentials, so export and import treat them as references only. */
+const secretFields = new Set(['models.accounts'])
+
+/** Fields their plugin reads on every call instead of at boot. */
+const liveFields = new Set(['config.shareMaxBytes'])
+
+const plainString = (value: Schema.Json | undefined) => (typeof value === 'string' ? value : undefined)
+
+/** `<id>.enabled`, then one setting per top-level field of the built-in's config Schema (or one `<id>.config` when it has none). */
+const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefinition> => {
+  const enabled: SettingDefinition = {
+    info: {
+      key: `${entry.id}.enabled`,
+      plugin: entry.id,
+      description: `Load the ${entry.id} plugin. ${entry.description}`,
+      path: ['plugins', 'builtin', entry.id, 'enabled'],
+      scopes: both,
+      apply: 'restart',
+      secret: false,
+      hasDefault: true,
+      default: entry.enabledByDefault,
+      env: null,
+      jsonSchema: { type: 'boolean' },
+    },
+    merge: 'override',
+  }
+  if (entry.configSchema === undefined) return [enabled]
+  const schema = jsonSchemaOf(entry.configSchema)
+  const properties = schema['properties']
+  const fields = isObject(properties) ? Object.entries(properties).filter((pair): pair is [string, JsonSchema] => isObject(pair[1])) : []
+  if (fields.length === 0 && schema['type'] === 'object' && schema['additionalProperties'] === undefined) return [enabled]
+  if (fields.length === 0)
+    return [
+      enabled,
+      {
+        info: {
+          key: `${entry.id}.config`,
+          plugin: entry.id,
+          description: `The ${entry.id} plugin's configuration.`,
+          path: ['plugins', 'builtin', entry.id, 'config'],
+          scopes: both,
+          apply: 'restart',
+          secret: false,
+          hasDefault: false,
+          default: null,
+          env: null,
+          jsonSchema: schema,
+        },
+        merge: 'override',
+      },
+    ]
+  return [
+    enabled,
+    ...fields.map(([field, fieldSchema]): SettingDefinition => {
+      const key = `${entry.id}.${field}`
+      const note = builtinFieldNotes[key]
+      const annotatedDefault = fieldSchema['default']
+      const defaultValue = annotatedDefault ?? note?.default
+      return {
+        info: {
+          key,
+          plugin: entry.id,
+          description: plainString(fieldSchema['description']) ?? note?.description ?? `${entry.id} ${field}.`,
+          path: ['plugins', 'builtin', entry.id, 'config', field],
+          scopes: both,
+          apply: liveFields.has(key) ? 'live' : 'restart',
+          secret: secretFields.has(key),
+          hasDefault: defaultValue !== undefined,
+          default: defaultValue ?? null,
+          env: null,
+          jsonSchema: fieldSchema,
+        },
+        merge: 'builtin-config',
+      }
+    }),
+  ]
+}
+
+const describePlugin = (id: string, builtins: ReadonlyArray<BuiltinPlugin>) =>
+  id === 'runtime'
+    ? 'The runtime: plugins, approvals, identity, trust, server, fleet, federation, storage and secret names.'
+    : (builtins.find(entry => entry.id === id)?.description ?? id)
+
+/**
+ * The settings registry: the runtime's settings plus every built-in's switch and config fields. A key is registered
+ * once; a second plugin claiming the same key is dropped (the first in list order keeps it), so one bad entry cannot
+ * hide the rest.
+ */
+const makeRegistry = (options: { readonly builtins: ReadonlyArray<BuiltinPlugin> }): SettingsRegistry => {
+  const candidates = [...coreSettings.map(coreDefinition(jsonSchemaOf(InstallationConfigFile))), ...options.builtins.flatMap(builtinDefinitions)]
+  const byKey = new Map<string, SettingDefinition>()
+  for (const definition of candidates) if (!byKey.has(definition.info.key)) byKey.set(definition.info.key, definition)
+  const settings = [...byKey.values()]
+  const pluginIds = [...new Set(settings.map(definition => definition.info.plugin))]
+  return {
+    settings,
+    byKey,
+    plugins: pluginIds.map(id => ({
+      id,
+      description: describePlugin(id, options.builtins),
+      settings: settings.filter(definition => definition.info.plugin === id).map(definition => definition.info),
+    })),
+    builtinSchemas: new Map(options.builtins.flatMap(entry => (entry.configSchema === undefined ? [] : [[entry.id, entry.configSchema] as const]))),
+    builtins: options.builtins.map(entry => ({ id: entry.id, enabledByDefault: entry.enabledByDefault })),
+  }
+}
+
+/** Lower case, accents stripped: what search compares. */
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/** Every word must match the key, plugin or description; key matches rank first. `0` means no match. */
+const searchScore = (info: Pick<SettingInfo, 'key' | 'plugin' | 'description'>, words: ReadonlyArray<string>): number => {
+  const key = fold(info.key)
+  const text = fold(`${info.plugin} ${info.description}`)
+  let score = 0
+  for (const word of words) {
+    const folded = fold(word)
+    if (key === folded) score += 10
+    else if (key.includes(folded)) score += 4
+    else if (text.includes(folded)) score += 1
+    else return 0
+  }
+  return score
+}
+
+/** Keys close to a mistyped one: same prefix or containing its last segment. */
+const suggestKeys = (registry: SettingsRegistry, key: string): ReadonlyArray<string> => {
+  const last = fold(key.split('.').at(-1) ?? key)
+  const head = fold(key.split('.')[0] ?? key)
+  return registry.settings
+    .map(definition => definition.info.key)
+    .filter(candidate => fold(candidate).includes(last) || fold(candidate).startsWith(`${head}.`))
+    .slice(0, 5)
+}
+
+/** Builds the registry and answers questions about it: ranking for search, suggestions for a mistyped key. */
+export class SettingsCatalog {
+  static readonly make = makeRegistry
+  static readonly score = searchScore
+  static readonly suggest = suggestKeys
+}

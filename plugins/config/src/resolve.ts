@@ -1,0 +1,240 @@
+import { InstallationConfigFile, ProjectConfigFile } from '@maocode/runtime'
+import { Effect, Schema } from 'effect'
+import { type ConfigScope, ConfigValueInvalid, type EffectiveSetting, type LayerValue, type ValueSource } from './contracts.ts'
+import type { SettingDefinition, SettingsRegistry } from './registry.ts'
+import type { JsonObject } from './store.ts'
+
+export interface FileLayer {
+  readonly document: JsonObject
+  readonly location: string
+  /** False for a project the runtime does not load (untrusted). */
+  readonly active: boolean
+}
+
+/** The documents one resolution reads: the installation file always, a project and a thread when asked. */
+export interface Layers {
+  readonly installation: FileLayer
+  readonly project: FileLayer | null
+  readonly thread: FileLayer | null
+  readonly env: (name: string) => string | undefined
+}
+
+const isObject = (value: Schema.Json | undefined): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const getAt = (document: JsonObject, path: ReadonlyArray<string>): Schema.Json | undefined => {
+  let current: Schema.Json | undefined = document
+  for (const segment of path) {
+    if (!isObject(current)) return undefined
+    current = current[segment]
+  }
+  return current
+}
+
+const setAt = (document: JsonObject, path: ReadonlyArray<string>, value: Schema.Json): JsonObject => {
+  const [head, ...rest] = path
+  if (head === undefined) return document
+  const child = document[head]
+  return { ...document, [head]: rest.length === 0 ? value : setAt(isObject(child) ? child : {}, rest, value) }
+}
+
+/** Removes the key and every object it leaves empty, so an unset leaves no `{}` behind. */
+const unsetAt = (document: JsonObject, path: ReadonlyArray<string>): JsonObject => {
+  const [head, ...rest] = path
+  if (head === undefined || !(head in document)) return document
+  const { [head]: child, ...others } = document
+  if (rest.length === 0) return others
+  if (!isObject(child)) return document
+  const next = unsetAt(child, rest)
+  return Object.keys(next).length === 0 ? others : { ...others, [head]: next }
+}
+
+const sameJson = (left: Schema.Json | undefined, right: Schema.Json | undefined) => JSON.stringify(left) === JSON.stringify(right)
+
+interface Candidate {
+  readonly source: ValueSource
+  readonly layer: FileLayer
+}
+
+const fileLayers = (definition: SettingDefinition, layers: Layers): ReadonlyArray<Candidate> => {
+  const scopes = new Set<ConfigScope>(definition.info.scopes)
+  return [
+    { source: 'installation' as const, layer: layers.installation },
+    ...(layers.project !== null && scopes.has('project') ? [{ source: 'project' as const, layer: layers.project }] : []),
+    ...(layers.thread !== null && scopes.has('thread') ? [{ source: 'thread' as const, layer: layers.thread }] : []),
+  ]
+}
+
+/** Strictest first. `full-auto` is the old name of `full-access`: the same rank. */
+const approvalRank: Readonly<Record<string, number>> = { ask: 0, 'auto-edit': 1, 'full-access': 2, 'full-auto': 2 }
+
+const strictness = (value: Schema.Json | undefined) => (typeof value === 'string' ? (approvalRank[value] ?? -1) : -1)
+
+/**
+ * The effective value of one setting and where it came from, by the same rules `mergeConfig` applies at boot (see
+ * `MergeRule`). Pure: the layers are documents already read from the store.
+ */
+export const resolveSetting = (definition: SettingDefinition, layers: Layers): EffectiveSetting => {
+  const info = definition.info
+  const candidates = fileLayers(definition, layers)
+  const setting: Array<LayerValue> = candidates.flatMap(candidate => {
+    const value = getAt(candidate.layer.document, info.path)
+    return value === undefined ? [] : [{ source: candidate.source, active: candidate.layer.active, value, location: candidate.layer.location }]
+  })
+  const active = setting.filter(layer => layer.active)
+  const fallback = { value: info.default, source: 'default' as ValueSource }
+  let note: string | null = null
+  let effective = fallback
+
+  switch (definition.merge) {
+    case 'override': {
+      const strongest = active.at(-1)
+      if (strongest !== undefined) effective = { value: strongest.value, source: strongest.source }
+      break
+    }
+    case 'stricter': {
+      const base = active.find(layer => layer.source === 'installation') ?? { value: info.default, source: 'default' as ValueSource }
+      const contenders = [base, ...active.filter(layer => layer.source !== 'installation')]
+      // Ties go to the strongest layer that sets the value, so the source names who asked for it.
+      const winner = contenders.reduce((best, next) => (strictness(next.value) <= strictness(best.value) ? next : best))
+      effective = { value: winner.value, source: winner.source }
+      const overruled = contenders.filter(layer => strictness(layer.value) > strictness(winner.value))
+      if (overruled.length > 0)
+        note = `${overruled.map(layer => `${layer.source} asks for ${JSON.stringify(layer.value)}`).join('; ')}; the stricter ${JSON.stringify(winner.value)} wins.`
+      break
+    }
+    case 'concat': {
+      const lists = active.map(layer => (Array.isArray(layer.value) ? layer.value : []))
+      const strongest = active.at(-1)
+      if (strongest !== undefined) effective = { value: lists.flat(), source: strongest.source }
+      if (active.length > 1) note = `${active.map(layer => layer.source).join(' and ')} lists add up.`
+      break
+    }
+    case 'builtin-config': {
+      // The strongest layer holding the plugin's `config` object replaces the others whole (configs never deep-merge).
+      const configPath = info.path.slice(0, -1)
+      const owner = candidates.filter(candidate => candidate.layer.active && isObject(getAt(candidate.layer.document, configPath))).at(-1)
+      if (owner !== undefined) {
+        const value = getAt(owner.layer.document, info.path)
+        if (value !== undefined) effective = { value, source: owner.source }
+        const shadowed = active.filter(layer => layer.source !== owner.source)
+        if (shadowed.length > 0)
+          note = `${owner.source} sets ${configPath.join('.')}, which replaces ${shadowed.map(layer => layer.source).join(' and ')}'s whole: their ${info.key} does not apply.`
+      }
+      break
+    }
+  }
+
+  if (info.env !== null && definition.fromEnv !== undefined) {
+    const raw = layers.env(info.env)
+    const fromEnv = raw === undefined ? undefined : definition.fromEnv(raw)
+    if (fromEnv !== undefined) {
+      setting.push({ source: 'env', active: true, value: fromEnv, location: null })
+      effective = { value: fromEnv, source: 'env' }
+      note = `${info.env}=${raw} overrides every file.`
+    }
+  }
+
+  const inactive = setting.filter(layer => !layer.active)
+  if (inactive.length > 0 && note === null) note = 'The project is not trusted, so its value does not load; `mao trust` loads it.'
+
+  return {
+    key: info.key,
+    plugin: info.plugin,
+    value: effective.value,
+    source: effective.source,
+    default: info.default,
+    hasDefault: info.hasDefault,
+    modified: setting.length > 0,
+    layers: setting,
+    apply: info.apply,
+    scopes: info.scopes,
+    secret: info.secret,
+    description: info.description,
+    note,
+  }
+}
+
+const decodeOptions = { onExcessProperty: 'error', errors: 'all' } as const
+
+/** Keys only the installation owner may set (`mergeConfig` rule 5). */
+const installationOnlyKeys = ['participant', 'dataDir', 'sqlite', 'server', 'secrets', 'fleet', 'federation', 'trust']
+
+const invalid = (options: { readonly key: string | null; readonly message: string; readonly hint: string }) => new ConfigValueInvalid(options)
+
+/**
+ * The checks the runtime applies at boot, before anything is written: the file Schema with unknown keys rejected,
+ * project-only restrictions, known built-in ids and each built-in's own config Schema. A thread document may only hold
+ * thread-scoped settings.
+ */
+export const validateDocument = Effect.fn('config validate')(function* (options: {
+  readonly registry: SettingsRegistry
+  readonly scope: ConfigScope
+  readonly document: JsonObject
+}) {
+  const document = options.document
+  const registry = options.registry
+  if (options.scope !== 'installation') {
+    const misplaced = installationOnlyKeys.filter(key => key in document)
+    if (misplaced.length > 0)
+      return yield* invalid({
+        key: misplaced[0] ?? null,
+        message: `${misplaced.join(', ')} cannot be set by a ${options.scope}`,
+        hint: 'Set it at the installation scope: where data lives, who may connect and where secrets come from belong to the installation owner.',
+      })
+  }
+  if (options.scope === 'thread') {
+    const threadKeys = registry.settings.filter(definition => definition.info.scopes.includes('thread'))
+    const stray = leafPaths(document).filter(path => !threadKeys.some(definition => startsWith(path, definition.info.path)))
+    if (stray.length > 0)
+      return yield* invalid({
+        key: stray[0]?.join('.') ?? null,
+        message: `${stray.map(path => path.join('.')).join(', ')} cannot be set per thread`,
+        hint: `Thread scope takes ${threadKeys.map(definition => definition.info.key).join(', ')}; set the others at the project or installation scope.`,
+      })
+  }
+  const decodeFile = options.scope === 'installation' ? Schema.decodeUnknownEffect(InstallationConfigFile) : Schema.decodeUnknownEffect(ProjectConfigFile)
+  yield* decodeFile(document, decodeOptions).pipe(
+    Effect.mapError(error =>
+      invalid({ key: null, message: error.message, hint: 'Fix the reported keys; `mao config schema` lists every setting and its type.' }),
+    ),
+  )
+  const builtin = getAt(document, ['plugins', 'builtin'])
+  if (!isObject(builtin)) return
+  const known = new Set(registry.builtins.map(entry => entry.id))
+  for (const [id, entry] of Object.entries(builtin)) {
+    if (!known.has(id))
+      return yield* invalid({
+        key: `plugins.builtin.${id}`,
+        message: `plugins.builtin names an unknown plugin: ${id}`,
+        hint: `Use one of ${[...known].join(', ')}; hot plugins go in a plugin directory instead.`,
+      })
+    const config = isObject(entry) ? entry['config'] : undefined
+    const schema = registry.builtinSchemas.get(id)
+    if (config === undefined || schema === undefined) continue
+    yield* Schema.decodeUnknownEffect(schema)(config, decodeOptions).pipe(
+      Effect.mapError(error =>
+        invalid({
+          key: `${id}.config`,
+          message: `plugins.builtin.${id}.config is invalid: ${error.message}`,
+          hint: `\`mao config schema --plugin ${id}\` shows what it accepts.`,
+        }),
+      ),
+    )
+  }
+})
+
+const startsWith = (path: ReadonlyArray<string>, prefix: ReadonlyArray<string>) => prefix.every((segment, index) => path[index] === segment)
+
+/** Every leaf key path a document sets. Arrays and records count as one value. */
+const leafPaths = (document: JsonObject, prefix: ReadonlyArray<string> = []): ReadonlyArray<ReadonlyArray<string>> =>
+  Object.entries(document).flatMap(([key, value]) =>
+    isObject(value) && Object.keys(value).length > 0 ? leafPaths(value, [...prefix, key]) : [[...prefix, key]],
+  )
+
+/** Key paths inside a raw config document. */
+export class ConfigDocument {
+  static readonly getAt = getAt
+  static readonly setAt = setAt
+  static readonly unsetAt = unsetAt
+  static readonly sameJson = sameJson
+}
