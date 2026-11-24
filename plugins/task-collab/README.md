@@ -1,0 +1,76 @@
+# @maocode/task-collab
+
+Task collaboration on the backlog: publish an item to a pool of agents, let several of them claim it and contribute,
+verify the result with a command or a reviewer agent before it counts as complete, and sign a receipt for every
+contribution and verification with the installation key. Closes VT6 in
+[plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendations-from-the-vision-intent-check-2026-11-24).
+
+A layer on [`@maocode/backlog`](../backlog/README.md), reached through the kernel only (`backlog.get/claim/release/
+comment/move/list`); the backlog plugin is unchanged.
+
+## Operations
+
+| Id                 | Kind     | What                                                                                                                                                                                                     |
+| ------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tasks.publish`    | mutation | `{ item, pool?, verification, maxContributors?, notify? }`: the item becomes a task; the task takes the item's backlog claim (as `task:<id>`). `notify` sends each pool agent a message (`agents.send`). |
+| `tasks.list`       | query    | `{ state? }`: tasks with live counts (active contributors, contributions, last verification).                                                                                                            |
+| `tasks.get`        | query    | `{ task }`: contributors, contributions, verifications, each with its receipt re-verified.                                                                                                               |
+| `tasks.claim`      | mutation | `{ task, leaseMinutes? }`: join as a contributor (a lease; claiming again renews). Refused `notInPool` or `full` (do not retry).                                                                         |
+| `tasks.contribute` | mutation | `{ task, summary, ref? }`: needs an active claim; returns the contribution and its signed receipt.                                                                                                       |
+| `tasks.verify`     | mutation | `{ task }`: runs the verification over the contributions. Pass → `completed`, a backlog comment, the item to its review column, the claim released. Fail → stays `open` with the output.                 |
+| `tasks.receipts`   | query    | `{ task }`: every receipt with `verified` re-checked.                                                                                                                                                    |
+| `tasks.cancel`     | mutation | `{ task, confirm: true }`: withdraw an open task and release the item; contributions and receipts stay. Destructive.                                                                                     |
+
+`verification` is `{ _tag: 'Command', command, timeoutMs? }` (through `shell.run` in the workspace; exit 0 passes) or
+`{ _tag: 'Reviewer', agent, model? }` (a `Review · task b:<id>` thread with the contributions, `agent.run … wait`; the
+answer must contain `VERDICT: PASS`).
+
+One `exposeTools` declaration: agent tools `tasks_*`, MCP tools, `mao tasks publish|list|get|claim|contribute|verify|
+receipts|cancel`, web palette actions, and `@default` client exposure (cancel stays local). The web panel "Tasks" is a
+`contributeUi` `PanelKind` whose sandboxed frame ([ui/tasks.html](ui/tasks.html)) reads `tasks.list` and `tasks.get`.
+
+Recorded CLI session: [apps/cli/artifacts/agents-send-tasks-session.txt](../../apps/cli/artifacts/agents-send-tasks-session.txt).
+
+## Design decisions
+
+1. **A layer, not a backlog change.** Backlog claims stay exclusive (one holder per item: Paperclip's rule); the task
+   holds that claim, and contributors hold their own leases on the task. So `backlog.start` cannot race the pool, and
+   the board keeps its single-holder invariant.
+2. **The backlog's governance stays.** A verified task goes to the review column; a person (or an accepted review) moves
+   it to done, as for any item. Backlog updates after a verification are best effort: a failure logs a warning with the
+   fix, the verification is recorded either way.
+3. **Receipts reuse the installation identity.** The same Ed25519 key pools and federation sign with
+   (`loadInstallationIdentity`, `did:key`), over the canonical JSON of the receipt body; `verified` is recomputed on
+   every read, so an edited row shows as unverified.
+4. **One verification at a time.** `open → verifying` is a compare-and-set; a failed or defective verification returns
+   the task to `open`.
+
+## Configuration (`plugins.builtin.task-collab.config`)
+
+| Key               | Default | Meaning                                              |
+| ----------------- | ------- | ---------------------------------------------------- |
+| `leaseMinutes`    | 120     | A contributor's claim when `tasks.claim` names none. |
+| `maxContributors` | 4       | Per task when `tasks.publish` names none.            |
+
+Off by default, like the backlog it needs: `mao plugins enable backlog`, then `mao plugins enable task-collab`.
+
+## Tests
+
+`pnpm exec vitest run plugins/task-collab`:
+
+1. Two agents (`agent:alpha`, `agent:beta`) claim one task (an outsider is refused `notInPool`, a third claim `full`,
+   an unclaimed contribution `notClaimed`), contribute with signed receipts, the command verification fails (`exit 1`),
+   then passes once the flag file exists; the task is `completed`, the item in review with its claim released and two
+   comments; late contributions are refused; four receipts verify and an edited one does not (fails with the
+   signature check removed).
+2. A reviewer agent (scripted) answers FAIL until a contribution adds the tests, then PASS; the panel is listed in
+   `ui.contributions`.
+3. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts).
+
+## Not built
+
+1. Pools of agents as a named, reusable set (the pool is a list of agent ids per task).
+2. Contributions across installations: receipts are signed by this installation; a peer's contribution would need
+   `tasks.contribute` in the federation allowlist and the peer's own signature.
+3. Automatic verification on the last contribution, or a trigger: verifying is an explicit call.
+4. Web panel screenshots (see agent-mail's "Not built" 4).

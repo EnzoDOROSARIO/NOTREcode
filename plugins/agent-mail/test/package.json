@@ -1,0 +1,17 @@
+{
+  "name": "@maocode/agent-mail-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/agent-mail": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:"
+  }
+}

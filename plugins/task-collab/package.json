@@ -1,0 +1,22 @@
+{
+  "name": "@maocode/task-collab",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/backlog": "workspace:*",
+    "@maocode/docklayout": "workspace:*",
+    "@maocode/federation": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:"
+  }
+}

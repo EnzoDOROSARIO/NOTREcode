@@ -1,0 +1,244 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
+import { CurrentInvocation, Kernel } from '@maocode/kernel'
+import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
+import type { ModelRequest } from '@maocode/models/contracts'
+import { builtin, builtinPlugins, local } from '@maocode/runtime'
+import { type Message, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
+import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Schema, type Scope, Stream } from 'effect'
+import { agentMailPlugin, type AgentMailOptions, agentsMail, agentsMailWatch, agentsRead, agentsSend, type Mail, type MailState } from '../src/index.ts'
+
+const NoConfig = Schema.Struct({})
+
+const lastUser = (request: ModelRequest) => {
+  const message = request.messages.findLast(entry => entry.role === 'user')
+  return message?.role === 'user' ? (typeof message.content === 'string' ? message.content : JSON.stringify(message.content)) : ''
+}
+const lastIsTool = (request: ModelRequest) => request.messages.at(-1)?.role === 'tool'
+const toolOutput = (request: ModelRequest) => {
+  const message = request.messages.at(-1)
+  return message?.role === 'tool' ? JSON.stringify(message.content) : ''
+}
+const mailIn = (text: string) => /Message (\S+) from (\S+)/u.exec(text)?.slice(1) ?? []
+
+/**
+ * One stateless script for both agents. ALPHA asks beta a question by message, ends its turn, and reports the answer
+ * when it arrives. BETA answers every message with a reply. With `pingPong`, both keep replying to whatever they get,
+ * so only the loop guard stops them.
+ */
+const router =
+  (options: { readonly pingPong: boolean }) =>
+  (request: ModelRequest): ScriptedTurn => {
+    const alpha = request.system?.includes('ALPHA') === true
+    if (lastIsTool(request)) return { text: [toolOutput(request).includes('MailRefused') ? 'stopping: the conversation is looping' : 'sent; ending my turn'] }
+    const text = lastUser(request)
+    const [id, from] = mailIn(text)
+    if (id === undefined || from === undefined) {
+      if (alpha) return { toolCalls: [{ name: 'agents_send', params: { to: 'agent:beta', body: 'What is 2+2?' } }] }
+      return { text: ['nothing to do'] }
+    }
+    if (alpha && !options.pingPong) return { text: [`beta answered: ${text.split('\n')[2] ?? ''}`] }
+    return { toolCalls: [{ name: 'agents_send', params: { replyTo: id, body: alpha ? 'ping' : '4' } }] }
+  }
+
+const session = <A, E>(options: { readonly pingPong: boolean; readonly mail?: AgentMailOptions }, use: Effect.Effect<A, E, Kernel | Scope.Scope>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-agent-mail-' })
+    const extra = [
+      builtin({
+        id: 'models',
+        description: 'Scripted models.',
+        enabledByDefault: true,
+        config: NoConfig,
+        plugins: () => [modelsPlugin(), scriptedModels({ turns: [router(options)], repeat: true })],
+      }),
+      builtin({
+        id: 'agent-loop',
+        description: 'Native agent loop.',
+        enabledByDefault: true,
+        config: NoConfig,
+        plugins: () => [
+          agentLoopPlugin({
+            defaultModel: 'scripted/default',
+            agents: [
+              { id: 'alpha', systemPrompt: 'ALPHA: ask beta, report its answer.', tools: ['agents.send', 'agents.read'] },
+              { id: 'beta', systemPrompt: 'BETA: answer every message.', tools: ['agents.send'] },
+            ],
+          }),
+        ],
+      }),
+    ]
+    const runtime = local({
+      project: null,
+      pluginLoad: 'off',
+      builtins: [...builtinPlugins.filter(entry => entry.id !== 'agent-mail'), ...extra],
+      plugins: [agentMailPlugin(options.mail)],
+    })
+    const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))
+    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provideService(CurrentInvocation, alice))
+
+const alice = { participant: { id: 'alice', kind: 'human' as const }, scope: {}, correlationId: 'test' }
+
+const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+
+/** The first time the mail reaches `state`, from the watch (the current row first, then changes). */
+const reaches = (id: string, state: MailState) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.stream(agentsMailWatch, { id }).pipe(
+      Stream.filter(mail => mail.state === state),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    ),
+  )
+
+const agentSays = (thread: string, prefix: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.stream(messagesWatch, { thread }).pipe(
+      Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+      Stream.filter(message => message.author.kind === 'agent' && textOf(message).startsWith(prefix)),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    ),
+  )
+
+const stamps = (mail: Mail) => [mail.createdAt > 0, mail.deliveredAt !== null, mail.readAt !== null, mail.answeredAt !== null]
+
+describe('agent mail', () => {
+  it.live(
+    'two scripted agents exchange messages: queued → delivered → read → answered, the answer wakes the asker',
+    () =>
+      session(
+        { pingPong: false },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'ask beta' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Ask beta what 2+2 is.' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'alpha', wait: true })
+
+          const [asked] = yield* kernel
+            .invoke(agentsRead, { box: 'all', thread: thread.id, limit: 10 })
+            .pipe(Effect.map(rows => rows.filter(row => row.replyTo === null)))
+          if (asked === undefined) return assert.fail('alpha sent no message')
+          assert.deepInclude(asked, {
+            from: { id: 'agent:alpha', kind: 'agent' },
+            fromThread: thread.id,
+            to: 'agent:beta',
+            toKind: 'agent',
+            agent: 'beta',
+            depth: 1,
+          })
+
+          const answered = yield* reaches(asked.id, 'answered')
+          assert.deepStrictEqual(stamps(answered), [true, true, true, true], 'every state was reached and stamped')
+          assert.isTrue((answered.deliveredAt ?? 0) <= (answered.readAt ?? 0) && (answered.readAt ?? 0) <= (answered.answeredAt ?? 0))
+          assert.isNotNull(answered.thread)
+          assert.notStrictEqual(answered.thread, thread.id, "the question lands in beta's mailbox thread")
+
+          const reply = yield* kernel.invoke(agentsMail, { id: answered.answerId ?? '' })
+          assert.deepInclude(reply, {
+            from: { id: 'agent:beta', kind: 'agent' },
+            to: `thread:${thread.id}`,
+            thread: thread.id,
+            replyTo: asked.id,
+            depth: 2,
+            body: '4',
+          })
+          // The reply steered alpha's thread: the steer's delivered event marks it read.
+          const read = yield* reaches(reply.id, 'read')
+          assert.isNotNull(read.readAt)
+
+          const summary = yield* agentSays(thread.id, 'beta answered:')
+          assert.strictEqual(textOf(summary), 'beta answered: 4')
+
+          const inbox = yield* kernel
+            .invoke(agentsRead, {})
+            .pipe(Effect.provideService(CurrentInvocation, { participant: { id: 'agent:beta', kind: 'agent' }, scope: {}, correlationId: 'none' }))
+          assert.deepStrictEqual(
+            inbox.map(mail => mail.id),
+            [asked.id],
+            "beta's inbox holds alpha's question only",
+          )
+        }),
+      ),
+    // Boots the local runtime (SQLite, every built-in) and runs four scripted agent turns.
+    15_000,
+  )
+
+  it.live(
+    'the loop guard stops two agents replying to each other forever, and records the refusal',
+    () =>
+      session(
+        { pingPong: true, mail: { maxDepth: 4 } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'ping pong' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Start talking to beta.' }] })
+          // Subscribed before the first message: the refusal may come from a later turn than the one started here.
+          const refused = yield* Effect.forkChild(
+            kernel.stream(agentsMailWatch, {}).pipe(
+              Stream.filter(mail => mail.state === 'refused'),
+              Stream.runHead,
+              Effect.map(Option.getOrThrow),
+            ),
+            { startImmediately: true },
+          )
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'alpha' })
+          const refusal = yield* Fiber.join(refused)
+          assert.strictEqual(refusal.depth, 5)
+          assert.match(refusal.reason ?? '', /^loop: 5 hops exceed 4/u)
+
+          const everything = yield* kernel.invoke(agentsRead, { box: 'all', limit: 50 })
+          assert.deepStrictEqual(
+            everything.map(mail => [mail.depth, mail.state === 'refused' ? 'refused' : 'sent']).toSorted(),
+            [
+              [1, 'sent'],
+              [2, 'sent'],
+              [3, 'sent'],
+              [4, 'sent'],
+              [5, 'refused'],
+            ],
+            'four hops went through, the fifth was refused',
+          )
+        }),
+      ),
+    15_000,
+  )
+
+  it.live(
+    'a sender over the rate limit is refused with a hint; an unknown agent is refused before anything is recorded',
+    () =>
+      session(
+        { pingPong: false, mail: { rateLimit: { max: 2, perSeconds: 3_600 } } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const send = (body: string) => kernel.invoke(agentsSend, { to: 'agent:beta', body, wake: false })
+          yield* send('one')
+          yield* send('two')
+          const third = yield* Effect.flip(send('three'))
+          assert.strictEqual(third._tag, 'MailRefused')
+          assert.deepInclude(third, { reason: 'rateLimited' })
+          const posted = yield* kernel.invoke(agentsRead, { box: 'out' })
+          assert.deepStrictEqual(
+            posted.map(mail => [mail.body, mail.state]),
+            [
+              ['three', 'refused'],
+              ['two', 'delivered'],
+              ['one', 'delivered'],
+            ],
+          )
+          const unknown = yield* Effect.flip(kernel.invoke(agentsSend, { to: 'agent:nobody', body: 'hello' }))
+          assert.deepInclude(unknown, { _tag: 'MailRefused', reason: 'unknownRecipient' })
+
+          const panels = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ _tag: Schema.String, id: Schema.String })))(
+            yield* kernel.invokeEncoded('ui.contributions', {}),
+          )
+          assert.deepInclude(panels, { _tag: 'PanelKind', id: 'agent-mail.messages' }, 'the web panel is a layout contribution')
+        }),
+      ),
+    // Boots the local runtime (SQLite, every built-in).
+    15_000,
+  )
+})

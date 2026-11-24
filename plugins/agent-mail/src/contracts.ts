@@ -1,0 +1,116 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+/**
+ * Where a mail is in its life: `queued` (accepted, not yet in the recipient's thread), `delivered` (posted to the
+ * recipient's thread, its turn woken), `read` (a model call of the recipient's turn had it in its prompt), `answered` (a
+ * reply naming it was sent). `refused` (loop guard, rate limit, unknown recipient) and `failed` (delivery broke) end it.
+ */
+export const MailState = Schema.Literals(['queued', 'delivered', 'read', 'answered', 'refused', 'failed'])
+export type MailState = typeof MailState.Type
+
+/** `agent`: a configured agent's mailbox thread; `thread`/`run`: that thread's agent; `remote`: a shared agent of a peer; `human`: their inbox. */
+export const RecipientKind = Schema.Literals(['agent', 'thread', 'run', 'remote', 'human'])
+export type RecipientKind = typeof RecipientKind.Type
+
+export const MailParticipant = Schema.Struct({ id: Schema.String, kind: Schema.String })
+
+export const Mail = Schema.Struct({
+  id: Schema.String,
+  from: MailParticipant,
+  /** The thread the sender wrote from: where replies go. */
+  fromThread: Schema.NullOr(Schema.String),
+  /** Normalized address: `agent:<id>`, `thread:<id>`, `run:<id>`, `human:<id>` or a `mao://…/agent/<name>` resource. */
+  to: Schema.String,
+  toKind: RecipientKind,
+  /** The thread the mail was posted to (null for a human's inbox and before delivery). */
+  thread: Schema.NullOr(Schema.String),
+  /** The agent that reads it, when known. */
+  agent: Schema.NullOr(Schema.String),
+  body: Schema.String,
+  replyTo: Schema.NullOr(Schema.String),
+  /** Hops in this conversation: a reply, or a mail sent from a turn a mail woke, is one deeper. */
+  depth: Count,
+  state: MailState,
+  /** Why it was refused or failed, with what to do. */
+  reason: Schema.NullOr(Schema.String),
+  messageId: Schema.NullOr(Schema.String),
+  /** The recipient turn that reads it. */
+  runId: Schema.NullOr(Schema.String),
+  /** The reply that answered it. */
+  answerId: Schema.NullOr(Schema.String),
+  createdAt: Count,
+  deliveredAt: Schema.NullOr(Count),
+  readAt: Schema.NullOr(Count),
+  answeredAt: Schema.NullOr(Count),
+})
+export type Mail = typeof Mail.Type
+
+export class MailRefused extends Schema.TaggedError<MailRefused>()('MailRefused', {
+  reason: Schema.Literals(['loop', 'rateLimited', 'unknownRecipient', 'noReplyAddress', 'notAllowed']),
+  message: Schema.String,
+  hint: Schema.String,
+  /** The refused mail's id when it was recorded (loop and rate-limit refusals are, for the history). */
+  mailId: Schema.NullOr(Schema.String),
+}) {}
+
+export class MailNotFound extends Schema.TaggedError<MailNotFound>()('MailNotFound', { id: Schema.String, hint: Schema.String }) {}
+
+export class MailFailure extends Schema.TaggedError<MailFailure>()('MailFailure', { message: Schema.String, hint: Schema.String }) {}
+
+const MailError = Schema.Union([MailRefused, MailNotFound, MailFailure])
+
+export const agentsSend = defineOperation({
+  id: 'agents.send',
+  kind: 'mutation',
+  description:
+    'Sends a message to another agent: `to` is `agent:<id>` (its mailbox thread), `thread:<id>`, `run:<id>`, `human:<id>` (their inbox) or a shared agent `mao://…/agent/<name>` of a peer. The message is posted to the recipient’s thread and, with `wake` (default true), its turn reads it at the next model call (a new turn starts when none runs). To answer a message, pass `replyTo` with its id and omit `to`: the reply goes to the thread it came from. Follow delivery with agents.mail (queued → delivered → read → answered). Conversations are bounded: too many hops or messages are refused. Runs only when the user or an agent asked.',
+  input: Schema.Struct({
+    to: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Recipient address; omit when replying (replyTo).' }),
+    body: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(20_000)),
+    replyTo: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The id of the message this answers.' }),
+    wake: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Start or steer the recipient’s turn (default true); false only posts it.' }),
+  }),
+  output: Mail,
+  error: MailError,
+})
+
+export const MailBox = Schema.Literals(['in', 'out', 'all'])
+
+export const agentsRead = defineOperation({
+  id: 'agents.read',
+  kind: 'query',
+  description:
+    'Messages agents sent: `in` (default) what was sent to the caller (its agent id, its thread, or to a person their own), `out` what the caller sent, `all` both (a person sees every message). Newest first, with each delivery state. Read-only.',
+  input: Schema.Struct({
+    box: Schema.optionalKey(MailBox),
+    thread: Schema.optionalKey(Schema.String).annotate({ description: 'Only messages posted to or sent from this thread.' }),
+    state: Schema.optionalKey(MailState),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+  }),
+  output: Schema.Array(Mail),
+  error: MailError,
+})
+
+export const agentsMail = defineOperation({
+  id: 'agents.mail',
+  kind: 'query',
+  description: 'One message between agents with its delivery state and the time it reached each state. Read-only.',
+  input: Schema.Struct({ id: Schema.NonEmptyString }),
+  output: Mail,
+  error: MailError,
+})
+
+export const agentsMailWatch = defineOperation({
+  id: 'agents.mail.watch',
+  kind: 'subscription',
+  description:
+    'Follows messages between agents: first the current state of `id` (when given), then every change (sent, delivered, read, answered, refused) made in this process, filtered by `id` or `thread`. Read-only.',
+  input: Schema.Struct({ id: Schema.optionalKey(Schema.String), thread: Schema.optionalKey(Schema.String) }),
+  output: Mail,
+  error: MailError,
+})
+
+export const operations = [agentsSend, agentsRead, agentsMail, agentsMailWatch]

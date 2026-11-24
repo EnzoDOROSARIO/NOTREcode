@@ -1,0 +1,98 @@
+# @maocode/agent-mail
+
+Agents message each other directly. `agents.send` posts a message to the recipient's thread and wakes its turn through
+the primitives that already exist (`agent.steer`, `agent.run`, `agents.remote.run`, `notifications.send`); the message
+then moves through **queued → delivered → read → answered**, and every hop is bounded by a loop guard and a rate limit.
+Closes VT5 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendations-from-the-vision-intent-check-2026-11-24).
+
+## Operations
+
+| Id                  | Kind         | What                                                                                                                                                                    |
+| ------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agents.send`       | mutation     | `{ to?, body, replyTo?, wake? }` → the message (`Mail`). `to`: `agent:<id>`, `thread:<id>`, `run:<id>`, `human:<id>`, a peer's `mao://…/agent/<name>`, a bare agent id. |
+| `agents.read`       | query        | `{ box?: in \| out \| all, thread?, state?, limit? }`: the caller's messages, newest first, with their states.                                                          |
+| `agents.mail`       | query        | `{ id }`: one message with the time it reached each state.                                                                                                              |
+| `agents.mail.watch` | subscription | `{ id?, thread? }`: the current row (with `id`) then every change in this process. Internal exposure (UIs and tests); not a tool.                                       |
+
+Exposed once with `exposeTools`: agent tools `agents_send` / `agents_read` (the "send_message / read_messages" pair, in
+the default agent's allowlist through agent-loop's `optionalDefaultTools`), MCP tools, `mao agents send <to> --body …`,
+`mao agents read`, `mao agents mail <id>`, web palette actions, and `@default` client exposure
+([packages/runtime/src/exposure.ts](../../packages/runtime/src/exposure.ts)). The web panel "Agent messages" is a
+`contributeUi` `PanelKind` whose sandboxed frame ([ui/messages.html](ui/messages.html)) reads `agents.read` only.
+
+Recorded CLI session: [apps/cli/artifacts/agents-send-tasks-session.txt](../../apps/cli/artifacts/agents-send-tasks-session.txt).
+
+## Where a message goes and how it wakes
+
+| `to`                   | Posted to                                                    | Wake (default `wake: true`)                                                                                        | `read` when                                                                                |
+| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `agent:<id>`           | the agent's mailbox thread (one per agent, `Mailbox · <id>`) | `agent.steer` on its last turn (a new turn when it ended), or `agent.run` with a run id chosen up front on a first | the steer's `SteerDelivery delivered` / the new run's first `StepStarted` (`agent.events`) |
+| `thread:<id>`          | that thread                                                  | same, with the thread's last agent; a thread no agent ever worked in only gets the post                            | same                                                                                       |
+| `run:<id>`             | the run's thread                                             | same, with the run's agent                                                                                         | same                                                                                       |
+| `mao://…/agent/<name>` | this installation's mailbox thread for that shared agent     | `agents.remote.run { agent, thread }` (VT1): the loop runs on the peer over this thread                            | the remote run completed; its reply comes back as a reply message                          |
+| `human:<id>`           | the person's inbox (`notifications.send`)                    | none                                                                                                               | not tracked                                                                                |
+
+The post is authored by `mail:<sender>` (kind `automation`, on behalf of the sender), so an agent messaging its own
+agent id still gives the recipient input (a turn never reads its own messages). The text names the message id and how
+to answer (`agents_send { replyTo }`); an `Extension` part `agent-mail` carries `{ mailId, from, replyTo }` when the
+mail is posted directly (a steer posts text only).
+
+A reply (`replyTo`, no `to`) goes to the thread the original came from (`fromThread`, the sender's scope thread), else
+to the person's inbox; it marks the original `answered` with `answerId`. A shared agent's answer is forwarded the same
+way, as a reply from its resource id.
+
+## Loop guard and rate limit
+
+1. **Depth.** A reply is one hop deeper than what it answers; a message sent from a turn that read a message is one hop
+   deeper than that message (the turn's run id is the tool call's correlation id). Past `maxDepth` (default 6) the send
+   is refused (`MailRefused` `loop`) and recorded as a `refused` row, so the history shows where the loop stopped. This
+   is the triggers rule (depth from correlation, refuse beyond a maximum) applied to conversations: mail chains are not
+   trigger fires, so it lives here rather than in `triggers.*`.
+2. **Rate.** At most `rateLimit.max` messages from one sender to one address per `rateLimit.perSeconds` (default 20 per
+   hour; refusals do not count). The shape is triggers' `RateLimit`.
+
+## Configuration (`plugins.builtin.agent-mail.config`)
+
+| Key            | Default                         | Meaning                                                    |
+| -------------- | ------------------------------- | ---------------------------------------------------------- |
+| `maxDepth`     | 6                               | Hops per conversation before a send is refused as a loop.  |
+| `rateLimit`    | `{ max: 20, perSeconds: 3600 }` | Messages per sender → address per window.                  |
+| `followMillis` | 600000                          | How long a woken recipient is followed for the read state. |
+
+On by default (like delegation): it costs a migration and nothing else until someone sends; a message spends tokens only
+by waking a turn, which an agent or person asked for.
+
+## Design decisions
+
+1. **Built on existing primitives, no second delivery system.** Steering already reports queued/delivered/applied for a
+   message in a turn; mail reuses it (`agent.steer`), plus `agent.run`'s caller-chosen run id for a first turn. Remote
+   agents reuse VT1's `agents.remote.run`; people reuse the inbox.
+2. **State is durable, the read signal is live.** Rows live in SQLite (`agent_mail`, `agent_mailboxes`); `read` comes
+   from `agent.events` (this process, or every process with `events.backend: sqlite`), followed by one detached fiber
+   per woken message, bounded by `followMillis`. A process that dies first leaves the mail `delivered`.
+3. **States only move forward.** `delivered → read` only from `delivered`; `answered` from any live state and stamps
+   `readAt` when the read event lost the race.
+
+## Tests
+
+`pnpm exec vitest run plugins/agent-mail plugins/federation/test/agent-mail.test.ts`:
+
+1. Two scripted agents: alpha asks beta (`agent:beta`), beta replies with `replyTo`; the question goes
+   queued → delivered → read → answered with ordered stamps, the reply is read through the steer event and wakes alpha,
+   who reports `beta answered: 4`; beta's inbox holds the question only.
+2. Ping-pong: both agents always reply; with `maxDepth: 4` hops 1–4 go through and hop 5 is `refused` (`loop: 5 hops
+   exceed 4`). Fails (times out) with the guard removed.
+3. Rate limit (third message refused, recorded), an unknown agent refused with a hint, the panel listed in
+   `ui.contributions`.
+4. Federation: alice on A messages B's shared agent; the loop runs on B over A's mailbox thread, the mail is read and
+   answered, B's answer is a reply message in alice's thread.
+5. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts) (`MAOCODE_SCREENSHOTS=1` records).
+
+## Not built
+
+1. Read tracking for `wake: false` and `human:` messages (no turn reports it).
+2. A peer sending mail _to_ this installation's agents (`agents.send` is not in the peer allowlist); a peer reaches a
+   shared agent through `agents.remote.run` today.
+3. Per-thread visibility: `agents.read box: all` shows a person every message (VT3 membership will narrow it).
+4. Web panel screenshots: the panel is a `Frame` contribution, and the runtime does not map plugin folders to
+   `ui.module` roots yet ([plans/17-verification-debt.md](../../plans/17-verification-debt.md)).
