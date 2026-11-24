@@ -1,0 +1,161 @@
+# @maocode/code-intel
+
+Code intelligence as decorations, never forks: format-on-write and language-server diagnostics arrive in the result of
+the file mutation that caused them, so the agent sees the errors it just introduced without a separate typecheck. Two
+query operations expose the same machinery to any caller.
+
+## What it provides
+
+### Operations (`@maocode/code-intel`)
+
+| Operation          | Kind  | What it does                                                                                                                                                                                                                                        |
+| ------------------ | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code.diagnostics` | query | Language-server diagnostics for workspace files: starts the matching server lazily, opens the files, changes nothing and waits a bounded time per file. Sorted errors first, capped; `unchecked` says which files no server answered for and why.   |
+| `code.symbols`     | query | Workspace symbol search through the server (`workspace/symbol`): `{ name, kind, file, line, col, container }`, 1-based, capped. `servers` names the servers asked; `note` explains an empty result (usually no server for the configured language). |
+
+### Plugin
+
+`codeIntelPlugin(options?)` contributes:
+
+1. `finalize` on `fs.write`, `fs.edit` and `fs.applyPatch` that runs the project's formatter on the changed files and
+   reports `formatted: true` (or `formatError`) on the tool result. A formatter failure never fails the edit.
+2. `finalize` on the same three mutations that appends `diagnostics: [{ file, line, col, severity, message }]`, errors
+   first and capped, so the model sees what it just broke. Formatting runs first (band `innermost`), diagnostics read
+   the formatted file (band `default`).
+3. The two query operations above, on the same lazy server pool.
+
+Setup needs `FileSystem`, `Path` and `ChildProcessSpawner` (all in `NodeServices.layer`), provided once at the entry
+point. Servers are started lazily, kept per workspace root and plugin scope, and stopped when that scope closes.
+
+```ts
+import { NodeServices } from '@effect/platform-node'
+import { makeKernel } from '@maocode/kernel'
+import { codeIntelPlugin } from '@maocode/code-intel'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { Effect, Layer } from 'effect'
+
+const program = Effect.gen(function* () {
+  const kernel = yield* makeKernel([
+    toolsCorePlugin(),
+    codeIntelPlugin({
+      formatting: { formatters: [{ extensions: ['.md'], command: ['prettier', '--write', '$FILE'] }] },
+      diagnostics: { timeoutMs: 3_000 },
+      // Keep the TypeScript defaults but point them at a specific binary:
+      servers: [{ language: 'typescript', command: ['/opt/ts/bin/tsrs', '--lsp', '--stdio'] }],
+    }),
+  ])
+  // fs.write result now carries `formatted` and, for a TypeScript file, `diagnostics`.
+  return kernel
+})
+
+program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Workspace.layer(process.cwd()), ShellJobs.layer)))
+```
+
+## Formatting
+
+Off for no language: configured formatters first, then detection. Detection reads `package.json` and project config
+files between the edited file and the workspace root (once per write, so a new `biome.json` is picked up immediately):
+
+| Detected | Trigger                                                                 | Command                                    |
+| -------- | ----------------------------------------------------------------------- | ------------------------------------------ |
+| oxfmt    | `oxfmt` in any `package.json`                                           | `<local bin or PATH> $FILE`                |
+| prettier | `prettier` in any `package.json`                                        | `<local bin or PATH> --write $FILE`        |
+| biome    | `@biomejs/biome` dependency or `biome.json` / `biome.jsonc`             | `<local bin or PATH> format --write $FILE` |
+| gofmt    | `go.mod`                                                                | `gofmt -w $FILE`                           |
+| rustfmt  | `Cargo.toml`                                                            | `rustfmt --edition 2021 $FILE`             |
+| ruff     | `ruff.toml` / `.ruff.toml`, or `pyproject.toml` with `[tool.ruff]`/ruff | `ruff format $FILE`                        |
+
+A configured formatter (`formatting.formatters`) wins over a detected one for the same extension. `$FILE` is replaced
+with the file's absolute path; commands are spawned directly (no shell). The first formatter that exits 0 wins;
+`formatted: true` means one ran successfully, whether or not it changed bytes. Every failure (non-zero exit, missing
+binary, timeout) becomes `formatError` with the exit code and a stderr tail; the edit still succeeds. `detect: false`
+turns detection off without dropping configured formatters.
+
+## Language servers
+
+Defaults: `typescript-language-server --stdio`, then `tsgo --lsp --stdio`, then `tsrs --lsp --stdio`, preferring a
+binary in the workspace's `node_modules/.bin` and falling back to `typescript-language-server` from `PATH`. Only files
+`.ts .tsx .mts .cts .js .jsx .mjs .cjs` start a server, and only on the first edit that matches: a minimal profile
+pays nothing until a TypeScript file changes.
+
+Both LSP diagnostic modes are supported: servers that publish (`publishDiagnostics`) are awaited through a per-uri
+waiter, servers that advertise `diagnosticProvider` (`tsgo`, `tsrs`, recent `typescript-language-server`) are asked
+with `textDocument/diagnostic`. The client declares the matching capabilities either way. `textDocument/diagnostic`
+is bounded by `diagnostics.timeoutMs`; a wait that expires leaves the tool result without a `diagnostics` field, never
+with a misleading empty list.
+
+Configuration:
+
+```ts
+codeIntelPlugin({
+  formatting: { enabled: true, detect: true, timeoutMs: 10_000, formatters: [] },
+  diagnostics: { enabled: true, timeoutMs: 3_000, startTimeoutMs: 5_000, limit: 20, maxFiles: 5 },
+  // Replaces the default for the same language; other languages need both command and extensions.
+  servers: [{ language: 'python', extensions: ['.py'], command: ['pylsp'] }],
+  symbolsLanguage: 'typescript',
+})
+```
+
+- `diagnostics.timeoutMs` (default 3 s) bounds one file's diagnostic wait, pull or push.
+- `diagnostics.startTimeoutMs` (default 5 s) bounds `initialize`.
+- `diagnostics.limit` (20) caps each tool result; `maxFiles` (5) bounds how many files one patch is checked for.
+- `fileMutations: false` loads no `finalize` contribution; the two operations still work when called directly.
+
+## Design decisions
+
+1. **Extras live in the tool contract, not in a side channel.** `finalize` must return the operation's output type, and
+   `invokeEncoded` (the agent loop, CLI transport) encodes through it. Tools-core therefore declares the optional
+   `formatted`, `formatError` and `diagnostics` fields on the three mutation outputs; code-intel fills them. The test
+   suite proves the values survive `invokeEncoded`, not only the typed `invoke` path.
+2. **Bands order the two finalizers, not load order.** Formatting sits in `innermost`, diagnostics in `default`;
+   finalizers apply from the innermost band outward, so the server is shown the formatted file.
+3. **A formatter changes the file after tools-core records its read receipt.** The formatting finalizer reads the
+   formatted file back with `fs.read` (one line), so the thread's receipt matches what is on disk and its next edit is
+   not rejected as `changed-since-read`.
+4. **Lazy servers, one per workspace root and language, in the plugin scope.** A failed start is forgotten so the next
+   edit retries; an unload closes the scope, kills the process group and waits for exit. The CLI, the web UI and agents
+   all reach the same pool through the two operations.
+5. **No `node:*` imports.** Processes are `effect/process` children, files and paths are `FileSystem`/`Path`, JSON from
+   external servers is decoded once with Effect Schema. The one host read is `globalThis.process.env` (PATH) and
+   `globalThis.process.pid`, both needed to start a server.
+6. **The configuration is a Schema**, so bad options fail the plugin setup with a diagnostic instead of half-working.
+7. **Provenance.** The formatter detection order and `$FILE` command shape follow opencode `packages/core/src/formatter/builtins.ts`
+   (MIT), reimplemented on Effect platform services. The LSP client is written against the LSP 3.17 base protocol and
+   the `typescript-language-server`, `tsgo` and `tsrs` behaviours observed in this checkout.
+
+## Tests
+
+- `test/protocol.test.ts`: `Content-Length` framing, UTF-8 byte counts, every split point, several frames per chunk,
+  header case, resynchronization after a bad header, malformed bodies, severity mapping.
+- `test/format.test.ts`: format-on-write on `fs.write`, `fs.edit` and `fs.applyPatch` (add, update, move, delete),
+  failure and timeout reported in `formatError` with the edit kept, disabled formatting, extension filtering,
+  detection end-to-end from `package.json` + `node_modules/.bin`, and the detection order for all six formatters.
+- `test/servers.test.ts`: default resolution local → `PATH`, candidate priority, configured override, disabled
+  language, missing command reported.
+- `test/receipt.test.ts`: a formatted write still lets the same thread edit the file (receipt refreshed).
+- `test/encoded.test.ts`: `formatted`, `formatError` and `diagnostics` survive `kernel.invokeEncoded`.
+- `test/lsp.system.test.ts`: the real JSON-RPC client against a tiny fake LSP server process: initialize, id-matched
+  responses, out-of-order responses, request timeout, push diagnostics (cached for unchanged text, freshly pulled for
+  changed text), pull diagnostics when `diagnosticProvider` is advertised, initialize timeout, shutdown killing the
+  child on scope close.
+- `test/diagnostics.system.test.ts`: diagnostics in `fs.write` / `fs.applyPatch` results (errors first, 1-based,
+  workspace-relative), empty answer vs no answer, `code.diagnostics` checked/unchecked/caps/timeouts, `code.symbols`
+  mapping and caps, the symbol search with no server.
+- `test/tsrs.system.test.ts`: optional, real `tsrs --lsp` from this checkout: a type error introduced by the edit comes
+  back as a diagnostic. Skips when the binary is absent.
+- `test/typescript-server.system.test.ts`: optional, real `typescript-language-server`; skips when not installed.
+
+## Open
+
+1. The formatting finalizer refreshes read receipts by invoking `fs.read`; a cleaner contract would let a finalizer
+   update the receipt it invalidated. That belongs in tools-core, not here.
+2. Diagnostics for a cold server can miss the first edit when the project needs longer than `diagnostics.timeoutMs` to
+   load. A background warm-up on workspace open would fix it; it must stay opt-in because it spends machine time.
+3. The pull-diagnostics path ignores `relatedDocuments` and `previousResultId`, and drops `code`/`source` from the
+   reported diagnostic (the tools-core `Diagnostic` contract has five fields). Extending that contract is a tools-core
+   change.
+4. Detection walks only up to the workspace root: a monorepo package above the root's parent is not consulted.
+5. Formatting runs every matching file of a patch sequentially; a large generated patch can add one process per file.
+   Capping formatting per patch is a deliberate non-goal for now.
+6. The LSP client has no `didClose`, no workspace symbol resolve, no code actions and no rename; it is scoped to
+   diagnostics and symbol search on purpose.
