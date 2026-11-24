@@ -131,7 +131,7 @@ Compositions are data: stored, versioned, diffed and rolled back like code. Form
 1. A generation is an immutable snapshot of contributions + config.
 2. `resolve(op, scopeChain)` compiles a frozen plan, cached by `(generationId, opId, scopeSignature)`; the signature hashes the set of applicable contributions, so thousands of threads share a few plans.
 3. A plan with only `impl` **is** the implementation: no wrapper.
-4. Per call: one `Context.Reference` read + one map lookup.
+4. Per call: one `Context.Reference` read + one map lookup. Measured 783 ns/call for a direct plan against a 106 ns direct Effect call, and 1228 ns for a scoped keyed plan (`node packages/kernel/bench/invoke.ts 50000`, Apple M4, Node 24.11.1): "one lookup" is the cheap part, not free.
 5. No mandatory RPC, persistence or graph interpretation for local operations. Durable/distributed execution is opt-in per operation or run.
 
 ### Explainability

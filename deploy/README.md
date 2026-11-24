@@ -10,8 +10,8 @@ Two entry points for the real packages, and the Alchemy stacks that ship them. B
 2. **VPS**: `deploy/src/vps.ts` boots `@maocode/runtime`'s `server` profile on Node 24 (`@effect/sql-sqlite-node`, the
    transport bound by `@maocode/transport`'s `serve`), under systemd.
 
-Port of `poc/deploy-cloudflare` onto the real packages. The PoC proved the profile portability; this package is the
-product path. Ported from that README: the storage/HTTP/platform decisions, the workerd findings, and the open items
+Replaces the retired `poc/deploy-cloudflare` spike, onto the real packages. That spike proved the profile portability; this package is the
+product path. Carried over from it: the storage/HTTP/platform decisions, the workerd findings, and the open items
 that still apply.
 
 ## Layout
@@ -20,7 +20,7 @@ that still apply.
 src/index.ts              public API: makeWorkerApp, workerExposedOperations, WorkerAppOptions, vpsLayer
 src/worker-app.ts         kernel + threads plugin + Durable Object SQLite, mounted as the transport's Fetch app
 src/worker.ts             Worker entry: ThreadsObject Durable Object (one kernel per instance), installation routing
-src/kernel-probe.ts       gated `GET /probe`: kernel guards, streams, subscription restart, pins, explain (from the PoC)
+src/kernel-probe.ts       gated `GET /probe`: kernel guards, streams, subscription restart, pins, explain (from the retired spike)
 src/bundle.ts             the rolldown side-effect rule both bundles need to stay free of node: imports
 src/build-worker.ts       local workerd bundle (dist/worker.js) + input manifest, used by the test
 src/vps.ts                VPS entry: runtime server profile + NodeServices; `node src/vps.ts` runs it
@@ -168,7 +168,7 @@ instance. The Alchemy-native route would be `@alchemy.run/aws` (installed, unuse
 running `src/vps.ts`, with storage either `node:sqlite` on an EBS volume (single writer) or Postgres behind the same
 `SqlClient` (`@effect/sql-pg`). Lambda is a poor fit for a long-lived kernel with subscriptions.
 
-## Design decisions carried from the PoC
+## Design decisions carried from the retired spike
 
 1. **One `SqlClient` contract, two drivers.** The threads plugin's setup yields `SqlClient`; the Durable Object provides
    `durableObject(storage)` (the full storage handle, so `migrate`'s transactions and `_migrations` work), the VPS the
@@ -191,7 +191,7 @@ running `src/vps.ts`, with storage either `node:sqlite` on an EBS volume (single
    workerd, `toWebHandlerLayer(makeTransportApp(...), layer)` never resolves the request (reproduced with only the
    transport and a fake plugin); the same app served through `HttpRouter.toWebHandler` answers. The catch-all handler
    builds the app per request from the route's context (two service lookups; the kernel layer is built once).
-8. **Diagnostics are opt-in.** The kernel probe (ported from the PoC) is mounted only with `MAOCODE_PROBE=1`, so a
+8. **Diagnostics are opt-in.** The kernel probe (carried from the retired spike) is mounted only with `MAOCODE_PROBE=1`, so a
    deployed Worker exposes `/health` and the operation allow-list, not kernel internals. `wrangler.jsonc` sets the flag
    for the workerd test only.
 9. **Alchemy async-Worker form.** `ThreadsObject` is a plain class, so `src/worker.ts` stays a plain module that the same
@@ -207,8 +207,8 @@ running `src/vps.ts`, with storage either `node:sqlite` on an EBS volume (single
 | `deploy` tests                                              | 2 files, 2 tests passed, 2.4 s (workerd test ~1.0–1.5 s) | `pnpm exec vitest run deploy`              |
 | Rebuild reuse                                               | `reused: true` when no input changed (0 ms)              | `ensureWorker` inside the workerd test     |
 
-No deploy was run, so there is no deployed latency number. The PoC's latency bench
-(`poc/deploy-cloudflare/bench/request-latency.ts`) measures the same shapes against the PoC sources.
+No deploy was run, so there is no deployed latency number. The spike's latency bench was not carried over, so no
+benchmark measures the same shapes against these sources yet.
 
 ## Open
 
@@ -230,9 +230,9 @@ No deploy was run, so there is no deployed latency number. The PoC's latency ben
    tested bundle settings must be mirrored in the stack (and vice versa). Deploying the prebuilt `dist/worker.js` with
    `bundle: false` would remove the drift at the cost of an explicit build step.
 7. **`observe`/`waitUntil`, per-installation auth and a DO pin store are kernel/host changes**, not made here.
-8. **The PoC's latency bench was not ported.** `poc/deploy-cloudflare/bench/request-latency.ts` still measures both
-   profiles; this package reports bundle sizes only. A port would need the runtime server boot (temp home, config,
-   token) instead of the PoC's bare `nodeServerLayer`.
+8. **The spike's latency bench was not ported.** Its source left with the deleted `poc/deploy-cloudflare`; this package
+   reports bundle sizes only. A port would need the runtime server boot (temp home, config, token) instead of the spike's
+   bare `nodeServerLayer`.
 
 ## Kernel changes wanted (not made)
 

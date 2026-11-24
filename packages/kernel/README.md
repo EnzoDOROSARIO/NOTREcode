@@ -1,0 +1,236 @@
+# @maocode/kernel
+
+The composition runtime everything else is built on. It knows operations, contributions and generations — not agents, threads, models or storage. An application with no plugins is just this kernel; every capability is added through the same public API ([plan 02](../../plans/02-kernel-plugins.md)).
+
+An **operation** is a typed contract (`id`, kind, Effect Schema input/output/error). A **contribution** extends one of its six phases. A **plan** is the compiled pipeline for one operation in one invocation; a **generation** is an immutable snapshot of loaded plugins, operations, contributions and plans. Plans are cached by generation and invocation key, so an operation nobody extends compiles to its implementation and a scoped or matched one resolves once per key.
+
+## What it provides
+
+| Area              | Exports                                                                                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contracts         | `defineOperation`, `OperationDef`, `AnyOperation`, `Kind`, `UnaryKind`, `StreamKind`, `isUnaryOperation`, `isStreamingOperation`                                                      |
+| Plugins           | `definePlugin`, `Plugin`, `contribute`, `contributeEach`, `Contribution`, `EachContribution`, `bands`, `Band`, `strengths`, `Strength`, `Phase`, `Match`, `Verdict`, `ObserveEvent`   |
+| Runtime           | `makeKernel`, `layer`, `Kernel`, `KernelShape`, `invoke`, `GenerationInfo`, `ReloadOptions`                                                                                           |
+| Errors            | `ResolutionError` (+ `resolutionErrorKinds`), `GenerationRejected`, `InvalidInput`, `OperationDenied`, `ApprovalRequired`, `PlanDrift`, `OperationFailed`, `WireError`, `InvokeError` |
+| Pins              | `Pin`, `PinRef`, `CurrentPin`                                                                                                                                                         |
+| Invocation        | `Invocation`, `Participant`, `ParticipantKind`, `ScopeChain`, `ScopeLevel`, `scopeLevels`, `ScopeRef`, `CurrentInvocation`, `withInvocation`, `localParticipant`                      |
+| Explain/decisions | `explain` (on the service), `PlanExplanation`, `PlanStep`, `DecisionLog`, `Decision`                                                                                                  |
+| Approvals         | `CurrentApproval`, `withApproval`, `ApprovalGrant`                                                                                                                                    |
+
+## Operations
+
+`defineOperation({ id, kind, input, output, error?, version?, description?, matchKey?, onGenerationChange?, resume? })`. `kind` is `query` / `mutation` (unary) or `stream` / `subscription` (streaming). Inputs and outputs are Effect Schemas; an operation's own error is a third Schema, so a typed failure survives the encoded boundary.
+
+- `version` identifies the contract and its default behavior; it is part of the identity a durable run pins. Bump it when either changes.
+- `matchKey(input)` is a static dispatch key (a tool name, a provider prefix). Contributions can `match.keys` on it; no predicate is evaluated.
+- `onGenerationChange: 'keep' | 'restart'` decides what a subscription does when a new generation lands.
+- `resume: { cursor, from }` is the resume contract: `cursor(output)` reads an element's position and `from(input, cursor)` builds the input that continues after it.
+
+```ts
+import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+
+const threadsList = defineOperation({
+  id: 'threads.list',
+  kind: 'query',
+  input: Schema.Struct({ project: Schema.String }),
+  output: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })),
+})
+
+const coreThreads = definePlugin({
+  id: 'core-threads',
+  version: '1.0.0',
+  operations: [threadsList],
+  setup: Effect.succeed([
+    contribute(threadsList).impl({
+      name: 'local',
+      strength: 'default',
+      run: input => Effect.succeed([{ id: 't1', title: `first ${input.project}` }]),
+    }),
+  ]),
+})
+
+const program = Effect.gen(function* () {
+  const kernel = yield* makeKernel([coreThreads])
+  const threads = yield* kernel.invoke(threadsList, { project: 'p1' })
+  const plan = yield* kernel.explain(threadsList)
+  return { threads, direct: plan.direct, steps: plan.steps.map(step => step.contribution) }
+})
+
+// program needs a Scope: Effect.scoped(program)
+```
+
+`plan.direct` is `true` when the plan is the implementation itself, with no wrapper ([test/operations.test.ts](test/operations.test.ts) "an operation nobody extends compiles to its implementation").
+
+## Phases
+
+A plugin's `setup` returns contributions; each binds one phase of one operation. `contribute(op).<phase>({ name, scope?, match?, band?, before?, after?, …hook })`; the kernel prefixes `name` with the plugin id, so contribution ids are `pluginId/name`.
+
+| Phase      | Hook                            | What it can do                                                                 | Ordering / combination                                                                                                                                     |
+| ---------- | ------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `admit`    | `guard(input) → Verdict`        | Refuse (`Deny`), ask a human (`Ask`) or defer; side-effect free                | Unordered. Verdicts combine as `Deny > Ask > Defer > Allow`; non-allow verdicts go to `DecisionLog`. Re-runs after `prepare` changes the input.            |
+| `prepare`  | `map(input) → input`            | Normalize or expand input before the implementation                            | Ordered. A mapped input that no longer matches the operation Schema fails with `InvalidInput` (named by contribution).                                     |
+| `around`   | `wrap(next) → next`             | Retry, timeout, cache, tracing-style decoration; sees the rest of the pipeline | Ordered. `next` calls the next wrapper, then the implementation.                                                                                           |
+| `impl`     | `run(input, previous) → output` | The behavior itself                                                            | Strength → specificity → `overrides`; a remaining tie is `ImplConflict`, never last-wins. `previous` is the next candidate, so a replacement can delegate. |
+| `finalize` | `map(output, input) → output`   | Transform the result (redaction, sorting, formatting); may be async            | Ordered, then applied in reverse (innermost first). Per element for streams.                                                                               |
+| `observe`  | `tap(event) → void`             | Log, meter, notify; sees `Started`, `Element`, `Succeeded`, `Failed`           | Unordered, `forkDetach`ed, never changes the result. An `observe` still running when the caller returns may be cut (no host `waitUntil`-style seam yet).   |
+
+`contributeEach({ select, build })` applies one contribution to every operation `select` accepts; it is expanded when a generation is built, so it also covers operations from other plugins.
+
+The `previous` argument is how replacement composition stays open: the winner receives a runner for the shadowed implementation. This is the test's "a third-party plugin replaces a first-party default" case: the winner sorts, `previous` is the core storage implementation, and `explain` reports `winner`, `previous` and a `shadowed` entry with `lostBecause: 'strength default < normal'` ([test/operations.test.ts](test/operations.test.ts)).
+
+## Bands and ordering
+
+`bands = ['outermost', 'policy', 'caching', 'resilience', 'default', 'transport', 'innermost']`. Every ordered phase (`prepare`, `around`, `finalize`) sorts by band first, then by `before`/`after` constraints (Kahn topological sort), then by scope authority and contribution id as the tie-break. Load order never decides.
+
+- Constraints name contribution ids (`before: ['p2/cache']`). A constraint whose target is not in the same operation is a `DanglingConstraint` at generation build; a cycle, or a `before` edge that points outside its band, is a `Cycle` error.
+- `placedBy` in the explanation records why a step sits where it does (`band:default`, `after:p2/cache`, `tie:authority,id`).
+- A rejected generation keeps the current one serving: an initial generation with resolution errors fails `makeKernel` with `GenerationRejected`; `reload` fails and leaves `generation` untouched.
+
+The ordering test loads the same plugins in opposite orders and asserts the same trace (`audit`, `retry`, `cache`, `notify`) and the same `placedBy`.
+
+## Strengths, overrides and conflict
+
+An `impl` declares `strength: 'default' | 'normal' | 'force'` (omitted means `normal`) and optionally `overrides: ['plugin/contribution']`.
+
+1. Highest strength wins.
+2. Then the most specific scope (`thread` > `project` > `user` > `org` > `installation`).
+3. Then an explicit `overrides` edge.
+4. A remaining tie at the same scope and strength is a `ResolutionError` (`ImplConflict`) naming both candidates; a generation that introduces one is rejected, and the previous generation stays live.
+
+`force` below `org` authority is rejected (`ForceBelowOrg`): force is an installation/org policy, not a per-project convenience. Two replacements in the same slot must `overrides` one another or move to different scopes.
+
+## Scopes and participants
+
+An invoker carries an `Invocation`: `{ participant, scope, correlationId }`. The default is a local human (`localParticipant`, empty scope, `'local'` correlation id).
+
+- `scope` is a chain of ids per level. A contribution with `scope: { level: 'project', id: 'p1' }` applies only when `invocation.scope.project === 'p1'`; unscoped contributions are installation-wide.
+- Specificity order is `thread > project > user > org > installation` for choosing among normal candidates. Authority order is the reverse (`installation` most authoritative), used for `force`.
+- `match.participant` accepts a `ParticipantKind` or `{ id }`. Agents are **participants, not scopes**: a contribution targets `agent:reviewer` by id, the same way it targets a tool name, and the scope chain stays human/project/thread.
+- `withInvocation` sets the invocation for a call. Scoped plans are keyed by the full scope chain, participant and `matchKey`, so thousands of threads share the small set of invariant plans.
+
+The scope test shows the same operation returning the install default, the project implementation and the thread implementation as the chain gets deeper, and the reviewer-only finalize applying only to that participant.
+
+## Generations and reload
+
+`makeKernel(plugins)` builds generation 1 and returns `KernelShape`; `layer(plugins)` turns the same into a Layer. Services the plugins require are captured once from the effect context (`makeKernel` needs `Scope.Scope | ServicesOf<P>`); a reload receives that same service context.
+
+`reload(nextPlugins, { strict? })` is make-before-break and atomic:
+
+1. It runs every `plugin.setup` in its own fresh `Scope`, with the kernel's services.
+2. It validates the whole generation: duplicate operation ids, contributions to unknown operations, missing implementations (diagnostic), dangling constraints, ordering cycles, `force` below org, impl conflicts.
+3. If validation fails, the new generation is closed and `reload` fails with `GenerationRejected`; the current generation keeps serving.
+4. A plugin whose setup fails is **excluded with a diagnostic** and the rest commits. With `strict: true` the whole generation is rejected instead (`SetupFailed`), still keeping the current one.
+5. Otherwise the reference swaps, in-flight calls finish on the generation they started with, and the old generation closes once drained (or once its last pin is released).
+
+`generation` returns `GenerationInfo`: `id`, content `identity`, loaded `plugins` (`id@version`), `changes` (`added` / `removed` / `changed` relative to the previous generation), and `diagnostics`. `generations` is a stream of the same info.
+
+**Identity** is a 64-bit content address (two FNV-1a passes) over the `pluginId@version` of every plugin that defines operations or non-guard/non-observer behavior, plus every `operationId@version`. Consequences:
+
+- The same plugins give the same identity in a fresh process, in any order — that is what lets a stored pin resume.
+- Adding, removing or bumping a behavioral plugin or an operation version changes the identity.
+- Adding or removing a guard-only or observer-only plugin does **not** change it, because guards always come from the current generation ([test/boundary.test.ts](test/boundary.test.ts) "pin identity scope").
+- A loader that reloads changed code must change `plugin.version` (a content hash works); otherwise a pin would resume on different code under the same identity.
+- 64-bit is a content address, not a cryptographic digest.
+
+A file-based loader (discovery, content hashing, probation, revert) is [`packages/plugin-host`](../plugin-host/README.md), not the kernel.
+
+## Pins, `PlanDrift` and `CurrentPin`
+
+A durable run pins the behavior it started with. `kernel.pin` returns `Pin` (`identity`, `plugins`, `generation`, and a `release` effect). Pass it as `invoke(..., { pin })` / `stream(..., { pin })`, or let it ride in `CurrentPin`: nested calls of a pinned call inherit it automatically, so a whole durable step stays on one behavior.
+
+- A pin is served by the current generation when its identity matches, otherwise by the newest retained generation with that identity. Retained generations stay spread across reloads because they are pinned or still draining.
+- When no retained generation has the identity, the call fails with `PlanDrift { expected, actual, added, removed }` instead of silently running current behavior. Resuming on other behavior is the caller's choice: re-pin.
+- **Guards still come from the current generation** while behavior comes from the pinned one, so a new `admit` contribution reaches in-flight runs. The test "a pinned durable run keeps its behavior but guards come from the current generation" covers both halves.
+- A stored pin survives a process restart if the same plugins load: `{ identity, plugins }` is plain JSON ([test/boundary.test.ts](test/boundary.test.ts) "a stored pin resumes in a new process").
+- Call `release` once per pin; it decrements the generation's pin count and lets a fully drained generation close.
+
+The runs plugin persists pins and compares them on resume; it owns `rePin` and the run-level drift report ([plugins/runs](../../plugins/runs/README.md)).
+
+## Encoded boundary and `WireError`
+
+Transports (CLI JSON, HTTP, WebSocket, MCP, peers) never import an operation's types. They call by id:
+
+- `invokeEncoded(operationId, input, options?)` finds the operation in the current generation, checks it is unary, decodes `input` with its JSON codec, calls the plan, and encodes the output with the same codec. `Date`, `Option`, `bigint` and friends cross as their JSON forms.
+- `streamEncoded(operationId, input, options?)` is the streaming twin; a unary operation is a `ResolutionError` telling the caller to use the other one.
+- `WireError` is the one Schema every encoded call can fail with: kernel errors (`OperationDenied`, `ApprovalRequired`, `ResolutionError`, `InvalidInput`, `PlanDrift`) cross as themselves; an operation's own typed error is encoded with its error Schema and wrapped in `OperationFailed { operationId, error }`. A transport decodes exactly this union ([packages/transport](../transport/README.md)).
+
+Tested in [test/boundary.test.ts](test/boundary.test.ts): dates arrive as ISO strings, an unknown id is a `ResolutionError`, `{ id: 42 }` is `InvalidInput`, a `Deny` guard is `OperationDenied`, and a typed `NotFound` arrives as `OperationFailed` with its encoded body.
+
+## Resume contracts
+
+A subscription declares `onGenerationChange: 'restart'` and, when it can resume, `resume: { cursor, from }`. On a generation change the kernel interrupts the old stream and resubscribes with `resume.from(input, lastCursor)` instead of replaying from the original input; a stream that ends on its own still completes (a finite log follow is not turned into an infinite restart). The transport uses the same contract for reconnects: it calls `cursor` on each element and resumes with `from` — see [packages/transport](../transport/README.md) "Resume contract".
+
+Without `resume`, a restarted subscription starts from its original input. The kernel does not deduplicate for you; the consumer does (the web client upserts by message id).
+
+[test/boundary.test.ts](test/boundary.test.ts) "resumable subscriptions" asserts `1:v1, 2:v1, 3:v1, 4:v2, 5:v2, 6:v2` across a reload; "finite restart subscriptions" asserts a bounded stream still ends.
+
+## Approval grants
+
+`admit` guards can return `Verdict.ask(reason)`. The kernel then fails the call with `ApprovalRequired { operationId, reason, by }`; `Deny` verdicts always win over `Ask`.
+
+A human's answer is an `ApprovalGrant { operationId, input: JSON.stringify(approvedInput), by }` provided with `withApproval(grant)`. While it is in context:
+
+- an `Ask` on the same operation with the exact same `JSON.stringify(input)` is admitted; a different input is not covered;
+- the call keeps its own participant (the agent), rather than re-running as the approver;
+- the admission is recorded in `DecisionLog` as an `Allow` decision with `approvedBy`, and the guard's own `Ask` was recorded before.
+
+The kernel is the primitive: approval storage, parking and resume across processes belong to `plugins/runs` (`runs.approve` / `runs.reject` re-run the parked activity with the grant). Test: [test/boundary.test.ts](test/boundary.test.ts) "approval grants" — a grant for `{ title: 'ok' }` does not admit `{ title: 'other' }`, and a `Deny` still wins when a grant exists.
+
+## `DecisionLog` and `explain`
+
+`DecisionLog` is a `Context.Reference` with a sink (`{ record(decision) }`); the default discards. The kernel records every non-allow guard verdict (and the `Allow` produced by an approval grant) with the contribution id, verdict, operation id and correlation id. A caller can provide its own sink for one call; calls made outside the runtime's fiber still reach the sink the kernel was built with, when there is one.
+
+`explain(operation, invocation?, input?)` returns a `PlanExplanation` for the plan that input would run (input resolves `matchKey`):
+
+- `operationId`, `generation`, `planHash`, `direct`;
+- `steps`: ordered `{ contribution, plugin, phase, scope, band?, placedBy }`;
+- `impl`: `winner`, optional `previous`, and `shadowed` (`{ contribution, lostBecause }`) — strength, specificity or an override;
+- `skipped`: contributions that did not apply, with the reason (`scope project:p1 not in chain`, `match key bash not in [curl]`, `participant kind agent`, …).
+
+The plan cache is per generation: invariant plans (no scope, no match) resolve once and are reused by every invocation; scoped/matched plans are keyed by the full invocation key. `planHash` identifies the contribution list in that generation.
+
+## Using it
+
+- **Replace and delegate:** `previous` is the next implementation down the strength/specificity chain; `explain` reports it.
+- **Decorate:** `around` for retries/timeouts/caching, `finalize` for output transforms, `observe` for telemetry. A workflow is an `around` or an implementation that re-enters `Kernel.invoke` — the test "workflows are operations composed from operations through the Kernel service" runs `tools.execute` inside a `threads.create` plan.
+- **Services:** a plugin's `setup` can require services (a `FileSystem`, a `SqlClient`, …); `makeKernel` infers the union and the entry point provides it once. A reloaded plugin asking for a service the kernel was not given fails setup and is excluded with a diagnostic (or rejects the generation under `strict`).
+- **Pin a durable step:** `const pin = yield* kernel.pin`, pass `{ pin }` or rely on `CurrentPin` for nested calls, `yield* pin.release` when done.
+
+## What the kernel does not do
+
+1. **No domain types.** It has no thread, agent, model, workspace or storage concept. Those are plugins ([plan 02](../../plans/02-kernel-plugins.md)).
+2. **No discovery or install.** It loads the plugin list it is given; file watching, content hashes, probation and revert are [`packages/plugin-host`](../plugin-host/README.md). There is no plugin manifest, dependency graph or scoped plugin services yet — a missing service fails a setup, not a named dependency check.
+3. **No worker unload.** Imported modules stay in memory for the process lifetime; generations close their scopes, not their module. Worker-based placement is a plan 02 item.
+4. **No transport, config or storage.** The runtime composes those; the transport speaks `invokeEncoded`/`streamEncoded`.
+5. **No durable execution.** A pin records behavior; journals, timers, approvals-across-restarts are [`plugins/runs`](../../plugins/runs/README.md).
+6. **No mandatory observability.** `observe`, `DecisionLog` and tracing are opt-in; an unextended operation is a direct call.
+7. **No plan eviction.** Plans live and die with their generation; within a long generation, many distinct invocation keys mean many cached plans.
+8. **No `locked` flag.** `force` (rejected below org) is the only authority escalation; plan 01's explicit lock is not implemented.
+
+## Performance
+
+`packages/kernel/bench/invoke.ts` warms up 5,000 iterations, then measures 50,000 calls per row with `performance.now()` inside one Effect program. Run it on an idle machine:
+
+```sh
+node packages/kernel/bench/invoke.ts 50000
+```
+
+Measured on 2026-11-24, Apple M4 (10 cores), Node 24.11.1, `effect@4.1.5`:
+
+| Workload                                                 | ns/call |
+| -------------------------------------------------------- | ------- |
+| Direct Effect call (no kernel)                           | 106     |
+| `kernel.invoke`, no contributions (direct plan)          | 783     |
+| `kernel.invoke`, `admit` + `around` + `finalize`         | 3,607   |
+| `kernel.invoke`, project-scoped impl (keyed plan lookup) | 1,228   |
+
+Reading it: a direct plan costs one context read and one map lookup and is 7.4× a bare Effect call — cheap in absolute terms, not free. The earlier audit measured 118 / 797 / 1,275 / 3,353 ns on the same machine; expect run-to-run variance of a few percent, and do not compare across machines. Speed claims belong in this bench, not in tests.
+
+## Tests
+
+```sh
+pnpm exec vitest run packages/kernel
+```
+
+Two test files (plus fixtures), 29 tests: [test/operations.test.ts](test/operations.test.ts) covers the six phases, direct plans, replacement with `previous`, same-slot conflict and `overrides`, bands/constraints/cycles/dangling ids, guard combination and `DecisionLog`, scopes and participant matching, observers/finalizers, subscription decoration and restart, make-before-break, rejected reloads, failed setups, pinned behavior with live guards, and nested workflow composition; [test/boundary.test.ts](test/boundary.test.ts) covers plugin services, the encoded boundary, identity and `changes`, `PlanDrift`, a stored pin in a new process, nested pinned calls, strict reload, pin identity scope, approval grants, `DecisionLog` fallback and finite restart subscriptions.

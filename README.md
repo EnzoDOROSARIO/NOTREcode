@@ -21,7 +21,7 @@ The same application model has to work at both ends:
 ## How, briefly
 
 1. TypeScript with Effect exposed directly to plugins; contracts are Effect Schema so they serialize across processes, machines and languages (WASM and Lua later).
-2. Operations compose in fixed phases (`admit → prepare → around → impl → finalize → observe`). Order comes from declared constraints, never load order; conflicting replacements are errors; `explain` shows why a plan looks the way it does. An operation nobody extends costs one lookup.
+2. Operations compose in fixed phases (`admit → prepare → around → impl → finalize → observe`). Order comes from declared constraints, never load order; conflicting replacements are errors; `explain` shows why a plan looks the way it does. An operation nobody extends compiles to its implementation: measured 783 ns/call against a 106 ns direct Effect call (`packages/kernel/bench/invoke.ts 50000`), cheap but not free.
 3. Plugins reload as whole generations: the new one is built and validated before the old one is closed, and durable runs keep the behavior they started with.
 4. Per-resource authority with self-certifying identities instead of a central server.
 5. Foldkit for the web UI; the best parts of [dshfiles](https://github.com/astahmer/dshfiles) are reused; best-effort DSH compatibility plus a migration skill.

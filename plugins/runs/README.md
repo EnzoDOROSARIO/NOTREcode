@@ -1,6 +1,6 @@
 # @maocode/runs
 
-Durable runs: a run body survives crashes and restarts, skips the activities it already committed, waits for human approvals across processes, can be paused, cancelled and retried, and refuses to resume on different plugins unless asked. Ported from [`poc/durability`](../../poc/durability) (custom journal backend).
+Durable runs: a run body survives crashes and restarts, skips the activities it already committed, waits for human approvals across processes, can be paused, cancelled and retried, and refuses to resume on different plugins unless asked. Replaces the retired [`poc/durability`](../../poc/README.md#proofs-of-concept) spike (custom journal backend).
 
 ## What it provides
 
@@ -64,10 +64,10 @@ const program = Effect.gen(function* () {
 program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provide(node({ filename: 'maocode.sqlite' })))))
 ```
 
-## Design (carried from the PoC)
+## Design (carried from the retired spike)
 
 1. **XState v6 lifecycle, Effect activities.** `queued → running ⇄ waitingApproval | paused → completed | failed | cancelled`, with `failed → running` on retry. Each transition restores the actor from the persisted JSON, sends one event, persists and stops. The machine owns legality, so re-applying a signal after a crash is harmless.
-2. **Journal on `SqlClient`.** `runs` (snapshot, denormalized state, pin, claim epoch, output), `run_activities`, `run_signals`, `run_events`. Every drive write is fenced on the claim epoch (`… WHERE epoch = ? RETURNING`; no row → `StaleEpoch`). Snapshot + lifecycle event and activity result + `committed` event are each one transaction (PoC limitation 3 fixed).
+2. **Journal on `SqlClient`.** `runs` (snapshot, denormalized state, pin, claim epoch, output), `run_activities`, `run_signals`, `run_events`. Every drive write is fenced on the claim epoch (`… WHERE epoch = ? RETURNING`; no row → `StaleEpoch`). Snapshot + lifecycle event and activity result + `committed` event are each one transaction (limitation 3 from the spike fixed).
 3. **Pins from the kernel.** `runs.start` stores `kernel.pin`'s `PinRef`; `runs.drive` is invoked with it, so the kernel refuses with `PlanDrift` before anything runs, and every nested call inherits the pin. `runs.drive`'s version names the machine, so a lifecycle change is drift too; the machine's `migrate` then upgrades a snapshot from the previous version when a bump kept the context shape compatible (v2 → v3 only adds the optional rejection mode to a wait). An explicit resume/retry probes the pin (a pinned `runs.kinds` call) before it changes state.
 4. **Registry through the kernel.** A run kind is an `impl` of `runs.body` matched on `matchKey = kind`, so kinds are part of the pinned plan and two plugins registering the same kind is an `ImplConflict`. The body gets its `RunScope` from a fiber reference set by `runs.drive`.
 5. **At-least-once activities.** A crash between a side effect and its commit re-runs it with the same idempotency key; side effects must reconcile on it (the system test proves `A:reconciled`, no duplicate line).
@@ -80,7 +80,7 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
    `runs.resume { rePin: true }` remain the path there. The held pins outlive generations (they belong to the
    `runsPlugin()` value, not to one setup).
 
-Tests: `test/runs.test.ts` restarts in-process (new kernel, same sqlite file): skip-committed with boot recovery, approval across restart, reject + retry, a returned rejection that continues the run (with and without a reason, replayed by `runs.retry`), cancel (in flight and parked), pause/resume, PlanDrift/rePin, retry of a failed activity, watch with cursor resume, kind validation and the encoded boundary, epoch fencing. `test/crash.system.test.ts` shares one child process (`test/run-worker.ts`) killed with SIGKILL at two crash points.
+Tests: `test/runs.test.ts` restarts in-process (new kernel, same sqlite file): skip-committed with boot recovery, approval across restart, reject + retry, a returned rejection that continues the run (with and without a reason, replayed by `runs.retry`), cancel (in flight and parked), pause/resume, PlanDrift/rePin, retry of a failed activity, watch with cursor resume, kind validation and the encoded boundary, epoch fencing. `test/crash.system.test.ts` shares one child process (`test/run-worker.ts`) killed with SIGKILL at two crash points. The removed `poc/durability` spike's scenarios moved here.
 
 ## Open
 
@@ -92,4 +92,4 @@ Tests: `test/runs.test.ts` restarts in-process (new kernel, same sqlite file): s
 6. No `skip` of a failed activity: the engine cannot synthesize a typed result. A body can catch and decide.
 7. Bodies are expected to be sequential and deterministic (approval keys default to call order); parallel activities in one body are not tested.
 8. `runs.watch` sees other processes' events by polling; the per-run lock map is never pruned; `runs.recover` reads at most 1000 stranded runs per call.
-9. Timers, compensation and nested runs are not implemented; `effect/workflow` stays the `CANDIDATE` backend from the PoC spike.
+9. Timers, compensation and nested runs are not implemented; `effect/workflow` stays the `CANDIDATE` backend from the retired spike.

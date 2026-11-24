@@ -1,6 +1,6 @@
 # @maocode/observability
 
-Tracing, usage attribution, spend budgets and guard-verdict history, all as plugins. Ported from `poc/observability`.
+Tracing, usage attribution, spend budgets and guard-verdict history, all as plugins. Replaces the retired `poc/observability` spike.
 
 ## What it provides
 
@@ -48,9 +48,9 @@ const app = kernelLayer(plugins).pipe(Layer.provideMerge(services))
 
 A model plugin calls `invoke(usageRecord, { … })` after each provider call, with `measured: false` when it estimated tokens.
 
-## Design decisions (from the PoC)
+## Design decisions (from the retired spike)
 
-1. **Tracing is a plugin.** Without `tracingPlugin`, `kernel.explain(op).direct` stays `true`: an operation nobody extends compiles to its implementation (tested). The bench keeps the PoC's numbers: `usage.report` 770–779 ns/call direct, 4 333–4 421 ns with tracing and Effect's default tracer (`node plugins/observability/bench/tracing.ts`, Apple M4, Node 24.11.1, two runs; the PoC bench interleaved with them measured 720–824 and 4 027–4 048 ns).
+1. **Tracing is a plugin.** Without `tracingPlugin`, `kernel.explain(op).direct` stays `true`: an operation nobody extends compiles to its implementation (tested). The bench keeps the spike's numbers: `usage.report` 770–779 ns/call direct, 4 333–4 421 ns with tracing and Effect's default tracer (`node plugins/observability/bench/tracing.ts`, Apple M4, Node 24.11.1, two runs; the spike's bench interleaved with them measured 720–824 and 4 027–4 048 ns).
 2. **Spans carry identities, not payloads**: operation id, participant, correlation, scope, `plan.identity` of the pin that served a durable run.
 3. **Verdicts go through the kernel's `DecisionLog`.** The budget guard only returns a verdict; the kernel records every non-allow verdict with the contribution id (`budgets/spend`). `decisionRing` is a `DecisionLog` that keeps them for `decisions.recent`.
 4. **Budgets read spend through the `usage.report` contract**, not the store, so any usage implementation works. They fail closed: if spend cannot be read, the call is denied with a recovery hint. `usage.*` operations are never guarded (the guard calls `usage.report`).
@@ -65,4 +65,4 @@ A model plugin calls `invoke(usageRecord, { … })` after each provider call, wi
 4. Spend counts recorded usage only: a call in flight is not counted until it records, so concurrent calls can overshoot a budget by their own cost.
 5. No OpenTelemetry exporter yet; only the seam. `SpanExporter.export` is synchronous and must not throw.
 6. Swap the local `migrate` for `@maocode/storage-sqlite`'s once it lands.
-7. The PoC's provider fallback attribution (`fallback.from`, `model.provider`) belongs to `plugins/models`; the span is ready for those attributes.
+7. The retired spike's provider fallback attribution (`fallback.from`, `model.provider`) belongs to `plugins/models`; the span is ready for those attributes.

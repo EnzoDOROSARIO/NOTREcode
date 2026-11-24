@@ -5,7 +5,7 @@ a content-addressed snapshot of the workspace and run test files or shell comman
 operation (`tests.plan`, `fleet.run`'s placement decision) that estimates cost and explains itself, so a run is split
 across machines **only when the estimate says it is faster**, and a lost worker's work is rescheduled.
 
-Ported from [`poc/distributed`](../../poc/distributed) (it proved remote execution, the cost-model planner with a remote
+Replaces the retired [`poc/distributed`](../../poc/README.md#proofs-of-concept) spike (it proved remote execution, the cost-model planner with a remote
 floor, delta workspace sync, and rescheduling after `kill -9`).
 
 ## Operations
@@ -91,7 +91,7 @@ It is a runtime built-in (`hostedFleetPlugin`), appears in `runtime.info.plugins
 For workers on another machine, `fleet.listen.host` must be an address they can reach (the coordinator URL in
 `fleet.enroll` uses it); `fleet.leaseTtlMs`/`fleet.heartbeatMs` decide how fast a killed worker's shard is rescheduled.
 
-## Design decisions (carried from the PoC)
+## Design decisions (carried from the retired spike)
 
 1. **Outbound workers, short-lived tokens.** A worker opens the WebSocket and sends `Hello` with an enrollment token; the
    coordinator denies unknown or expired tokens and duplicate live worker ids. No inbound port is opened on the worker.
@@ -149,7 +149,7 @@ them once.
 | sha256 (snapshot, blob check)            | `Digest` from `effect/crypto`                                | `NodeCrypto.layerDigest`                                                                                        |
 | Enrollment tokens, request ids           | `SecureRandom`                                               | `NodeCrypto.layerSecureRandom`                                                                                  |
 
-Gaps, as in the PoC: Effect exposes no CPU count (the worker reports `navigator.hardwareConcurrency`) and no OS temporary
+Gaps, as in the spike: Effect exposes no CPU count (the worker reports `navigator.hardwareConcurrency`) and no OS temporary
 directory (the standalone worker's default home comes from `$TMPDIR`, falling back to `/tmp`). The worker reports
 `process.platform` for its advertised platform.
 
@@ -188,7 +188,7 @@ two runs:
 9. **Worker capabilities are cpus/slots/tools/platform only.** Architecture, repositories, accelerators and trust are
    planned (`plans/05-execution-durability.md`, Fleet).
 10. **No test for `StaleReplyRejected` with a live but partitioned worker** (for example SIGSTOP then SIGCONT). The code
-    path exists; the PoC had the same gap.
+    path exists; the spike had the same gap.
 11. **Shard assignment in the plan is advisory** (the pull queue decides at run time), and a worker runs one shard at a
     time even with several slots.
 

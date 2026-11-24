@@ -55,7 +55,7 @@ The dev app also loads a `demo-tools` plugin: the `demo.write` operation has a r
 
 ## Design decisions
 
-Ported from [`poc/web-hmr`](../../poc/web-hmr) (Bundle/Surface composition, Vite + Foldkit plugin, meta-tag injection, `optimizeDeps: { include: ['effect/http'] }`, the dev-process + Chromium test shape) and [`packages/transport`](../../packages/transport) (one socket per page, first-frame auth, typed errors, resume):
+The shell reuses the retired `poc/web-hmr` spike's shape (Bundle/Surface composition, Vite + Foldkit plugin, meta-tag injection, `optimizeDeps: { include: ['effect/http'] }`, the dev-process + Chromium test shape) over [`packages/transport`](../../packages/transport) (one socket per page, first-frame auth, typed errors, resume); the spike's browser-client and generation-frame claims now live here:
 
 1. **One socket, operations only.** The shell holds the only connection as a `KernelClient` service (`@maocode/transport/client` `connect`); Bundles require it and call typed operations. The browser socket is `@effect/platform-browser`'s. Contract imports come from each plugin's `contracts` module, never from an implementation.
 2. **Live messages are snapshot + delta, resumed.** `messages.watch` sends a `Snapshot`, then one `Delta` per message; the UI upserts both by message id, because a resumed watch snapshots only the messages after its cursor. The operation declares a kernel resume contract (`seq` in, `seq` out), so the transport resumes a dropped socket and a kernel reload restarts the watch after the last delivered seq: a reconnect asks for the gap instead of re-reading the whole thread, and still cannot duplicate a message (upsert by id).
@@ -94,7 +94,7 @@ Quiet chrome, content first, after Claude, Codex, t3code and the dshfiles chat:
 
 ## Open
 
-1. **No HMR proof here.** The PoC proved Model-preserving UI reloads and server plugin generation swaps; this app is built the same way (Foldkit Vite plugin, plugin host on the home's plugin directory) but its system test covers one boot, not an edit. Add an edit-and-observe test before claiming HMR in the product.
+1. **No HMR proof here.** The retired `poc/web-hmr` spike proved Model-preserving UI reloads and server plugin generation swaps; this app is built the same way (Foldkit Vite plugin, plugin host on the home's plugin directory) but its system test covers one boot, not an edit. Add an edit-and-observe test before claiming HMR in the product.
 2. **The Plugins panel imports the plugin-host implementation** (`@maocode/plugin-host` exports contracts from its index), so Vite pulls its server-side module graph into the page (a dynamic-import warning, no failure). A `./contracts` export on the package would trim ~5 modules and the warning.
 3. **Plugin history is empty by default**: the dev home has no plugin files. Drop a `*.plugin.ts` into `<home>/plugins/` to see entries, change a file to see a generation, and use the checkbox to choose whether a revert writes files back.
 4. **No pagination for long threads**: `messages.watch` sends every message after the cursor, so a long thread loads whole. Page with `messages.list` when that matters. Reasoning parts are not drawn yet.

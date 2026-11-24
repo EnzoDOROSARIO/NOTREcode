@@ -1,6 +1,6 @@
 # @maocode/plugin-host
 
-Hot plugin loading for the kernel, with a safety net: every version is kept by content hash, a changed plugin that throws defects during probation is reverted on its own, and any earlier version can be served again, also after a restart. Ported from `poc/hmr`.
+Hot plugin loading for the kernel, with a safety net: every version is kept by content hash, a changed plugin that throws defects during probation is reverted on its own, and any earlier version can be served again, also after a restart. Replaces the retired `poc/hmr` spike; its claims live in this package's tests.
 
 ## What it provides
 
@@ -78,7 +78,7 @@ export default definePlugin({
 9. **A restart on the same files keeps its entry.** The first load of a process reuses the entry the previous process
    left `active` when the manifest is the same (one-shot CLI commands load plugins on every start), and settles it as
    `good` when the files changed, so exactly one entry is `active`.
-10. **History reads take the reload lock,** so a caller never sees a swap whose entry is not written yet (the PoC race).
+10. **History reads take the reload lock,** so a caller never sees a swap whose entry is not written yet (a race found in the retired spike).
 11. **The recovery operations stay reachable:** if the first load of a process fails, the host still swaps in its own plugin so `plugins.history` and `plugins.revert` work.
 12. **Sources are trust-gated, fail closed.** `sourceTrust` is consulted before the history is created, before every reload and before a watcher starts; a rejection (or a failure) drops the source from the history's file list, so it is never read, hashed, watched or created. `setSources` replaces the candidates without I/O and `refreshSources` applies the trusted subset, then reloads; `watch` switches on a `SubscriptionRef` of active sources, so a newly trusted source gets its own `fs.watch` stream and a revoked one stops being watched — how a `trust.grant` in the runtime takes effect without a restart. A source that stops being trusted stops serving: its plugins leave the generation and a revert to an entry that needs its files is refused.
 

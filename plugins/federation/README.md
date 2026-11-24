@@ -1,7 +1,6 @@
 # @maocode/federation
 
-Federation for maocode: independent installations share individual threads without a central authority. Ported from
-[poc/federation](../../poc/federation), rebuilt on `@maocode/kernel`, `@maocode/threads`, `@maocode/storage-sqlite` and
+Federation for maocode: independent installations share individual threads without a central authority. Replaces the retired `poc/federation` spike, rebuilt on `@maocode/kernel`, `@maocode/threads`, `@maocode/storage-sqlite` and
 Effect 4.
 
 An installation keeps its own Ed25519 key, its own sqlite file, its own HTTP port and its own kernel. A thread is named
@@ -147,7 +146,7 @@ needs the token/WebSocket transport. The platform binary is bound by `bindFedera
 4.1.5 has no factory-free variant. `@maocode/transport` stays in this package's dependencies for the envelope hook
 above, but nothing here imports it today.
 
-## Design carried from the PoC
+## Design carried from the retired spike
 
 1. Location transparency is **one contribution**: `federation/route` (strength `normal`) sits over `threads/sqlite` and
    decides local vs remote; the local writer is `previous`, so federation never re-implements storage.
@@ -158,15 +157,15 @@ above, but nothing here imports it today.
 4. The port is bound before the kernel exists, so host records carry the real URL; there is no `Deferred` wiring.
 5. `gracefulShutdownTimeout: 0` restores `closeAllConnections` behavior: an open NDJSON watch does not make every scope
    close wait.
-6. Redirects were moved out of the kernel error channel (the PoC's `ResourceMoved`) into the HTTP envelope: a `409`
+6. Redirects were moved out of the kernel error channel (the spike's `ResourceMoved`) into the HTTP envelope: a `409`
    `{_tag:'Redirect', host}` for unary calls and an in-band `{_tag:'Moved', host}` NDJSON line for watches. The kernel
    therefore only sees the three real operation ids and their own errors.
 7. The peer app is mounted beside the token/WebSocket transport by the runtime's server profile: one `HttpServer`, one
    address, a path split (`/federation/…` first). `layerFederatedInstallation` exists so a composition root can provide the
    identity, key service and move feed without binding a second port.
-8. Threads moved from the PoC's private thread contract to `@maocode/threads`; federation maps the host's local thread
+8. Threads moved from the spike's private thread contract to `@maocode/threads`; federation maps the host's local thread
    id to the owner-keyed resource id on the way out, so callers never see a host-local id.
-9. On top of the PoC: revocations propagate from a non-hosting owner to the current host, bundle replay cannot roll a
+9. On top of the spike: revocations propagate from a non-hosting owner to the current host, bundle replay cannot roll a
    thread back, and the allowlist/grant checks are enforced at both the request and capability layers.
 
 ## Tests
