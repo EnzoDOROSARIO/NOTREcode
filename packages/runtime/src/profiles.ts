@@ -500,7 +500,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           if (load === 'watch') yield* Effect.forkScoped(host.watch)
         }
         /** Applies a grant or revoke in this process: the project sources load or drop without a restart. */
-        const applyTrust = (change: TrustChange) =>
+        const applyTrust = (change: TrustChange, options: { readonly reapply: boolean }) =>
           Effect.gen(function* () {
             if (canonicalProject === null || change.report.project !== canonicalProject) return
             const nextProjectSources = projectSourcesOf(change.report)
@@ -524,8 +524,15 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               trust: trustInfoOf(change.report),
               plugins: { ...current.plugins, sources: load === 'off' ? [] : sources },
             }))
+            // The project's own config (its profiles, approvals, settings) only counts once trusted, so re-apply it now:
+            // a human just confirmed those files, and the profiles list and every client reload on the new generation.
+            // Skipped from inside a config apply (the policy path below): that apply already holds the apply semaphore.
+            if (options.reapply)
+              yield* liveConfig
+                .apply({ force: true })
+                .pipe(Effect.catch(error => Effect.logWarning(`project trust changed, but its config was not re-applied: ${error.message}`)))
           })
-        yield* trust.setReaction(applyTrust)
+        yield* trust.setReaction(change => applyTrust(change, { reapply: true }))
 
         const federationRoutes = Effect.map(Ref.get(federationMount), factory =>
           Option.match(factory, { onNone: (): ReadonlyArray<MountedRoute> => [], onSome: make => [{ prefix: '/federation/', app: make(shape) }] }),
@@ -549,7 +556,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             if (policyChanged && paths.project !== null && canonicalProject !== null) {
               const before = Option.getOrNull(yield* Ref.get(trustReport))
               const report = yield* Effect.option(trust.status(paths.project))
-              if (Option.isSome(report) && report.value.status !== before?.status) yield* applyTrust({ report: report.value, previous: before?.status ?? null })
+              if (Option.isSome(report) && report.value.status !== before?.status)
+                yield* applyTrust({ report: report.value, previous: before?.status ?? null }, { reapply: false })
             }
             const read = yield* readDocuments(freshInstallation)
             const nextProject: JsonObject | null = read.fresh.project?.raw ?? null

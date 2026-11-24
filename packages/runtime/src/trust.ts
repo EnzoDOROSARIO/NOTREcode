@@ -123,7 +123,7 @@ export const trustGrant = defineOperation({
   id: 'trust.grant',
   kind: 'mutation',
   description:
-    'Trusts a project directory so its .maocode/ config, plugins and hooks load, pinned to a content fingerprint. Runs only when the user asked: needs an explicit `confirm: true` and only a human participant may grant. Takes effect in this runtime without a restart (project config keys other than plugin sources apply at the next boot).',
+    'Trusts a project directory so its .maocode/ config, plugins and hooks load, pinned to a content fingerprint. Runs only when the user asked: needs an explicit `confirm: true` and only a human participant may grant. Takes effect in this runtime without a restart: its plugins, profiles and config keys are re-applied on the new generation.',
   input: TrustGrantInput,
   output: TrustReport,
   error: TrustError,

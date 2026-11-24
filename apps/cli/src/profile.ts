@@ -2,19 +2,7 @@ import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/age
 import { definePlugin, type Plugin } from '@maocode/kernel'
 import { instructionsPlugin } from '@maocode/instructions'
 import { memoryPlugin } from '@maocode/memory'
-import {
-  anthropicProvider,
-  deepseekProvider,
-  ModelsConfig,
-  modelsPlugin,
-  ModelsSettings,
-  openAiCompatibleProvider,
-  openAiProvider,
-  offlineModels,
-  openRouterProvider,
-  scriptedModels,
-  type ScriptedStep,
-} from '@maocode/models'
+import { ModelsSettings, modelsPlugins, offlineModels, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { CodeIntelSettings } from '@maocode/code-intel/contracts'
 import { CodemodeSettings, ToolMode } from '@maocode/codemode/contracts'
 import { withConfigBuiltin } from '@maocode/config/builtin'
@@ -100,29 +88,6 @@ const configApprovals = definePlugin({
 /** The fetch client, imported only when a provider plugin sets up: a command that never builds one never loads it. */
 const fetchClient = Layer.unwrap(Effect.promise(() => import('effect/http/FetchHttpClient')).pipe(Effect.map(module => module.layer)))
 
-const knownProviders = new Set<string>(['anthropic', 'openai', 'deepseek', 'openrouter'])
-
-/** Provider plugins for the configured accounts; an unknown provider gets a chat-completions client when it names a base URL. */
-const providerPlugins = (settings: ModelsSettings): ReadonlyArray<Plugin<never>> => {
-  const accounts = settings.accounts ?? []
-  const custom = accounts.filter(account => !knownProviders.has(account.provider))
-  const providers = [
-    anthropicProvider(),
-    openAiProvider(),
-    deepseekProvider(),
-    openRouterProvider(),
-    ...custom.map(account =>
-      openAiCompatibleProvider({
-        id: account.provider,
-        baseUrl: account.baseUrl ?? 'http://127.0.0.1:11434/v1',
-        catalog: [],
-      }),
-    ),
-  ]
-  // Every provider talks HTTP; the client layer lives and dies with the plugin's generation, and loads with it.
-  return providers.map(provider => withSetupServices<never, HttpClient>(provider, fetchClient))
-}
-
 interface EntryOptions {
   readonly enabled: boolean
   readonly platform: Layer.Layer<PlatformServices>
@@ -140,8 +105,7 @@ const modelsEntry = (options: EntryOptions): BuiltinPlugin =>
     config: ModelsSettings,
     plugins: config => [
       // The runtime decoded this config with ModelsSettings before calling us, so it is already validated.
-      withSetupServices(modelsPlugin(), Layer.succeed(ModelsConfig, config)),
-      ...providerPlugins(config),
+      ...modelsPlugins(config, fetchClient),
       ...(options.scriptedTurns === undefined ? [] : [scriptedModels({ turns: options.scriptedTurns })]),
       // The fallback a fresh installation answers with until an account exists: free, no network, says how to add one.
       offlineModels(),
