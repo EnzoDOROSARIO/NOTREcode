@@ -1,0 +1,51 @@
+import { Schema } from 'effect'
+
+const MiB = 1024 * 1024
+
+/** `plugins.builtin.artifacts.config`. Every bound has a default, so the plugin works with `{}`. */
+export const ArtifactsOptions = Schema.Struct({
+  /** Where bytes live: files under `<home>/artifacts` (default when the runtime gives a home) or the SQLite database. */
+  store: Schema.optionalKey(Schema.Literals(['filesystem', 'sqlite'])),
+  /** Largest single artifact in bytes. Default 20 MiB. */
+  maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * MiB }))),
+  /** Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 2 GiB. */
+  maxTotalBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * 1024 * MiB }))),
+  /** Days an unpinned artifact (a tool screenshot) is kept. Message attachments are pinned and kept. Default 30. */
+  retentionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 36_500 }))),
+  /** Seconds a read handle from `artifacts.get` stays valid. Default 300. */
+  handleTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 86_400 }))),
+  /** Characters of a text attachment inlined into a model prompt. Default 50000. */
+  maxInlineTextChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 2_000_000 }))),
+  /** Images sent with one model request (the most recent ones); older images are described instead. Default 8. */
+  maxImagesPerRequest: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  /** Let `url` sources reach loopback and private networks. Off by default: a model could otherwise probe the LAN. */
+  allowPrivateUrls: Schema.optionalKey(Schema.Boolean),
+  /** Seconds a `url` source may take to download. Default 15. */
+  fetchTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))),
+})
+export type ArtifactsOptions = typeof ArtifactsOptions.Type
+
+export const defaults = {
+  maxBytes: 20 * MiB,
+  maxTotalBytes: 2048 * MiB,
+  retentionDays: 30,
+  handleTtlSeconds: 300,
+  maxInlineTextChars: 50_000,
+  maxImagesPerRequest: 8,
+  fetchTimeoutSeconds: 15,
+} as const
+
+export type ResolvedOptions = { readonly [K in keyof typeof defaults]: number } & {
+  readonly allowPrivateUrls: boolean
+}
+
+export const resolveOptions = (options: ArtifactsOptions): ResolvedOptions => ({
+  maxBytes: options.maxBytes ?? defaults.maxBytes,
+  maxTotalBytes: options.maxTotalBytes ?? defaults.maxTotalBytes,
+  retentionDays: options.retentionDays ?? defaults.retentionDays,
+  handleTtlSeconds: options.handleTtlSeconds ?? defaults.handleTtlSeconds,
+  maxInlineTextChars: options.maxInlineTextChars ?? defaults.maxInlineTextChars,
+  maxImagesPerRequest: options.maxImagesPerRequest ?? defaults.maxImagesPerRequest,
+  fetchTimeoutSeconds: options.fetchTimeoutSeconds ?? defaults.fetchTimeoutSeconds,
+  allowPrivateUrls: options.allowPrivateUrls ?? false,
+})

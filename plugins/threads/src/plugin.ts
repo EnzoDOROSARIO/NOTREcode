@@ -5,6 +5,7 @@ import { Clock, Effect, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   Message,
+  MessageAttachmentFailed,
   type MessagesEvent,
   messagesList,
   messagesSend,
@@ -283,6 +284,12 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
+              // A storing plugin (artifacts) turns attachments into AttachmentRef parts in `prepare`; left over, nothing can store them.
+              if ((input.attachments?.length ?? 0) > 0)
+                return yield* new MessageAttachmentFailed({
+                  message: `${input.attachments?.length} attachment(s) were not stored: no artifact store is loaded`,
+                  hint: 'Enable the artifacts plugin (mao plugins enable artifacts), or send the file content as text.',
+                })
               // Provenance comes from the authenticated invocation; the input has no field for it.
               const invocation = yield* CurrentInvocation
               const onBehalfOf = invocation.participant.onBehalfOf

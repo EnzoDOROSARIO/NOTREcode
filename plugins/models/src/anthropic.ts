@@ -1,6 +1,7 @@
 import { AnthropicClient, AnthropicLanguageModel } from '@effect/ai-anthropic'
 import { Effect } from 'effect'
-import type { ReasoningEffort } from './contracts.ts'
+import type { Prompt } from 'effect/ai'
+import type { ModelRequest, ReasoningEffort } from './contracts.ts'
 import { type CatalogEntry, defineProvider, dollarsPerMillion, type ProviderCall } from './provider.ts'
 
 /** Thinking budget per effort; Anthropic needs `max_tokens` above the budget. */
@@ -12,6 +13,19 @@ const requestConfig = (call: ProviderCall) => {
   if (effort === undefined) return { max_tokens: call.request.maxOutputTokens ?? defaultMaxTokens }
   const budget = thinkingBudget[effort]
   return { max_tokens: Math.max(call.request.maxOutputTokens ?? 0, budget + defaultMaxTokens), thinking: { type: 'enabled' as const, budget_tokens: budget } }
+}
+
+/**
+ * Two `cache_control` breakpoints when the caller asks for caching: the end of the system prompt (Anthropic caches tools,
+ * then system, so this one covers the frozen prefix) and the last message (the conversation so far, read back on the next
+ * step). Two of the four allowed, one TTL for both so the longer-before-shorter rule always holds.
+ */
+export const markCacheBreakpoints = (prompt: Array<Prompt.MessageEncoded>, request: ModelRequest): Array<Prompt.MessageEncoded> => {
+  if (request.cache === undefined) return prompt
+  const cacheControl = request.cache.ttl === undefined ? { type: 'ephemeral' as const } : { type: 'ephemeral' as const, ttl: request.cache.ttl }
+  const options = { anthropic: { cacheControl } }
+  const last = prompt.length - 1
+  return prompt.map((message, index) => (message.role === 'system' || index === last ? { ...message, options } : message))
 }
 
 /** Defaults as published at the time of writing; override with `models.prices`. */
@@ -29,6 +43,9 @@ export const anthropicProvider = (options: { readonly catalog?: ReadonlyArray<Ca
     version: '1.0.0',
     needsAccount: true,
     catalog: options.catalog ?? catalog,
+    // Every Claude model reads images and PDFs.
+    vision: true,
+    preparePrompt: markCacheBreakpoints,
     languageModel: call =>
       Effect.gen(function* () {
         const client = yield* AnthropicClient.make({ apiKey: call.apiKey, apiUrl: call.account?.baseUrl })

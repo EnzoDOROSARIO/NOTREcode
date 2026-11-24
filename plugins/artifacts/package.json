@@ -1,0 +1,24 @@
+{
+  "name": "@maocode/artifacts",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./options": "./src/options.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/observability": "workspace:*"
+  }
+}

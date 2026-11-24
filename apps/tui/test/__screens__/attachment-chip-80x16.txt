@@ -1,0 +1,16 @@
+┌─ threads 4 ──────────┐┌─ Fix the flaky watcher test ─────────────────────────┐
+│/ search              ││ you                                                  │
+│● Fix the flaky watch…││   ▤ build-times.png · image/png · 7 KB               │
+│  Port the inbox to t…││   ▤ notes.md · text/markdown · 22 B                  │
+│  Budget alerts for n…││  What does this chart show?                          │
+│  Why is startup slow…││                                                      │
+│                      ││ default                                              │
+│                      ││  Build times are trending down.                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus

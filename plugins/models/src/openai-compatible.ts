@@ -11,6 +11,8 @@ export interface CompatibleOptions {
   readonly catalog: ReadonlyArray<CatalogEntry>
   /** How the server takes a reasoning effort; omitted means it does not (the model decides). */
   readonly reasoning?: 'reasoning-object' | 'reasoning_effort'
+  /** Vision for models the catalog does not list (a local vision model). Default false. */
+  readonly vision?: boolean
 }
 
 /** Unknown request properties pass through to the chat-completions body. */
@@ -27,6 +29,7 @@ export const openAiCompatibleProvider = (options: CompatibleOptions) =>
     version: '1.0.0',
     needsAccount: true,
     catalog: options.catalog,
+    ...(options.vision === undefined ? {} : { vision: options.vision }),
     languageModel: call =>
       Effect.gen(function* () {
         const client = yield* OpenAiClient.make({ apiKey: call.apiKey, apiUrl: call.account?.baseUrl ?? options.baseUrl })

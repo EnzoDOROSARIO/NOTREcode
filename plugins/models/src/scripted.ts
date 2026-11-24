@@ -1,5 +1,5 @@
 import { Effect, Schema, Stream } from 'effect'
-import { AiError, LanguageModel, type Response } from 'effect/ai'
+import { AiError, LanguageModel, type Prompt, type Response } from 'effect/ai'
 import type { ModelRequest, Price } from './contracts.ts'
 import { defineProvider } from './provider.ts'
 
@@ -31,6 +31,10 @@ export interface ScriptedOptions {
   readonly turns: ReadonlyArray<ScriptedStep>
   /** Start the script over once every turn was played, instead of failing the next call. Default false. */
   readonly repeat?: boolean
+  /** Models under the prefix read images (`models.list` marks them), so image attachments reach the prompt as file parts. Default false. */
+  readonly vision?: boolean
+  /** Sees the Effect AI prompt each call sends, after attachments were converted: what a real provider would encode. */
+  readonly onPrompt?: (prompt: Prompt.Prompt) => void
 }
 
 const reasonFor = (failure: ScriptedFailure): AiError.AiErrorReason => {
@@ -98,6 +102,7 @@ export const scriptedModels = (options: ScriptedOptions) => {
     id: provider,
     version: '1.0.0',
     needsAccount: false,
+    ...(options.vision === undefined ? {} : { vision: options.vision }),
     catalog: (options.models ?? ['default']).map(name => ({ name, price: options.price })),
     languageModel: call =>
       LanguageModel.make({
@@ -109,9 +114,10 @@ export const scriptedModels = (options: ScriptedOptions) => {
               reason: new AiError.InvalidUserInputError({ description: 'models.invoke streams; generateText is not scripted' }),
             }),
           ),
-        streamText: () =>
+        streamText: providerOptions =>
           Stream.unwrap(
             Effect.map(take(call.request), ({ index, turn }) => {
+              options.onPrompt?.(providerOptions.prompt)
               if (turn === undefined)
                 return Stream.fail(
                   AiError.make({

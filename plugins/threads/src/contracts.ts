@@ -89,6 +89,12 @@ export class ThreadsStorageFailure extends Schema.TaggedError<ThreadsStorageFail
   hint: Schema.String,
 }) {}
 
+/** `messages.send` had attachments that could not be stored (too large, unreadable, a blocked URL, no artifact store). */
+export class MessageAttachmentFailed extends Schema.TaggedError<MessageAttachmentFailed>()('MessageAttachmentFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export class ThreadsInvalidCursor extends Schema.TaggedError<ThreadsInvalidCursor>()('ThreadsInvalidCursor', {
   cursor: Schema.String,
   hint: Schema.String,
@@ -243,13 +249,35 @@ export const threadsUnarchive = defineOperation({
   error: ReadError,
 })
 
+/**
+ * A file to attach, from exactly one source: a path read on the server, an http(s) URL the server fetches, base64 (or a
+ * `data:` URL, from a browser or the SDK) or text. The artifacts plugin stores it and replaces it with an `AttachmentRef`
+ * part before the message is written, so a stored message only ever holds the reference.
+ */
+export const AttachmentInput = Schema.Struct({
+  path: Schema.optionalKey(Schema.NonEmptyString),
+  url: Schema.optionalKey(Schema.NonEmptyString),
+  base64: Schema.optionalKey(Schema.NonEmptyString),
+  text: Schema.optionalKey(Schema.String),
+  name: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(255))),
+  mediaType: Schema.optionalKey(Schema.String),
+})
+export type AttachmentInput = typeof AttachmentInput.Type
+
+export const maxAttachmentsPerMessage = 16
+
 export const messagesSend = defineOperation({
   id: 'messages.send',
   kind: 'mutation',
-  description: 'Post a message to a thread as the calling participant. Runs only when the participant asked to post.',
-  input: Schema.Struct({ thread: Schema.String, parts: Schema.NonEmptyArray(MessagePart) }),
+  description:
+    'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. Runs only when the participant asked to post.',
+  input: Schema.Struct({
+    thread: Schema.String,
+    parts: Schema.Array(MessagePart),
+    attachments: Schema.optionalKey(Schema.Array(AttachmentInput).check(Schema.isMaxLength(maxAttachmentsPerMessage))),
+  }).check(Schema.makeFilter(input => input.parts.length > 0 || (input.attachments?.length ?? 0) > 0 || 'a message needs at least one part or attachment')),
   output: Message,
-  error: WriteError,
+  error: Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure, MessageAttachmentFailed]),
 })
 
 export const messagesList = defineOperation({

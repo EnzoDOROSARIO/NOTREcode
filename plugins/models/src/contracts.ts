@@ -23,7 +23,24 @@ export const ToolResultContent = Schema.TaggedStruct('ToolResult', {
   isError: Schema.Boolean,
 })
 
-export const UserMessage = Schema.Struct({ role: Schema.Literal('user'), content: Schema.String })
+/** File bytes for the model, base64 without a `data:` prefix. Images (and PDFs) reach vision models; others get a description. */
+export const FileAttachment = Schema.TaggedStruct('File', { mediaType: Schema.String, data: Schema.String, name: Schema.optionalKey(Schema.String) })
+/** A stored file by URI (`artifact:sha256:…`), resolved before the call by the plugin that owns the scheme; a provider describes an unresolved one. */
+export const RefAttachment = Schema.TaggedStruct('Ref', {
+  uri: Schema.String,
+  mediaType: Schema.String,
+  name: Schema.optionalKey(Schema.String),
+  size: Schema.optionalKey(Schema.Int),
+})
+export const UserAttachment = Schema.Union([FileAttachment, RefAttachment])
+export type UserAttachment = typeof UserAttachment.Type
+
+/** `content` is the text; `attachments` (optional) follow it in the same user turn. */
+export const UserMessage = Schema.Struct({
+  role: Schema.Literal('user'),
+  content: Schema.String,
+  attachments: Schema.optionalKey(Schema.Array(UserAttachment)),
+})
 export const AssistantMessage = Schema.Struct({
   role: Schema.Literal('assistant'),
   content: Schema.Array(Schema.Union([TextContent, ReasoningContent, ToolCallContent])),
@@ -54,6 +71,20 @@ export const Account = Schema.Struct({
 })
 export type Account = typeof Account.Type
 
+/**
+ * The caller's promise that `system` and `tools` are a byte-stable prefix and that `messages` only grow by appending
+ * (an agent loop). Providers with explicit cache breakpoints (Anthropic `cache_control`) mark the end of the system
+ * prompt and the last message; providers that cache by prefix on their own (OpenAI, DeepSeek) get `key` as a routing
+ * hint (`prompt_cache_key`) where they accept one. Omitted: no breakpoints, the provider's automatic caching only.
+ */
+export const PromptCache = Schema.Struct({
+  /** Anthropic breakpoint lifetime. `1h` costs 2× base input per write instead of 1.25×; worth it only for long pauses. */
+  ttl: Schema.optionalKey(Schema.Literals(['5m', '1h'])),
+  /** Stable per conversation (a thread id): requests with one key are routed to the same cache. */
+  key: Schema.optionalKey(Schema.String),
+})
+export type PromptCache = typeof PromptCache.Type
+
 export const ModelRequest = Schema.Struct({
   model: ModelId,
   /** Pins the account that pays (an id `models.account` knows). Omitted: `models.account` picks one for the provider. */
@@ -63,6 +94,7 @@ export const ModelRequest = Schema.Struct({
   tools: Schema.optionalKey(Schema.Array(ToolSpec)),
   reasoningEffort: Schema.optionalKey(ReasoningEffort),
   maxOutputTokens: Schema.optionalKey(PositiveCount),
+  cache: Schema.optionalKey(PromptCache),
 })
 export type ModelRequest = typeof ModelRequest.Type
 
@@ -148,6 +180,8 @@ export const ModelInfo = Schema.Struct({
   available: Schema.Boolean,
   /** `null` when neither the provider nor `models.prices` knows it; calls then cost 0 in usage reports. */
   price: Schema.NullOr(Price),
+  /** True when the model reads image attachments; others get a text description of each image instead. */
+  vision: Schema.optionalKey(Schema.Boolean),
 })
 export type ModelInfo = typeof ModelInfo.Type
 

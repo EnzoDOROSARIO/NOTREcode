@@ -7,5 +7,5 @@ export const openRouterProvider = (options: { readonly catalog?: ReadonlyArray<C
     id: 'openrouter',
     baseUrl: 'https://openrouter.ai/api/v1',
     reasoning: 'reasoning-object',
-    catalog: options.catalog ?? [{ name: 'anthropic/claude-sonnet-4.5' }, { name: 'qwen/qwen3-coder' }, { name: 'z-ai/glm-4.6' }],
+    catalog: options.catalog ?? [{ name: 'anthropic/claude-sonnet-4.5', vision: true }, { name: 'qwen/qwen3-coder' }, { name: 'z-ai/glm-4.6' }],
   })

@@ -1,5 +1,5 @@
 import { contribute, definePlugin, invoke, type Kernel } from '@maocode/kernel'
-import { Effect, Option, type Redacted, Schema, Stream } from 'effect'
+import { Effect, Option, type Redacted, Result, Schema, Stream } from 'effect'
 import { type AiError, LanguageModel, type Prompt, type Response, Tool, type Toolkit } from 'effect/ai'
 import { type Account, currentSettings } from './config.ts'
 import {
@@ -15,7 +15,9 @@ import {
   type Price,
   type TokenUsage,
   type ToolSpec,
+  type UserAttachment,
 } from './contracts.ts'
+import { Base64 } from 'effect/encoding'
 import { fromAiError } from './errors.ts'
 import { Secrets } from './secrets.ts'
 
@@ -24,6 +26,8 @@ export interface CatalogEntry {
   readonly name: string
   /** Default price; `models.prices` in the settings overrides it. */
   readonly price?: Price | undefined
+  /** The model reads images and PDFs. Default false: attachments of those types reach it as a text description. */
+  readonly vision?: boolean | undefined
 }
 
 /** What a provider gets to build the language model for one call. */
@@ -42,14 +46,52 @@ export interface ProviderSpec<R> {
   readonly catalog: ReadonlyArray<CatalogEntry>
   /** False for providers that need no credentials (scripted, local servers). */
   readonly needsAccount: boolean
+  /** Vision for models the catalog does not list (every Claude model reads images). Default false. */
+  readonly vision?: boolean
   readonly languageModel: (call: ProviderCall) => Effect.Effect<LanguageModel.LanguageModel, never, R>
+  /** Rewrites the converted prompt before the call: provider options such as cache breakpoints. Default: unchanged. */
+  readonly preparePrompt?: (prompt: Array<Prompt.MessageEncoded>, request: ModelRequest) => Array<Prompt.MessageEncoded>
 }
 
-const toPrompt = (system: string | undefined, messages: ReadonlyArray<ModelMessage>): Array<Prompt.MessageEncoded> => {
+/** Types every vision provider here (Anthropic, OpenAI, chat completions) accepts as a file part. */
+const viewableTypes: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'])
+const maxInlineTextChars = 50_000
+
+const describe = (attachment: UserAttachment, why: string) =>
+  `[attachment ${attachment.name ?? (attachment._tag === 'Ref' ? attachment.uri : 'file')} (${attachment.mediaType}) not shown: ${why}]`
+
+const inlineText = (attachment: Extract<UserAttachment, { _tag: 'File' }>): string | undefined => {
+  const decoded = Base64.decode(attachment.data)
+  if (Result.isFailure(decoded)) return undefined
+  const text = new TextDecoder().decode(decoded.success)
+  const clipped = text.length > maxInlineTextChars ? `${text.slice(0, maxInlineTextChars)}\n[…${text.length - maxInlineTextChars} characters omitted]` : text
+  return `<file name="${attachment.name ?? 'attachment'}" type="${attachment.mediaType}">\n${clipped}\n</file>`
+}
+
+/** One user attachment as prompt parts: a file part a vision model can read, inlined text, or a description with a hint. */
+const attachmentPart = (attachment: UserAttachment, options: { readonly vision: boolean; readonly model: string }): Prompt.UserMessagePartEncoded => {
+  if (attachment._tag === 'Ref')
+    return { type: 'text', text: describe(attachment, `${attachment.uri} was not resolved; enable the plugin that stores it (artifacts)`) }
+  if (viewableTypes.has(attachment.mediaType)) {
+    if (options.vision) return { type: 'file', mediaType: attachment.mediaType, data: attachment.data, fileName: attachment.name }
+    return { type: 'text', text: describe(attachment, `${options.model} cannot read images or PDFs; switch to a model with vision (models.list marks them)`) }
+  }
+  const text = attachment.mediaType.startsWith('text/') || attachment.mediaType === 'application/json' ? inlineText(attachment) : undefined
+  return { type: 'text', text: text ?? describe(attachment, 'this file type cannot be sent to a model; attach it as text, an image or a PDF') }
+}
+
+const toPrompt = (
+  system: string | undefined,
+  messages: ReadonlyArray<ModelMessage>,
+  target: { readonly vision: boolean; readonly model: string },
+): Array<Prompt.MessageEncoded> => {
   const converted = messages.map((message): Prompt.MessageEncoded => {
     switch (message.role) {
       case 'user':
-        return { role: 'user', content: [{ type: 'text', text: message.content }] }
+        return {
+          role: 'user',
+          content: [{ type: 'text', text: message.content }, ...(message.attachments ?? []).map(attachment => attachmentPart(attachment, target))],
+        }
       case 'assistant':
         return {
           role: 'assistant',
@@ -159,6 +201,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
       const prices = new Map<string, Price>(spec.catalog.flatMap(entry => (entry.price ? [[`${spec.id}/${entry.name}`, entry.price] as const] : [])))
       const priceOf = (model: string) => settings.prices?.[model] ?? prices.get(model)
       const configured = settings.accounts?.some(candidate => candidate.provider === spec.id) === true
+      const visionOf = new Map(spec.catalog.map(entry => [`${spec.id}/${entry.name}`, entry.vision ?? spec.vision === true]))
       const spanAttributes = (request: ModelRequest) => ({ 'model.id': request.model, 'model.provider': spec.id })
 
       /** `models.account` decides who pays: the settings by default, an account plugin when one is loaded. */
@@ -222,7 +265,8 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
             const model = yield* spec.languageModel({ model: modelNameOf(request.model), request, account, apiKey }).pipe(Effect.provideContext(services))
             const estimate = { input: estimateTokens(promptCharacters(request)), outputCharacters: 0 }
             const toolkit = toToolkit(request)
-            const prompt = toPrompt(request.system, request.messages)
+            const converted = toPrompt(request.system, request.messages, { vision: visionOf.get(request.model) ?? spec.vision === true, model: request.model })
+            const prompt = spec.preparePrompt === undefined ? converted : spec.preparePrompt(converted, request)
             const parts = toolkit
               ? model.streamText({ prompt, toolkit, disableToolCallResolution: true })
               : model.streamText({ prompt, disableToolCallResolution: true })
@@ -287,7 +331,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
 
       const listed = spec.catalog.map(entry => {
         const id = `${spec.id}/${entry.name}`
-        return { id, provider: spec.id, available: !spec.needsAccount || configured, price: priceOf(id) ?? null }
+        return { id, provider: spec.id, available: !spec.needsAccount || configured, price: priceOf(id) ?? null, vision: entry.vision ?? spec.vision === true }
       })
 
       return [

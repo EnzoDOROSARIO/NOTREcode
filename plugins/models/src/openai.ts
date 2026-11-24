@@ -16,13 +16,21 @@ export const openAiProvider = (options: { readonly catalog?: ReadonlyArray<Catal
     version: '1.0.0',
     needsAccount: true,
     catalog: options.catalog ?? catalog,
+    // GPT-5 models read images and PDFs.
+    vision: true,
     languageModel: call =>
       Effect.gen(function* () {
         const client = yield* OpenAiClient.make({ apiKey: call.apiKey, apiUrl: call.account?.baseUrl })
         const effort = call.request.reasoningEffort
+        // OpenAI caches stable prefixes on its own; the key routes one conversation's calls to the same cache.
+        const cacheKey = call.request.cache?.key
         return yield* OpenAiLanguageModel.make({
           model: call.model,
-          config: { max_output_tokens: call.request.maxOutputTokens, reasoning: effort === undefined ? undefined : { effort } },
+          config: {
+            max_output_tokens: call.request.maxOutputTokens,
+            reasoning: effort === undefined ? undefined : { effort },
+            ...(cacheKey === undefined ? {} : { prompt_cache_key: cacheKey }),
+          },
         }).pipe(Effect.provideService(OpenAiClient.OpenAiClient, client))
       }),
   })

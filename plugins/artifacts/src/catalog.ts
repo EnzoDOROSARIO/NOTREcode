@@ -1,0 +1,148 @@
+import type { Migration } from '@maocode/storage-sqlite'
+import { Effect, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { Artifact, ArtifactStorageFailure, artifactUri } from './contracts.ts'
+
+export const catalogMigrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-artifacts-catalog',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE artifacts (
+            id TEXT PRIMARY KEY,
+            media_type TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            name TEXT,
+            created_at INTEGER NOT NULL,
+            created_by TEXT NOT NULL,
+            thread TEXT,
+            pinned INTEGER NOT NULL,
+            expires_at INTEGER
+          )`,
+          sql`CREATE INDEX artifacts_by_created ON artifacts (created_at DESC, id DESC)`,
+          sql`CREATE INDEX artifacts_by_thread ON artifacts (thread, created_at DESC)`,
+          sql`CREATE INDEX artifacts_by_expiry ON artifacts (expires_at) WHERE expires_at IS NOT NULL`,
+          // One HMAC key per database, so read handles survive a reload or restart until they expire.
+          sql`CREATE TABLE artifact_handle_key (id INTEGER PRIMARY KEY CHECK (id = 1), key BLOB NOT NULL)`,
+        ]),
+      ),
+    ),
+  },
+]
+
+const Row = Schema.Struct({
+  id: Schema.String,
+  media_type: Schema.String,
+  size: Schema.Number,
+  name: Schema.NullOr(Schema.String),
+  created_at: Schema.Number,
+  created_by: Schema.String,
+  thread: Schema.NullOr(Schema.String),
+  pinned: Schema.Number,
+  expires_at: Schema.NullOr(Schema.Number),
+})
+type Row = typeof Row.Type
+
+const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
+const decodeCreatedBy = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ id: Schema.String, kind: Schema.String })))
+const decodeArtifact = Schema.decodeUnknownEffect(Artifact)
+const decodeTotal = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ total: Schema.NullOr(Schema.Number) })))
+const decodeKey = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ key: Schema.Uint8Array })))
+
+const storageFailure = (cause: { readonly message: string }) =>
+  new ArtifactStorageFailure({
+    message: `the artifact catalog could not be read or written: ${cause.message}`,
+    hint: 'check that the SQLite database file is writable and not locked by another process, then retry',
+  })
+
+const toArtifact = (row: Row) =>
+  Effect.flatMap(decodeCreatedBy(row.created_by), createdBy =>
+    decodeArtifact({
+      id: row.id,
+      uri: artifactUri(row.id),
+      mediaType: row.media_type,
+      size: row.size,
+      name: row.name,
+      createdAt: row.created_at,
+      createdBy,
+      thread: row.thread,
+      pinned: row.pinned === 1,
+      expiresAt: row.expires_at,
+    }),
+  )
+
+const toArtifacts = (rows: ReadonlyArray<Row>) => Effect.forEach(rows, toArtifact)
+
+const columns = 'id, media_type, size, name, created_at, created_by, thread, pinned, expires_at'
+
+/** The artifact metadata in this plugin's SQLite tables; bytes live in the `ArtifactStore`. */
+export const makeCatalog = (sql: SqlClient.SqlClient) => ({
+  get: (id: string) =>
+    sql.unsafe(`SELECT ${columns} FROM artifacts WHERE id = ?`, [id]).pipe(
+      Effect.flatMap(decodeRows),
+      Effect.flatMap(toArtifacts),
+      Effect.map(rows => rows[0]),
+      Effect.mapError(storageFailure),
+    ),
+
+  insert: (artifact: Artifact) =>
+    Effect.asVoid(
+      sql`INSERT INTO artifacts (id, media_type, size, name, created_at, created_by, thread, pinned, expires_at)
+        VALUES (${artifact.id}, ${artifact.mediaType}, ${artifact.size}, ${artifact.name}, ${artifact.createdAt},
+          ${JSON.stringify(artifact.createdBy)}, ${artifact.thread}, ${artifact.pinned ? 1 : 0}, ${artifact.expiresAt})`,
+    ).pipe(Effect.mapError(storageFailure)),
+
+  /** Storing known bytes again keeps the first metadata but may pin it or push its expiry later, never sooner. */
+  refresh: (options: { readonly id: string; readonly pinned: boolean; readonly expiresAt: number | null }) =>
+    Effect.asVoid(
+      options.pinned
+        ? sql`UPDATE artifacts SET pinned = 1, expires_at = NULL WHERE id = ${options.id}`
+        : sql`UPDATE artifacts SET expires_at = MAX(expires_at, ${options.expiresAt}) WHERE id = ${options.id} AND pinned = 0`,
+    ).pipe(Effect.mapError(storageFailure)),
+
+  page: (options: {
+    readonly thread: string | undefined
+    readonly limit: number
+    readonly after: { readonly createdAt: number; readonly id: string } | undefined
+  }) => {
+    const conditions: Array<string> = []
+    const params: Array<string | number> = []
+    if (options.thread !== undefined) {
+      conditions.push('thread = ?')
+      params.push(options.thread)
+    }
+    if (options.after !== undefined) {
+      conditions.push('(created_at < ? OR (created_at = ? AND id < ?))')
+      params.push(options.after.createdAt, options.after.createdAt, options.after.id)
+    }
+    const where = conditions.length === 0 ? '' : `WHERE ${conditions.join(' AND ')}`
+    return sql
+      .unsafe(`SELECT ${columns} FROM artifacts ${where} ORDER BY created_at DESC, id DESC LIMIT ?`, [...params, options.limit])
+      .pipe(Effect.flatMap(decodeRows), Effect.flatMap(toArtifacts), Effect.mapError(storageFailure))
+  },
+
+  totalBytes: () =>
+    sql`SELECT SUM(size) AS total FROM artifacts`.pipe(
+      Effect.flatMap(decodeTotal),
+      Effect.map(rows => rows[0]?.total ?? 0),
+      Effect.mapError(storageFailure),
+    ),
+
+  expired: (now: number) =>
+    sql
+      .unsafe(`SELECT ${columns} FROM artifacts WHERE pinned = 0 AND expires_at IS NOT NULL AND expires_at <= ?`, [now])
+      .pipe(Effect.flatMap(decodeRows), Effect.flatMap(toArtifacts), Effect.mapError(storageFailure)),
+
+  remove: (id: string) => Effect.asVoid(sql`DELETE FROM artifacts WHERE id = ${id}`).pipe(Effect.mapError(storageFailure)),
+
+  /** The handle-signing key, created on first use. */
+  handleKey: (fresh: Uint8Array) =>
+    Effect.gen(function* () {
+      yield* sql`INSERT INTO artifact_handle_key (id, key) VALUES (1, ${fresh}) ON CONFLICT (id) DO NOTHING`
+      const rows = yield* decodeKey(yield* sql`SELECT key FROM artifact_handle_key WHERE id = 1`)
+      return rows[0]?.key ?? fresh
+    }).pipe(Effect.mapError(storageFailure)),
+})
+
+export type Catalog = ReturnType<typeof makeCatalog>
