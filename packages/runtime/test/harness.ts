@@ -1,5 +1,5 @@
 import { NodeServices } from '@effect/platform-node'
-import { contribute, defineOperation, definePlugin, invoke } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, invoke, type Invocation } from '@maocode/kernel'
 import { activity, runKind } from '@maocode/runs'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 
@@ -40,9 +40,14 @@ export const fixtureStep = defineOperation({
 
 /**
  * Run kind `fixture.shout`: one journaled `fixture.step` per word. `hold` runs before the step for the word `hold`, so a
- * test can stop a run mid-flight; `executed` sees every step that really ran (not replayed).
+ * test can stop a run mid-flight; `executed` sees every step that really ran (not replayed); `capture` sees the
+ * invocation each step ran under (provenance of the recovering process, for example).
  */
-export const shoutPlugin = (options: { readonly hold: Effect.Effect<void>; readonly executed: (word: string) => Effect.Effect<void> }) =>
+export const shoutPlugin = (options: {
+  readonly hold: Effect.Effect<void>
+  readonly executed: (word: string) => Effect.Effect<void>
+  readonly capture?: (invocation: Invocation, word: string) => Effect.Effect<void>
+}) =>
   definePlugin({
     id: 'fixture-shout',
     version: '1.0.0',
@@ -52,8 +57,10 @@ export const shoutPlugin = (options: { readonly hold: Effect.Effect<void>; reado
         name: 'upper',
         run: input =>
           Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
             if (input.text === 'hold') yield* options.hold
             yield* options.executed(input.text)
+            if (options.capture !== undefined) yield* options.capture(invocation, input.text)
             return { text: input.text.toUpperCase() }
           }),
       }),

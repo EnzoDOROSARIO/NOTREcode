@@ -19,6 +19,13 @@ const post = (options: { readonly url: string; readonly operation: string; reado
     return response.status
   }).pipe(Effect.orDie)
 
+const get = (url: string) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const response = yield* client.execute(HttpClientRequest.get(url))
+    return { status: response.status, body: yield* response.json }
+  }).pipe(Effect.orDie)
+
 const aliceConfig = { server: { port: 0, tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }] } }
 
 describe('server profile over loopback', () => {
@@ -41,6 +48,11 @@ describe('server profile over loopback', () => {
           assert.strictEqual(yield* post({ url: running.url, operation: 'runtime.info', token: 'guess' }), 401, 'unknown token')
           assert.strictEqual(yield* post({ url: running.url, operation: 'runs.recover', token }), 403, 'not in the default exposure')
           assert.strictEqual(yield* post({ url: running.url, operation: 'runtime.info', token }), 200)
+          assert.deepStrictEqual(
+            yield* get(`${running.url}/health`),
+            { status: 200, body: { status: 'ok' } },
+            'the server profile answers liveness without a token',
+          )
         }).pipe(
           Effect.provide(
             server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_ALICE: token }))),

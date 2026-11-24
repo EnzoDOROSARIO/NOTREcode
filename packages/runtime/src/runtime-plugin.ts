@@ -1,15 +1,16 @@
 import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
 import { Effect, Ref, Schema } from 'effect'
-import { ApprovalMode, PluginLoad, PluginSourceConfig } from './config.ts'
+import { ApprovalMode, ConfiguredParticipant, PluginLoad, PluginSourceConfig } from './config.ts'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
 export type Profile = typeof Profile.Type
 
-/** What a running installation is: no secrets, only paths, switches and references. */
+/** What a running installation is: no secrets, only paths, switches, references and the identity local calls run as. */
 export const RuntimeInfo = Schema.Struct({
   profile: Profile,
   home: Schema.String,
   project: Schema.NullOr(Schema.String),
+  participant: ConfiguredParticipant,
   sqlite: Schema.String,
   plugins: Schema.Struct({ load: PluginLoad, sources: Schema.Array(PluginSourceConfig), builtin: Schema.Array(Schema.String) }),
   approvals: ApprovalMode,
@@ -23,7 +24,7 @@ export const runtimeInfo = defineOperation({
   id: 'runtime.info',
   kind: 'query',
   description:
-    'Describes the running installation: profile, home, project, database file, plugin sources, enabled built-ins, approval mode, boot time and server address.',
+    'Describes the running installation: profile, home, project, the participant local calls run as, database file, plugin sources, enabled built-ins, approval mode, boot time and server address.',
   input: Schema.Struct({}),
   output: RuntimeInfo,
 })

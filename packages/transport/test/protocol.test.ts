@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, type Participant } from '@maocode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { ensureExposed } from '../src/exposure.ts'
-import { cursorOf, decodeClientFrame, decodeServerFrame, encodeServerFrame, Participant as ParticipantSchema, withCursor } from '../src/protocol.ts'
+import { Cursor, decodeClientFrame, decodeServerFrame, encodeServerFrame, Participant as ParticipantSchema } from '../src/protocol.ts'
 import { makeFixtures } from './fixtures.ts'
 
 const alice: Participant = { id: 'alice', kind: 'human' }
@@ -30,11 +30,11 @@ describe('protocol', () => {
   )
 
   it('cursors: read from an element that has one, written into an object input only', () => {
-    assert.strictEqual(cursorOf({ cursor: '7', text: 'x' }), '7')
-    assert.isUndefined(cursorOf({ text: 'x' }))
-    assert.isUndefined(cursorOf([1, 2]))
-    assert.deepStrictEqual(withCursor({ project: 'p1', cursor: 'old' }, '9'), Option.some({ project: 'p1', cursor: '9' }))
-    assert.isTrue(Option.isNone(withCursor('scalar', '9')))
+    assert.strictEqual(Cursor.ofField({ cursor: '7', text: 'x' }), '7')
+    assert.isUndefined(Cursor.ofField({ text: 'x' }))
+    assert.isUndefined(Cursor.ofField([1, 2]))
+    assert.deepStrictEqual(Cursor.withInput({ project: 'p1', cursor: 'old' }, '9'), Option.some({ project: 'p1', cursor: '9' }))
+    assert.isTrue(Option.isNone(Cursor.withInput('scalar', '9')))
   })
 })
 

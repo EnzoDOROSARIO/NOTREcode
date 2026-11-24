@@ -7,7 +7,7 @@ import { Socket } from 'effect/socket'
 import { connect } from '../src/client.ts'
 import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../src/index.ts'
 import { decodeServerFrame, encodeClientFrame } from '../src/protocol.ts'
-import { extraPlugin, hang, itemsGet, logAppend, logWatch, makeFixtures, NotFound, secretRead, ticks, whoami } from './fixtures.ts'
+import { extraPlugin, hang, itemsGet, logAppend, logWatch, makeFixtures, NotFound, secretRead, seqAppend, seqWatch, ticks, whoami } from './fixtures.ts'
 
 const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
 const ci: Authenticated = { participant: { id: 'bot:ci', kind: 'bot', onBehalfOf: alice.participant }, scope: {} }
@@ -16,17 +16,23 @@ const tokens = new Map([
   ['ci-token', ci],
 ])
 
-const exposed: Exposure = ['test.whoami', 'items.get', 'test.hang', 'test.ticks', 'log.append', 'log.watch']
+const exposed: Exposure = ['test.whoami', 'items.get', 'test.hang', 'test.ticks', 'log.append', 'log.watch', 'test.seq.append', 'test.seq.watch']
 
 const fast = Schedule.spaced('10 millis')
 
-const serveKernel = (options: { readonly kernel: KernelShape; readonly expose?: Exposure; readonly port?: number; readonly helloTimeout?: Duration.Input }) =>
-  serve({ expose: options.expose ?? exposed, port: options.port, helloTimeout: options.helloTimeout }).pipe(
+const serveKernel = (options: {
+  readonly kernel: KernelShape
+  readonly expose?: Exposure
+  readonly port?: number
+  readonly helloTimeout?: Duration.Input
+  readonly health?: boolean
+}) =>
+  serve({ expose: options.expose ?? exposed, port: options.port, helloTimeout: options.helloTimeout, health: options.health }).pipe(
     Effect.provideService(Kernel, options.kernel),
     Effect.provide(layerStaticTokens(tokens)),
   )
 
-const start = (options: { readonly expose?: Exposure; readonly helloTimeout?: Duration.Input } = {}) =>
+const start = (options: { readonly expose?: Exposure; readonly helloTimeout?: Duration.Input; readonly health?: boolean } = {}) =>
   Effect.gen(function* () {
     const fixtures = yield* makeFixtures
     const kernel = yield* makeKernel([fixtures.plugin])
@@ -45,6 +51,12 @@ const post = (options: { readonly url: string; readonly operation: string; reado
       options.token === undefined ? request : HttpClientRequest.setHeader(request, 'authorization', `Bearer ${options.token}`),
     )
     return { status: response.status, body: yield* response.json }
+  }).pipe(Effect.orDie)
+
+const getStatus = (url: string) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    return (yield* client.execute(HttpClientRequest.get(url))).status
   }).pipe(Effect.orDie)
 
 const firstOf = <A, E>(stream: Stream.Stream<A, E>, predicate: (value: A) => boolean) => Stream.runDrain(Stream.take(Stream.filter(stream, predicate), 1))
@@ -79,6 +91,15 @@ describe('transport over a loopback socket', () => {
         assert.strictEqual((yield* post({ url, operation: secretRead.id, body: {}, token: 'stolen' })).status, 401)
         assert.deepStrictEqual(yield* post({ url, operation: secretRead.id, body: {}, token: 'alice-token' }), { status: 200, body: 'secret' })
         assert.strictEqual(yield* Ref.get(installation.secretReads), 1)
+      }),
+    )
+
+    it.effect('GET /health answers only when the server opts in, and needs no token', () =>
+      Effect.gen(function* () {
+        const off = yield* start()
+        assert.strictEqual(yield* getStatus(`${off.server.url}/health`), 404, 'health is opt-in')
+        const on = yield* start({ health: true })
+        assert.strictEqual(yield* getStatus(`${on.server.url}/health`), 200)
       }),
     )
 
@@ -179,6 +200,39 @@ describe('transport over a loopback socket', () => {
         yield* append('f')
         assert.deepStrictEqual(yield* next(1), ['6:f'], 'nothing replayed before the next live item')
         assert.strictEqual(yield* Queue.size(received), 0)
+      }),
+    )
+
+    it.effect('a reconnect resumes a numeric-seq watch through the kernel resume contract: incrementally, no duplicates', () =>
+      Effect.gen(function* () {
+        const fixtures = yield* makeFixtures
+        const kernel = yield* makeKernel([fixtures.plugin])
+        const firstServerScope = yield* Scope.make()
+        const firstServer = yield* serveKernel({ kernel }).pipe(Scope.provide(firstServerScope))
+        const port = Number(new URL(firstServer.url).port)
+        const client = yield* connect(firstServer.wsUrl, { token: 'alice-token', reconnect: fast })
+        const received = yield* Queue.unbounded<typeof seqWatch.output.Type>()
+        yield* client.stream(seqWatch, {}).pipe(
+          Stream.runForEach(item => Queue.offer(received, item)),
+          Effect.forkScoped,
+        )
+        const append = (text: string) => Effect.asVoid(kernel.invoke(seqAppend, { text }))
+        const next = (count: number) => Effect.map(Queue.takeN(received, count), items => items.map(item => `${item.seq}:${item.text}`))
+
+        yield* append('a')
+        yield* append('b')
+        assert.deepStrictEqual(yield* next(2), ['1:a', '2:b'])
+
+        yield* Scope.close(firstServerScope, Exit.void)
+        yield* firstOf(client.status, status => status === 'reconnecting')
+        yield* append('c')
+        yield* append('d')
+        yield* serveKernel({ kernel, port })
+        yield* firstOf(client.status, status => status === 'connected')
+        // The client's cursor is the string "2"; the operation's `resume.from` turns it back into the numeric input cursor.
+        yield* append('e')
+        assert.deepStrictEqual(yield* next(3), ['3:c', '4:d', '5:e'], 'the socket resumed after seq 2, not from the original input')
+        assert.strictEqual(yield* Queue.size(received), 0, 'nothing from before the drop was replayed')
       }),
     )
 

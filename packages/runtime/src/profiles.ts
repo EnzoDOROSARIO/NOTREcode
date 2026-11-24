@@ -8,6 +8,7 @@ import * as Digest from 'effect/crypto/Digest'
 import type { SqlClient } from 'effect/sql'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
 import { loadConfig, type MaocodeConfig, type PluginLoad, RuntimeConfig } from './config.ts'
+import { withLocalParticipant } from './participant.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets } from './secrets.ts'
 
@@ -20,6 +21,8 @@ export interface ProfileOptions {
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   /** Overrides `plugins.load`: a one-shot CLI command passes `off`, so the plugin host is never imported. */
   readonly pluginLoad?: PluginLoad
+  /** Overrides `server.host` / `server.port` for this process (the server profile and `mao serve --port` use it). */
+  readonly server?: { readonly host?: string; readonly port?: number }
   /** The SQLite driver. Default: `@maocode/storage-sqlite/node`, imported on demand so a Bun entry never loads it. */
   readonly sqlite?: (filename: string) => Layer.Layer<SqlClient.SqlClient, unknown>
 }
@@ -57,6 +60,11 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const keepProject = projectSource !== undefined && (yield* fs.exists(projectSource.directory))
       const config: MaocodeConfig = {
         ...loaded,
+        server: {
+          ...loaded.server,
+          ...(options.server?.host === undefined ? {} : { host: options.server.host }),
+          ...(options.server?.port === undefined ? {} : { port: options.server.port }),
+        },
         plugins: { ...loaded.plugins, load, sources: loaded.plugins.sources.filter(source => source.name !== 'project' || keepProject) },
       }
       const builtins = yield* resolveBuiltins({ builtins: options.builtins ?? builtinPlugins, config })
@@ -65,6 +73,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         profile,
         home: config.home,
         project: config.project,
+        participant: config.participant,
         sqlite: config.sqlite,
         plugins: { load, sources: load === 'off' ? [] : config.plugins.sources, builtin: builtins.ids },
         approvals: config.approvals.mode,
@@ -127,6 +136,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         return runtime
       }).pipe(Effect.withSpan('runtime boot', { attributes: { profile } }))
 
-      return Layer.effect(Runtime, boot).pipe(Layer.provideMerge(kernel))
+      // Boot work (`runs.recover`, the first plugin load, the server) runs as the configured identity, so a recovery's
+      // provenance is the installation's participant rather than the kernel's `local` default.
+      const booted = boot.pipe(withLocalParticipant({ participant: config.participant, project: config.project }))
+      return Layer.effect(Runtime, booted).pipe(Layer.provideMerge(kernel))
     }),
   )

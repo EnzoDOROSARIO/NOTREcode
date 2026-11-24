@@ -1,17 +1,19 @@
-import { CurrentInvocation, InvalidInput, type Invocation, Kernel, type KernelShape, WireError } from '@maocode/kernel'
+import { type AnyOperation, CurrentInvocation, InvalidInput, type Invocation, Kernel, type KernelShape, WireError } from '@maocode/kernel'
 import { Cause, Duration, Effect, FiberMap, Option, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { Authenticate, type Authenticated } from './authenticate.ts'
 import { Unauthenticated } from './errors.ts'
 import { ensureExposed, type Exposure } from './exposure.ts'
-import { type ClientFrame, cursorOf, decodeClientFrame, encodeServerFrame, type ServerFrame, withCursor } from './protocol.ts'
+import { type ClientFrame, Cursor, decodeClientFrame, encodeServerFrame, type ServerFrame } from './protocol.ts'
 
 export interface TransportOptions {
   /** Required: the operations this server serves. Everything else is denied. */
   readonly expose: Exposure
   /** How long a new WebSocket may stay silent before its `Hello`. Default 10 seconds. */
   readonly helloTimeout?: Duration.Input | undefined
+  /** Answer `GET /health` with `{ status: 'ok' }` (no auth, no data). Off by default; the runtime's server profile turns it on. */
+  readonly health?: boolean | undefined
 }
 
 /** Close code sent after `Rejected`, in the application range (4000–4999). */
@@ -38,6 +40,30 @@ const invocationOf = (dispatch: Dispatch, request: Request): Invocation => ({
 const exposed = (dispatch: Dispatch, operationId: string) =>
   ensureExposed({ kernel: dispatch.kernel, exposure: dispatch.exposure, operationId, participant: dispatch.authenticated.participant })
 
+const invalidResume = (operationId: string, step: 'decode' | 'encode', message: string) =>
+  new InvalidInput({ operationId, by: 'transport', message: `could not ${step} the input resumed at this cursor: ${message}` })
+
+/**
+ * The encoded input a stream starts from. With a cursor and a kernel `resume` contract, the input is decoded with the
+ * operation's JSON codec (the kernel's boundary), continued by `resume.from`, then encoded again for `streamEncoded`.
+ * A cursor on an operation without a contract keeps the older shape: an object input with its `cursor` field set.
+ */
+const inputAt = (operation: AnyOperation, input: unknown, cursor: string | undefined): Effect.Effect<unknown, InvalidInput> => {
+  if (cursor === undefined) return Effect.succeed(input)
+  const resume = operation.resume
+  if (resume === undefined)
+    return Option.match(Cursor.withInput(input, cursor), {
+      onNone: () => Effect.fail(cursorRejected(operation.id)),
+      onSome: resumed => Effect.succeed(resumed),
+    })
+  const codec = Schema.toCodecJson(operation.input)
+  return Schema.decodeUnknownEffect(codec)(input).pipe(
+    Effect.mapError(error => invalidResume(operation.id, 'decode', error.message)),
+    Effect.map(decoded => resume.from(decoded, cursor)),
+    Effect.flatMap(resumed => Schema.encodeUnknownEffect(codec)(resumed).pipe(Effect.mapError(error => invalidResume(operation.id, 'encode', error.message)))),
+  )
+}
+
 const invoke = (dispatch: Dispatch, request: Request) =>
   exposed(dispatch, request.operation).pipe(
     Effect.andThen(dispatch.kernel.invokeEncoded(request.operation, request.input)),
@@ -46,9 +72,19 @@ const invoke = (dispatch: Dispatch, request: Request) =>
   )
 
 // Provided on the whole stream: the kernel reads the invocation when the stream starts, not when it is built.
-const stream = (dispatch: Dispatch, request: Request) =>
-  Stream.fromEffect(exposed(dispatch, request.operation)).pipe(
-    Stream.flatMap(() => dispatch.kernel.streamEncoded(request.operation, request.input)),
+// Each element leaves with the cursor its operation declares (`resume.cursor`), else the one in its own field.
+const stream = (dispatch: Dispatch, request: Request, cursor: string | undefined) =>
+  Stream.fromEffect(
+    exposed(dispatch, request.operation).pipe(
+      Effect.andThen(dispatch.kernel.operation(request.operation)),
+      Effect.flatMap((operation: AnyOperation) => Effect.map(inputAt(operation, request.input, cursor), input => ({ operation, input }))),
+    ),
+  ).pipe(
+    Stream.flatMap(({ operation, input }) =>
+      dispatch.kernel
+        .streamEncoded(request.operation, input)
+        .pipe(Stream.mapEffect(output => Effect.map(Cursor.ofElement(operation, output), elementCursor => ({ output, cursor: elementCursor })))),
+    ),
     Stream.provideService(CurrentInvocation, invocationOf(dispatch, request)),
   )
 
@@ -57,7 +93,11 @@ const isSocketClosed = (error: Socket.SocketError) => error.reason._tag === 'Soc
 const protocolError = (error: Schema.SchemaError): ServerFrame => ({ _tag: 'ProtocolError', message: error.message })
 
 const cursorRejected = (operationId: string) =>
-  new InvalidInput({ operationId, by: 'transport', message: `${operationId} takes no cursor: resuming needs an object input with an optional cursor field` })
+  new InvalidInput({
+    operationId,
+    by: 'transport',
+    message: `${operationId} takes no resume cursor: it must declare a kernel resume contract, or accept an object input with an optional cursor field`,
+  })
 
 const helloTimedOut = new Unauthenticated({ reason: 'no Hello frame in time; send Hello { token } as the first frame' })
 
@@ -121,14 +161,10 @@ const serveConnection = (options: {
       correlationId: frame.correlationId ?? `${options.connectionId}:${frame.id}`,
     })
     const fail = (id: string) => (error: WireError) => send({ _tag: 'Failure', id, error })
-    const streamInput = (frame: Extract<ClientFrame, { readonly _tag: 'Stream' }>): Effect.Effect<unknown, InvalidInput> =>
-      frame.cursor === undefined
-        ? Effect.succeed(frame.input)
-        : Option.match(withCursor(frame.input, frame.cursor), {
-            onNone: () => Effect.fail(cursorRejected(frame.operation)),
-            onSome: input => Effect.succeed(input),
-          })
-    const element = (id: string) => (output: unknown) => send({ _tag: 'Element', id, output, cursor: cursorOf(output) })
+    const element =
+      (id: string) =>
+      ({ output, cursor }: { readonly output: unknown; readonly cursor: string | undefined }) =>
+        send({ _tag: 'Element', id, output, cursor })
     const handle = (frame: ClientFrame) => {
       switch (frame._tag) {
         case 'Hello':
@@ -147,8 +183,8 @@ const serveConnection = (options: {
           return FiberMap.run(
             running,
             frame.id,
-            streamInput(frame).pipe(
-              Effect.flatMap(input => stream(dispatch, { ...requestOf(frame), input }).pipe(Stream.runForEach(element(frame.id)))),
+            stream(dispatch, requestOf(frame), frame.cursor).pipe(
+              Stream.runForEach(element(frame.id)),
               Effect.matchEffect({ onSuccess: () => send({ _tag: 'Complete', id: frame.id }), onFailure: fail(frame.id) }),
             ),
           )
@@ -235,6 +271,10 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
   let nextConnection = 0
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
+    const path = request.url.split('?')[0] ?? ''
+    if (options.health === true && request.method === 'GET' && path === '/health') {
+      return respond(200, { status: 'ok' })
+    }
     if (request.headers.upgrade?.toLowerCase() !== 'websocket') return yield* serveHttp({ request, kernel, authenticate, exposure: options.expose })
     const socket = yield* request.upgrade
     yield* serveConnection({ socket, connectionId: `c${++nextConnection}`, kernel, authenticate, exposure: options.expose, helloTimeout })

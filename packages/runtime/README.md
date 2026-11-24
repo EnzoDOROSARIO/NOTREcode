@@ -4,21 +4,25 @@ The composition root every entry point uses (CLI, server, worker, tests): it rea
 
 ## Exports
 
-| Export                                                                                                     | What                                                                                                                                                                          |
-| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `local(options?)`, `server(options?)`, `worker(options?)`                                                  | Profile layers. Output: `Kernel`, `Runtime`, `RuntimeConfig`, `Secrets`, `SqlClient`, `UsageStore`, `DecisionRing` and the kernel's `DecisionLog`. Need `FileSystem`, `Path`. |
-| `runtimeLayer(profile, options?)`                                                                          | The same, with the profile as data.                                                                                                                                           |
-| `ProfileOptions`                                                                                           | `project` (default: current directory; `null`: none), `builtins`, `plugins` (extra base plugins), `pluginLoad` override, `sqlite` driver (default Node).                      |
-| `Runtime`                                                                                                  | Service: `profile`, `config`, `info`, `recovery` (waits for the boot `runs.recover`), `server` (`{ url, wsUrl }` in the server profile).                                      |
-| `builtinPlugins`, `builtin(...)`, `BuiltinPlugin`, `RuntimeServices`                                       | The built-in plugin list as data, and the helper to add an entry with its own config Schema.                                                                                  |
-| `MaocodeConfig`, `InstallationConfigFile`, `ProjectConfigFile`, `ApprovalMode`, `SecretRef`, `ServerToken` | Schemas: the effective config and the two files.                                                                                                                              |
-| `loadConfig`, `mergeConfig`, `RuntimeConfig`, `InvalidConfig`                                              | Load + decode both files once; the pure merge; the effective config as a service for plugin setups; the error (with `file` and `hint`).                                       |
-| `Secrets`, `layerEnvSecrets`, `SecretNotFound`, `SecretsShape`                                             | `secret:ALIAS` → `Redacted<string>`. Every plugin uses this service (models, transport tokens, tools).                                                                        |
-| `runtimeInfo`, `RuntimeInfo`, `Profile`                                                                    | The `runtime.info` operation and its output.                                                                                                                                  |
+| Export                                                                                                                              | What                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `local(options?)`, `server(options?)`, `worker(options?)`                                                                           | Profile layers. Output: `Kernel`, `Runtime`, `RuntimeConfig`, `Secrets`, `SqlClient`, `UsageStore`, `DecisionRing` and the kernel's `DecisionLog`. Need `FileSystem`, `Path`. |
+| `runtimeLayer(profile, options?)`                                                                                                   | The same, with the profile as data.                                                                                                                                           |
+| `ProfileOptions`                                                                                                                    | `project`, `builtins`, `plugins`, `pluginLoad`, `server: { host?, port? }` (process-local override), `sqlite`.                                                                |
+| `Runtime`                                                                                                                           | Service: `profile`, `config`, `info`, `recovery` (waits for the boot `runs.recover`), `server` (`{ url, wsUrl }` in the server profile).                                      |
+| `builtinPlugins`, `builtin(...)`, `BuiltinPlugin`, `RuntimeServices`                                                                | The built-in plugin list as data, and the helper to add an entry with its own config Schema.                                                                                  |
+| `MaocodeConfig`, `InstallationConfigFile`, `ProjectConfigFile`, `ApprovalMode`, `ConfiguredParticipant`, `SecretRef`, `ServerToken` | Schemas: the effective config (including the local `participant`) and the two files.                                                                                          |
+| `loadConfig`, `mergeConfig`, `RuntimeConfig`, `InvalidConfig`                                                                       | Load + decode both files once; the pure merge; the effective config as a service for plugin setups; the error (with `file` and `hint`).                                       |
+| `Secrets`, `layerEnvSecrets`, `SecretNotFound`, `SecretsShape`                                                                      | `secret:ALIAS` → `Redacted<string>`. Every plugin uses this service (models, transport tokens, tools).                                                                        |
+| `runtimeInfo`, `RuntimeInfo`, `Profile`                                                                                             | The `runtime.info` operation and its output.                                                                                                                                  |
+| `clientOperations`, `exposureOf`                                                                                                    | The `@default` client allowlist and its expansion. The server profile binds the transport with them; an entry point that binds its own transport uses the same list.          |
+| `withLocalParticipant`, `localInvocation`                                                                                           | The configured participant as a `CurrentInvocation` (project scope, fresh correlation id). Wrap local kernel calls with it.                                                   |
 
 ### Operation
 
-`runtime.info` (query, always loaded, exposed by the server): profile, home, project, database file, plugin load mode and sources, enabled built-ins, approval mode, `bootMillis` and the server address. It carries no secret: tokens are references and are not listed.
+`runtime.info` (query, always loaded, exposed by the server): profile, home, project, the participant local calls run as, database file, plugin load mode and sources, enabled built-ins, approval mode, `bootMillis` and the server address. It carries no secret: tokens are references and are not listed.
+
+`GET /health` on the server profile's address answers `{ "status": "ok" }` with 200 and needs no token (liveness only: no operation and no data).
 
 ## Use
 
@@ -58,6 +62,7 @@ Two files, both optional, decoded once at boot with unknown keys rejected:
 | --------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------- |
 | `dataDir`                                                                         | `<home>/data`                             | installation only                                                            |
 | `sqlite`                                                                          | `maocode.sqlite` (in `dataDir`)           | installation only                                                            |
+| `participant`: `{ id, kind }`                                                     | `{ "id": "local", "kind": "human" }`      | installation only                                                            |
 | `plugins.load`: `watch` \| `once` \| `off`                                        | `watch`                                   | both; project wins                                                           |
 | `plugins.directories`                                                             | `[]` (extra, relative to the file's base) | both; concatenated                                                           |
 | `plugins.builtin.<id>.enabled` / `.config`                                        | per entry (below)                         | both; per key, project wins; a `config` is replaced whole, never deep-merged |
@@ -68,7 +73,9 @@ Two files, both optional, decoded once at boot with unknown keys rejected:
 | `server.expose`                                                                   | `["@default"]`                            | installation only                                                            |
 | `secrets`: `{ ALIAS: "ENV_VAR" }`                                                 | `{}`                                      | installation only                                                            |
 
-The installation plugin directory `<home>/plugins` is always watched; the project's `.maocode/plugins` is watched when it exists at boot. `@default` in `server.expose` stands for the client operations (`threads.*`, `messages.*`, `presence.get`, the public `runs.*`, `plugins.*`, `usage.report`, `decisions.recent`, `runtime.info`); list more ids next to it.
+The installation plugin directory `<home>/plugins` is always watched; the project's `.maocode/plugins` is watched when it exists at boot. `@default` in `server.expose` stands for the client operations (`threads.*`, `messages.*`, `presence.get`, the public `runs.*`, `plugins.*`, `usage.report`, `decisions.recent`, `runtime.info`); list more ids next to it. `ProfileOptions.server` overrides `server.host` / `server.port` for one process without editing the file (`mao serve --port`).
+
+Local calls (CLI commands, the dev app's own calls, and boot recovery) run as the configured `participant`, scoped to the project, with a fresh correlation id; server calls take their participant from the token that authenticated them. Both are visible in `runtime.info`.
 
 Built-ins: `threads`, `runs` (`{ pollIntervalMillis? }`), `usage`, `decisions` on; `tracing` and `budgets` (`{ operations, budgets }`) off.
 
@@ -84,6 +91,8 @@ Errors are `InvalidConfig { file, message, hint }`; the message names the key an
 6. **Boot order.** Config → built-ins resolved → SQLite + services → kernel → plugin host first load (watch forked) → `runs.recover` forked → server → `bootMillis` recorded. Recovery waits for the first plugin load so runs pinned on hot plugins resume on the same plan identity.
 7. **Lazy imports.** `@maocode/plugin-host` (with `pluginLoad` not `off`), `@maocode/transport` (server profile) and the Node SQLite driver (unless another `sqlite` driver is given) are dynamic imports; the rest of the package references them with `import type` only.
 8. **Tracing off by default**: one span per call costs about 5× a direct call (observability bench), so it waits for an exporter to need it.
+9. **The local identity is configuration, not a constant.** `participant` in the installation file (default `{ id: 'local', kind: 'human' }`) is what a thread author, message author, memory scope and approval check see for in-process calls. The runtime applies it to its own boot work and exports `withLocalParticipant` so entry points wrap theirs; the CLI and the web dev app use the same helper. Server calls stay token-derived, so a local config can never claim a remote identity.
+10. **`/health` belongs to the transport, enabled by the profile.** Liveness is unauthenticated and content-free; the runtime's server profile passes `health: true`, while a bare `makeTransportApp`/`serve` stays closed by default.
 
 ## Measurements
 
@@ -100,10 +109,10 @@ Errors are `InvalidConfig { file, message, hint }`; the message names the key an
 
 `pnpm exec vitest run packages/runtime`:
 
-1. `test/config.test.ts`: merge rules; defaults and home resolution; JSON, shape, unknown-key, literal-token and project-only-key errors with their hints; unknown built-in ids and invalid built-in config at boot.
+1. `test/config.test.ts`: merge rules (including the installation-only participant); defaults and home resolution; JSON, shape, unknown-key, literal-token and project-only-key errors with their hints; unknown built-in ids and invalid built-in config at boot.
 2. `test/secrets.test.ts`: convention and mapping, redaction in string/JSON/template, missing-secret error.
-3. `test/runtime.test.ts`: the local profile on a temp home creates a thread, runs a registered run kind to completion, records a guard refusal in `decisions.recent`; a restart on the same home recovers a run left running (committed step not re-run); a plugin file in `<home>/plugins` loads at boot, and `pluginLoad: 'off'` starts no host.
-4. `test/server.system.test.ts` (loopback sockets): WS client with a configured token gets token provenance and `runtime.info`; HTTP without/with a wrong token is 401, an unexposed operation 403; no tokens or an unset secret stops the boot with a hint.
+3. `test/runtime.test.ts`: the local profile on a temp home creates a thread, runs a registered run kind to completion, records a guard refusal in `decisions.recent`; the configured participant is `runtime.info` and the identity boot recovery runs as; a restart on the same home recovers a run left running (committed step not re-run); a plugin file in `<home>/plugins` loads at boot, and `pluginLoad: 'off'` starts no host.
+4. `test/server.system.test.ts` (loopback sockets): WS client with a configured token gets token provenance and `runtime.info`; HTTP without/with a wrong token is 401, an unexposed operation 403, `GET /health` 200 without a token; no tokens or an unset secret stops the boot with a hint.
 
 ## Open
 

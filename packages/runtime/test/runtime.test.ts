@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, Verdict } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel, type Invocation, Verdict } from '@maocode/kernel'
 import { decisionsRecent } from '@maocode/observability'
 import { runsKinds, runsStart } from '@maocode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
@@ -39,6 +39,7 @@ describe('local profile', () => {
             profile: 'local',
             home: dirs.home,
             project: dirs.project,
+            participant: { id: 'local', kind: 'human' },
             sqlite: `${dirs.home}/data/maocode.sqlite`,
             approvals: 'ask',
             server: null,
@@ -102,6 +103,52 @@ describe('local profile', () => {
         Option.some([['run-1', 'completed']]),
       )
       assert.deepStrictEqual(yield* Ref.get(executed), ['a', 'hold', 'c'], 'the committed step ran once')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('the configured participant is the identity local calls and boot recovery run as', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.installationFile, { participant: { id: 'me', kind: 'human' } })
+      const seen = yield* Ref.make<ReadonlyArray<{ readonly word: string; readonly id: string; readonly project: string | undefined }>>([])
+      const record = (invocation: Invocation, word: string) =>
+        Ref.update(seen, entries => [...entries, { word, id: invocation.participant.id, project: invocation.scope.project }])
+      const reached = yield* Deferred.make<void>()
+      const crashed = shoutPlugin({ hold: Effect.andThen(Deferred.succeed(reached, undefined), Effect.never), executed: () => Effect.void, capture: record })
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'off', plugins: [crashed] },
+        use: Effect.gen(function* () {
+          const run = yield* Effect.forkChild(
+            (yield* Kernel).invoke(runsStart, { kind: 'fixture.shout', input: { words: ['a', 'hold', 'c'] }, runId: 'run-1' }),
+          )
+          yield* Deferred.await(reached)
+          yield* Fiber.interrupt(run)
+        }),
+      })
+      // Only the recovering process's steps are interesting here.
+      yield* Ref.set(seen, [])
+
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'off', plugins: [shoutPlugin({ hold: Effect.void, executed: () => Effect.void, capture: record })] },
+        use: Effect.gen(function* () {
+          const runtime = yield* Runtime
+          const kernel = yield* Kernel
+          const info = yield* kernel.invoke(runtimeInfo, {})
+          assert.deepStrictEqual(info.participant, { id: 'me', kind: 'human' })
+          const resumed = Option.map(yield* runtime.recovery, report => report.resumed.map(run => run.runId))
+          assert.deepStrictEqual(resumed, Option.some(['run-1']))
+        }),
+      })
+      assert.deepStrictEqual(
+        yield* Ref.get(seen),
+        [
+          { word: 'hold', id: 'me', project: dirs.project },
+          { word: 'c', id: 'me', project: dirs.project },
+        ],
+        'boot recovery ran as the configured participant, scoped to the project',
+      )
     }).pipe(Effect.provide(platform)),
   )
 

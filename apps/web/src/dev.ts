@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { foldkit } from '@foldkit/vite-plugin'
-import { Runtime, server } from '@maocode/runtime'
+import { Runtime, server, withLocalParticipant } from '@maocode/runtime'
 import { Console, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { Command, Flag } from 'effect/cli'
 import { createServer } from 'vite'
@@ -20,12 +20,16 @@ export class WebHomeRefused extends Schema.TaggedError<WebHomeRefused>()('WebHom
   hint: Schema.String,
 }) {}
 
+/** The installation's local identity: boot recovery and any in-process call stamp this participant. */
+const devParticipant = { id: 'web-dev', kind: 'human' } as const
+
 const devConfig = (options: { readonly serverPort: number }) => ({
+  participant: { ...devParticipant },
   plugins: { load: 'watch' },
   server: {
     host: '127.0.0.1',
     port: options.serverPort,
-    tokens: [{ token: 'secret:WEB_DEV_TOKEN', participant: { id: 'web-dev', kind: 'human' } }],
+    tokens: [{ token: 'secret:WEB_DEV_TOKEN', participant: { ...devParticipant } }],
     expose: [...webExpose],
   },
   approvals: { mode: 'ask' },
@@ -84,7 +88,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   )
   const runtime = Context.get(runtimeContext, Runtime)
   const wsUrl = Option.getOrThrow(runtime.server).wsUrl
-  const info = yield* runtime.info
+  const info = yield* withLocalParticipant({ participant: devParticipant, project })(runtime.info)
   yield* Effect.logInfo('kernel ready', {
     account: info.profile,
     home: info.home,

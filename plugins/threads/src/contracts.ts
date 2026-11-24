@@ -190,8 +190,9 @@ export const messagesWatch = defineOperation({
   input: Schema.Struct({ thread: Schema.String, cursor: Schema.optionalKey(Seq) }),
   output: MessagesEvent,
   error: ReadError,
-  // The kernel's restart would resubscribe with the original cursor and re-send messages the client already has.
-  onGenerationChange: 'keep',
+  // A reload restarts the stream from the last element's seq, so new contributions apply without replaying messages.
+  onGenerationChange: 'restart',
+  resume: { cursor: event => String(event.cursor), from: (input, cursor) => ({ ...input, cursor: Number(cursor) }) },
 })
 
 export const Presence = Schema.Struct({

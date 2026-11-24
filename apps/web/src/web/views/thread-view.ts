@@ -78,7 +78,8 @@ const update = (model: Model, message: Message) =>
     StartedRun: ({ runId }) => ({ model: { ...model, runId, busy: true, error: '' }, outMessage: StartedRun.make({ runId }) }),
     ReceivedMessages: ({ event }) =>
       event._tag === 'Snapshot'
-        ? { model: { ...model, messages: event.messages, error: '' } }
+        ? // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
+          { model: { ...model, messages: event.messages.reduce(upsert, model.messages), error: '' } }
         : { model: { ...model, messages: upsert(model.messages, event.message), error: '' } },
     ReceivedAgentEvent: ({ event }) => {
       switch (event._tag) {

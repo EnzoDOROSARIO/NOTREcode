@@ -36,6 +36,25 @@ export const logWatch = defineOperation({
   output: LogItem,
 })
 
+/** Mirrors plugins/threads `messages.watch`: a numeric `seq` cursor, and a kernel resume contract that stringifies it. */
+export const SeqItem = Schema.Struct({ seq: Schema.Number, text: Schema.String })
+
+const SeqInput = Schema.Struct({ cursor: Schema.optionalKey(Schema.Number) })
+
+export const seqAppend = defineOperation({ id: 'test.seq.append', kind: 'mutation', input: Schema.Struct({ text: Schema.String }), output: SeqItem })
+
+export const seqWatch = defineOperation({
+  id: 'test.seq.watch',
+  kind: 'subscription',
+  input: SeqInput,
+  output: SeqItem,
+  onGenerationChange: 'restart',
+  resume: {
+    cursor: output => String(output.seq),
+    from: (input, cursor) => ({ ...input, cursor: Number(cursor) }),
+  },
+})
+
 /** Signals the transport tests wait on instead of sleeping. */
 export const makeFixtures = Effect.gen(function* () {
   const hangStarted = yield* Deferred.make<void>()
@@ -44,6 +63,8 @@ export const makeFixtures = Effect.gen(function* () {
   const secretReads = yield* Ref.make(0)
   const log = yield* PubSub.unbounded<typeof LogItem.Type>()
   const items: Array<typeof LogItem.Type> = []
+  const seqLog = yield* PubSub.unbounded<typeof SeqItem.Type>()
+  const seqItems: Array<typeof SeqItem.Type> = []
 
   const watch = (cursor: string | undefined) =>
     Stream.unwrap(
@@ -57,10 +78,21 @@ export const makeFixtures = Effect.gen(function* () {
       }),
     )
 
+  const watchSeq = (after: number | undefined) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const live = yield* PubSub.subscribe(seqLog)
+        const cursor = after ?? 0
+        const backlog = seqItems.filter(item => item.seq > cursor)
+        const last = backlog.at(-1)?.seq ?? cursor
+        return Stream.fromIterable(backlog).pipe(Stream.concat(Stream.fromSubscription(live).pipe(Stream.filter(item => item.seq > last))))
+      }),
+    )
+
   const plugin = definePlugin({
     id: 'transport-fixtures',
     version: '1.0.0',
-    operations: [whoami, itemsGet, secretRead, hang, ticks, logAppend, logWatch],
+    operations: [whoami, itemsGet, secretRead, hang, ticks, logAppend, logWatch, seqAppend, seqWatch],
     setup: Effect.succeed([
       contribute(whoami).impl({
         name: 'impl',
@@ -108,6 +140,17 @@ export const makeFixtures = Effect.gen(function* () {
           }),
       }),
       contribute(logWatch).impl({ name: 'impl', run: input => watch(input.cursor) }),
+      contribute(seqAppend).impl({
+        name: 'impl',
+        run: input =>
+          Effect.sync(() => {
+            const item = { seq: seqItems.length + 1, text: input.text }
+            seqItems.push(item)
+            PubSub.publishUnsafe(seqLog, item)
+            return item
+          }),
+      }),
+      contribute(seqWatch).impl({ name: 'impl', run: input => watchSeq(input.cursor) }),
     ]),
   })
   return { plugin, hangStarted, invokeCancelled, streamCancelled, secretReads }

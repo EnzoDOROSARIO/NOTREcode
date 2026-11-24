@@ -179,14 +179,21 @@ describe('messages', () => {
     }),
   )
 
-  it.live('an open watch keeps receiving deltas across a kernel reload', () =>
+  it.live('a kernel reload restarts the watch from the last delivered seq, without replaying the snapshot', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([threadsPlugin])
       const thread = yield* createThread(kernel)
+      yield* send(kernel, thread.id, 'before')
+      yield* send(kernel, thread.id, 'also before')
       const watch = yield* watchMessages(kernel, { thread: thread.id })
+      assert.deepStrictEqual(seqs(watch.first), [1, 2])
       yield* kernel.reload([threadsPlugin])
-      const sent = yield* send(kernel, thread.id, 'after reload')
-      assert.deepStrictEqual(yield* watch.next, { _tag: 'Delta', message: sent, cursor: 1 })
+      // `onGenerationChange: 'restart'` resumes from the snapshot's cursor (2): the next snapshot is empty.
+      assert.deepStrictEqual(seqs(yield* watch.next), [], 'the restart resumed after seq 2 instead of replaying messages')
+      yield* send(kernel, thread.id, 'after reload')
+      assert.deepStrictEqual(seqs(yield* watch.next), [3], 'only the message sent after the reload arrives')
+      yield* send(kernel, thread.id, 'later')
+      assert.deepStrictEqual(seqs(yield* watch.next), [4])
     }).pipe(Effect.provide(database)),
   )
 })

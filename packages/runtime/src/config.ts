@@ -1,4 +1,4 @@
-import type { Participant } from '@maocode/kernel'
+import { localParticipant, type Participant } from '@maocode/kernel'
 import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
 
 /** Strictest first: a project file may move the mode towards `ask`, never away from it. */
@@ -16,7 +16,10 @@ export const SecretRef = Schema.String.check(
 
 const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const
 
-const TokenParticipant: Schema.Codec<Participant> = Schema.Struct({ id: Schema.NonEmptyString, kind: Schema.Literals(participantKinds) })
+/** The identity local calls run as: who a thread, message or memory note is attributed to without a transport token. */
+export const ConfiguredParticipant: Schema.Codec<Participant> = Schema.Struct({ id: Schema.NonEmptyString, kind: Schema.Literals(participantKinds) })
+
+export const TokenParticipant: Schema.Codec<Participant> = ConfiguredParticipant
 
 const ScopeChain = Schema.Struct({
   installation: Schema.optionalKey(Schema.String),
@@ -53,6 +56,7 @@ export type ProjectConfigFile = typeof ProjectConfigFile.Type
 /** `<home>/config.json`: everything a project file may set, plus the settings only the installation owner may set. */
 export const InstallationConfigFile = Schema.Struct({
   ...ProjectConfigFile.fields,
+  participant: Schema.optionalKey(ConfiguredParticipant),
   plugins: Schema.optionalKey(Schema.Struct({ ...ProjectPlugins.fields, probation: Schema.optionalKey(Schema.NullOr(Probation)) })),
   dataDir: Schema.optionalKey(Schema.NonEmptyString),
   sqlite: Schema.optionalKey(Schema.NonEmptyString),
@@ -68,8 +72,8 @@ export const InstallationConfigFile = Schema.Struct({
 })
 export type InstallationConfigFile = typeof InstallationConfigFile.Type
 
-/** Keys a project file may not set: they decide where data lives, who may connect, and where credentials come from. */
-const installationOnly = ['dataDir', 'sqlite', 'server', 'secrets'] as const
+/** Keys a project file may not set: they decide who the installation is, where data lives, who may connect, and where credentials come from. */
+const installationOnly = ['participant', 'dataDir', 'sqlite', 'server', 'secrets'] as const
 
 export const PluginSourceConfig = Schema.Struct({ name: Schema.String, directory: Schema.String })
 
@@ -77,6 +81,8 @@ export const PluginSourceConfig = Schema.Struct({ name: Schema.String, directory
 export const MaocodeConfig = Schema.Struct({
   home: Schema.String,
   project: Schema.NullOr(Schema.String),
+  /** The identity local calls run as; server calls take their participant from the token that authenticated them. */
+  participant: ConfiguredParticipant,
   dataDir: Schema.String,
   sqlite: Schema.String,
   plugins: Schema.Struct({
@@ -122,7 +128,7 @@ const sourceName = (directory: string) => `dir-${directory.replace(/[^A-Za-z0-9]
  *    (plugin configs are never deep-merged, so a project cannot half-change one).
  * 3. `plugins.directories`: installation's, then project's; both default directories are always watched.
  * 4. `approvals.mode`: the stricter of the two, so a cloned repository cannot lower the owner's approvals.
- * 5. `dataDir`, `sqlite`, `server`, `secrets`: installation only (a project file setting them is rejected).
+ * 5. `participant`, `dataDir`, `sqlite`, `server`, `secrets`: installation only (a project file setting them is rejected).
  */
 export const mergeConfig = (options: {
   readonly home: string
@@ -153,6 +159,7 @@ export const mergeConfig = (options: {
   return {
     home: options.home,
     project: options.project,
+    participant: installation.participant ?? localParticipant,
     dataDir,
     sqlite: options.resolve(dataDir, installation.sqlite ?? 'maocode.sqlite'),
     plugins: {

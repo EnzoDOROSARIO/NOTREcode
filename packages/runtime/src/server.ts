@@ -1,46 +1,14 @@
 import { Kernel, type KernelShape } from '@maocode/kernel'
 import { type Authenticated, layerStaticTokens, serve } from '@maocode/transport'
 import { Effect, Path, Redacted } from 'effect'
-import { defaultExposure, invalidConfig, type MaocodeConfig } from './config.ts'
+import { invalidConfig, type MaocodeConfig } from './config.ts'
+import { exposureOf } from './exposure.ts'
 import { Secrets } from './secrets.ts'
 
 /**
  * The operations a UI or CLI client needs. Internal (`runs.drive`, `runs.body`), boot-only (`runs.recover`) and
  * plugin-to-plugin (`usage.record`) operations stay local; add them to `server.expose` to serve them anyway.
  */
-export const clientOperations: ReadonlyArray<string> = [
-  'runtime.info',
-  'threads.create',
-  'threads.get',
-  'threads.list',
-  'threads.watch',
-  'threads.rename',
-  'threads.archive',
-  'threads.unarchive',
-  'messages.send',
-  'messages.list',
-  'messages.watch',
-  'presence.get',
-  'runs.start',
-  'runs.resume',
-  'runs.retry',
-  'runs.pause',
-  'runs.cancel',
-  'runs.approve',
-  'runs.reject',
-  'runs.get',
-  'runs.list',
-  'runs.watch',
-  'runs.kinds',
-  'plugins.history',
-  'plugins.revert',
-  'plugins.outcomes',
-  'usage.report',
-  'decisions.recent',
-]
-
-export const exposureOf = (expose: ReadonlyArray<string>) => [...new Set(expose.flatMap(id => (id === defaultExposure ? clientOperations : [id])))]
-
 /** Resolves every `server.tokens` reference once, at boot; a missing secret or a reused value stops the server from starting. */
 const tokenTable = (config: MaocodeConfig) =>
   Effect.gen(function* () {
@@ -70,8 +38,10 @@ const tokenTable = (config: MaocodeConfig) =>
 /** Binds the transport for the server profile; lives as long as the runtime's scope. */
 export const startServer = Effect.fn('runtime server start')(function* (options: { readonly config: MaocodeConfig; readonly kernel: KernelShape }) {
   const tokens = yield* tokenTable(options.config)
-  return yield* serve({ expose: exposureOf(options.config.server.expose), host: options.config.server.host, port: options.config.server.port }).pipe(
-    Effect.provideService(Kernel, options.kernel),
-    Effect.provide(layerStaticTokens(tokens)),
-  )
+  return yield* serve({
+    expose: exposureOf(options.config.server.expose),
+    host: options.config.server.host,
+    port: options.config.server.port,
+    health: true,
+  }).pipe(Effect.provideService(Kernel, options.kernel), Effect.provide(layerStaticTokens(tokens)))
 })

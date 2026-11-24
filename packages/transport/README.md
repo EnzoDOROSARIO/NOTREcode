@@ -8,16 +8,16 @@ The package defines no operations. It is the boundary through which every operat
 
 `@maocode/transport` (server side):
 
-| Export                                                        | What                                                                                                                                                |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `serve(options)`                                              | Binds the transport on Node (`NodeHttpServer`, 127.0.0.1, free port by default). Needs `Kernel`, `Authenticate`, `Scope`. Returns `{ url, wsUrl }`. |
-| `makeTransportApp(options)`                                   | The same transport as a platform-neutral HTTP app, to mount on any `HttpServer` (Bun, workerd).                                                     |
-| `TransportOptions`                                            | `{ expose: Exposure; helloTimeout?: Duration.Input }`. `expose` is required.                                                                        |
-| `Exposure`                                                    | `ReadonlyArray<string>` of operation ids, or `(operation, participant) => boolean`.                                                                 |
-| `Authenticate`, `Authenticated`                               | Service: `authenticate(token) → Effect<{ participant, scope }, Unauthenticated>`.                                                                   |
-| `layerStaticTokens(map)`                                      | A fixed token table, for tests and single-user local installations.                                                                                 |
-| `ClientFrame`, `ServerFrame`, `Participant`, `GenerationInfo` | The wire Schemas, for clients written in another language or runtime.                                                                               |
-| `Unauthenticated`, `Disconnected`, `ProtocolError`            | Transport errors.                                                                                                                                   |
+| Export                                                        | What                                                                                                                                                                                      |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `serve(options)`                                              | Binds the transport on Node (`NodeHttpServer`, 127.0.0.1, free port by default). Needs `Kernel`, `Authenticate`, `Scope`. Returns `{ url, wsUrl }`.                                       |
+| `makeTransportApp(options)`                                   | The same transport as a platform-neutral HTTP app, to mount on any `HttpServer` (Bun, workerd).                                                                                           |
+| `TransportOptions`                                            | `{ expose: Exposure; helloTimeout?: Duration.Input; health?: boolean }`. `expose` is required; `health` answers `GET /health` (off by default; the runtime's server profile turns it on). |
+| `Exposure`                                                    | `ReadonlyArray<string>` of operation ids, or `(operation, participant) => boolean`.                                                                                                       |
+| `Authenticate`, `Authenticated`                               | Service: `authenticate(token) → Effect<{ participant, scope }, Unauthenticated>`.                                                                                                         |
+| `layerStaticTokens(map)`                                      | A fixed token table, for tests and single-user local installations.                                                                                                                       |
+| `ClientFrame`, `ServerFrame`, `Participant`, `GenerationInfo` | The wire Schemas, for clients written in another language or runtime.                                                                                                                     |
+| `Unauthenticated`, `Disconnected`, `ProtocolError`            | Transport errors.                                                                                                                                                                         |
 
 `@maocode/transport/client` (browser-safe: Effect, `effect/socket` and kernel types only):
 
@@ -51,7 +51,7 @@ yield * client.stream(threadsWatch, { project: 'p1' }).pipe(Stream.runForEach(re
 // provide BrowserSocket.layerWebSocketConstructor (browser) or NodeSocket.layerWebSocketConstructor (Node)
 ```
 
-HTTP: `curl -X POST -H 'Authorization: Bearer <token>' -H 'x-correlation-id: …' -d '{"project":"p1"}' http://host/invoke/threads.list`. Status by `WireError` tag: `InvalidInput` 400, missing or refused token 401, `OperationDenied`/`ApprovalRequired`/not exposed 403, `ResolutionError` 404, `PlanDrift` 409, `OperationFailed` 422 (body carries the operation's encoded error).
+HTTP: `curl -X POST -H 'Authorization: Bearer <token>' -H 'x-correlation-id: …' -d '{"project":"p1"}' http://host/invoke/threads.list`. Status by `WireError` tag: `InvalidInput` 400, missing or refused token 401, `OperationDenied`/`ApprovalRequired`/not exposed 403, `ResolutionError` 404, `PlanDrift` 409, `OperationFailed` 422 (body carries the operation's encoded error). A server started with `health: true` answers `GET /health` with `{ "status": "ok" }` and no token: liveness only, no operation and no data.
 
 ## Protocol
 
@@ -63,7 +63,7 @@ Server → client: `Welcome { participant, generation }`, `Rejected { reason }`,
 1. **First-frame authentication, not handshake headers.** The client's first frame is `Hello { token }`. Nothing dispatches until `Authenticate` accepts it; the server then answers `Welcome { participant, generation }`. A refused token, any other first frame, or silence past `helloTimeout` (default 10 s) gets `Rejected { reason }` and close code 4401. Unlike the PoC's `Authorization` upgrade header, this works with a browser `WebSocket`, which cannot set headers. The client can also tell a refused token (`Unauthenticated`, not retried) from a network failure (`Disconnected`, retried); the PoC had to match `401` in the `ws` error text. HTTP keeps `Authorization: Bearer`.
 2. **Provenance is server-side.** `CurrentInvocation` (participant, scope, correlation id) is built from the `Authenticate` result and provided around each dispatch: on the whole stream for streams, because the kernel reads it when the stream starts. Payload fields never reach it.
 3. **Exposure is required and defaults to deny.** `expose` has no default. The list form allows exactly its ids. The predicate form is evaluated on every call against the current generation, with the authenticated participant. A denial is `OperationDenied { by: 'transport' }`. An unknown operation gets the same denial, so callers cannot probe which operations exist (plan 08 rule 5).
-4. **Resume contract.** An operation that supports resume (a) accepts an optional `cursor: string` field in its input, (b) emits elements whose encoded form has a `cursor: string` field, and (c) given a cursor, emits only elements strictly after it. The server copies each element's `cursor` into its `Element` frame. The client keeps the last cursor it received per stream. After a reconnect it resends `Stream` with that cursor, and the server sets it as the input's `cursor` field. A resume cursor on a non-object input is `InvalidInput`. A stream whose elements carry no cursor restarts from its original input on reconnect; deduplicating it is up to its consumer.
+4. **Resume contract.** The kernel's `OperationDef.resume` is the authority: `resume.cursor(output)` reads an element's position from the decoded output, and `resume.from(input, cursor)` builds the input that continues after it. The server calls `cursor` on every streamed element (decoding the encoded output with the operation's JSON codec, the same codec the kernel boundary uses), puts the result in the `Element` frame, and on a `Stream` frame with a cursor decodes the encoded input, applies `from`, and encodes it again before `streamEncoded` (so the kernel still owns decoding, validation and errors). An operation without a contract keeps the older shape: the server copies an element's own `cursor` field, and a cursor resumes by setting the input's `cursor` field (a non-object input is `InvalidInput`). Both paths are tested. A stream whose elements carry no cursor restarts from its original input on reconnect; deduplicating it is up to its consumer.
 5. **Reconnect.** The first connection attempt fails `connect` at once. After that, a dropped connection is retried with `reconnect` (default: exponential from 100 ms, capped at 5 s). The backoff restarts after every welcomed connection. Each connection gets its own socket (`fromWebSocket` with `disableReconnects`), so a write pending on a dead socket fails instead of reaching the next connection before its `Hello`. Calls made while reconnecting wait. A unary call in flight when the connection drops fails with `Disconnected`, because it may have run, so it is not replayed. Streams resubscribe.
 6. **Typed errors.** The client decodes `OperationFailed.error` with the operation's error Schema, so a remote call fails with the same class as a local `kernel.invoke`. Kernel errors (`OperationDenied`, `InvalidInput`, …) arrive as their classes through the `WireError` Schema.
 7. **Generations.** `Welcome` carries the current `GenerationInfo`; the server forwards each later generation as a `Generation` frame. `client.generations` replays the current one, then emits changes.
@@ -75,8 +75,8 @@ Server → client: `Welcome { participant, generation }`, `Rejected { reason }`,
 
 `pnpm exec vitest run packages/transport`:
 
-1. `test/protocol.test.ts` (unit): frame round-trip with a delegated participant chain, undecodable frames, cursor read/write, exposure list/predicate/unknown.
-2. `test/transport.system.test.ts` (real loopback sockets, `NodeSocket.layerWebSocketConstructor` = Node's built-in `WebSocket`, the same API as a browser's): auth required (bad token, frame before `Hello`, silent socket, HTTP 401), provenance from the token, allowlist deny (list and predicate, WS and HTTP), typed error round-trip, stream and invoke cancel observed on the server, resume after a server restart without duplicates, generation frames after `kernel.reload`.
+1. `test/protocol.test.ts` (unit): frame round-trip with a delegated participant chain, undecodable frames, cursor read/write (field fallback), exposure list/predicate/unknown.
+2. `test/transport.system.test.ts` (real loopback sockets, `NodeSocket.layerWebSocketConstructor` = Node's built-in `WebSocket`, the same API as a browser's): auth required (bad token, frame before `Hello`, silent socket, HTTP 401), `GET /health` opt-in and token-free, provenance from the token, allowlist deny (list and predicate, WS and HTTP), typed error round-trip, stream and invoke cancel observed on the server, resume after a server restart without duplicates (a string cursor field, and a numeric `seq` cursor through a kernel `resume` contract), generation frames after `kernel.reload`.
 
 ## Open
 
@@ -91,6 +91,5 @@ Server → client: `Welcome { participant, generation }`, `Rejected { reason }`,
 
 ## Kernel changes wanted (not made)
 
-1. A standard resume contract in the kernel: `subscription` operations declaring `cursor` in and out. `onGenerationChange: 'restart'` could then resume from the last delivered cursor instead of replaying, and the transport would stop inferring resumability from field names.
-2. `ParticipantKind` as an exported literal tuple (or a `Participant` Schema), so the transport does not mirror the list. Today the mirror is checked by a `Schema.Codec<Participant>` annotation.
-3. `GenerationInfo` as a Schema in the kernel, for the same reason.
+1. `ParticipantKind` as an exported literal tuple (or a `Participant` Schema), so the transport does not mirror the list. Today the mirror is checked by a `Schema.Codec<Participant>` annotation.
+2. `GenerationInfo` as a Schema in the kernel, for the same reason.

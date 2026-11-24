@@ -25,6 +25,7 @@ describe('config merge', () => {
       join,
       resolve,
       installation: {
+        participant: { id: 'me', kind: 'human' },
         dataDir: 'state',
         plugins: {
           load: 'watch',
@@ -53,6 +54,7 @@ describe('config merge', () => {
       ['/h/plugins', '/p/.maocode/plugins', '/shared/plugins', '/p/tools/plugins'],
     )
     assert.strictEqual(merged.approvals.mode, 'auto-edit', 'a project cannot loosen approvals')
+    assert.deepStrictEqual(merged.participant, { id: 'me', kind: 'human' }, 'the installation decides who local calls run as')
     assert.strictEqual(
       mergeConfig({ home: '/h', project: null, join, resolve, installation: { approvals: { mode: 'full-auto' } }, projectFile: { approvals: { mode: 'ask' } } })
         .approvals.mode,
@@ -67,6 +69,7 @@ describe('config merge', () => {
       const explicit = yield* loadConfig({ project: dirs.project }).pipe(Effect.provide(environment({ MAOCODE_HOME: dirs.home })))
       assert.deepInclude(explicit, { home: dirs.home, project: dirs.project, dataDir: `${dirs.home}/data`, sqlite: `${dirs.home}/data/maocode.sqlite` })
       assert.deepStrictEqual(explicit.server, { host: '127.0.0.1', port: 7340, tokens: [], expose: ['@default'] })
+      assert.deepStrictEqual(explicit.participant, { id: 'local', kind: 'human' }, 'the default identity of local calls')
       assert.deepStrictEqual([explicit.plugins.load, explicit.approvals.mode], ['watch', 'ask'])
       const fallback = yield* loadConfig({ project: null }).pipe(Effect.provide(environment({ HOME: dirs.project })))
       assert.strictEqual(fallback.home, `${dirs.project}/.maocode`)
@@ -95,10 +98,10 @@ describe('config merge', () => {
       assert.include(expectInvalid(failure(yield* load)).message, 'secret:CLI_TOKEN', 'a literal token is refused with the reference form to use')
 
       yield* dirs.writeJson(dirs.installationFile, {})
-      yield* dirs.writeJson(dirs.projectFile, { server: { port: 1 }, secrets: { X: 'Y' } })
+      yield* dirs.writeJson(dirs.projectFile, { participant: { id: 'me', kind: 'human' }, server: { port: 1 }, secrets: { X: 'Y' } })
       const misplaced = expectInvalid(failure(yield* load))
       assert.strictEqual(misplaced.file, dirs.projectFile)
-      assert.include(misplaced.message, 'server, secrets cannot be set by a project')
+      assert.include(misplaced.message, 'participant, server, secrets cannot be set by a project')
       assert.include(misplaced.hint, `Move them to ${dirs.installationFile}`)
     }).pipe(Effect.provide(platform)),
   )
