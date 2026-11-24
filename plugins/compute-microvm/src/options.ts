@@ -44,6 +44,8 @@ export const MicrovmHost = Schema.Struct({
   rootfsImage: Schema.optionalKey(HostPath),
   /** smolvm, microsandbox, gVisor and docker: the OCI image a machine boots; it must contain the worker (`mao`). */
   image: Schema.optionalKey(Schema.String),
+  /** `compute.microvm.image.build`: mke2fs (e2fsprogs 1.47+) on the host when it is not on the login PATH or in sbin. */
+  mke2fs: Schema.optionalKey(HostPath),
   /** Extra arguments each engine's create step gets (`-v host:guest`, `--net-backend`, `--network`). */
   engineArgs: Schema.optionalKey(perEngine(Schema.Array(Schema.String))),
 })
@@ -74,6 +76,11 @@ export const MicrovmComputeOptions = Schema.Struct({
    */
   warmPool: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 16 }))),
   /**
+   * How many warm-pool refills run at once across all sources (each boots branches on its host). Refills run after the
+   * fork returned; a failed one is reported to `health.list`. Default 2.
+   */
+  warmPoolRefills: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16 }))),
+  /**
    * Firecracker networking. `sudo`: a tap device and NAT made with `sudo -n` (the guest reaches the network). `rootless`:
    * the tap lives in a private user and network namespace (`unshare`), and the guest reaches only the coordinator through
    * the host's relay (`relayCommand`); no sudo, no jailer. `auto` (default): sudo when `sudo -n` works, else rootless.
@@ -91,5 +98,10 @@ export const MicrovmComputeOptions = Schema.Struct({
   workerHome: Schema.optionalKey(Schema.String),
   /** Tools the worker advertises. Default `node`. */
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * `compute.microvm.image.build`: a prebuilt fleet worker bundle on this machine (one ESM file). Default: bundle
+   * `@maocode/fleet/worker-main` with rolldown when an image is built.
+   */
+  workerBundle: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\//))),
 })
 export type MicrovmComputeOptions = typeof MicrovmComputeOptions.Type

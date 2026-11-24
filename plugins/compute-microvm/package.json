@@ -11,9 +11,12 @@
   },
   "dependencies": {
     "@maocode/compute": "workspace:*",
+    "@maocode/fleet": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
-    "effect": "catalog:"
+    "@maocode/observability": "workspace:*",
+    "effect": "catalog:",
+    "rolldown": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

@@ -62,4 +62,61 @@ export const microvmProbe = defineOperation({
   error: ComputeFailure,
 })
 
-export const operations = [microvmProbe] as const
+const HostPath = Schema.String.check(Schema.isPattern(/^\//))
+
+/** One small file to put into the image (configuration, a CA bundle, a script). */
+export const ImageFile = Schema.Struct({
+  /** Absolute path inside the guest. */
+  path: Schema.String.check(Schema.isPattern(/^(?:\/(?!\.\.?(?:\/|$))[^/]+)+$/)).annotate({
+    description: 'Absolute path inside the guest, no `.` or `..` segment.',
+  }),
+  content: Schema.String.check(Schema.isMaxLength(32_768)),
+  /** Mode 0755 instead of 0644. */
+  executable: Schema.optionalKey(Schema.Boolean),
+})
+export type ImageFile = typeof ImageFile.Type
+
+/**
+ * What goes into a Firecracker rootfs besides the bundled fleet worker and the guest init: busybox, Node (each with the
+ * shared libraries `ldd` lists) and a few files. The same recipe with the same inputs gives the same image, byte for byte.
+ */
+export const ImageRecipe = Schema.Struct({
+  /** Image size in MiB. Default 512. */
+  sizeMb: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 64, maximum: 16_384 }))),
+  /** busybox on the build host (its applets are the guest's userland). Default: `busybox` on the host's PATH. */
+  busybox: Schema.optionalKey(HostPath),
+  /** Node 22+ on the build host; runs the worker in the guest. Default: `node` on the host's PATH. */
+  node: Schema.optionalKey(HostPath),
+  files: Schema.optionalKey(Schema.Array(ImageFile).check(Schema.isMaxLength(32))),
+})
+export type ImageRecipe = typeof ImageRecipe.Type
+
+export const ImageBuilt = Schema.Struct({
+  host: Schema.String,
+  /** Absolute path of the ext4 image on the host: use it as the host's `rootfsImage`. */
+  path: Schema.String,
+  /** Content hash of every input (recipe, worker bundle, guest init, the host's busybox, Node and their libraries). */
+  hash: Schema.String,
+  /** sha256 of the image file itself. */
+  imageSha256: Schema.String,
+  /** True when an image with this content hash was already there and nothing was built. */
+  cached: Schema.Boolean,
+  sizeMb: Schema.Int,
+})
+export type ImageBuilt = typeof ImageBuilt.Type
+
+export const microvmImageBuild = defineOperation({
+  id: 'compute.microvm.image.build',
+  kind: 'mutation',
+  description:
+    'Builds (or finds, by content hash) an ext4 rootfs for Firecracker on a microVM host: busybox, Node, the bundled fleet worker as `mao` and the guest init as /sbin/init, reproducible byte for byte. Writes under <homeRoot>/images on that host; runs only when the user asked.',
+  input: Schema.Struct({
+    host: Schema.optionalKey(Schema.String.annotate({ description: 'The host to build on (its name). Default: the first host.' })),
+    recipe: Schema.optionalKey(ImageRecipe),
+    rebuild: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Build again even when the image exists. Default false.' })),
+  }),
+  output: ImageBuilt,
+  error: ComputeFailure,
+})
+
+export const operations = [microvmProbe, microvmImageBuild] as const

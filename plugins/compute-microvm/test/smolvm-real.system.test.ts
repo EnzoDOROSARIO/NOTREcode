@@ -88,39 +88,49 @@ describe('smolvm engine on a real smolvm', () => {
           'token-ok\npid-ok',
         )
 
-        const forked = (machineId: string, poolSize = 1) =>
+        const forked = (machineId: string) =>
           Effect.map(
             sh(
-              MicrovmScripts.forkSmolvm({ homeRoot: dir, machineId, smolvm: env.smolvm, parent: 'maocode-real-1', name: `maocode-${machineId}`, poolSize }),
+              MicrovmScripts.forkSmolvm({ homeRoot: dir, machineId, smolvm: env.smolvm, parent: 'maocode-real-1', name: `maocode-${machineId}` }),
               `fork ${machineId}`,
             ),
             outcome => /^vm=(\S+)$/mu.exec(outcome.stdout)?.[1] ?? '',
           )
+        // What the provider runs in the background once a fork returned.
+        const refill = sh(MicrovmScripts.refillSmolvmPool({ homeRoot: dir, smolvm: env.smolvm, parent: 'maocode-real-1', poolSize: 1 }), 'refill')
         const inherited = (name: string) =>
           Effect.map(guest(name, 'cat /root/prepared; if [ -f /tmp/maocode-worker.pid ]; then echo worker-kept; else echo worker-stopped; fi'), outcome =>
             outcome.stdout.trim(),
           )
-        // Cold: no held slot yet, so it branches, then fills the pool with one held slot.
+        // Cold: no held slot yet, so it branches; the refill then fills the pool with one held slot.
+        const coldStarted = Date.now()
         const cold = yield* forked('real-1-f1')
+        const coldMs = Date.now() - coldStarted
         assert.strictEqual(cold, 'maocode-real-1-f1')
         assert.strictEqual(yield* inherited(cold), 'tools-installed\nworker-stopped')
+        const refillStarted = Date.now()
+        assert.include((yield* refill).stdout, 'held=1')
+        const refillMs = Date.now() - refillStarted
         const held = yield* fs.readDirectory(path.join(dir, 'pool', 'maocode-real-1'))
         assert.strictEqual(held.length, 1)
-        // Warm: handed the held slot (branch-release), which carries the prepared state too.
+        // Warm: handed the held slot, which carries the prepared state too; the refill is no longer part of it.
         const warmStarted = Date.now()
         const warm = yield* forked('real-1-f2')
         const warmMs = Date.now() - warmStarted
+        yield* refill
         assert.strictEqual(warm, held[0])
         assert.strictEqual(yield* inherited(warm), 'tools-installed\nworker-stopped')
         // Batch: two copies in one `branch --count`.
         yield* sh(MicrovmScripts.forkBatchSmolvm({ smolvm: env.smolvm, parent: 'maocode-real-1', prefix: 'maocode-real-1-fb', count: 2 }), 'batch fork')
         // As compute.fork does: each copy's own fork step then finds its batch child (not a pool slot) and stops its worker.
         for (const machineId of ['real-1-fb-0', 'real-1-fb-1']) {
-          const name = yield* forked(machineId, 0)
+          const name = yield* forked(machineId)
           assert.strictEqual(name, `maocode-${machineId}`)
           assert.strictEqual(yield* inherited(name), 'tools-installed\nworker-stopped')
         }
-        yield* Effect.logInfo(`smolvm-real ${kernel}: created, token via --secret-env, cold fork, warm-pool fork (${warmMs} ms incl. refill), batch of 2`)
+        yield* Effect.logInfo(
+          `smolvm-real ${kernel}: created, token via --secret-env, cold fork, warm-pool fork ${warmMs} ms (cold fork ${coldMs} ms, refill of 1 slot ${refillMs} ms, now after the fork), batch of 2`,
+        )
 
         for (const [name, machineId] of [
           ['maocode-real-1-f1', 'real-1-f1'],

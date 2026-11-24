@@ -3,8 +3,9 @@ import { microvmComputePlugin, type MicrovmComputeOptions, microvmExposures, mic
 import { fleetEnroll, fleetRun, fleetWorkers } from '@maocode/fleet'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { renderOutput } from '@maocode/mcp/render'
-import { usageReport } from '@maocode/observability'
-import { Config, Deferred, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
+import { healthList, healthPlugin, healthReport, usageReport } from '@maocode/observability'
+import { Config, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, Schema } from 'effect'
+import { Shell } from '../src/shell.ts'
 import { computeFork, computeGet, computeList, computeProvision, computeRelease, computeRender } from '../src/index.ts'
 import { boot, coordinator, platformLayer, ratePerHour, type Scratch, scratch } from './harness.ts'
 
@@ -46,6 +47,24 @@ const releaseTap = (released: Deferred.Deferred<string>) =>
     ]),
   })
 
+/** Every `health.report` that was stored, in order. */
+const healthTap = (reports: Queue.Queue<typeof healthReport.input.Type>) =>
+  definePlugin({
+    id: 'health-tap',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(healthReport).observe({
+        name: 'reports',
+        tap: event => (event._tag === 'Succeeded' ? Effect.asVoid(Queue.offer(reports, event.input)) : Effect.void),
+      }),
+    ]),
+  })
+
+const mkfifo = (file: string) =>
+  Shell.run({ command: '/usr/bin/mkfifo', args: [file], timeoutMs: 10_000, what: 'mkfifo', hint: 'needs /usr/bin/mkfifo' }).pipe(
+    Effect.flatMap(outcome => Shell.requireSuccess(outcome, 'mkfifo', 'needs /usr/bin/mkfifo')),
+  )
+
 const workerMain = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main'))))
 
 /**
@@ -85,7 +104,19 @@ const fakeHost = (dir: Scratch, input: { readonly runsc: boolean; readonly smolv
         `exec '${node}' '${worker}' --url "$(field coordinatorUrl)" --id "$(field machineId)" --home "$PWD/guest" --slots "$(field slots)" --tools "$(field tools)" \${labels:+--labels "$labels"}`,
       ].join('\n'),
     )
-    yield* tool('curl', `IFS= read -r document\nprintf '%s\\n' "$document" > mmds.json\nprintf 'go\\n' > mmds.fifo`)
+    // The Firecracker API as the scripts use it: the MMDS document releases the fake guest; a snapshot saves the VM's
+    // `prepared` file as its "memory", and loading one brings it back in the copy.
+    yield* tool(
+      'curl',
+      [
+        `url=''; for arg; do case "$arg" in http*) url=$arg;; esac; done`,
+        'case "$url" in',
+        `  */mmds) IFS= read -r document; printf '%s\\n' "$document" > mmds.json; printf 'go\\n' > mmds.fifo;;`,
+        '  */snapshot/create) if [ -f prepared ]; then /bin/cp prepared snap.mem; else : > snap.mem; fi; : > snap.vmstate;;',
+        '  */snapshot/load) /bin/cp snap.mem prepared;;',
+        'esac',
+      ].join('\n'),
+    )
     yield* tool('ip', 'if [ "$1" = link ] && [ "$2" = show ]; then exit 1; fi')
     yield* tool('iptables', 'case " $* " in *" -C "*) exit 1;; esac')
     yield* tool('sysctl', '')
@@ -139,7 +170,8 @@ const fakeHost = (dir: Scratch, input: { readonly runsc: boolean; readonly smolv
           '  status) [ -d "$STATE/$name" ]; exit $?;;',
           '  create) /bin/mkdir -p "$STATE/$name"; exit 0;;',
           '  start) exit 0;;',
-          '  branch) if [ -n "$prefix" ]; then i=0; while [ "$i" -lt "$count" ]; do clone "$prefix-$i"; i=$((i + 1)); done; else clone "$name"; fi; exit 0;;',
+          // A warm-pool branch fails while `pool-fail` exists and waits for a line on the `pool-gate` FIFO while it exists.
+          `  branch) if [ -n "$prefix" ]; then i=0; while [ "$i" -lt "$count" ]; do clone "$prefix-$i"; i=$((i + 1)); done; exit 0; fi; case "$name" in maocode-pool-*) if [ -f '${dir.root}/pool-fail' ]; then echo 'no memory left for another branch' >&2; exit 1; fi; if [ -p '${dir.root}/pool-gate' ]; then read -r _ < '${dir.root}/pool-gate'; fi;; esac; clone "$name"; exit 0;;`,
           '  branch-release) [ -d "$STATE/$name" ]; exit $?;;',
           '  delete) if [ -f "$STATE/$name/maocode-worker.pid" ]; then read -r pid < "$STATE/$name/maocode-worker.pid"; kill "$pid" 2>/dev/null; fi; /bin/rm -rf "$STATE/$name"; exit 0;;',
           'esac',
@@ -221,7 +253,7 @@ describe('compute-microvm on a fake host', () => {
           const probed = yield* kernel.invoke(microvmProbe, {})
           assert.deepStrictEqual(
             probed.map(entry => [entry.os, entry.kvm, entry.engine, entry.isolation?.kind, entry.canFork]),
-            [['Linux', 'yes', 'firecracker', 'microvm', false]],
+            [['Linux', 'yes', 'firecracker', 'microvm', true]],
           )
 
           const provisionInput = { provider: 'microvm', machineId: 'vm-1', spec: { labels: ['microvm'], cpu: 2, memoryMb: 256 } }
@@ -287,6 +319,69 @@ describe('compute-microvm on a fake host', () => {
       ),
     // 90 s: six host scripts (each a shell plus fake tools) and one Node worker that joins over a real socket; measured
     // 34 s at load average 115, over 60 s when a real microVM boots beside it.
+    90_000,
+  )
+
+  it.live(
+    'Firecracker fork: one snapshot of the paused source, two restored copies each on its own tap with a fresh MMDS token and address, the source keeps running',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const dir = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const host = yield* fakeHost(dir, { runsc: false })
+          const tokens = yield* Ref.make<ReadonlyArray<string>>([])
+          const kernel = yield* boot({
+            dir,
+            coordinator: yield* coordinator,
+            compute: { enrollTimeoutMs },
+            extra: [tokenTap(tokens)],
+            adapters: [microvmComputePlugin(hostOptions(dir, host, { kvmDevice: host.kvm, jailer: false }))],
+          })
+          const base = yield* kernel.invoke(computeProvision, { provider: 'microvm', machineId: 'base', spec: { labels: ['fc'] } })
+          assert.strictEqual(base.state, 'ready')
+          // What the source had prepared: in a real VM its memory and disk; here a file the fake snapshot carries over.
+          yield* fs.writeFileString(path.join(dir.homes, 'base', 'vm', 'prepared'), 'tools installed\n')
+
+          const copies = yield* kernel.invoke(computeFork, { machineId: 'base', count: 2 })
+          assert.deepStrictEqual(
+            copies.map(copy => [copy.state, copy.forkedFrom, copy.workerId === copy.id, copy.isolation?.via]),
+            [
+              ['ready', 'base', true, 'firecracker'],
+              ['ready', 'base', true, 'firecracker'],
+            ],
+          )
+          const Mmds = Schema.fromJsonString(Schema.Struct({ maocode: Schema.Struct({ machineId: Schema.String, network: Schema.String }) }))
+          for (const copy of copies) {
+            const root = path.join(dir.homes, copy.id, 'vm')
+            assert.strictEqual(yield* fs.readFileString(path.join(root, 'prepared')), 'tools installed\n')
+            const slot = (yield* fs.readFileString(path.join(dir.homes, copy.id, 'slot'))).trim()
+            const mmds = yield* Schema.decodeUnknownEffect(Mmds)(yield* fs.readFileString(path.join(root, 'mmds.json')))
+            assert.deepStrictEqual(mmds.maocode, { machineId: copy.id, network: `172.30.${slot}.2/24 172.30.${slot}.1` })
+          }
+          const workers = (yield* kernel.invoke(fleetWorkers, {})).map(worker => worker.id).sort()
+          assert.deepStrictEqual(workers, ['base', ...copies.map(copy => copy.id)].sort())
+          // The last copy to restore removed the batch snapshot.
+          assert.deepStrictEqual(yield* fs.readDirectory(path.join(dir.homes, 'base', 'snapshots')), [])
+
+          const log = yield* host.readLog
+          // The fake tools' own lines (the ssh line carries whole scripts): what each host command was called with.
+          const calls = log.split('\n').filter(line => /^(?:curl|firecracker) /.test(line))
+          const at = (needle: string) => calls.findIndex(line => line.includes(needle))
+          assert.strictEqual(calls.filter(line => line.includes('http://localhost/snapshot/create')).length, 1)
+          assert.isBelow(at('{"state":"Paused"}'), at('http://localhost/snapshot/create'))
+          assert.isBelow(at('http://localhost/snapshot/create'), at('{"state":"Resumed"}'))
+          for (const slot of ['2', '3']) assert.include(log, `"network_overrides":[{"iface_id":"eth0","host_dev_name":"mvm${slot}"}]`)
+          assert.strictEqual(calls.filter(line => line.startsWith('firecracker --api-sock fc.sock') && !line.includes('--config-file')).length, 2)
+          for (const token of yield* Ref.get(tokens)) assert.notInclude(log, token)
+
+          for (const machine of [...copies, base]) yield* kernel.invoke(computeRelease, { machineId: machine.id, confirm: true })
+          assert.deepStrictEqual(yield* fs.readDirectory(dir.homes).pipe(Effect.map(entries => entries.filter(entry => entry !== 'slots'))), [])
+          assert.deepStrictEqual(yield* fs.readDirectory(path.join(dir.homes, 'slots')), [])
+        }),
+      ),
+    // 90 s: three Node workers join over real sockets through a dozen host scripts on a heavily loaded machine.
     90_000,
   )
 
@@ -401,7 +496,7 @@ describe('compute-microvm on a fake host', () => {
   )
 
   it.live(
-    'smolvm warm pool: the first fork fills a pre-booted slot, the next fork is handed that slot, and releasing the source deletes the refill',
+    'smolvm warm pool: forks return before the refill, a failed refill is reported to health and recovers, the next fork is handed the held slot, releasing the source waits for the refill and deletes the pool',
     () =>
       live(
         Effect.gen(function* () {
@@ -409,10 +504,12 @@ describe('compute-microvm on a fake host', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const host = yield* fakeHost(dir, { runsc: false, smolvm: true, firecracker: false })
+          const reports = yield* Queue.unbounded<typeof healthReport.input.Type>()
           const kernel = yield* boot({
             dir,
             coordinator: yield* coordinator,
             compute: { enrollTimeoutMs },
+            extra: [healthPlugin(), healthTap(reports)],
             adapters: [
               microvmComputePlugin(
                 hostOptions(dir, host, {
@@ -425,20 +522,47 @@ describe('compute-microvm on a fake host', () => {
             ],
           })
           yield* kernel.invoke(computeProvision, { provider: 'microvm', machineId: 'base' })
-          const [cold] = yield* kernel.invoke(computeFork, { machineId: 'base' })
           const pool = path.join(dir.homes, 'pool', 'maocode-base')
+          const failFlag = path.join(dir.root, 'pool-fail')
+          const gate = path.join(dir.root, 'pool-gate')
+
+          // 1. The refill after the first fork fails: the fork still succeeds, and the failure reaches health.
+          yield* fs.writeFileString(failFlag, '')
+          const [first] = yield* kernel.invoke(computeFork, { machineId: 'base' })
+          const failed = yield* Queue.take(reports)
+          assert.deepStrictEqual(
+            [failed.source, failed.status, failed.problem],
+            ['compute-microvm.warm-pool', undefined, 'the warm pool of maocode-base on box could not be refilled'],
+          )
+          assert.include(failed.error ?? '', 'no memory left for another branch')
+          const listed = yield* kernel.invoke(healthList, { source: 'compute-microvm.warm-pool' })
+          assert.deepStrictEqual(
+            listed.entries.map(entry => entry.state),
+            ['failing'],
+          )
+
+          // 2. With the refill held at the gate, the fork has already returned and nothing is in the pool yet.
+          yield* fs.remove(failFlag)
+          yield* mkfifo(gate)
+          const [second] = yield* kernel.invoke(computeFork, { machineId: 'base' })
+          assert.deepStrictEqual([second?.state, yield* fs.readDirectory(pool)], ['ready', []])
+          yield* fs.writeFileString(gate, 'go\n')
+          yield* fs.remove(gate)
+          const recovered = yield* Queue.take(reports)
+          assert.deepStrictEqual([recovered.problem, recovered.status], [failed.problem, 'recovered'])
           const held = yield* fs.readDirectory(pool)
           assert.strictEqual(held.length, 1)
           assert.match(held[0] ?? '', /^maocode-pool-base-\d+-0$/)
+
+          // 3. The next fork is handed the held slot; its own refill runs on while the machines are released.
           const [warm] = yield* kernel.invoke(computeFork, { machineId: 'base' })
-          assert.deepStrictEqual([cold?.state, warm?.state, warm?.forkedFrom], ['ready', 'ready', 'base'])
+          assert.deepStrictEqual([first?.state, warm?.state, warm?.forkedFrom], ['ready', 'ready', 'base'])
+          assert.notInclude(yield* fs.readDirectory(pool), held[0])
           const log = yield* host.readLog
           assert.include(log, `smolvm machine branch --from maocode-base --name ${held[0]} --branchable --no-wait-ready`)
-          // The handed-out slot left the pool, and the second fork refilled it.
-          assert.notInclude(yield* fs.readDirectory(pool), held[0])
-          assert.strictEqual((yield* fs.readDirectory(pool)).length, 1)
 
-          for (const machine of [warm, cold]) if (machine !== undefined) yield* kernel.invoke(computeRelease, { machineId: machine.id, confirm: true })
+          for (const machine of [warm, second, first]) if (machine !== undefined) yield* kernel.invoke(computeRelease, { machineId: machine.id, confirm: true })
+          // Releasing the source waits for the refill still running, so no slot outlives it.
           yield* kernel.invoke(computeRelease, { machineId: 'base', confirm: true })
           assert.deepStrictEqual(yield* fs.readDirectory(host.smolvmState), [])
           assert.isFalse(yield* fs.exists(pool))

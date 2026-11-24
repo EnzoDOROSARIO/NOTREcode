@@ -61,14 +61,14 @@ marked `destructive`. The adapter seams are `Internal` exposures: the token neve
 
 ## Adapters
 
-| Plugin                                           | Provider  | State                                                                                                                                                                              |
-| ------------------------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@maocode/compute-local`](../compute-local)     | `local`   | A `worker-main.ts` OS process per machine (`localComputePlugin`), or an in-process fiber (`inProcessComputePlugin`, tests).                                                        |
-| [`@maocode/compute-ssh`](../compute-ssh)         | `ssh`     | A directory and a worker on a configured host, through an absolute `ssh` path in BatchMode.                                                                                        |
-| [`@maocode/compute-docker`](../compute-docker)   | `docker`  | A container per machine; loopback coordinator URLs rewritten to `host.docker.internal`.                                                                                            |
-| [`@maocode/compute-hetzner`](../compute-hetzner) | `hetzner` | A Hetzner Cloud server per machine; cloud-init starts the worker with the token; release deletes it.                                                                               |
-| [`@maocode/compute-boatdev`](../compute-boatdev) | `boatdev` | Stub: listed as not configured; provisioning fails with `ComputeNotConfigured` and a hint.                                                                                         |
-| [`@maocode/compute-microvm`](../compute-microvm) | `microvm` | MicroVMs on hosts you own (local or ssh): Firecracker, smolvm or microsandbox, else gVisor or (warned) docker; `Machine.isolation` says which; forks smolvm/microsandbox machines. |
+| Plugin                                           | Provider  | State                                                                                                                                                                                                                                                    |
+| ------------------------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@maocode/compute-local`](../compute-local)     | `local`   | A `worker-main.ts` OS process per machine (`localComputePlugin`), or an in-process fiber (`inProcessComputePlugin`, tests).                                                                                                                              |
+| [`@maocode/compute-ssh`](../compute-ssh)         | `ssh`     | A directory and a worker on a configured host, through an absolute `ssh` path in BatchMode.                                                                                                                                                              |
+| [`@maocode/compute-docker`](../compute-docker)   | `docker`  | A container per machine; loopback coordinator URLs rewritten to `host.docker.internal`.                                                                                                                                                                  |
+| [`@maocode/compute-hetzner`](../compute-hetzner) | `hetzner` | A Hetzner Cloud server per machine; cloud-init starts the worker with the token; release deletes it.                                                                                                                                                     |
+| [`@maocode/compute-boatdev`](../compute-boatdev) | `boatdev` | Stub: listed as not configured; provisioning fails with `ComputeNotConfigured` and a hint.                                                                                                                                                               |
+| [`@maocode/compute-microvm`](../compute-microvm) | `microvm` | MicroVMs on hosts you own (local or ssh): Firecracker, smolvm or microsandbox, else gVisor or (warned) docker; `Machine.isolation` says which; forks Firecracker (snapshot/restore), smolvm and microsandbox machines; builds Firecracker rootfs images. |
 
 A new provider is a plugin returning `registerAdapter(adapter)` with a `ComputeAdapter` (`info`, `create`, `start`,
 `destroy`); every step must be safe to repeat. `notConfigured(info)` makes a listed-but-refusing provider. An optional `fork` gives the adapter the `fork` capability (and `forkBatch` the `fork-batch` one); `create` and `fork` may answer `{ handle, isolation }` so the machine records what isolates it.
@@ -127,7 +127,9 @@ list | show | release` against `mao serve` ([recorded session](../../apps/cli/ar
    the token on stdin and never on any command line; compute-docker through a fake `docker` CLI.
 3. `test/microvm.system.test.ts` (fake hosts behind a fake ssh): the `microvm` provider's Firecracker branch (token
    through MMDS, tap/NAT torn down), its gVisor fallback (released by the idle reaper) and smolvm with `compute.fork`
-   (two copies made by one batch branch, each its own worker and token) and its warm pool; `test/microvm-real.system.test.ts` is the read-only real-host probe.
+   (two copies made by one batch branch, each its own worker and token) and its warm pool (refilled after the fork
+   returns, failures to health), Firecracker `compute.fork` by snapshot/restore; `test/microvm-real.system.test.ts` is
+   the read-only real-host probe, `test/microvm-lifecycle.system.test.ts` a real Firecracker VM and fork (CP6).
 4. `test/docker.system.test.ts`: a real container worker; runs only from `pnpm run verify:periodic --only
    compute/docker-real` (`verification/src/checks/compute.ts`, ledger CP1).
    `test/ssh.system.test.ts`: a real host over ssh; runs only from `--only compute/ssh-real` (ledger CP2, passed on
@@ -144,8 +146,9 @@ list | show | release` against `mao serve` ([recorded session](../../apps/cli/ar
    checks (`compute/ssh-real`, `compute/docker-real`); `compute-hetzner` is proven against a local API stub, and its
    real check needs `MAOCODE_VERIFY_SPEND=1` and a token. A hosted boat.dev client, a real Firecracker run (CP6) and other clouds (EC2, Fly) are
    not written ([plans/17](../../plans/17-verification-debt.md) CP3).
-2. **Images and bootstrap** are the operator's: the docker image or the ssh host must already have `mao` (or Node plus
-   the fleet package); `installCommand` is a hook, not a managed bootstrap.
+2. **Images and bootstrap** are the operator's, except Firecracker rootfs images (`compute.microvm.image.build`): the
+   docker or OCI image or the ssh host must already have `mao` (or Node plus the fleet package); `installCommand` is a
+   hook, not a managed bootstrap.
 3. **Cost is a flat rate** per provider (or per ssh host), not a provider bill.
 4. **No web UI yet**: the palette actions are generated; dedicated panels are listed in the wave report.
 5. **`tests.run` itself is not durable** (L10): provisioning survives a coordinator restart, a sharded run does not.

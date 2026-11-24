@@ -4,9 +4,13 @@ import { Shell } from '@maocode/compute/shell'
 import { Ssh } from '@maocode/compute/ssh'
 import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { Effect, Option, Redacted, Schema } from 'effect'
+import { reportHealth } from '@maocode/observability/health'
+import { Cause, Context, Deferred, Effect, FileSystem, Layer, Option, Path, Redacted, Schema, Semaphore } from 'effect'
+import { Digest } from 'effect/crypto'
+import { Base64 } from 'effect/encoding'
 import type { ChildProcessSpawner } from 'effect/process'
-import { type HostProbe, microvmProbe, operations } from './contracts.ts'
+import { type HostProbe, microvmImageBuild, microvmProbe, operations } from './contracts.ts'
+import { ImageScripts } from './image.ts'
 import { microvmExposures } from './exposures.ts'
 import { EngineId, type MicrovmComputeOptions, type MicrovmHost } from './options.ts'
 import { MicrovmScripts, type Probed } from './scripts.ts'
@@ -29,6 +33,10 @@ const Handle = Schema.fromJsonString(
     curl: Schema.NullOr(Schema.String),
     slots: Schema.NullOr(Schema.String),
     network: Schema.optionalKey(Schema.NullOr(Schema.Literals(['sudo', 'rootless']))),
+    /** Firecracker: booted from a snapshot of another machine (`start` loads it instead of the config). */
+    restored: Schema.optionalKey(Schema.Boolean),
+    /** Firecracker: snapshot generations since a fresh boot; picks the rootless guest port. */
+    generation: Schema.optionalKey(Schema.Int),
   }),
 )
 type Handle = typeof Handle.Type
@@ -58,6 +66,14 @@ const valueOf = (stdout: string, key: string) =>
     .split('\n')
     .find(line => line.startsWith(`${key}=`))
     ?.slice(key.length + 1)
+
+/** The snapshot a Firecracker batch takes for its copies, named after the copies' shared prefix (`maocode-<id>-f<x>`). */
+const batchTag = (machineId: string) => `batch-${vmName(machineId).replace(/-\d+$/, '')}`
+
+const firecrackerIsolation = (handle: { readonly jailed: boolean; readonly network?: 'sudo' | 'rootless' | null | undefined }): Isolation =>
+  handle.network === 'rootless'
+    ? { ...MicrovmScripts.isolationOf('firecracker', false), via: 'firecracker (rootless)' }
+    : MicrovmScripts.isolationOf('firecracker', handle.jailed)
 
 /** `<prefix>` when the names are exactly `<prefix>-0` … `<prefix>-<n-1>` (how smolvm names a batch), else undefined. */
 const commonBatchPrefix = (names: ReadonlyArray<string>) => {
@@ -120,6 +136,10 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           name: 'hosts',
           run: () => Effect.fail(new ComputeFailure({ message: 'compute-microvm is not configured', hint })),
         }),
+        contribute(microvmImageBuild).impl({
+          name: 'hosts',
+          run: () => Effect.fail(new ComputeFailure({ message: 'compute-microvm is not configured', hint })),
+        }),
         ...exposures,
       ]
       if (hosts.length === 0) return refuse(`no hosts are configured. ${configHint}`)
@@ -129,7 +149,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
       const targetless = sshHosts.find(host => host.target === undefined)
       if (targetless !== undefined) return refuse(`host ${targetless.name} uses ssh but has no target. ${configHint}`)
 
-      const services = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner>()
+      const services = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>()
       const connectTimeoutSeconds = options.connectTimeoutSeconds ?? 10
       const tools = options.tools ?? ['node']
       const kvmDevice = options.kvmDevice ?? '/dev/kvm'
@@ -137,6 +157,13 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
       const workerCommand = options.workerCommand ?? ['mao', 'worker', 'join', '{url}']
       const workerHome = options.workerHome ?? '/tmp/maocode-worker'
       const warmPool = options.warmPool ?? 0
+      /** Warm-pool refills run after the fork returned, in the plugin's scope, at most `warmPoolRefills` at a time. */
+      const pluginScope = yield* Effect.scope
+      const refillPermits = yield* Semaphore.make(options.warmPoolRefills ?? 2)
+      /** In-flight refills by `<host>/<source>`: a second fork joins the running one, a destroy waits for it. */
+      const refills = new Map<string, Deferred.Deferred<void>>()
+      /** Sources whose last refill failed, so a later success closes the health entry. */
+      const failedRefills = new Set<string>()
 
       /** One script on a host: through ssh, or `/bin/sh -c` here for a local host. Secrets only ever travel on stdin. */
       const exec = (input: { readonly host: MicrovmHost; readonly script: string; readonly what: string; readonly stdin?: Redacted.Redacted<string> }) => {
@@ -210,6 +237,54 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
               new ComputeFailure({ message: `${what} did not report the machine directory`, hint: 'Run the step by hand on the host to see its output.' }),
             ),
           onSome: Effect.succeed,
+        })
+
+      /**
+       * Starts topping up `parent`'s warm pool in the background and returns at once: the fork that triggered it is not
+       * held up by booting branches. A refill already running for that source is joined, not doubled. A failure only means
+       * the next fork branches cold; it is reported to `health.list` (and closed by the next successful refill).
+       */
+      const refillInBackground = (input: { readonly host: MicrovmHost; readonly parent: Handle }) =>
+        Effect.gen(function* () {
+          const key = `${input.host.name}/${input.parent.name}`
+          if (refills.has(key)) return
+          const done = yield* Deferred.make<void>()
+          refills.set(key, done)
+          const problem = `the warm pool of ${input.parent.name} on ${input.host.name} could not be refilled`
+          const hint = `The next fork of that machine boots a branch cold. Check smolvm on ${input.host.name} (the stderr below; \`smolvm machine ls\`), then fork again to retry the refill.`
+          yield* exec({
+            host: input.host,
+            script: MicrovmScripts.refillSmolvmPool({
+              homeRoot: input.host.homeRoot ?? '.maocode-microvm',
+              smolvm: input.parent.binary,
+              parent: input.parent.name,
+              poolSize: warmPool,
+            }),
+            what: `refill the warm pool of ${input.parent.name}`,
+          }).pipe(
+            Semaphore.withPermits(refillPermits, 1),
+            Effect.withSpan('microvm pool refill', { attributes: { host: input.host.name, source: input.parent.name, size: warmPool } }),
+            // Leave the in-flight map before reporting, so a fork that sees the report can start the next refill.
+            Effect.onExit(() => Effect.sync(() => refills.delete(key))),
+            Effect.matchCauseEffect({
+              onSuccess: () =>
+                failedRefills.delete(key) ? reportHealth({ source: 'compute-microvm.warm-pool', problem, hint, status: 'recovered' }) : Effect.void,
+              onFailure: cause =>
+                Cause.hasInterruptsOnly(cause)
+                  ? Effect.void
+                  : Effect.andThen(
+                      Effect.sync(() => failedRefills.add(key)),
+                      reportHealth({
+                        source: 'compute-microvm.warm-pool',
+                        problem,
+                        hint,
+                        ...Option.match(Cause.findErrorOption(cause), { onNone: () => ({ cause }), onSome: error => ({ error }) }),
+                      }),
+                    ),
+            }),
+            Effect.ensuring(Deferred.succeed(done, undefined)),
+            Effect.forkIn(pluginScope),
+          )
         })
 
       const create = (input: { readonly machineId: string; readonly spec: ComputeSpec }) =>
@@ -290,32 +365,65 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
         Effect.gen(function* () {
           const parent = yield* handleOf(input.from.handle)
           const host = yield* hostNamed(parent.host)
+          const homeRoot = host.homeRoot ?? '.maocode-microvm'
+          const name = vmName(input.machineId)
+          if (parent.engine === 'firecracker') {
+            const outcome = yield* exec({
+              host,
+              script: MicrovmScripts.forkFirecracker({
+                homeRoot,
+                machineId: input.machineId,
+                jailed: parent.jailed,
+                networkPrefix,
+                network: parent.network ?? 'sudo',
+                sourceHome: parent.home,
+                sourceRoot: MicrovmScripts.vmRoot({ home: parent.home, machineId: input.from.machineId, jailed: parent.jailed }),
+                curl: parent.curl ?? 'curl',
+                batchTag: batchTag(input.machineId),
+              }),
+              what: `fork ${parent.name} from a snapshot`,
+            })
+            const home = yield* homeFrom(outcome.stdout, `forking ${parent.name}`)
+            const handle: Handle = {
+              ...parent,
+              name,
+              home,
+              slots: `${home.slice(0, home.lastIndexOf('/'))}/slots`,
+              restored: true,
+              generation: (parent.generation ?? 0) + 1,
+            }
+            return { handle: encodeHandle(handle), isolation: firecrackerIsolation(parent) }
+          }
           if (parent.engine !== 'smolvm' && parent.engine !== 'microsandbox')
             return yield* new ComputeFailure({
               message: `machine ${input.from.machineId} runs on ${parent.engine}, which cannot fork`,
-              hint: `Fork machines on a smolvm or microsandbox host (mao compute microvm probe shows canFork), or provision a fresh machine instead.`,
+              hint: `Fork machines on a Firecracker, smolvm or microsandbox host (mao compute microvm probe shows canFork), or provision a fresh machine instead.`,
             })
-          const homeRoot = host.homeRoot ?? '.maocode-microvm'
-          const name = vmName(input.machineId)
           const shared = { homeRoot, machineId: input.machineId, parent: parent.name, name }
           const script =
             parent.engine === 'smolvm'
-              ? MicrovmScripts.forkSmolvm({ ...shared, smolvm: parent.binary, poolSize: warmPool })
+              ? MicrovmScripts.forkSmolvm({ ...shared, smolvm: parent.binary })
               : MicrovmScripts.forkMicrosandbox({ ...shared, msb: parent.binary })
           const outcome = yield* exec({ host, script, what: `fork ${parent.name} with ${parent.engine}` })
+          if (parent.engine === 'smolvm' && warmPool > 0) yield* refillInBackground({ host, parent })
           // A warm-pool slot keeps the name it was held under.
           const handle: Handle = { ...parent, name: valueOf(outcome.stdout, 'vm') ?? name, home: yield* homeFrom(outcome.stdout, `forking ${parent.name}`) }
           return { handle: encodeHandle(handle), isolation: MicrovmScripts.isolationOf(parent.engine, false) }
         })
 
-      /** Rootless: the guest dials the tap address on the coordinator's port; the host relay forwards to the real one. */
-      const rootlessUrl = (coordinatorUrl: string) => {
+      /**
+       * Rootless: the guest dials the tap address; the host relay forwards to the real coordinator. A machine restored
+       * from a snapshot (`generation` > 0) listens on another port than its source, so the worker it inherited cannot
+       * reconnect before the guest init stops it.
+       */
+      const rootlessUrl = (coordinatorUrl: string, generation: number) => {
         const url = new URL(coordinatorUrl)
         const port = url.port === '' ? (url.protocol === 'wss:' ? 443 : 80) : Number(url.port)
+        const guestPort = generation === 0 ? port : 1024 + ((port - 1024 + generation) % 64_512)
         return {
-          port,
+          port: guestPort,
           relay: `tcp:${url.hostname.replace(/^\[|\]$/g, '')}:${port}`,
-          guest: `${url.protocol}//${networkPrefix}.0.1:${port}${url.pathname}${url.search}`,
+          guest: `${url.protocol}//${networkPrefix}.0.1:${guestPort}${url.pathname}${url.search}`,
         }
       }
 
@@ -332,7 +440,8 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
       }) => {
         const handle = input.handle
         switch (handle.engine) {
-          case 'firecracker':
+          case 'firecracker': {
+            const rootless = rootlessUrl(input.coordinatorUrl, handle.generation ?? 0)
             return MicrovmScripts.startFirecracker({
               root: MicrovmScripts.vmRoot({ home: handle.home, machineId: input.machineId, jailed: handle.jailed }),
               home: handle.home,
@@ -340,20 +449,22 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
               firecracker: handle.binary,
               jailer: handle.jailer,
               curl: handle.curl ?? 'curl',
-              coordinatorUrl: handle.network === 'rootless' ? rootlessUrl(input.coordinatorUrl).guest : input.coordinatorUrl,
+              coordinatorUrl: handle.network === 'rootless' ? rootless.guest : input.coordinatorUrl,
               rootless:
                 handle.network === 'rootless'
                   ? {
                       relay: input.host.relayCommand ?? ['mao-microvm-relay'],
-                      coordinator: rootlessUrl(input.coordinatorUrl).relay,
+                      coordinator: rootless.relay,
                       tapAddress: `${networkPrefix}.0.1`,
-                      port: rootlessUrl(input.coordinatorUrl).port,
+                      port: rootless.port,
                     }
                   : null,
+              restore: handle.restored === true ? { networkPrefix } : null,
               slots: input.slots,
               tools,
               labels: input.labels,
             })
+          }
           case 'smolvm':
             return MicrovmScripts.startSmolvm({ smolvm: handle.binary, name: handle.name, command: input.command })
           case 'microsandbox':
@@ -412,6 +523,19 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
             const host = yield* hostNamed(parent.host)
             const names = input.machineIds.map(vmName)
             const prefix = commonBatchPrefix(names)
+            // One pause and one memory write for every copy; each copy's fork then restores from it.
+            if (parent.engine === 'firecracker' && prefix !== undefined && input.machineIds[0] !== undefined)
+              yield* exec({
+                host,
+                script: MicrovmScripts.snapshotFirecracker({
+                  sourceHome: parent.home,
+                  sourceRoot: MicrovmScripts.vmRoot({ home: parent.home, machineId: input.from.machineId, jailed: parent.jailed }),
+                  curl: parent.curl ?? 'curl',
+                  tag: batchTag(input.machineIds[0]),
+                  count: names.length,
+                }),
+                what: `snapshot ${parent.name} for ${names.length} copies`,
+              })
             // A warm pool hands out held slots one fork at a time; a batch would bypass it.
             if (parent.engine === 'smolvm' && prefix !== undefined && warmPool === 0)
               yield* exec({
@@ -458,6 +582,9 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
             if (input.handle === null) return
             const handle = yield* handleOf(input.handle)
             const host = yield* hostNamed(handle.host)
+            // A refill still branching this machine would leave slots behind the pool deletion below.
+            const refilling = refills.get(`${handle.host}/${handle.name}`)
+            if (refilling !== undefined) yield* Deferred.await(refilling)
             const script = destroyScript(handle, input.machineId)
             yield* exec({ host, script, what: `destroy the ${handle.engine} machine` })
           }),
@@ -482,6 +609,100 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           )
         })
 
-      return [...registerAdapter(adapter), contribute(microvmProbe).impl({ name: 'hosts', run: probe }), ...exposures]
+      const imageFailure = (message: string, hint: string) => new ComputeFailure({ message, hint })
+      /** The worker bundle once made: bundling takes seconds and its input does not change while the plugin is loaded. */
+      let bundledWorker: string | undefined
+      /** The fleet worker as one ESM file: the configured bundle, else `@maocode/fleet/worker-main` bundled now. */
+      const makeWorkerBundle = Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        if (options.workerBundle !== undefined)
+          return yield* fs
+            .readFileString(options.workerBundle)
+            .pipe(
+              Effect.mapError(() =>
+                imageFailure(
+                  `cannot read the worker bundle ${options.workerBundle}`,
+                  'Fix fleet.compute.microvm.workerBundle, or remove it to bundle the installed worker.',
+                ),
+              ),
+            )
+        const entry = yield* path
+          .fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main')))
+          .pipe(
+            Effect.mapError(() => imageFailure('cannot locate @maocode/fleet/worker-main', 'Reinstall maocode, or set fleet.compute.microvm.workerBundle.')),
+          )
+        return yield* Effect.tryPromise({
+          try: async () => {
+            const rolldown = await import('rolldown')
+            const bundled = await rolldown.build({ input: entry, platform: 'node', output: { format: 'esm', minify: true }, write: false, logLevel: 'silent' })
+            return bundled.output[0].code
+          },
+          catch: error =>
+            imageFailure(
+              `bundling the fleet worker failed: ${String(error)}`,
+              'Set fleet.compute.microvm.workerBundle to a prebuilt bundle, or run the fleet tests to see whether the worker builds.',
+            ),
+        })
+      }).pipe(Effect.withSpan('microvm worker bundle'))
+      const workerBundle = Effect.suspend(() =>
+        bundledWorker !== undefined ? Effect.succeed(bundledWorker) : Effect.tap(makeWorkerBundle, code => Effect.sync(() => (bundledWorker = code))),
+      )
+
+      const buildImage = (input: typeof microvmImageBuild.input.Type) =>
+        Effect.gen(function* () {
+          const host = input.host === undefined ? hosts[0] : hosts.find(candidate => candidate.name === input.host)
+          if (host === undefined)
+            return yield* imageFailure(`no microVM host named ${input.host ?? ''}`, `Configured hosts: ${hosts.map(candidate => candidate.name).join(', ')}.`)
+          const recipe = input.recipe ?? {}
+          const homeRoot = host.homeRoot ?? '.maocode-microvm'
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const inspected = ImageScripts.parseInspect(
+            (yield* exec({ host, script: ImageScripts.inspect({ recipe, mke2fs: host.mke2fs }), what: 'look for busybox, Node and mke2fs' })).stdout,
+          )
+          const lacking = ImageScripts.missing(inspected)
+          if (lacking.length > 0)
+            return yield* imageFailure(
+              `${host.name} cannot build a microVM image: missing ${lacking.join(', ')}`,
+              `Install them on ${host.name} (busybox-static, e2fsprogs, Node 22+) or point the recipe at them, then retry.`,
+            )
+          const init = yield* path.fromFileUrl(new URL('../guest/maocode-guest-init.sh', import.meta.url)).pipe(
+            Effect.flatMap(file => fs.readFileString(file)),
+            Effect.mapError(() =>
+              imageFailure('cannot read the bundled guest init (guest/maocode-guest-init.sh)', 'Reinstall @maocode/compute-microvm, then retry.'),
+            ),
+          )
+          const worker = yield* workerBundle
+          const digest = Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
+          const sha = (text: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text))
+          const hash = yield* sha(ImageScripts.keyMaterial({ recipe, inspected, workerSha: yield* sha(worker), initSha: yield* sha(init) }))
+          const sizeMb = recipe.sizeMb ?? 512
+          yield* Effect.annotateCurrentSpan({ host: host.name, hash, sizeMb })
+          if (input.rebuild !== true) {
+            const found = (yield* exec({ host, script: ImageScripts.lookup({ homeRoot, hash }), what: 'look for a cached image' })).stdout
+            if (valueOf(found, 'found') === 'yes')
+              return { host: host.name, path: valueOf(found, 'path') ?? '', hash, imageSha256: valueOf(found, 'sha') ?? '', cached: true, sizeMb }
+          }
+          const built = (yield* exec({
+            host,
+            script: ImageScripts.build({ homeRoot, hash, recipe, inspected, init }),
+            what: 'build the microVM image',
+            // Not a secret: stdin is simply the one channel without the argument-length limit.
+            stdin: Redacted.make(Base64.encode(worker)),
+          })).stdout
+          return { host: host.name, path: valueOf(built, 'path') ?? '', hash, imageSha256: valueOf(built, 'sha') ?? '', cached: false, sizeMb }
+        }).pipe(
+          Effect.scoped,
+          Effect.provideContext(services),
+          Effect.withSpan('microvm image build', { attributes: { host: input.host ?? hosts[0]?.name ?? '' } }),
+        )
+
+      return [
+        ...registerAdapter(adapter),
+        contribute(microvmProbe).impl({ name: 'hosts', run: probe }),
+        contribute(microvmImageBuild).impl({ name: 'hosts', run: buildImage }),
+        ...exposures,
+      ]
     }),
   })

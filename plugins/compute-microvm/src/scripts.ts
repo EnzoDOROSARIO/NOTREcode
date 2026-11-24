@@ -100,7 +100,7 @@ const parseProbe = (input: { readonly host: MicrovmHost; readonly stdout: string
 }
 
 const microvmEngines: ReadonlyArray<EngineId> = ['firecracker', 'smolvm', 'microsandbox']
-const forkEngines: ReadonlyArray<EngineId> = ['smolvm', 'microsandbox']
+const forkEngines: ReadonlyArray<EngineId> = ['firecracker', 'smolvm', 'microsandbox']
 
 /** The isolation an engine gives, without the warning a fallback adds. */
 const isolationOf = (engine: EngineId, jailed: boolean): Isolation => {
@@ -313,19 +313,10 @@ const makeHome = (input: { readonly homeRoot: string; readonly machineId: string
 ]
 
 /**
- * Firecracker create (idempotent): claims a network slot (`mkdir` is the lock), copies the kernel and a private
- * rootfs, writes the VM config, creates the tap device and NAT. Prints `home=` and `slot=`.
+ * A Firecracker machine's directory, network slot (sudo network: `mkdir` under `<homeRoot>/slots` is the lock) and
+ * VM root (`$home`, `$slot`, `$root`).
  */
-const createFirecracker = (input: {
-  readonly homeRoot: string
-  readonly machineId: string
-  readonly host: MicrovmHost
-  readonly jailed: boolean
-  readonly cpu: number
-  readonly memoryMb: number
-  readonly networkPrefix: string
-  readonly network: 'sudo' | 'rootless'
-}) => {
+const firecrackerHome = (input: { readonly homeRoot: string; readonly machineId: string; readonly jailed: boolean; readonly network: 'sudo' | 'rootless' }) => {
   const slots = `${input.homeRoot}/slots`
   // Rootless: the tap lives in the VM's own network namespace, so every machine can use subnet 0 and tap mvm0.
   const claimSlot = [
@@ -342,33 +333,151 @@ const createFirecracker = (input: {
     `if [ ! -f slot ]; then echo "no free network slot under $slots (249 microVMs)" >&2; exit 1; fi`,
     'read -r slot < slot',
   ]
-  const tapAndNat = [
-    'tap="mvm$slot"',
-    'if ! ip link show "$tap" >/dev/null 2>&1; then',
-    '  sudo -n ip tuntap add dev "$tap" mode tap user "$(id -un)"',
-    `  sudo -n ip addr add ${input.networkPrefix}."$slot".1/24 dev "$tap"`,
-    '  sudo -n ip link set "$tap" up',
-    'fi',
-    'sudo -n sysctl -q -w net.ipv4.ip_forward=1 >/dev/null',
-    ...natRules(input.networkPrefix).map(rule => `${iptables(rule, '-C')} 2>/dev/null || ${iptables(rule, '-A')}`),
+  return [
+    ...(input.network === 'sudo' ? claimSlot : [...makeHome(input), 'slot=0']),
+    `root=${input.jailed ? `"$home/jail/firecracker/"${q(input.machineId)}"/root"` : '"$home/vm"'}`,
+    '/bin/mkdir -p "$root"',
   ]
+}
+
+/** The sudo network: tap `mvm<slot>` with the slot's /24 and NAT (idempotent). */
+const tapAndNat = (networkPrefix: string) => [
+  'tap="mvm$slot"',
+  'if ! ip link show "$tap" >/dev/null 2>&1; then',
+  '  sudo -n ip tuntap add dev "$tap" mode tap user "$(id -un)"',
+  `  sudo -n ip addr add ${networkPrefix}."$slot".1/24 dev "$tap"`,
+  '  sudo -n ip link set "$tap" up',
+  'fi',
+  'sudo -n sysctl -q -w net.ipv4.ip_forward=1 >/dev/null',
+  ...natRules(networkPrefix).map(rule => `${iptables(rule, '-C')} 2>/dev/null || ${iptables(rule, '-A')}`),
+]
+
+/**
+ * Firecracker create (idempotent): claims a network slot (`mkdir` is the lock), copies the kernel and a private
+ * rootfs, writes the VM config, creates the tap device and NAT. Prints `home=` and `slot=`.
+ */
+const createFirecracker = (input: {
+  readonly homeRoot: string
+  readonly machineId: string
+  readonly host: MicrovmHost
+  readonly jailed: boolean
+  readonly cpu: number
+  readonly memoryMb: number
+  readonly networkPrefix: string
+  readonly network: 'sudo' | 'rootless'
+}) => {
   const sudo = input.network === 'sudo'
   return [
     'set -e',
     sbinPath,
-    ...(sudo ? claimSlot : [...makeHome(input), 'slot=0']),
+    ...firecrackerHome(input),
     `mac=$(printf '06:00:00:00:%02x:02' "$slot")`,
-    `root=${input.jailed ? `"$home/jail/firecracker/"${q(input.machineId)}"/root"` : '"$home/vm"'}`,
-    '/bin/mkdir -p "$root"',
     `if [ ! -f "$root/vmlinux" ]; then /bin/cp ${q(input.host.kernelImage ?? '')} "$root/vmlinux"; fi`,
     `if [ ! -f "$root/rootfs.ext4" ]; then /bin/cp ${q(input.host.rootfsImage ?? '')} "$root/rootfs.ext4.partial"; /bin/mv "$root/rootfs.ext4.partial" "$root/rootfs.ext4"; fi`,
     `printf '%s' ${printfTemplate(vmConfig(input))} > "$root/vm.json"`,
-    ...(sudo ? tapAndNat : []),
+    ...(sudo ? tapAndNat(input.networkPrefix) : []),
     `printf 'home=%s\\nslot=%s\\n' "$home" "$slot"`,
   ].join('\n')
 }
 
-/** The MMDS document the guest init reads (`/maocode/<key>`); every value but the token is JSON-encoded here. */
+/**
+ * Takes one full snapshot of a running Firecracker VM into `$snap` (`<sourceHome>/snapshots/<tag>`), unless it exists:
+ * pause, write its memory and device state, copy its disk, resume (also when a step failed). The pause lasts the memory
+ * write plus the disk copy. Concurrent callers wait for the one holding `$snap.lock`. `count` copies restore from it;
+ * the last to claim it removes it (each keeps its own hard link to the memory file).
+ */
+const snapshotSteps = (input: {
+  readonly sourceHome: string
+  readonly sourceRoot: string
+  readonly curl: string
+  readonly tag: string
+  readonly count: number
+}) => {
+  const take = [
+    `cd ${q(input.sourceRoot)}`,
+    '/bin/rm -rf "$snap" snap.vmstate snap.mem',
+    '/bin/mkdir "$snap"',
+    fcApi(input.curl, 'PATCH', 'vm', { state: 'Paused' }),
+  ].join(' && ')
+  const saved = [
+    fcApi(input.curl, 'PUT', 'snapshot/create', { snapshot_type: 'Full', snapshot_path: 'snap.vmstate', mem_file_path: 'snap.mem' }),
+    '/bin/cp rootfs.ext4 "$snap/rootfs.ext4"',
+  ].join(' && ')
+  return [
+    `/bin/mkdir -p ${q(`${input.sourceHome}/snapshots`)}`,
+    `snap=$(cd ${q(`${input.sourceHome}/snapshots`)} && pwd)/${q(input.tag)}`,
+    'waited=0',
+    'until [ -f "$snap/done" ]; do',
+    '  if /bin/mkdir "$snap.lock" 2>/dev/null; then',
+    // A subshell keeps the `cd` and the resume trap local; `set -e` does not apply inside an `||` list, hence `&&`.
+    `    if ( ${take} && trap ${q(`${fcApi(input.curl, 'PATCH', 'vm', { state: 'Resumed' })} >/dev/null`)} EXIT && ${saved} && /bin/mv snap.vmstate snap.mem "$snap/" && printf '%s\\n' ${input.count} > "$snap/count" && : > "$snap/done" ); then /bin/rmdir "$snap.lock"; else /bin/rmdir "$snap.lock"; echo "could not snapshot ${input.sourceRoot}: see its firecracker.log" >&2; exit 1; fi`,
+    '  else',
+    '    waited=$((waited + 1)); if [ "$waited" -gt 6000 ]; then echo "waited 10 minutes for the snapshot $snap (remove $snap.lock if no fork is running)" >&2; exit 1; fi',
+    '    sleep 0.1',
+    '  fi',
+    'done',
+  ]
+}
+
+/** Firecracker batch fork, first half: one snapshot of the source for `count` copies. Prints `snapshot=`. */
+const snapshotFirecracker = (input: {
+  readonly sourceHome: string
+  readonly sourceRoot: string
+  readonly curl: string
+  readonly tag: string
+  readonly count: number
+}) => ['set -e', ...snapshotSteps(input), `printf 'snapshot=%s\\n' "$snap"`].join('\n')
+
+/**
+ * Firecracker fork (idempotent): a new machine directory and network slot, filled from the batch snapshot `batchTag`
+ * when one was taken, else from a snapshot of its own: a private copy of the disk, a hard link to the memory file
+ * (mapped copy-on-write, never written), the device state; the sudo network's tap and NAT. `start` then restores it.
+ * Prints `home=` and `slot=`.
+ */
+const forkFirecracker = (input: {
+  readonly homeRoot: string
+  readonly machineId: string
+  readonly jailed: boolean
+  readonly networkPrefix: string
+  readonly network: 'sudo' | 'rootless'
+  readonly sourceHome: string
+  readonly sourceRoot: string
+  readonly curl: string
+  readonly batchTag: string
+}) => {
+  const restoreFiles = [
+    'if [ ! -f "$root/snap.vmstate" ]; then',
+    `  snap=${q(`${input.sourceHome}/snapshots/${input.batchTag}`)}`,
+    `  if [ ! -f "$snap/done" ]; then`,
+    ...snapshotSteps({ ...input, tag: `own-${input.machineId}`, count: 1 }).map(line => `    ${line}`),
+    '  fi',
+    '  /bin/cp "$snap/rootfs.ext4" "$root/rootfs.ext4.partial"',
+    '  /bin/mv "$root/rootfs.ext4.partial" "$root/rootfs.ext4"',
+    '  /bin/ln -f "$snap/snap.mem" "$root/snap.mem"',
+    '  /bin/cp "$snap/snap.vmstate" "$root/snap.vmstate.partial"',
+    '  /bin/mv "$root/snap.vmstate.partial" "$root/snap.vmstate"',
+    '  /bin/mkdir -p "$snap.claims"',
+    `  : > "$snap.claims/"${q(input.machineId)}`,
+    '  claimed=$(/bin/ls "$snap.claims" | wc -l)',
+    '  read -r want < "$snap/count"',
+    '  if [ "$claimed" -ge "$want" ]; then /bin/rm -rf "$snap" "$snap.claims"; fi',
+    'fi',
+  ]
+  return [
+    'set -e',
+    sbinPath,
+    ...firecrackerHome(input),
+    ...restoreFiles,
+    ...(input.network === 'sudo' ? tapAndNat(input.networkPrefix) : []),
+    `printf 'home=%s\\nslot=%s\\n' "$home" "$slot"`,
+  ].join('\n')
+}
+
+/**
+ * The MMDS document the guest init reads (`/maocode/<key>`); every value but the token and `network` is JSON-encoded
+ * here. `network` (`<address>/24 <gateway>`, from the script's `$network`) is set only for a restored copy whose guest
+ * still carries its source's address; the token is the shell's `$token`.
+ */
 const mmdsDocument = (input: {
   readonly machineId: string
   readonly coordinatorUrl: string
@@ -376,14 +485,27 @@ const mmdsDocument = (input: {
   readonly tools: ReadonlyArray<string>
   readonly labels: ReadonlyArray<string>
 }) => ({
-  format: `{"maocode":{"machineId":%s,"coordinatorUrl":%s,"slots":%s,"tools":%s,"labels":%s,"token":"%s"}}`,
-  args: [input.machineId, input.coordinatorUrl, String(input.slots), input.tools.join(','), input.labels.join(',')].map(value => q(JSON.stringify(value))),
+  format: `{"maocode":{"machineId":%s,"coordinatorUrl":%s,"slots":%s,"tools":%s,"labels":%s,"network":"%s","token":"%s"}}`,
+  args: [
+    ...[input.machineId, input.coordinatorUrl, String(input.slots), input.tools.join(','), input.labels.join(',')].map(value => q(JSON.stringify(value))),
+    '"$network"',
+  ],
 })
+
+/** One Firecracker API call over the VM's socket, with a fixed JSON body (never a secret). */
+/** The fixed bodies the scripts send: a VM state change, or a full snapshot into the VM root. */
+type FcBody = { readonly state: 'Paused' | 'Resumed' } | { readonly snapshot_type: 'Full'; readonly snapshot_path: string; readonly mem_file_path: string }
+
+const fcApi = (curl: string, method: 'PUT' | 'PATCH', route: string, body: FcBody) =>
+  `${q(curl)} --silent --show-error --fail --unix-socket fc.sock -X ${method} -H 'Content-Type: application/json' --data ${q(JSON.stringify(body))} ${q(`http://localhost/${route}`)}`
 
 /**
  * Firecracker (re)start: stops a previous VM of this machine, launches firecracker (under the jailer when chosen),
  * waits for its API socket, then PUTs the MMDS document with curl reading stdin. The token arrives on stdin and goes
  * only through the shell's `printf` builtin into that pipe: never an argv, a file or a log.
+ * A restored copy (`restore`) boots from the snapshot in its root instead of `vm.json`: load it paused onto its own
+ * tap, give its guest the new MMDS document (new machine id and token; for the sudo network also its own address), then
+ * resume. The guest init sees the new document, stops the worker it inherited and starts this machine's.
  */
 const startFirecracker = (input: {
   readonly root: string
@@ -405,9 +527,12 @@ const startFirecracker = (input: {
     readonly tapAddress: string
     readonly port: number
   } | null
+  /** Boot from `snap.vmstate` + `snap.mem` in the root; `networkPrefix` gives a sudo-network copy its own address. */
+  readonly restore: { readonly networkPrefix: string } | null
 }) => {
   const rootless = input.rootless
   const relay = rootless === null ? '' : rootless.relay.map(q).join(' ')
+  const vmArgs = input.restore === null ? '--api-sock fc.sock --config-file vm.json' : '--api-sock fc.sock'
   // Inside a fresh user + network namespace: we are root there, so the tap needs no sudo; the inner relay is the guest's
   // only way out, to the outer relay's unix socket (the filesystem is shared).
   const namespaced =
@@ -416,19 +541,41 @@ const startFirecracker = (input: {
       : [
           'set -e',
           'ip tuntap add mvm0 mode tap',
+          // The same MAC in every namespace: a copy restored from a snapshot still has the source's gateway entry.
+          'ip link set mvm0 address 02:00:00:00:00:01',
           `ip addr add ${rootless.tapAddress}/24 dev mvm0`,
           'ip link set mvm0 up',
           `${relay} --listen tcp:${rootless.tapAddress}:${rootless.port} --connect unix:"$PWD"/relay.sock </dev/null >relay-in.log 2>&1 &`,
           'echo $! > relay-in.pid',
-          `exec ${q(input.firecracker)} --api-sock fc.sock --config-file vm.json`,
+          `exec ${q(input.firecracker)} ${vmArgs}`,
         ].join('\n')
   const launch =
     rootless !== null
       ? `exec unshare --user --map-root-user --net /bin/sh -c ${q(namespaced)}`
       : input.jailer === null
-        ? `exec ${q(input.firecracker)} --api-sock fc.sock --config-file vm.json`
-        : `exec sudo -n ${q(input.jailer)} --id ${q(input.machineId)} --exec-file ${q(input.firecracker)} --uid "$(id -u)" --gid "$(id -g)" --chroot-base-dir ${q(`${input.home}/jail`)} -- --api-sock fc.sock --config-file vm.json`
+        ? `exec ${q(input.firecracker)} ${vmArgs}`
+        : `exec sudo -n ${q(input.jailer)} --id ${q(input.machineId)} --exec-file ${q(input.firecracker)} --uid "$(id -u)" --gid "$(id -g)" --chroot-base-dir ${q(`${input.home}/jail`)} -- ${vmArgs}`
   const mmds = mmdsDocument(input)
+  const restore = input.restore
+  // Rootless copies keep tap mvm0 and the source's guest address in their own namespace; sudo copies get their slot's.
+  const restoreSteps =
+    restore === null
+      ? []
+      : [
+          `if [ -f ${q(`${input.home}/slot`)} ]; then read -r slot < ${q(`${input.home}/slot`)}; else slot=0; fi`,
+          `tap=mvm${rootless === null ? '"$slot"' : '0'}`,
+          ...(rootless === null ? [`network="${restore.networkPrefix}.$slot.2/24 ${restore.networkPrefix}.$slot.1"`] : []),
+          `load=${JSON.stringify({
+            snapshot_path: 'snap.vmstate',
+            mem_backend: { backend_type: 'File', backend_path: 'snap.mem' },
+            resume_vm: false,
+            network_overrides: [{ iface_id: 'eth0', host_dev_name: '@TAP@' }],
+          })
+            .split('@TAP@')
+            .map(q)
+            .join('"$tap"')}`,
+          `${q(input.curl)} --silent --show-error --fail --unix-socket fc.sock -X PUT -H 'Content-Type: application/json' --data "$load" http://localhost/snapshot/load`,
+        ]
   return [
     sbinPath,
     `cd ${q(input.root)} || exit 1`,
@@ -457,7 +604,10 @@ const startFirecracker = (input: {
     `  if [ "$waited" -gt 300 ]; then echo "firecracker did not open its API socket in 30 s; see ${input.root}/firecracker.log" >&2; exit 1; fi`,
     '  sleep 0.1',
     'done',
+    "network=''",
+    ...restoreSteps,
     `printf ${q(mmds.format)} ${mmds.args.join(' ')} "$token" | ${q(input.curl)} --silent --show-error --fail --unix-socket fc.sock -X PUT -H 'Content-Type: application/json' --data-binary @- http://localhost/mmds`,
+    ...(restore === null ? [] : [fcApi(input.curl, 'PATCH', 'vm', { state: 'Resumed' })]),
   ].join('\n')
 }
 
@@ -527,8 +677,8 @@ const poolDir = (homeRoot: string, parent: string) => `${homeRoot}/pool/${parent
 /**
  * smolvm fork (idempotent): takes a warm-pool slot of the parent when there is one (an already-booted branch whose
  * inherited worker was stopped when it was made), else branches the running parent (copy-on-write memory and disks)
- * and stops the worker the child inherited; then tops the parent's pool back up to `poolSize`. Prints `home=` and `vm=`
- * (the machine name: a pool slot keeps its own).
+ * and stops the worker the child inherited. Prints `home=` and `vm=` (the machine name: a pool slot keeps its own).
+ * Topping the pool back up is `refillSmolvmPool`, which the provider runs after the fork returned.
  * `--no-wait-ready`: `--wait-ready` waits for the guest workload to run `smolvm-branch-ready`, which an `exec`-started
  * worker cannot declare (it hung a real branch on smolvm 1.37.4); the child accepts `exec` as soon as `branch` returns.
  * The same is why the pool is plain branches, not `--hold` slots: `--hold` refuses `--no-wait-ready`.
@@ -539,7 +689,6 @@ const forkSmolvm = (input: {
   readonly smolvm: string
   readonly parent: string
   readonly name: string
-  readonly poolSize: number
 }) =>
   [
     'set -e',
@@ -558,23 +707,32 @@ const forkSmolvm = (input: {
     `  printf '%s\\n' "$vm" > vm-name`,
     'fi',
     `"$S" machine exec --name "$vm" -- /bin/sh -c ${q(guestStopWorker)}`,
-    ...(input.poolSize <= 0
-      ? []
-      : [
-          // One refill at a time (`mkdir` is the lock); a failed refill only means the next fork branches cold.
-          'if /bin/mkdir "$pool.lock" 2>/dev/null; then',
-          '  have=0; for slot in "$pool"/*; do if [ -d "$slot" ]; then have=$((have + 1)); fi; done',
-          `  need=$((${input.poolSize} - have))`,
-          `  prefix=${q(`maocode-pool-${input.parent.replace(/^maocode-/, '')}`)}-$(date +%s)$$`,
-          '  i=0',
-          '  while [ "$i" -lt "$need" ]; do',
-          `    if "$S" machine branch --from ${q(input.parent)} --name "$prefix-$i" --branchable --no-wait-ready >pool.log 2>&1 && "$S" machine exec --name "$prefix-$i" -- /bin/sh -c ${q(guestStopWorker)} >/dev/null 2>&1; then /bin/mkdir "$pool/$prefix-$i"; else /bin/cat pool.log >&2; break; fi`,
-          '    i=$((i + 1))',
-          '  done',
-          '  /bin/rmdir "$pool.lock"',
-          'fi',
-        ]),
     `printf 'home=%s\\nvm=%s\\n' "$home" "$vm"`,
+  ].join('\n')
+
+/**
+ * Tops the parent's warm pool back up to `poolSize` held branches (each with its inherited worker stopped). One refill
+ * per parent at a time: `mkdir` is the lock, and a lock older than 10 minutes (a refill whose ssh session died) is
+ * taken over. Prints `held=<n>`; fails when a branch could not be made, after keeping the ones that were.
+ */
+const refillSmolvmPool = (input: { readonly homeRoot: string; readonly smolvm: string; readonly parent: string; readonly poolSize: number }) =>
+  [
+    `/bin/mkdir -p ${q(poolDir(input.homeRoot, input.parent))}`,
+    `pool=$(cd ${q(poolDir(input.homeRoot, input.parent))} && pwd) || exit 1`,
+    `S=${q(input.smolvm)}`,
+    'if [ -d "$pool.lock" ] && [ -n "$(find "$pool.lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then /bin/rmdir "$pool.lock" 2>/dev/null; fi',
+    'if ! /bin/mkdir "$pool.lock" 2>/dev/null; then echo held=busy; exit 0; fi',
+    'trap \'/bin/rmdir "$pool.lock" 2>/dev/null\' EXIT',
+    'have=0; for slot in "$pool"/*; do if [ -d "$slot" ]; then have=$((have + 1)); fi; done',
+    `need=$((${input.poolSize} - have))`,
+    `prefix=${q(`maocode-pool-${input.parent.replace(/^maocode-/, '')}`)}-$(date +%s)$$`,
+    'i=0',
+    'while [ "$i" -lt "$need" ]; do',
+    `  if "$S" machine branch --from ${q(input.parent)} --name "$prefix-$i" --branchable --no-wait-ready >"$pool.log" 2>&1 && "$S" machine exec --name "$prefix-$i" -- /bin/sh -c ${q(guestStopWorker)} >/dev/null 2>&1; then /bin/mkdir "$pool/$prefix-$i"; have=$((have + 1)); else /bin/cat "$pool.log" >&2; "$S" machine delete --name "$prefix-$i" --force >/dev/null 2>&1; echo "held=$have"; exit 1; fi`,
+    '  i=$((i + 1))',
+    'done',
+    '/bin/rm -f "$pool.log"',
+    'echo "held=$have"',
   ].join('\n')
 
 /**
@@ -596,7 +754,7 @@ const forkBatchSmolvm = (input: { readonly smolvm: string; readonly parent: stri
 const destroySmolvm = (input: { readonly smolvm: string; readonly name: string; readonly home: string; readonly pool: string }) =>
   [
     `S=${q(input.smolvm)}`,
-    `if [ -d ${q(input.pool)} ]; then for slot in ${q(input.pool)}/*; do if [ -d "$slot" ]; then "$S" machine delete --name "\${slot##*/}" --force >/dev/null 2>&1; /bin/rmdir "$slot"; fi; done; /bin/rm -rf ${q(input.pool)} ${q(`${input.pool}.lock`)}; fi`,
+    `if [ -d ${q(input.pool)} ]; then for slot in ${q(input.pool)}/*; do if [ -d "$slot" ]; then "$S" machine delete --name "\${slot##*/}" --force >/dev/null 2>&1; /bin/rmdir "$slot"; fi; done; /bin/rm -rf ${q(input.pool)} ${q(`${input.pool}.lock`)} ${q(`${input.pool}.log`)}; fi`,
     `if ! "$S" machine delete --name ${q(input.name)} --force >/dev/null 2>&1; then "$S" machine stop --name ${q(input.name)} --force >/dev/null 2>&1; if "$S" machine status --name ${q(input.name)} >/dev/null 2>&1; then echo ${q(`${input.name} is stopped but kept: branched children still use its disks`)} >&2; fi; fi`,
     `/bin/rm -rf ${q(input.home)}`,
     'exit 0',
@@ -693,11 +851,14 @@ export const MicrovmScripts = {
   vmRoot,
   vmConfig,
   createFirecracker,
+  snapshotFirecracker,
+  forkFirecracker,
   startFirecracker,
   destroyFirecracker,
   createSmolvm,
   startSmolvm,
   forkSmolvm,
+  refillSmolvmPool,
   forkBatchSmolvm,
   poolDir,
   destroySmolvm,

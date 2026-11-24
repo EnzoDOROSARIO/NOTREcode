@@ -157,6 +157,7 @@ describe('microvm rootless Firecracker', () => {
       tools: ['node'],
       labels: [],
       rootless: { relay: ['/opt/node', '/opt/relay.mjs'], coordinator: 'tcp:192.168.1.44:7341', tapAddress: '172.30.0.1', port: 7341 },
+      restore: null,
     })
     assert.include(start, `exec '/opt/node' '/opt/relay.mjs' --listen unix:"$PWD"/relay.sock --connect 'tcp:192.168.1.44:7341'`)
     assert.include(start, 'exec unshare --user --map-root-user --net /bin/sh -c')
@@ -193,13 +194,73 @@ describe('microvm host scripts', () => {
       tools: ['node'],
       labels: ['a"b'],
       rootless: null,
+      restore: null,
     })
     assert.include(script, `cd '/srv/it'"'"'s/vm' || exit 1`)
     assert.include(script, 'IFS= read -r token || exit 1')
     assert.include(script, `exec sudo -n '/usr/local/bin/jailer' --id 'vm-1' --exec-file '/usr/local/bin/firecracker' --uid "$(id -u)" --gid "$(id -g)"`)
-    assert.include(script, `'"a\\"b"' "$token" | '/usr/bin/curl' --silent --show-error --fail --unix-socket fc.sock -X PUT`)
+    assert.include(script, `'"a\\"b"' "$network" "$token" | '/usr/bin/curl' --silent --show-error --fail --unix-socket fc.sock -X PUT`)
     assert.notInclude(script, 'MAOCODE_ENROLLMENT_TOKEN')
     assert.strictEqual(MicrovmScripts.vmRoot({ home: '/h/vm-1', machineId: 'vm-1', jailed: true }), '/h/vm-1/jail/firecracker/vm-1/root')
+  })
+
+  it('Firecracker fork: the source resumes whatever the snapshot did; a copy hard-links the memory, loads paused on its own tap, gets its MMDS document, then resumes', () => {
+    const snapshot = MicrovmScripts.snapshotFirecracker({
+      sourceHome: '/h/base',
+      sourceRoot: '/h/base/vm',
+      curl: '/usr/bin/curl',
+      tag: 'batch-maocode-base-fabc',
+      count: 3,
+    })
+    const take = snapshot.split('\n').find(line => line.includes('{"state":"Paused"}')) ?? ''
+    // Paused, then the resume trap is armed before the snapshot and the disk copy can fail.
+    assert.isBelow(take.indexOf('{"state":"Paused"}'), take.indexOf(`trap '`))
+    assert.isBelow(take.indexOf(`trap '`), take.indexOf('snapshot/create'))
+    assert.include(take, `{"state":"Resumed"}`)
+    assert.include(take, `printf '%s\\n' 3 > "$snap/count"`)
+    assert.include(snapshot, 'if /bin/mkdir "$snap.lock" 2>/dev/null; then')
+
+    const fork = MicrovmScripts.forkFirecracker({
+      homeRoot: '/h',
+      machineId: 'base-fabc-1',
+      jailed: false,
+      networkPrefix: '172.30',
+      network: 'sudo',
+      sourceHome: '/h/base',
+      sourceRoot: '/h/base/vm',
+      curl: '/usr/bin/curl',
+      batchTag: 'batch-maocode-base-fabc',
+    })
+    assert.include(fork, `snap='/h/base/snapshots/batch-maocode-base-fabc'`)
+    // Without the batch snapshot the copy takes its own.
+    assert.include(fork, `pwd)/'own-base-fabc-1'`)
+    assert.include(fork, '/bin/ln -f "$snap/snap.mem" "$root/snap.mem"')
+    assert.include(fork, 'if [ "$claimed" -ge "$want" ]; then /bin/rm -rf "$snap" "$snap.claims"; fi')
+    assert.include(fork, 'sudo -n ip tuntap add dev "$tap" mode tap')
+
+    const start = MicrovmScripts.startFirecracker({
+      root: '/h/base-fabc-1/vm',
+      home: '/h/base-fabc-1',
+      machineId: 'base-fabc-1',
+      firecracker: '/fc/firecracker',
+      jailer: null,
+      curl: '/usr/bin/curl',
+      coordinatorUrl: 'ws://10.0.0.2:7341',
+      slots: 1,
+      tools: ['node'],
+      labels: [],
+      rootless: null,
+      restore: { networkPrefix: '172.30' },
+    })
+    const lines = start.split('\n')
+    const index = (needle: string) => lines.findIndex(line => line.includes(needle))
+    assert.include(start, `exec '/fc/firecracker' --api-sock fc.sock )`)
+    assert.notInclude(start, '--config-file')
+    assert.include(start, 'network="172.30.$slot.2/24 172.30.$slot.1"')
+    assert.include(start, `"resume_vm":false,"network_overrides":[{"iface_id":"eth0","host_dev_name":"'"$tap"'"}]`)
+    assert.isBelow(index('snapshot/load'), index('http://localhost/mmds'))
+    assert.isBelow(index('http://localhost/mmds'), index('{"state":"Resumed"}'))
+    assert.strictEqual(start.split('$token').length, 2)
   })
 
   it('Firecracker destroy removes NAT, tap and slot before the directory, and is a no-op when the directory is gone', () => {
@@ -223,29 +284,31 @@ describe('microvm host scripts', () => {
       smolvm: '/opt/smolvm',
       parent: 'maocode-m1',
       name: 'maocode-m1-f1',
-      poolSize: 0,
     })
     assert.include(fork, `"$S" machine branch --from 'maocode-m1' --name "$vm" --branchable --no-wait-ready`)
     assert.include(fork, 'read -r pid < "${MAOCODE_GUEST_RUN:-/tmp}/maocode-worker.pid"; kill "$pid"')
     assert.notInclude(fork, '--hold')
   })
 
-  it('smolvm warm pool and batch: a fork claims a pool slot by atomic rename, refills under a mkdir lock with worker-stopped branches; a batch is one branch --count', () => {
+  it('smolvm warm pool and batch: a fork claims a pool slot by atomic rename and boots nothing more; the refill is its own script under a mkdir lock with worker-stopped branches; a batch is one branch --count', () => {
     const fork = MicrovmScripts.forkSmolvm({
       homeRoot: '/h',
       machineId: 'm1-f1',
       smolvm: '/opt/smolvm',
       parent: 'maocode-m1',
       name: 'maocode-m1-f1',
-      poolSize: 2,
     })
     assert.include(fork, `pool=$(cd '/h/pool/maocode-m1' && pwd)`)
     assert.include(fork, '/bin/mv "$slot" slot-claimed 2>/dev/null; then vm=${slot##*/}')
-    assert.include(fork, 'if /bin/mkdir "$pool.lock" 2>/dev/null; then')
-    assert.include(fork, 'need=$((2 - have))')
+    // The fork itself never refills: that runs after it returned.
+    assert.notInclude(fork, '$pool.lock')
+    const refill = MicrovmScripts.refillSmolvmPool({ homeRoot: '/h', smolvm: '/opt/smolvm', parent: 'maocode-m1', poolSize: 2 })
+    assert.include(refill, 'if ! /bin/mkdir "$pool.lock" 2>/dev/null; then echo held=busy; exit 0; fi')
+    assert.include(refill, '-mmin +10')
+    assert.include(refill, 'need=$((2 - have))')
     assert.include(
-      fork,
-      `machine branch --from 'maocode-m1' --name "$prefix-$i" --branchable --no-wait-ready >pool.log 2>&1 && "$S" machine exec --name "$prefix-$i"`,
+      refill,
+      `machine branch --from 'maocode-m1' --name "$prefix-$i" --branchable --no-wait-ready >"$pool.log" 2>&1 && "$S" machine exec --name "$prefix-$i"`,
     )
     assert.strictEqual(
       MicrovmScripts.forkBatchSmolvm({ smolvm: '/s', parent: 'maocode-m1', prefix: 'maocode-m1-fabc', count: 3 }).split('\n')[2],

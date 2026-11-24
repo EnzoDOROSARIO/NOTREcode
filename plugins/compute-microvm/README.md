@@ -9,7 +9,7 @@ A host is this machine (`transport: "local"`) or one reached over ssh through th
 
 | Engine         | Needs on the host                                                                                                                                         | Isolation                                                                               | Token handover                                       | Fork                  |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------- |
-| `firecracker`  | Linux, `/dev/kvm` usable, `firecracker`, `kernelImage`, `rootfsImage`, `curl`, `ip`; then `sudo -n` + `iptables`, or rootless: `unshare` + `relayCommand` | microVM (`firecracker+jailer` with sudo and `jailer`; `firecracker (rootless)` without) | MMDS: `printf` builtin → `curl --data-binary @-`     | no                    |
+| `firecracker`  | Linux, `/dev/kvm` usable, `firecracker`, `kernelImage`, `rootfsImage`, `curl`, `ip`; then `sudo -n` + `iptables`, or rootless: `unshare` + `relayCommand` | microVM (`firecracker+jailer` with sudo and `jailer`; `firecracker (rootless)` without) | MMDS: `printf` builtin → `curl --data-binary @-`     | yes (snapshot), batch |
 | `smolvm`       | `smolvm` (libkrun: Linux + KVM, or Apple Silicon), `image`                                                                                                | microVM                                                                                 | `machine exec --secret-env` from the shell's env     | yes, batch, warm pool |
 | `microsandbox` | `msb` (libkrun: Linux + KVM, or Apple Silicon), `image`                                                                                                   | microVM                                                                                 | `msb exec` stdin → 0600 guest file, read and removed | yes, batch            |
 | `gvisor`       | docker with the `runsc` runtime registered, `image`                                                                                                       | gVisor sandbox                                                                          | `docker run --env NAME` (value only in docker's env) | no                    |
@@ -25,19 +25,43 @@ isolation and whether it can fork.
 1. `compute.provision --provider microvm`, `compute.list | get | release` (`confirm: true`) — from the compute plugin:
    durable provisioning run per machine (crash resumes, failure compensates by destroying), idle-TTL release, cost at the
    host's `costMicrosPerHour` recorded through `usage.record` so budgets count it.
-2. `compute.fork { machineId, count }` — copies a ready smolvm or microsandbox machine (`machine branch` /
-   `msb fork`: copy-on-write memory and disk), stops the worker the copy inherited (pid file in the guest), and enrolls
-   each copy as a new machine with its own one-time token, each through its own durable run. Optional in the
-   contract: providers without `fork` do not advertise the capability.
-   1. **Batch** (capability `fork-batch`): with `count > 1` all copies are made in one engine call first — smolvm
-      `branch --name-prefix … --count N --no-wait-ready` (2 copies in 4 s measured), `msb fork --names …` — and each
-      copy's own fork step then finds its machine. Batch copies cannot themselves be forked (smolvm refuses
-      `--branchable` for batch children).
-   2. **Warm pool** (`warmPool: N`, smolvm, off by default): after a source's fork, N pre-booted branches of it are kept
+2. `compute.fork { machineId, count }` — copies a ready Firecracker, smolvm or microsandbox machine and enrolls each
+   copy as a new machine with its own one-time token, each through its own durable run. Optional in the contract:
+   providers without `fork` do not advertise the capability.
+   1. **smolvm / microsandbox**: `machine branch` / `msb fork` (copy-on-write memory and disk), then the worker the copy
+      inherited is stopped (pid file in the guest).
+   2. **Firecracker (snapshot/restore)**: the source is paused, its memory and device state written
+      (`PUT /snapshot/create`, full) and its disk copied, then it resumes (a trap resumes it whatever failed); the
+      snapshot lives under the source's directory (`snapshots/<tag>`). Each copy gets a new directory and network slot,
+      a private copy of the disk and a hard link to the memory file (mapped copy-on-write, never written), and its
+      `start` loads the snapshot paused onto its own tap (`network_overrides`), PUTs a fresh MMDS document (new machine
+      id, new token; with the sudo network also the copy's own address) and resumes. The guest init sees the new
+      document, stops the worker it inherited, moves eth0 when told and starts the copy's worker. A rootless copy
+      listens for its guest on another port than its source (`generation`), so the inherited worker cannot reconnect
+      first; a sudo copy's inherited worker still carries the source's address, whose replies go to the source's tap.
+      The last copy to restore removes the snapshot; the copies keep their hard links.
+   3. **Batch** (capability `fork-batch`): with `count > 1` all copies are made in one engine call first — smolvm
+      `branch --name-prefix … --count N --no-wait-ready` (2 copies in 4 s measured), `msb fork --names …`, one
+      Firecracker snapshot for all N — and each copy's own fork step then finds its machine (or snapshot). Batch
+      copies cannot themselves be forked on smolvm (it refuses `--branchable` for batch children).
+   4. **Warm pool** (`warmPool: N`, smolvm, off by default): after a source's fork, N pre-booted branches of it are kept
       (their inherited worker already stopped) under `<homeRoot>/pool/<source>`; the next fork takes one by atomic
-      rename instead of booting a branch, then refills under a `mkdir` lock. Releasing the source deletes its pool.
+      rename instead of booting a branch. The refill runs **after the fork returned**, in the plugin's scope: at most
+      `warmPoolRefills` (default 2) at once, one per source (a second fork joins the running one; on the host a
+      `mkdir` lock, taken over after 10 minutes), a failure reported to `health.list` (source
+      `compute-microvm.warm-pool`, closed by the next successful refill) and only meaning the next fork branches cold.
+      Releasing the source waits for its running refill, then deletes its pool.
 3. `compute.microvm.probe { host? }` — what each host offers and what each engine still needs. Agent tool, MCP tool,
    `mao compute microvm probe`, palette action.
+4. `compute.microvm.image.build { host?, recipe?, rebuild? }` — an ext4 rootfs for Firecracker, built on a host
+   (default: the first) under `<homeRoot>/images/<hash>.ext4`: busybox and Node from the host (with the shared
+   libraries `ldd` lists), the fleet worker bundled with rolldown (or `workerBundle`) as `/opt/maocode/worker.mjs`
+   behind a `mao` wrapper, the guest init as `/sbin/init`, and the recipe's `files`. The hash covers every input
+   (recipe, worker bundle, guest init, the host's busybox, Node and libraries, the mke2fs version); an image with that
+   hash is reused (`cached: true`) unless `rebuild`. Reproducible byte for byte: fixed umask, `SOURCE_DATE_EPOCH` and
+   `E2FSPROGS_FAKE_TIME`, filesystem UUID and hash seed from the hash, system directories first on PATH. The answer
+   names the path to set as the host's `rootfsImage`. Agent tool, MCP tool, `mao compute microvm image build`,
+   palette action ([recorded](../../apps/cli/artifacts/compute-microvm-image.txt)).
 
 ## Configuration
 
@@ -70,10 +94,11 @@ isolation and whether it can fork.
 
 Options: `engines` (preference order), `isolation` (`auto` | `microvm` refuses to fall back | `container`),
 `allowPlainDocker` (default **false**: a host with neither a microVM engine nor gVisor refuses, with a hint naming the
-gVisor install and the opt-in), `firecrackerNetwork` (`auto` | `sudo` | `rootless`), `jailer` (default true, sudo mode
-only), `warmPool` (default 0), `kvmDevice`, `networkPrefix` (Firecracker tap subnets, default `172.30`),
-`workerCommand`, `workerHome`, `tools`; per host `binaries`, `relayCommand`, `engineArgs` (extra create arguments per
-engine), `homeRoot`, `region`.
+gVisor install and the opt-in), `firecrackerNetwork` (`auto`: sudo tap + NAT when `sudo -n` works, else rootless |
+`sudo` | `rootless`), `jailer` (default true, sudo mode only), `warmPool` (default 0), `warmPoolRefills` (default 2),
+`kvmDevice`, `networkPrefix` (Firecracker tap subnets, default `172.30`), `workerCommand`, `workerHome`, `tools`,
+`workerBundle` (image builder); per host `binaries`, `relayCommand`, `engineArgs` (extra create arguments per engine),
+`homeRoot`, `region`, `mke2fs`.
 
 ### Preparing a Firecracker host
 
@@ -82,9 +107,10 @@ engine), `homeRoot`, `region`.
 2. A guest kernel (`vmlinux`; Firecracker's CI kernels work, `CONFIG_IP_PNP` configures eth0 from the boot arguments)
    and an ext4 rootfs with `mao` (or a `mao` wrapper around Node + the bundled worker) and
    [`guest/maocode-guest-init.sh`](guest/maocode-guest-init.sh) as `/sbin/init`: as PID 1 it mounts what it needs,
-   reads the enrollment from MMDS V2 (with curl, or Node's `fetch` on a busybox-only rootfs) and execs
-   `mao worker join`. `verification/src/checks/microvm.ts` builds such a rootfs from busybox and Node with `mke2fs -d`
-   (no root needed).
+   reads the enrollment from MMDS V2 (with curl, or one long-running Node `fetch` loop on a busybox-only rootfs),
+   starts `mao worker join` and keeps watching MMDS (every second) for a new document, as a restored copy gets.
+   `mao compute microvm image build` makes such a rootfs (no root needed: `mke2fs -d`); so does
+   `verification/src/checks/microvm.ts` for CP6.
 3. Network, one of:
    1. **sudo** — passwordless `sudo` for `ip`, `iptables`, `sysctl` (and `jailer`, `kill`, `rm` when jailed). Each
       machine gets a /24 (`<networkPrefix>.<slot>.0/24`) on tap `mvm<slot>` with NAT; slots are claimed with `mkdir`
@@ -121,29 +147,57 @@ engine), `homeRoot`, `region`.
 7. **Rootless Firecracker over sudo-less hosts**: most hosts the user owns grant no passwordless sudo (the Pi does
    not); a user namespace gives the tap without privileges, and a coordinator-only relay is a tighter guest network
    than NAT. The relay is an Effect program (`effect/socket`), bundled and copied to the host like the worker.
+   `firecrackerNetwork: auto` still prefers the sudo tap + NAT when `sudo -n` works (user ruling 2026-11-25).
+8. **Warm-pool refill after the fork** (wave 3 round 3): the refill booted branches inside the fork step, so a warm
+   fork was not faster end to end (14.9 s on the M4 at load 30, of which 11.9 s was the refill). It is now a separate
+   host script run in the background; the warm fork measured 3.2 s. Bounded (`warmPoolRefills`), one per source,
+   failures to health, a release waits for it so no slot outlives its source.
+9. **Firecracker fork = full snapshot + restore, not a diff snapshot or UFFD**: one memory file shared by hard link
+   is copy-on-write through Firecracker's private file mapping, with no extra daemon; a full snapshot needs nothing
+   enabled at boot. The source pauses for the memory write and the disk copy. The new identity reaches the guest the
+   way the first did (MMDS), so the same guest init serves fresh and restored VMs.
+10. **Image builder = recipe + content hash on the host, not an OCI pipeline**: a Firecracker rootfs needs only
+    busybox, Node, the worker and the init; building where it boots avoids moving 300+ MB images, and the content
+    hash both caches and names the result.
 
 ## Tests
 
-1. `test/microvm.test.ts` (unit, 16): engine choice per host shape (complete KVM Linux → jailed Firecracker, no sudo →
+1. `test/microvm.test.ts` (unit, 17): engine choice per host shape (complete KVM Linux → jailed Firecracker, no sudo →
    rootless Firecracker, Apple Silicon → smolvm/microsandbox, no KVM → gVisor, plain docker refused unless opted in,
    refusals naming every missing piece, `engines` order, `isolation` modes); probe is read-only; each engine's token
-   handover never puts the token on argv; rootless scripts use no sudo; Firecracker teardown order; smolvm pool claim,
-   refill and batch scripts; unconfigured provider and probe fail with hints. Mutation check: making `allowPlainDocker`
-   default to true again turns the refusal test red.
-2. `plugins/compute/test/microvm.system.test.ts` (fake hosts behind a fake ssh, real worker processes, 4): Firecracker
+   handover never puts the token on argv; rootless scripts use no sudo; Firecracker teardown order; Firecracker
+   snapshot (resume trap armed before the snapshot), fork (hard-linked memory, own snapshot without a batch) and
+   restore start (load paused → MMDS → resume, token once); smolvm pool claim (no refill in the fork), refill and batch
+   scripts; unconfigured provider and probe fail with hints. Mutation check: making `allowPlainDocker` default to true
+   again turns the refusal test red.
+2. `test/guest-init.system.test.ts`: the real guest init outside a VM (fake `curl` serving MMDS from files, fake `mao`
+   and `ip`): starts the worker with the document's token; a new document stops it, moves eth0 to the given address
+   and starts the new machine's worker.
+3. `test/image.system.test.ts` (real mke2fs: `MAOCODE_MKE2FS_PATH`, /sbin or /usr/sbin, else skipped with a log
+   line): build, cached by content hash, `rebuild` gives the same sha256, a changed file gives a new hash, `debugfs`
+   reads the init, the `mao` wrapper, the recipe file and the worker back. Mutation check: without the fixed time
+   variables (and with `SOURCE_DATE_EPOCH` unset in the caller) the rebuilt sha256 differs and the test is red.
+4. `plugins/compute/test/microvm.system.test.ts` (fake hosts behind a fake ssh, real worker processes, 5): Firecracker
    (fake `firecracker` plays the guest) provision → `fleet.run` → release with tap/NAT/slot removed and the cost in
-   `usage.report`; gVisor fallback with its warning, released by the idle reaper; smolvm + `compute.fork` of 2 through
-   one batch branch; smolvm warm pool (cold fork fills a slot, the next fork takes it, releasing the source empties it).
-3. `test/smolvm-real.system.test.ts` against a real smolvm (default `/tmp/boat-lab`, else skipped with a log line):
+   `usage.report`; Firecracker `compute.fork` of 2 (one snapshot between pause and resume, two copies restored on
+   taps `mvm2`/`mvm3` with their own MMDS token and address, the prepared state carried over, the snapshot removed,
+   everything gone after release); gVisor fallback with its warning, released by the idle reaper; smolvm +
+   `compute.fork` of 2 through one batch branch; smolvm warm pool (a failed refill reaches `health.list` and the fork
+   still succeeds; with the refill held on a FIFO the fork has returned and the pool is empty; the refill then fills
+   it and reports recovery; the next fork takes the slot; releasing the source waits for the last refill and empties
+   everything). Mutation check: running the refill inline (no `forkIn`) times the warm-pool test out.
+5. `test/smolvm-real.system.test.ts` against a real smolvm (default `/tmp/boat-lab`, else skipped with a log line):
    create, token through `--secret-env`, cold fork, warm-pool fork, batch of 2, all keep the prepared state and stop
    the inherited worker, destroy all. Passed 2026-11-25 on the M4 (guest `Linux 6.18.60`, 68.5 s; 0 smolvm processes
-   left).
-4. `plugins/compute/test/microvm-real.system.test.ts` via `pnpm run verify:periodic --only compute/microvm-real`
+   left). Warm-pool fork before the refill moved: 14 874 ms incl. refill (load 30); after: 3 233 ms, with the cold
+   fork 5 075 ms and the refill of one slot 11 923 ms now off the fork's path (load 18–25).
+6. `plugins/compute/test/microvm-real.system.test.ts` via `pnpm run verify:periodic --only compute/microvm-real`
    (ledger CP5): read-only probe of real hosts. 2026-11-25: Pi (Linux aarch64, KVM yes, docker, no
    firecracker/smolvm/msb/runsc) and VPS (Linux x86_64, no KVM, docker, no runsc)
    ([results](../../verification/results/2026-11-25-compute-microvm.md)). With the secure default both now refuse
    until gVisor is installed or `allowPlainDocker: true` is set.
-5. `plugins/compute/test/microvm-lifecycle.system.test.ts` via `pnpm run verify:periodic --only
+7. `plugins/compute/test/microvm-lifecycle.system.test.ts` (with `MAOCODE_VERIFY_FC_FORK=1` also a fork; it logs each
+   machine's console tail before destroying it) via `pnpm run verify:periodic --only
    compute/microvm-lifecycle` (ledger CP6): **a real Firecracker microVM**. Passed 2026-11-25 on the Raspberry Pi 4
    (no passwordless sudo, so rootless): resource gate (5197 MB available memory, 3428 MB free disk, load 0.86 on 4
    cores), Firecracker v1.18.0 + CI kernel 6.1.155 + a 308 MB busybox/Node rootfs under `~/.cache/maocode-fc-check`,
@@ -155,23 +209,36 @@ engine), `homeRoot`, `region`.
 Recorded CLI output (`MAOCODE_SCREENSHOTS=1`): [compute-microvm-session.txt](../../apps/cli/artifacts/compute-microvm-session.txt),
 [compute-microvm-gvisor.txt](../../apps/cli/artifacts/compute-microvm-gvisor.txt),
 [compute-microvm-fork.txt](../../apps/cli/artifacts/compute-microvm-fork.txt),
-[compute-microvm-probe-real.txt](../../apps/cli/artifacts/compute-microvm-probe-real.txt) — render specs over real
-in-process sessions, like the compute plugin's (plans/17 CP4).
+[compute-microvm-probe-real.txt](../../apps/cli/artifacts/compute-microvm-probe-real.txt),
+[compute-microvm-image.txt](../../apps/cli/artifacts/compute-microvm-image.txt) — render specs over real
+in-process sessions, like the compute plugin's (plans/17 CP4). `mao compute microvm image build` is generated from the
+exposure once the runtime loads the plugin (`mao ops exposed --refresh`), like `microvm probe`.
 
 ## Open
 
 1. The sudo (tap + NAT) and jailer paths are proven only on a fake host; the Pi has no passwordless sudo.
 2. No real worker has joined from inside a libkrun microVM (smolvm runs use a stand-in worker); the guest needs an
    image with Node + the bundled worker and a route to the coordinator.
-3. Firecracker forks (snapshot/restore) and smolvm checkpoints are not wired; microsandbox batch forks are proven on
-   the fake host only. microsandbox's Docker Hub pulls fail on 0.8.2 (the lab used `docker save` + `msb load`).
-4. A warm-pool fork is not faster end to end yet: the refill runs inside the fork step (11 s measured for claim +
-   refill); moving the refill after the fork returns is the next step.
-5. Images are the operator's: only the verification check builds a rootfs; there is no managed image builder.
+3. smolvm checkpoints are not wired; microsandbox batch forks are proven on the fake host only. microsandbox's Docker
+   Hub pulls fail on 0.8.2 (the lab used `docker save` + `msb load`).
+4. **Firecracker forks have not completed on a real host.** On the Pi 4 the snapshot, the load onto the copy's tap,
+   the MMDS document and the resume all succeed and the restored kernel runs, but its userland never wakes: aarch64
+   timer interrupts are not re-armed after a restore (upstream
+   [firecracker#6313](https://github.com/firecracker-microvm/firecracker/issues/6313)), so the copy never joins. The
+   real fork step of CP6 is opt-in (`MAOCODE_VERIFY_FC_FORK=1`) for an x86_64 KVM host (plans/17 CP8). Sudo-network
+   and jailed sources are proven on the fake host only. The source is paused for the memory write plus the disk copy
+   (a full copy, no reflink).
+5. The image builder makes Firecracker rootfs images only (no OCI image for smolvm/microsandbox/gVisor), and a host
+   does not build one on demand: `rootfsImage` is still set by hand from the answer. Files keep the builder's owner
+   (only `/` is root-owned); a guest runs as root anyway.
+6. A refill interrupted by a coordinator restart leaves its host lock for 10 minutes; the pool refills on the next fork
+   after that.
 
 ## Progress
 
 Built 2026-11-25 (wave 3): shared ssh layer moved to `@maocode/compute/ssh`, `Shell.containerRun` shared with
 compute-docker, `Machine.isolation` / `forkedFrom`, `compute.fork` + `compute.adapter.fork` in the compute contract,
 engines and fork here. Round 2: renamed from `compute-firecracker`, plain docker opt-in, `compute.adapter.forkBatch`,
-smolvm warm pool, rootless Firecracker with the Effect relay, CP6 passed on the Pi.
+smolvm warm pool, rootless Firecracker with the Effect relay, CP6 passed on the Pi. Round 3: warm-pool refill after
+the fork (bounded, health-reported), Firecracker fork by snapshot/restore with the watching guest init,
+`compute.microvm.image.build`.

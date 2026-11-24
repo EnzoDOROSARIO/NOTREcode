@@ -10,6 +10,7 @@ import { node } from '@maocode/storage-sqlite/node'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
+import type { SqlClient } from 'effect/sql'
 import { computePlugin, type ComputeOptions } from '../src/index.ts'
 
 /** Provided once per test, as an entry point would. */
@@ -39,7 +40,8 @@ export const boot = Effect.fn('compute test boot')(function* (input: {
   readonly dir: Scratch
   readonly coordinator: Coordinator
   readonly compute?: ComputeOptions
-  readonly extra?: ReadonlyArray<Plugin<never>>
+  /** Test seams and extra plugins; they may use the sqlite database (health, for one) or spawn processes. */
+  readonly extra?: ReadonlyArray<Plugin<never> | Plugin<SqlClient.SqlClient> | Plugin<ChildProcessSpawner.ChildProcessSpawner>>
   /** The provider plugins; default the in-process local adapter. */
   readonly adapters?: ReadonlyArray<Plugin<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>>
 }) {

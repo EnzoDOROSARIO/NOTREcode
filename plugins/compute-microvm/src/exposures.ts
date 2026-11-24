@@ -1,5 +1,5 @@
 import type { Exposure } from '@maocode/mcp/contracts'
-import { microvmProbe } from './contracts.ts'
+import { microvmImageBuild, microvmProbe } from './contracts.ts'
 
 /** Every channel: agent tool, MCP tool, `mao compute microvm probe` and a palette action. */
 export const microvmExposures: ReadonlyArray<Exposure> = [
@@ -19,6 +19,19 @@ export const microvmExposures: ReadonlyArray<Exposure> = [
         { label: 'fork', value: '{canFork|map:true=yes,*=no}' },
       ],
       empty: 'no microVM host is configured; add one under fleet.compute.microvm.hosts',
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: microvmImageBuild.id,
+    render: {
+      _tag: 'Text',
+      lines: [
+        'image {hash} on {host}: {cached|map:true=cached,*=built} ({sizeMb} MiB)',
+        'path {path}',
+        'sha256 {imageSha256}',
+        'use it: set rootfsImage of host {host} to {path}',
+      ],
     },
   },
 ]

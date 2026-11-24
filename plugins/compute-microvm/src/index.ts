@@ -1,4 +1,4 @@
-export { EngineReport, HostProbe, microvmProbe } from './contracts.ts'
+export { EngineReport, HostProbe, ImageBuilt, ImageFile, ImageRecipe, microvmImageBuild, microvmProbe } from './contracts.ts'
 export { microvmExposures } from './exposures.ts'
 export { EngineId, engineIds, MicrovmComputeOptions, MicrovmHost } from './options.ts'
 export { microvmComputePlugin } from './plugin.ts'

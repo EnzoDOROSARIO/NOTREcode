@@ -8,8 +8,9 @@ import { codeIntelOperations } from '@maocode/code-intel/contracts'
 import { operations as configOperations } from '@maocode/config/contracts'
 import { operations as federationOperations } from '@maocode/federation/contracts'
 import { computeFork, computeGet, computeList, computeProviders, computeProvision, computeRelease } from '@maocode/compute/contracts'
-import { microvmProbe } from '@maocode/compute-microvm/contracts'
+import { microvmImageBuild, microvmProbe } from '@maocode/compute-microvm/contracts'
 import { fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '@maocode/fleet/contracts'
+import { operations as draftsOperations } from '@maocode/drafts/contracts'
 import { operations as inboxOperations } from '@maocode/inbox/contracts'
 import { instructionsList, instructionsResolve } from '@maocode/instructions/contracts'
 import { operations as mcpOperations } from '@maocode/mcp/contracts'
@@ -90,6 +91,7 @@ const cliContracts = [
   ...relayOperations,
   ...workspaceOperations,
   ...inboxOperations,
+  ...draftsOperations,
   ...mcpOperations,
   ...checkpointOperations,
   ...processOperations,
@@ -112,6 +114,7 @@ const cliContracts = [
   computeRelease,
   computeFork,
   microvmProbe,
+  microvmImageBuild,
   ...watchtowerOperations,
   ...sessionsOperations,
   ...triggersOperations,
