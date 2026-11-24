@@ -1,0 +1,127 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
+
+/**
+ * How an agent reaches operations: `tools` offers each allowed operation as a model tool (the default), `codemode`
+ * offers only `code.run` plus the typed API in the system prompt, `both` offers the tools and `code.run`.
+ */
+export const ToolMode = Schema.Literals(['tools', 'codemode', 'both'])
+export type ToolMode = typeof ToolMode.Type
+
+export const CodemodeLimits = Schema.Struct({
+  /** Wall time of one program, operation calls included. Default 60 s. */
+  timeoutMs: Schema.optionalKey(PositiveCount),
+  /** Operation calls one program may make. Default 200. */
+  maxCalls: Schema.optionalKey(PositiveCount),
+  /** Console output kept per program; the rest is dropped and `truncated` is set. Default 16 KiB. */
+  maxLogBytes: Schema.optionalKey(PositiveCount),
+  /** Size of the returned value as JSON; a larger value comes back as a cut string. Default 32 KiB. */
+  maxResultBytes: Schema.optionalKey(PositiveCount),
+  /** V8 heap of the sandbox process. Default 128 MiB. */
+  maxMemoryMb: Schema.optionalKey(PositiveCount),
+  /** Everything the program may send to the host (calls and output). The process is killed past it. Default 16 MiB. */
+  maxTransferBytes: Schema.optionalKey(PositiveCount),
+})
+export type CodemodeLimits = typeof CodemodeLimits.Type
+
+export const CodemodeSettings = Schema.Struct({
+  /** Tool mode of agents without an entry in `agents`. Default `tools`: code mode is opt-in per agent. */
+  toolMode: Schema.optionalKey(ToolMode),
+  /** Tool mode per agent id. */
+  agents: Schema.optionalKey(Schema.Record(Schema.String, ToolMode)),
+  limits: Schema.optionalKey(CodemodeLimits),
+  /**
+   * A command prefix the sandbox process runs under, for OS-level isolation the Node permission model lacks (network):
+   * `['sandbox-exec', '-p', '(version 1)(allow default)(deny network*)']` on macOS, `['unshare', '-rn']` on Linux.
+   */
+  wrapper: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Paused programs older than this are dropped from the replay journal. Default 7 days. */
+  journalRetentionMs: Schema.optionalKey(PositiveCount),
+})
+export type CodemodeSettings = typeof CodemodeSettings.Type
+
+export const CodeRunInput = Schema.Struct({
+  code: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536)).annotate({
+    description:
+      'The body of an async TypeScript function. Call operations through `api.<namespace>.<name>(input)` (see code.api), `return` the value you want back, use console.log for notes. No imports, no timers, no file, network or process access except through `api`.',
+  }),
+  timeoutMs: Schema.optionalKey(PositiveCount.annotate({ description: 'Lower the wall-time limit for this program; never raises it.' })),
+})
+export type CodeRunInput = typeof CodeRunInput.Type
+
+export const ProgramError = Schema.Struct({
+  /** `Timeout`, `SyntaxError`, `OperationError` (an operation failed and the program did not catch it), or the thrown error's name. */
+  name: Schema.String,
+  message: Schema.String,
+  /** Line in the program, when the error came from it. */
+  line: Schema.NullOr(Schema.Int),
+  /** The failing operation's error tag, for `OperationError`. */
+  tag: Schema.NullOr(Schema.String),
+})
+export type ProgramError = typeof ProgramError.Type
+
+export const ProgramCall = Schema.Struct({
+  operationId: Schema.String,
+  ok: Schema.Boolean,
+  /** Answered from the replay journal of an earlier, paused run of the same program instead of running again. */
+  replayed: Schema.Boolean,
+})
+export type ProgramCall = typeof ProgramCall.Type
+
+export const CodeRunOutput = Schema.Struct({
+  ok: Schema.Boolean,
+  /** The returned value (JSON), `null` when the program returned nothing or failed. */
+  value: Schema.Json,
+  error: Schema.NullOr(ProgramError),
+  logs: Schema.Array(Schema.String),
+  /** Output or the value was cut at the configured limits. */
+  truncated: Schema.Boolean,
+  calls: Schema.Array(ProgramCall),
+})
+export type CodeRunOutput = typeof CodeRunOutput.Type
+
+export class SandboxUnavailable extends Schema.TaggedError<SandboxUnavailable>()('SandboxUnavailable', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const codeRun = defineOperation({
+  id: 'code.run',
+  kind: 'mutation',
+  version: '1',
+  description:
+    'Runs a short TypeScript program in a sandbox against the typed `api` of the operations you may call (code.api lists it). Use it instead of many separate tool calls: loop, filter and aggregate in code and return only what you need. Each `api` call is an ordinary operation call with your permissions; a call that needs approval pauses the whole program until the user answers. Runs only when the user asked for the work it performs.',
+  input: CodeRunInput,
+  output: CodeRunOutput,
+  error: SandboxUnavailable,
+})
+
+export const CodeApiInput = Schema.Struct({
+  operations: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({ description: 'Limit the API to these operation ids; default: every operation the caller may call.' }),
+  ),
+})
+
+export const SkippedOperation = Schema.Struct({ operationId: Schema.String, reason: Schema.String })
+
+export const CodeApiOutput = Schema.Struct({
+  /** TypeScript declarations of `api`, one namespace per operation id prefix (`fs.read` → `api.fs.read`). */
+  declarations: Schema.String,
+  operations: Schema.Array(Schema.String),
+  skipped: Schema.Array(SkippedOperation),
+})
+export type CodeApiOutput = typeof CodeApiOutput.Type
+
+export const codeApi = defineOperation({
+  id: 'code.api',
+  kind: 'query',
+  version: '1',
+  description:
+    'The TypeScript declarations of the `api` a code.run program can call: one namespace per operation prefix, input and output types generated from the operation schemas, restricted to the operations the caller may call.',
+  input: CodeApiInput,
+  output: CodeApiOutput,
+})
+
+export const codemodeOperations = [codeRun, codeApi] as const

@@ -1,0 +1,79 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@maocode/agent-loop'
+import { Kernel } from '@maocode/kernel'
+import type { ModelRequest } from '@maocode/models/contracts'
+import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Effect } from 'effect'
+import { scratch, session } from './harness.ts'
+
+const model = 'scripted/default'
+const tools = ['fs.read', 'fs.grep', 'code.run', 'code.api']
+
+const turn = (agent: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const thread = yield* kernel.invoke(threadsCreate, { title: agent })
+    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'hello' }] })
+    return yield* kernel.invoke(agentRun, { threadId: thread.id, agent, wait: true })
+  })
+
+describe('tool modes', () => {
+  // Boots the local runtime on SQLite files; no program runs, so nothing is spawned.
+  it.live(
+    'tools (the default) hides code mode, both adds code_run and the api next to the tools, an agent without code.run is untouched',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const requests = new Map<string, ModelRequest>()
+        const answer = (agent: string) => (request: ModelRequest) => {
+          requests.set(agent, request)
+          return { text: ['ok'] }
+        }
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: {
+              agents: [
+                { id: 'plain', model, tools },
+                { id: 'mixed', model, tools },
+                { id: 'bare', model, tools: ['fs.read'] },
+              ],
+            },
+            codemode: { agents: { mixed: 'both', bare: 'codemode' } },
+            turns: [answer('plain'), answer('mixed'), answer('bare')],
+          },
+          Effect.gen(function* () {
+            assert.strictEqual((yield* turn('plain')).state, 'completed')
+            assert.strictEqual((yield* turn('mixed')).state, 'completed')
+            assert.strictEqual((yield* turn('bare')).state, 'completed')
+          }),
+        )
+        const plain = requests.get('plain')
+        assert.deepStrictEqual(
+          plain?.tools?.map(tool => tool.name),
+          ['fs_read', 'fs_grep'],
+        )
+        assert.notInclude(plain?.system ?? '', '# Code mode')
+
+        const mixed = requests.get('mixed')
+        assert.deepStrictEqual(
+          mixed?.tools?.map(tool => tool.name),
+          ['fs_read', 'fs_grep', 'code_run'],
+        )
+        assert.include(mixed?.system ?? '', '# Code mode')
+        assert.include(mixed?.system ?? '', 'grep(input: GrepInput): Promise<GrepOutput>')
+        assert.notInclude(mixed?.system ?? '', 'readonly code:', 'code mode never offers itself inside the api')
+
+        const bare = requests.get('bare')
+        assert.deepStrictEqual(
+          bare?.tools?.map(tool => tool.name),
+          ['fs_read'],
+        )
+        assert.notInclude(bare?.system ?? '', '# Code mode')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Three turns on a fresh runtime with SQLite files.
+    10_000,
+  )
+})

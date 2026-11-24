@@ -2,19 +2,25 @@
   "name": "@maocode/codemode",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "license": "MIT",
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "effect": "catalog:",
     "@effect/platform-node": "catalog:",
-    "@maocode/storage-sqlite": "workspace:*",
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/host": "workspace:*",
+    "@maocode/kernel": "workspace:*",
     "@maocode/models": "workspace:*",
-    "@maocode/tools-core": "workspace:*"
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/runs": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/threads": "workspace:*"
   }
 }

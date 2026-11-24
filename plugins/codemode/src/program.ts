@@ -1,0 +1,136 @@
+import { type AnyOperation, type ApprovalGrant, ApprovalRequired, CurrentApproval, CurrentInvocation, Kernel, WireError, withApproval } from '@maocode/kernel'
+import { Effect, Option, Schema } from 'effect'
+import { allowedOperations } from './allowlist.ts'
+import { codeRun, type CodeRunInput, type CodeRunOutput, type ProgramCall } from './contracts.ts'
+import { type JournalEntry, makeJournal, makeReplay, type ProgramKey } from './journal.ts'
+import type { CallReply, ResolvedLimits, Sandbox } from './sandbox.ts'
+
+type Json = typeof Schema.Json.Type
+
+const toJson = Schema.decodeUnknownEffect(Schema.Json)
+const encodeWireError = Schema.encodeUnknownEffect(Schema.toCodecJson(WireError))
+
+const isRecord = (value: Json): value is { readonly [key: string]: Json } => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const textField = (value: Json, key: string) => {
+  if (!isRecord(value)) return undefined
+  const found = value[key]
+  return typeof found === 'string' ? found : undefined
+}
+
+/** The tag and message a program sees: an operation's own error (`FileNotFound`, with its hint) rather than the wire wrapper. */
+const replyFor = (operationId: string, error: WireError, encoded: Json): CallReply => {
+  if (error._tag === 'OperationFailed') {
+    const inner = isRecord(encoded) ? (encoded['error'] ?? null) : null
+    const tag = textField(inner, '_tag') ?? 'OperationFailed'
+    const message = [textField(inner, 'message'), textField(inner, 'hint')].filter(text => text !== undefined).join(' ') || JSON.stringify(inner)
+    return { ok: false, error: { tag, operationId, message, data: inner } }
+  }
+  const message = (() => {
+    switch (error._tag) {
+      case 'OperationDenied':
+        return `${operationId} was denied by ${error.by}: ${error.reason}`
+      case 'ApprovalRequired':
+        return `${operationId} needs approval: ${error.reason}`
+      case 'InvalidInput':
+      case 'ResolutionError':
+        return error.message
+      case 'PlanDrift':
+        return `the loaded plugins changed while the program ran (${error.expected} → ${error.actual}); run it again`
+    }
+  })()
+  return { ok: false, error: { tag: error._tag, operationId, message, data: encoded } }
+}
+
+/** The string the kernel compares an approval grant against: `JSON.stringify` of the decoded input. */
+const grantInputOf = (operation: AnyOperation, input: Json) =>
+  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(
+    Effect.map(decoded => JSON.stringify(decoded)),
+    Effect.orElseSucceed(() => JSON.stringify(input)),
+  )
+
+/**
+ * Runs `code.run`: resolves the caller's API, replays a paused run of the same program, runs the program in the
+ * sandbox and calls each operation as the caller. A call that needs approval saves the journal and fails the whole
+ * program with `ApprovalRequired` on `code.run`, so an agent turn parks exactly as for a direct tool call; the re-run
+ * under the approval grant answers the completed calls from the journal and runs the approved call under its own grant.
+ */
+export const makeProgramRunner = (options: {
+  readonly sandbox: Sandbox
+  readonly journal: Effect.Success<ReturnType<typeof makeJournal>>
+  readonly limits: ResolvedLimits
+}) => {
+  const run = (input: CodeRunInput) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const invocation = yield* CurrentInvocation
+      const grant = yield* CurrentApproval
+      const allowed = yield* allowedOperations(undefined)
+      const byId = new Map(allowed.operations.map(operation => [operation.id, operation]))
+      const key: ProgramKey = { participant: invocation.participant.id, correlation: invocation.correlationId, code: input.code }
+      const paused = yield* options.journal.load(key)
+      const replay = makeReplay(paused)
+      const approver = grant !== undefined && grant.operationId === codeRun.id && grant.input === JSON.stringify(input) ? grant.by : undefined
+      let approved = approver === undefined ? undefined : Option.getOrUndefined(Option.map(paused, program => program.pending))
+      const completed: Array<JournalEntry> = []
+      const calls: Array<ProgramCall> = []
+
+      const live = (operation: AnyOperation, operationInput: Json, grantFor: ApprovalGrant | undefined) => {
+        const invoked = kernel.invokeEncoded(operation.id, operationInput)
+        return (grantFor === undefined ? invoked : withApproval(grantFor)(invoked)).pipe(
+          Effect.flatMap(toJson),
+          Effect.map((value): CallReply => ({ ok: true, value })),
+          Effect.catch(error =>
+            Effect.gen(function* () {
+              if (error._tag === 'SchemaError') return yield* Effect.die(error)
+              if (error._tag === 'ApprovalRequired') return yield* error
+              return replyFor(operation.id, error, yield* Effect.orDie(Effect.flatMap(encodeWireError(error), toJson)))
+            }),
+          ),
+        )
+      }
+
+      const call = (operationId: string, operationInput: Json) =>
+        Effect.gen(function* () {
+          const inputText = JSON.stringify(operationInput)
+          const replayed = replay.take(operationId, inputText)
+          if (replayed !== undefined) {
+            completed.push({ operationId, input: inputText, reply: replayed })
+            calls.push({ operationId, ok: replayed.ok, replayed: true })
+            return replayed
+          }
+          const operation = byId.get(operationId)
+          if (operation === undefined)
+            return { ok: false, error: { tag: 'NotAllowed', operationId, message: `${operationId} is not allowed`, data: null } } satisfies CallReply
+          let grantFor: ApprovalGrant | undefined
+          if (approver !== undefined && approved !== undefined && approved.operationId === operationId && approved.input === inputText) {
+            approved = undefined
+            grantFor = { operationId, input: yield* grantInputOf(operation, operationInput), by: approver }
+          }
+          const reply = yield* live(operation, operationInput, grantFor).pipe(
+            Effect.catchTag('ApprovalRequired', error =>
+              Effect.gen(function* () {
+                yield* options.journal.save(key, { entries: [...completed], pending: { operationId, input: inputText } }).pipe(Effect.orDie)
+                return yield* new ApprovalRequired({ operationId: codeRun.id, reason: `the program calls ${operationId}: ${error.reason}`, by: error.by })
+              }),
+            ),
+          )
+          completed.push({ operationId, input: inputText, reply })
+          calls.push({ operationId, ok: reply.ok, replayed: false })
+          return reply
+        })
+
+      const timeoutMs = Math.min(input.timeoutMs ?? options.limits.timeoutMs, options.limits.timeoutMs)
+      const outcome = yield* options.sandbox.execute({
+        code: input.code,
+        operations: allowed.operations.map(operation => operation.id),
+        limits: { ...options.limits, timeoutMs },
+        call,
+      })
+      yield* options.journal.clear(key)
+      const output: CodeRunOutput = { ...outcome, calls }
+      return output
+    }).pipe(Effect.withSpan('codemode run'))
+
+  return { run }
+}

@@ -1,0 +1,229 @@
+import { Host } from '@maocode/host'
+import type { ApprovalRequired } from '@maocode/kernel'
+import { Deferred, Duration, Effect, Option, Path, Queue, Schema, type Scope, Semaphore, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ProgramError, SandboxUnavailable } from './contracts.ts'
+
+export interface ResolvedLimits {
+  readonly timeoutMs: number
+  readonly maxCalls: number
+  readonly maxLogBytes: number
+  readonly maxResultBytes: number
+  readonly maxMemoryMb: number
+  readonly maxTransferBytes: number
+}
+
+export const defaultLimits: ResolvedLimits = {
+  timeoutMs: 60_000,
+  maxCalls: 200,
+  maxLogBytes: 16_384,
+  maxResultBytes: 32_768,
+  maxMemoryMb: 128,
+  maxTransferBytes: 16 * 1024 * 1024,
+}
+
+type Json = typeof Schema.Json.Type
+
+/** What the program sees for one call: the encoded output, or an error it can catch as `OperationError`. */
+export type CallReply =
+  | { readonly ok: true; readonly value: Json }
+  | { readonly ok: false; readonly error: { readonly tag: string; readonly operationId: string; readonly message: string; readonly data: Json } }
+
+export interface ProgramOutcome {
+  readonly ok: boolean
+  readonly value: Json
+  readonly error: ProgramError | null
+  readonly logs: ReadonlyArray<string>
+  readonly truncated: boolean
+}
+
+export interface ProgramRequest {
+  readonly code: string
+  /** Operation ids the program's `api` exposes. Calls to anything else are refused here, whatever the child sends. */
+  readonly operations: ReadonlyArray<string>
+  readonly limits: ResolvedLimits
+  /** Runs one call. Failing with `ApprovalRequired` stops the program (the child is killed) and fails `execute`. */
+  readonly call: (operationId: string, input: Json) => Effect.Effect<CallReply, ApprovalRequired>
+}
+
+const CallMessage = Schema.Struct({ t: Schema.Literal('call'), id: Schema.Int, operationId: Schema.String, input: Schema.Json })
+const DoneOk = Schema.Struct({
+  t: Schema.Literal('done'),
+  ok: Schema.Literal(true),
+  value: Schema.Json,
+  logs: Schema.Array(Schema.String),
+  truncated: Schema.Boolean,
+})
+const DoneFailed = Schema.Struct({
+  t: Schema.Literal('done'),
+  ok: Schema.Literal(false),
+  error: ProgramError,
+  logs: Schema.Array(Schema.String),
+  truncated: Schema.Boolean,
+})
+const ChildMessage = Schema.Union([CallMessage, DoneOk, DoneFailed])
+const decodeMessage = Schema.decodeUnknownEffect(Schema.fromJsonString(ChildMessage))
+
+const failed = (name: string, message: string, logs: ReadonlyArray<string> = []): ProgramOutcome => ({
+  ok: false,
+  value: null,
+  error: { name, message, line: null, tag: null },
+  logs,
+  truncated: false,
+})
+
+const refuse = (operationId: string, tag: string, message: string): CallReply => ({ ok: false, error: { tag, operationId, message, data: null } })
+
+/** The sandbox runner, resolved next to this module: the parent only ever passes its path to `node`. */
+const runnerUrl = new URL('./sandbox-runner.ts', import.meta.url)
+
+const keepTail = (limit: number) => {
+  let text = ''
+  return {
+    push: (chunk: string) => {
+      text = (text + chunk).slice(-limit)
+    },
+    text: () => text.trim(),
+  }
+}
+
+export interface SandboxOptions {
+  /** Node binary for the sandbox process. Defaults to the one running maocode. */
+  readonly nodePath?: string
+  /** Command prefix for OS-level isolation (`sandbox-exec -p …`, `unshare -rn`). */
+  readonly wrapper?: ReadonlyArray<string>
+}
+
+/**
+ * Runs programs in a fresh `node --permission` process each: no file reads beyond the runner, no writes, no child
+ * processes, workers, addons or code generation from strings, an empty environment, a heap cap and a wall-time limit.
+ * The program talks to the host only through `{t:'call'}` lines, each checked against the allowlist and the call cap.
+ */
+export const makeSandbox = (options: SandboxOptions = {}) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const path = yield* Path.Path
+    const runner = yield* path.fromFileUrl(runnerUrl)
+    const node = options.nodePath ?? (yield* Host).execPath
+    const wrapper = options.wrapper ?? []
+
+    const commandFor = (limits: ResolvedLimits) => {
+      const nodeArgs = [
+        '--permission',
+        `--allow-fs-read=${runner}`,
+        '--disallow-code-generation-from-strings',
+        '--no-warnings',
+        `--max-old-space-size=${limits.maxMemoryMb}`,
+        runner,
+      ]
+      const [program, ...prefix] = wrapper
+      return program === undefined ? { command: node, args: nodeArgs } : { command: program, args: [...prefix, node, ...nodeArgs] }
+    }
+
+    const execute = (request: ProgramRequest) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const allowed = new Set(request.operations)
+          const { command, args } = commandFor(request.limits)
+          const handle = yield* spawner.spawn(ChildProcess.make(command, args, { env: {}, extendEnv: false, forceKillAfter: '1 second' })).pipe(
+            Effect.mapError(
+              error =>
+                new SandboxUnavailable({
+                  message: `the sandbox process (${command}) could not start: ${error.message}`,
+                  hint: 'Check that Node 24 is installed at that path, or set the codemode plugin option nodePath; remove `wrapper` if its command is missing.',
+                }),
+            ),
+          )
+          const outbox = yield* Queue.unbounded<string>()
+          yield* Stream.fromQueue(outbox).pipe(
+            Stream.map(line => `${line}\n`),
+            Stream.encodeText,
+            Stream.run(handle.stdin),
+            Effect.ignore,
+            Effect.forkScoped,
+          )
+          const stderr = keepTail(2_000)
+          yield* handle.stderr.pipe(
+            Stream.decodeText,
+            Stream.runForEach(chunk => Effect.sync(() => stderr.push(chunk))),
+            Effect.ignore,
+            Effect.forkScoped,
+          )
+
+          const done = yield* Deferred.make<ProgramOutcome, ApprovalRequired>()
+          const permits = yield* Semaphore.make(8)
+          let calls = 0
+          let transferred = 0
+
+          const answer = (id: number, reply: CallReply) => Effect.asVoid(Queue.offer(outbox, JSON.stringify({ t: 'reply', id, ...reply })))
+
+          const onCall = (message: typeof CallMessage.Type): Effect.Effect<void, never, Scope.Scope> => {
+            calls++
+            if (!allowed.has(message.operationId))
+              return answer(message.id, refuse(message.operationId, 'NotAllowed', `${message.operationId} is not in this program's api`))
+            if (calls > request.limits.maxCalls)
+              return answer(
+                message.id,
+                refuse(message.operationId, 'CallLimit', `the program made more than ${request.limits.maxCalls} operation calls; do less per program`),
+              )
+            return request.call(message.operationId, message.input).pipe(
+              permits.withPermit,
+              Effect.flatMap(reply => answer(message.id, reply)),
+              Effect.catch(approval => Deferred.fail(done, approval)),
+              Effect.forkScoped,
+              Effect.asVoid,
+            )
+          }
+
+          const finished = (message: typeof DoneOk.Type | typeof DoneFailed.Type): ProgramOutcome =>
+            message.ok
+              ? { ok: true, value: message.value, error: null, logs: message.logs, truncated: message.truncated }
+              : { ok: false, value: null, error: message.error, logs: message.logs, truncated: message.truncated }
+
+          const reader = handle.stdout.pipe(
+            Stream.tap(chunk =>
+              Effect.suspend(() => {
+                transferred += chunk.length
+                if (transferred <= request.limits.maxTransferBytes) return Effect.void
+                return Deferred.succeed(
+                  done,
+                  failed('OutputLimit', `the program sent more than ${request.limits.maxTransferBytes} bytes to the host and was stopped`),
+                )
+              }),
+            ),
+            Stream.decodeText,
+            Stream.splitLines,
+            Stream.runForEach(line =>
+              decodeMessage(line).pipe(
+                Effect.flatMap(message => (message.t === 'call' ? onCall(message) : Effect.asVoid(Deferred.succeed(done, finished(message))))),
+                Effect.catch(error => Deferred.succeed(done, failed('ProtocolError', `the sandbox sent an invalid message: ${error.message}`))),
+              ),
+            ),
+          )
+          yield* reader.pipe(
+            Effect.andThen(Effect.suspend(() => Deferred.succeed(done, failed('SandboxCrashed', `the sandbox exited early: ${stderr.text() || 'no output'}`)))),
+            Effect.catch(error => Deferred.succeed(done, failed('SandboxCrashed', error.message))),
+            Effect.forkScoped,
+          )
+
+          yield* Queue.offer(
+            outbox,
+            JSON.stringify({
+              t: 'start',
+              code: request.code,
+              operations: request.operations,
+              limits: { maxLogBytes: request.limits.maxLogBytes, maxResultBytes: request.limits.maxResultBytes },
+            }),
+          )
+          const outcome = yield* Effect.timeoutOption(Deferred.await(done), Duration.millis(request.limits.timeoutMs))
+          yield* Effect.annotateCurrentSpan({ 'codemode.calls': calls })
+          return Option.getOrElse(outcome, () =>
+            failed('Timeout', `the program ran longer than ${request.limits.timeoutMs} ms and was stopped; do less per program or raise limits.timeoutMs`),
+          )
+        }),
+      ).pipe(Effect.withSpan('sandbox run'))
+
+    return { execute }
+  })
+
+export type Sandbox = Effect.Success<ReturnType<typeof makeSandbox>>

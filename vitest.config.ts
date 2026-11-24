@@ -43,6 +43,8 @@ export default defineConfig({
             'plugins/*/test/**/*.system.test.ts',
             'apps/*/test/**/*.system.test.ts',
             'deploy/test/**/*.system.test.ts',
+            // Only the scripted dry run of the benchmark suite; a real model run is `pnpm run eval`.
+            'evals/test/**/*.system.test.ts',
           ],
         },
       },

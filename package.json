@@ -8,12 +8,13 @@
     "typecheck": "tsrs --noEmit --fast -p tsconfig.json",
     "typecheck:tsc": "tsc --noEmit -p tsconfig.json",
     "lint": "oxlint",
-    "fmt": "oxfmt packages plugins apps poc tooling plans README.md AGENTS.md --config .oxfmtrc.json",
-    "fmt:check": "oxfmt --check packages plugins apps poc tooling plans README.md AGENTS.md --config .oxfmtrc.json",
+    "fmt": "oxfmt packages plugins apps evals poc tooling plans README.md AGENTS.md --config .oxfmtrc.json",
+    "fmt:check": "oxfmt --check packages plugins apps evals poc tooling plans README.md AGENTS.md --config .oxfmtrc.json",
     "test": "vitest run --project unit --project system",
     "test:unit": "vitest run --project unit",
     "test:system": "vitest run --project system",
-    "test:acceptance": "vitest run --project acceptance"
+    "test:acceptance": "vitest run --project acceptance",
+    "eval": "node evals/src/main.ts"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

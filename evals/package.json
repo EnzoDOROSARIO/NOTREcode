@@ -1,0 +1,21 @@
+{
+  "name": "@maocode/evals",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/codemode": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
+    "effect": "catalog:"
+  }
+}

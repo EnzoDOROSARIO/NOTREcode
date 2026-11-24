@@ -1,0 +1,55 @@
+import { contribute, definePlugin } from '@maocode/kernel'
+import { Effect } from 'effect'
+import { allowedOperations } from './allowlist.ts'
+import { codeApi, codemodeOperations, codeRun, type CodemodeSettings } from './contracts.ts'
+import { declarationsFor } from './declarations.ts'
+import { makeJournal } from './journal.ts'
+import { makeProgramRunner } from './program.ts'
+import { defaultLimits, makeSandbox } from './sandbox.ts'
+import { toolModeContribution } from './tool-mode.ts'
+
+export interface CodemodeOptions {
+  /** Node binary for the sandbox process. Defaults to the one running maocode. */
+  readonly nodePath?: string
+}
+
+/**
+ * Code mode: `code.run` runs a TypeScript program against the typed API of the caller's operations in a sandboxed
+ * Node process and `code.api` returns that API as declarations. Setup needs `SqlClient` (the replay journal),
+ * `ChildProcessSpawner` and `Path`.
+ */
+export const codemodePlugin = (settings: CodemodeSettings = {}, options: CodemodeOptions = {}) =>
+  definePlugin({
+    id: 'codemode',
+    version: '0.1.0',
+    operations: codemodeOperations,
+    setup: Effect.gen(function* () {
+      const limits = { ...defaultLimits, ...settings.limits }
+      const sandbox = yield* makeSandbox({ ...options, wrapper: settings.wrapper ?? [] })
+      const journal = yield* makeJournal({ retentionMs: settings.journalRetentionMs ?? 7 * 24 * 60 * 60 * 1000 })
+      const runner = makeProgramRunner({ sandbox, journal, limits })
+
+      const run = contribute(codeRun).impl({ name: 'sandbox', strength: 'default', run: runner.run })
+      const api = contribute(codeApi).impl({
+        name: 'declarations',
+        strength: 'default',
+        run: input =>
+          Effect.map(allowedOperations(input.operations), allowed => {
+            const generated = declarationsFor(allowed.operations)
+            return { declarations: generated.text, operations: generated.operations, skipped: [...allowed.skipped, ...generated.skipped] }
+          }),
+      })
+      return [run, api]
+    }),
+  })
+
+/**
+ * The agent-loop integration, a separate plugin because it extends `models.invoke`: load it next to the models plugin
+ * and agent-loop. It applies `toolMode` / `agents` from the same settings; without it every agent stays in `tools` mode.
+ */
+export const codemodeToolModePlugin = (settings: CodemodeSettings = {}) =>
+  definePlugin({
+    id: 'codemode-tool-mode',
+    version: '0.1.0',
+    setup: Effect.sync(() => [toolModeContribution({ toolMode: settings.toolMode ?? 'tools', agents: settings.agents ?? {} })]),
+  })

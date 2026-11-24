@@ -1,0 +1,80 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@maocode/agent-loop'
+import { Kernel } from '@maocode/kernel'
+import type { ModelRequest } from '@maocode/models/contracts'
+import { runsApprove } from '@maocode/runs'
+import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Effect } from 'effect'
+import { scratch, session } from './harness.ts'
+
+/** Boots a runtime on SQLite files and spawns the sandbox twice (park, then resume). */
+const turnTimeout = 20_000
+
+const model = 'scripted/default'
+
+const program = `
+const [a, b] = await Promise.all([api.fs.read({ path: 'a.txt' }), api.fs.read({ path: 'b.txt' })])
+const text = (file: { content: string }) => file.content.split('\\n').map(line => line.replace(/^\\d+: /, '')).join('\\n')
+const summary = text(a) + '\\n' + text(b) + '\\n'
+await api.fs.write({ path: 'summary.txt', content: summary })
+return { lines: a.totalLines + b.totalLines }
+`
+
+describe('agent loop in codemode', () => {
+  it.live(
+    'a turn offers only code_run with the typed api, the program parks on approval, resumes, and the model gets its value',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('a.txt', 'alpha\n')
+        yield* dirs.write('b.txt', 'beta\n')
+        const requests: Array<ModelRequest> = []
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            approvals: { defaultMode: 'ask' },
+            agentLoop: { agents: [{ id: 'coder', model, tools: ['fs.read', 'fs.write', 'fs.glob', 'code.run'] }] },
+            codemode: { agents: { coder: 'codemode' } },
+            turns: [
+              request => {
+                requests.push(request)
+                return { toolCalls: [{ name: 'code_run', params: { code: program } }] }
+              },
+              request => {
+                requests.push(request)
+                return { text: ['Summarized both files.'] }
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'summarize' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Write summary.txt from a.txt and b.txt' }] })
+            const parked = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coder', wait: true })
+            assert.strictEqual(parked.state, 'waitingApproval', 'fs.write asks, so the whole program parks')
+
+            const first = requests[0]
+            assert.deepStrictEqual(
+              first?.tools?.map(tool => tool.name),
+              ['code_run'],
+            )
+            assert.include(first?.system ?? '', '# Code mode')
+            assert.include(first?.system ?? '', 'readonly fs: Operations.fs.Api')
+            assert.include(first?.system ?? '', 'read(input: ReadInput): Promise<ReadOutput>')
+            assert.notInclude(first?.system ?? '', 'readonly shell:', 'only the agent’s allowed operations are in the api')
+            assert.isFalse(yield* Effect.exit(dirs.read('summary.txt')).pipe(Effect.map(exit => exit._tag === 'Success')))
+
+            const approved = yield* kernel.invoke(runsApprove, { runId: parked.runId })
+            assert.strictEqual(approved.run.state, 'completed')
+            assert.strictEqual(yield* dirs.read('summary.txt'), 'alpha\nbeta\n')
+            const result = JSON.stringify(requests[1]?.messages.at(-1))
+            assert.include(result, '"lines":2')
+            assert.include(result, '"replayed":true', 'the reads before the ask were answered from the journal')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    turnTimeout,
+  )
+})
