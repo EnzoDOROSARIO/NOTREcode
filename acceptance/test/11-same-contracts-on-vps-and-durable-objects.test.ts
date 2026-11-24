@@ -5,7 +5,7 @@ import { repoRoot, run, spawnLongRunning, succeeded } from './support/processes.
 import { installation, platform } from './support/installation.ts'
 
 const decodeThread = Schema.decodeUnknownEffect(Thread)
-const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(Thread))
+const decodeThreadPage = Schema.decodeUnknownEffect(Schema.Struct({ threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String) }))
 
 interface Deployment {
   readonly name: string
@@ -51,7 +51,7 @@ const contractOf = (deployment: Deployment) =>
     assert.strictEqual(internal.status, 403, label('an operation outside the exposure is denied'))
 
     const listed = yield* invoke('threads.list', { project: 'p1' }, deployment.token)
-    assert.deepStrictEqual(yield* decodeThreads(listed.body), [thread], label('reads back what it wrote, with the same Schema'))
+    assert.deepStrictEqual(yield* decodeThreadPage(listed.body), { threads: [thread], next: null }, label('reads back what it wrote, with the same Schema'))
     return { status: [created.status, invalid.status, internal.status], invalid: invalid.body._tag }
   })
 

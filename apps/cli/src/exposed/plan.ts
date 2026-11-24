@@ -1,4 +1,4 @@
-import { type CommandEntry, commandTable } from '../command-table.ts'
+import { type CommandEntry, commandGroups, commandTable } from '../command-table.ts'
 import type { ExposedOperation } from './manifest.ts'
 import { type FieldSpec, fieldsOf, kebab } from '@maocode/mcp/schema-fields'
 
@@ -63,10 +63,29 @@ export interface HandWritten {
   readonly replaces: ReadonlySet<string>
 }
 
+/** Top-level words a third-party plugin's command may never take, besides every built-in group (`help`, `version`…). */
+const reservedRoots = ['chat', 'serve', 'setup', 'lkg', 'tui', 'repl', 'tool', 'ops', 'op', 'guide', 'completions', 'help', 'version', 'status', 'wake', 'pair']
+
 const handWritten = (table: ReadonlyArray<CommandEntry> = commandTable): HandWritten => ({
   paths: new Set(table.map(entry => entry.path)),
   replaces: new Set(table.flatMap(entry => entry.replaces ?? [])),
 })
+
+/** An exposed operation that gets no command (or an alias that gets no path), why, and how to run it anyway. */
+export interface DroppedCommand {
+  readonly operation: string
+  /** The path it asked for (`cli.path`, an alias, or the id's). */
+  readonly path: string
+  readonly alias: boolean
+  /** The plugin that serves it, when the manifest knows (`plugins.list`). */
+  readonly plugin: string | null
+  readonly reason: string
+  /** What still runs it: `mao tool <id>`, or the command's own path when only an alias was dropped. */
+  readonly fallback: string
+}
+
+/** A third-party operation: served by an installed or hot plugin. Without an origin (no plugin manager) it is built in. */
+const thirdParty = (operation: ExposedOperation) => operation.origin !== undefined && operation.origin.kind !== 'builtin'
 
 /** `cli.flags` renames a field's flag (keyed by the dotted input field) and gives it aliases. */
 const namedFields = (operation: ExposedOperation, fields: ReadonlyArray<FieldSpec>) => {
@@ -96,61 +115,158 @@ const positionalsOf = (operation: ExposedOperation, fields: ReadonlyArray<FieldS
   })
 }
 
+/** Builds one operation's command at `path`; the clash policy (`planAll`) decides which ones are kept. */
+const commandOf = (options: {
+  readonly operation: ExposedOperation
+  readonly path: ReadonlyArray<string>
+  readonly aliases: ReadonlyArray<ReadonlyArray<string>>
+  readonly exposed: ReadonlySet<string>
+}): GeneratedCommand => {
+  const operation = options.operation
+  const all = fieldsOf(operation.inputSchema)
+  const confirm = all.find(field => field.confirm)
+  const named = namedFields(
+    operation,
+    all.filter(field => !field.confirm),
+  )
+  const fields = named.fields
+  const group = operation.operation.split('.')[0] ?? ''
+  // A completion the exposure declares wins over the naming convention (`status` of backlog.move → backlog.list columns).
+  const declared = (name: string | undefined) => (name === undefined ? undefined : operation.complete?.[name])
+  const idLists = Object.fromEntries(
+    fields.flatMap(field => {
+      const [name] = field.key
+      const listed = field.key.length === 1 ? declared(name)?.list : undefined
+      const list =
+        listed ??
+        (field.key.length === 1 && field.type === 'string' && name !== undefined && idField.test(name)
+          ? listFor({ group, field: name, exposed: options.exposed })
+          : undefined)
+      return list === undefined ? [] : [[field.flag, list] as const]
+    }),
+  )
+  const idRows = Object.fromEntries(
+    fields.flatMap(field => {
+      const rows = field.key.length === 1 ? declared(field.key[0])?.rows : undefined
+      return rows === undefined ? [] : [[field.flag, rows] as const]
+    }),
+  )
+  const positionals = positionalsOf(operation, fields)
+  return {
+    path: options.path,
+    aliases: options.aliases,
+    exposed: operation,
+    fields,
+    flagAliases: named.flagAliases,
+    positionals,
+    positional: positionals[0]?.field,
+    confirmKey: confirm?.key[0],
+    destructive: operation.destructive || confirm !== undefined,
+    idLists,
+    idRows,
+  }
+}
+
 /**
- * Every exposed operation as a command, except where a hand-written command overrides it explicitly: one at the same
- * path (its table entry must name the operation), or one that lists it in `replaces` (`wake` replaces `wake.me`).
+ * The generated command table and what it leaves out, decided in this one place so `--help`, completion, the REPL,
+ * `mao ops exposed` and `mao plugins info` agree (they all read the cached manifest through it):
+ *
+ * 1. a hand-written command at the same path, or one that lists the operation in `replaces`, overrides it (not a drop);
+ * 2. a primary path beats an alias: an alias another command's path (or a hand-written one) holds is dropped, and two
+ *    aliases on one path are both dropped;
+ * 3. two primaries on one path: neither gets it; both stay reachable with `mao tool <id>`;
+ * 4. a third-party plugin (installed or hot) generates commands only under its own group, the first segment of its
+ *    operation id, and never under a built-in group or a reserved word (`reservedRoots`).
  */
-const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => {
+const planAll = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => {
   const written = options.handWritten ?? handWritten()
   const exposed = new Set(options.operations.map(each => each.operation))
-  return options.operations.flatMap((operation): ReadonlyArray<GeneratedCommand> => {
+  const dropped: Array<DroppedCommand> = []
+  const drop = (operation: ExposedOperation, path: ReadonlyArray<string>, reason: string, fallback?: string) =>
+    dropped.push({
+      operation: operation.operation,
+      path: path.join(' '),
+      alias: fallback !== undefined,
+      plugin: operation.origin?.plugin ?? null,
+      reason,
+      fallback: fallback ?? `mao tool ${operation.operation}`,
+    })
+
+  const candidates = options.operations.flatMap(operation => {
     const path = operation.cli?.path ?? pathOf(operation.operation)
-    if ((operation.cli?.path === undefined && path.length < 2) || written.paths.has(path.join(' ')) || written.replaces.has(operation.operation)) return []
-    const all = fieldsOf(operation.inputSchema)
-    const confirm = all.find(field => field.confirm)
-    const named = namedFields(
-      operation,
-      all.filter(field => !field.confirm),
-    )
-    const fields = named.fields
-    const group = operation.operation.split('.')[0] ?? ''
-    // A completion the exposure declares wins over the naming convention (`status` of backlog.move → backlog.list columns).
-    const declared = (name: string | undefined) => (name === undefined ? undefined : operation.complete?.[name])
-    const idLists = Object.fromEntries(
-      fields.flatMap(field => {
-        const [name] = field.key
-        const listed = field.key.length === 1 ? declared(name)?.list : undefined
-        const list =
-          listed ??
-          (field.key.length === 1 && field.type === 'string' && name !== undefined && idField.test(name) ? listFor({ group, field: name, exposed }) : undefined)
-        return list === undefined ? [] : [[field.flag, list] as const]
-      }),
-    )
-    const idRows = Object.fromEntries(
-      fields.flatMap(field => {
-        const rows = field.key.length === 1 ? declared(field.key[0])?.rows : undefined
-        return rows === undefined ? [] : [[field.flag, rows] as const]
-      }),
-    )
-    const positionals = positionalsOf(operation, fields)
-    const aliases = (operation.cli?.aliases ?? []).filter(alias => !written.paths.has(alias.join(' ')))
-    return [
-      {
-        path,
-        aliases,
-        exposed: operation,
-        fields,
-        flagAliases: named.flagAliases,
-        positionals,
-        positional: positionals[0]?.field,
-        confirmKey: confirm?.key[0],
-        destructive: operation.destructive || confirm !== undefined,
-        idLists,
-        idRows,
-      },
-    ]
+    if (written.paths.has(path.join(' ')) || written.replaces.has(operation.operation)) return []
+    if (operation.cli?.path === undefined && path.length < 2) {
+      drop(operation, path, 'a one-word operation id has no group to live under')
+      return []
+    }
+    return [{ operation, path }]
   })
+
+  const builtInRoots = new Set([
+    ...reservedRoots,
+    ...[...written.paths].map(path => path.split(' ')[0] ?? ''),
+    ...Object.keys(commandGroups).map(path => path.split(' ')[0] ?? ''),
+    ...candidates.filter(each => !thirdParty(each.operation)).map(each => each.path[0] ?? ''),
+  ])
+  /** Why a third-party plugin may not use `path`, or undefined when it may (rule 4). */
+  const outsideOwnGroup = (operation: ExposedOperation, path: ReadonlyArray<string>) => {
+    if (!thirdParty(operation)) return undefined
+    const own = kebab(operation.operation.split('.')[0] ?? '')
+    if (builtInRoots.has(own)) return `\`${own}\` is a built-in command name; a plugin's commands live under a group of its own`
+    if (path[0] !== own) return `a plugin's commands stay under its own group \`mao ${own}\``
+    return undefined
+  }
+  const allowed = candidates.filter(each => {
+    const refused = outsideOwnGroup(each.operation, each.path)
+    if (refused !== undefined) drop(each.operation, each.path, refused)
+    return refused === undefined
+  })
+
+  const byPath = new Map<string, Array<ExposedOperation>>()
+  for (const each of allowed) byPath.set(each.path.join(' '), [...(byPath.get(each.path.join(' ')) ?? []), each.operation])
+  const kept = allowed.filter(each => {
+    const sharing = byPath.get(each.path.join(' ')) ?? []
+    if (sharing.length < 2) return true
+    const others = sharing.filter(other => other !== each.operation).map(other => other.operation)
+    drop(each.operation, each.path, `\`mao ${each.path.join(' ')}\` is also ${others.join(', ')}: neither gets the path`)
+    return false
+  })
+
+  const primaries = new Set(allowed.map(each => each.path.join(' ')))
+  // A third-party alias outside its own group is refused first, so it can never cost another command its alias.
+  const ownAliases = kept.map(each => ({
+    ...each,
+    aliases: (each.operation.cli?.aliases ?? []).filter(alias => {
+      const refused = outsideOwnGroup(each.operation, alias)
+      if (refused !== undefined) drop(each.operation, alias, refused, `mao ${each.path.join(' ')}`)
+      return refused === undefined
+    }),
+  }))
+  const aliasCount = new Map<string, number>()
+  for (const each of ownAliases) for (const alias of each.aliases) aliasCount.set(alias.join(' '), (aliasCount.get(alias.join(' ')) ?? 0) + 1)
+  const commands = ownAliases.map(each => {
+    const aliases = each.aliases.filter(alias => {
+      const spelled = alias.join(' ')
+      const reason = written.paths.has(spelled)
+        ? `\`mao ${spelled}\` is a hand-written command`
+        : primaries.has(spelled)
+          ? `\`mao ${spelled}\` is another command's path`
+          : (aliasCount.get(spelled) ?? 0) > 1
+            ? `\`mao ${spelled}\` is an alias of more than one command`
+            : undefined
+      if (reason !== undefined) drop(each.operation, alias, reason, `mao ${each.path.join(' ')}`)
+      return reason === undefined
+    })
+    return commandOf({ operation: each.operation, path: each.path, aliases, exposed })
+  })
+  return { commands, dropped }
 }
+
+/** The generated commands the clash policy keeps (`planAll`). */
+const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => planAll(options).commands
+
+/** What the clash policy left out, each with its reason and the way to run it anyway (`planAll`). */
+const droppedCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => planAll(options).dropped
 
 /** The title, or the description's first sentence: the one line help and `mao guide commands` list. */
 const summaryOf = (command: GeneratedCommand) => {
@@ -179,5 +295,23 @@ const generatedEntries = (commands: ReadonlyArray<GeneratedCommand>): ReadonlyAr
       : {}),
   }))
 
+/**
+ * The exposed operations no generated command serves, each with the hand-written command that stands in for it: the
+ * one at the path the generator would have used (the exposure's `cli.path`, else the id's), or one that `replaces` it.
+ */
+const overrides = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly table?: ReadonlyArray<CommandEntry> }) => {
+  const table = options.table ?? commandTable
+  const plan = planAll({ operations: options.operations, handWritten: handWritten(table) })
+  const generated = new Set(plan.commands.map(command => command.exposed.operation))
+  const refused = new Set(plan.dropped.filter(each => !each.alias).map(each => each.operation))
+  return options.operations
+    .filter(operation => !generated.has(operation.operation) && !refused.has(operation.operation))
+    .map(operation => {
+      const path = (operation.cli?.path ?? pathOf(operation.operation)).join(' ')
+      const by = table.find(entry => entry.path === path || (entry.replaces ?? []).includes(operation.operation))?.path
+      return { operation: operation.operation, by: by ?? null }
+    })
+}
+
 /** Exposed operations → command plan, and the table rows and help text that describe it. */
-export const exposedPlan = { pathOf, handWritten, commands: planCommands, summaryOf, jsonShape, entries: generatedEntries }
+export const exposedPlan = { pathOf, handWritten, commands: planCommands, dropped: droppedCommands, overrides, summaryOf, jsonShape, entries: generatedEntries }

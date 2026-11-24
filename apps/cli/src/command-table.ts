@@ -69,6 +69,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   federation: 'Share individual threads with another installation (federation.enabled in config.json).',
   devices: 'Phones and other devices paired through the relay: list them, revoke one.',
   relay: 'The end-to-end encrypted relay this installation is reachable through.',
+  artifacts: 'Stored files and images: attachments, tool screenshots; put, get, list, remove and prune them.',
   watchtower: 'Watch related harnesses (t3code, OpenCode, DSH, pi, Claude Code, Codex, dshfiles) and keep the comparison current.',
   sessions: 'Search archive of Claude Code, Codex, opencode and pi sessions and maocode threads: local, read only, redacted.',
   lkg: 'Last known good build: a pinned, health-gated copy of the CLI that `mao-lkg` runs when the main build is broken.',
@@ -233,12 +234,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'RunSummary of the settled turn',
     complete: 'thread',
     repl: false,
-  },
-  {
-    path: 'runs list',
-    summary: 'List runs, most recently updated first; filter by state, kind or thread.',
-    target: ops('runs.list'),
-    json: 'RunSummary[]',
   },
   {
     path: 'runs watch',
@@ -502,7 +497,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('trust.status', 'trust.grant'),
     json: 'TrustReport {project, status, source, fingerprint, trustedFingerprint, reaskOnChange, loads, hint}',
   },
-  { path: 'trust revoke', summary: "Forget this project's trust grant; its .maocode/ stops loading.", target: ops('trust.revoke'), json: 'TrustReport' },
   {
     path: 'checkpoints rewind',
     summary: 'Restore the files and fork the conversation at a checkpoint (--files / --conversation for one half); asks unless --yes.',
@@ -581,12 +575,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Add an MCP server (`-- <command…>` or --url) whose tools become mcp.<name>.<tool> operations; --header/--env take secret:ALIAS.',
     target: ops('mcp.servers.add'),
     json: 'ServerStatus',
-  },
-  {
-    path: 'mcp remove',
-    summary: 'Remove an MCP server and unregister its tool operations (`mcp add` again to undo).',
-    target: ops('mcp.servers.remove'),
-    json: '{name, removed}',
   },
   { path: 'memory note', summary: 'Save a durable note.', target: ops('memory.note'), json: 'Note' },
   {
@@ -826,6 +814,13 @@ export const replCommands: ReadonlyArray<{ readonly name: string; readonly usage
     target: ops('checkpoints.list', 'checkpoints.rewind'),
   },
   { name: 'compact', usage: '/compact', summary: "Shrink the thread's prompt now.", target: ops('context.compact') },
+  {
+    name: 'plan',
+    usage: '/plan [off|approve]',
+    summary: 'Plan mode: the agent only reads and answers with a plan; /plan approve switches back to build and runs it, /plan off just switches back.',
+    target: ops('agent.mode', 'agent.plan.approve'),
+  },
+  { name: 'context', usage: '/context', summary: "Where this thread's prompt tokens go: sections, window, cache hit rate, what compaction would drop.", target: ops('agent.context') },
   { name: 'status', usage: '/status', summary: 'Runtime, thread, run, model and agent of this session.', target: ops('runtime.info') },
   { name: 'help', usage: '/help', summary: 'This list, then every command you can run as /<command>.', target: local('command table') },
   {

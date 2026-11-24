@@ -32,8 +32,6 @@ const operationKinds = ['query', 'mutation', 'stream', 'subscription'] as const
 const outputFormats = ['text', 'json', 'stream-json'] as const
 const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
 const shells = ['bash', 'zsh', 'fish'] as const
-/** Mirrors `runStates` in `@maocode/runs`; the contract's `RunState` schema stays the source of truth. */
-const runStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused', 'completed', 'failed', 'cancelled'] as const
 
 /** Mirrors `wakeSources` in `@maocode/triggers`. */
 const wakeSources = ['timer', 'cron', 'run', 'thread', 'process', 'tests', 'event', 'poll', 'script', 'pr', 'webhook'] as const
@@ -272,30 +270,6 @@ const runs = (generated: Generated) =>
   Command.make('runs').pipe(
     described('runs'),
     generatedCommands.withGenerated(generated, 'runs', [
-      Command.make(
-        'list',
-        {
-          state: Flag.optional(Flag.atMost(Flag.Literals('state', runStates), runStates.length)).pipe(
-            Flag.withDescription('Only runs in this state; repeat the flag for several.'),
-          ),
-          kind: Flag.optional(Flag.String('kind')).pipe(Flag.withDescription('Only runs of this kind (`mao runs kinds`).')),
-          thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only runs of this thread.')),
-          limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Maximum runs to show (1–1000).')),
-        },
-        config =>
-          run(
-            () => import('./commands/runs.ts'),
-            module => {
-              const states = Option.getOrUndefined(config.state)
-              return module.runs.list({
-                states: states === undefined || states.length === 0 ? undefined : states,
-                kind: Option.getOrUndefined(config.kind),
-                threadId: Option.getOrUndefined(config.thread),
-                limit: Option.getOrUndefined(config.limit),
-              })
-            },
-          ),
-      ).pipe(described('runs list')),
       Command.make(
         'watch',
         {
@@ -781,17 +755,7 @@ const trust = (generated: Generated) =>
       () => import('./commands/trust.ts'),
       module => module.trust.grant({ yes: config.yes }),
     ),
-  ).pipe(
-    described('trust'),
-    generatedCommands.withGenerated(generated, 'trust', [
-      Command.make('revoke', {}, () =>
-        run(
-          () => import('./commands/trust.ts'),
-          module => module.trust.revoke(),
-        ),
-      ).pipe(described('trust revoke')),
-    ]),
-  )
+  ).pipe(described('trust'), generatedCommands.withGenerated(generated, 'trust', []))
 
 const checkpointArgument = Argument.String('checkpoint').pipe(Argument.withDescription('Checkpoint id from `mao checkpoints list`.'))
 
@@ -1079,12 +1043,6 @@ const mcp = (generated: Generated) =>
               }),
           ),
       ).pipe(described('mcp add')),
-      Command.make('remove', { name: Argument.String('name').pipe(Argument.withDescription('Server name from `mao mcp list`.')) }, config =>
-        run(
-          () => import('./commands/mcp.ts'),
-          module => module.mcp.remove(config.name),
-        ),
-      ).pipe(described('mcp remove')),
     ]),
   )
 

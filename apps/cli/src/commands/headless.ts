@@ -269,7 +269,7 @@ export const runHeadless = (options: HeadlessOptions) => {
             .run({
               kernel,
               threadId: thread.id,
-              start: { _tag: 'message', parts },
+              start: { _tag: 'message', parts, attachments: expanded.attachments },
               agent: options.agent,
               model: options.model,
               decide: turnRender.oneShotDecide({ yes: options.yes, interactive: options.outputFormat === 'text' }),

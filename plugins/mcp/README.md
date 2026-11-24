@@ -64,7 +64,10 @@ A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
    `message: { name: 'message', aliases: ['m'] }`); `positional` lists the arguments in order, each a field name or
    `{ field, env }` read from the environment when omitted (`{ field: 'thread', env: 'MAO_THREAD_ID' }`), an array field
    last takes every remaining argument (`code diagnostics <file…>`); `capabilities` narrows what the one-shot command
-   boots (`[]`: the core profile). Without `positional`, a required `id`-like string is the one argument.
+   boots (`[]`: the core profile of threads, runs, inbox, reviews…; `['tools', 'workspace']` adds those CLI
+   capabilities; omitted boots every one). It is a naming field because it is the CLI's cost of the same spelling:
+   MCP, the web palette and the TUI call the operation in a runtime that is already up and ignore it, and a value the
+   CLI does not know is skipped. Without `positional`, a required `id`-like string is the one argument.
 3. `complete`: input field → `{ list, rows? }`, the exposed list operation whose rows' ids complete it (`backlog.move`
    `status` → `backlog.list` `columns`).
 
@@ -101,7 +104,7 @@ mao tool threads.create title="Fix login"   # key=value strings, key:=<json> for
 mao mcp serve                               # stdio MCP server: claude mcp add maocode -- mao mcp serve
 mao mcp add github --env GITHUB_TOKEN=secret:GITHUB -- npx -y @modelcontextprotocol/server-github
 mao mcp add docs --url https://example.com/mcp --header authorization=secret:DOCS_TOKEN
-mao mcp list | mao mcp refresh [name] | mao mcp remove <name>
+mao mcp list | mao mcp refresh [name] | mao mcp remove <name> --yes   # remove is destructive: it asks without --yes
 ```
 
 Runtime built-in `mcp` (on by default), configured under `plugins.builtin.mcp.config`: `connectTimeoutSeconds` (10),

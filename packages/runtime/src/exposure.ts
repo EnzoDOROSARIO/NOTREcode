@@ -21,6 +21,9 @@ export const clientOperations: ReadonlyArray<string> = [
   'messages.list',
   'messages.watch',
   'presence.get',
+  // Attachment thumbnails and the artifact list: metadata, read handles and bytes on request.
+  'artifacts.get',
+  'artifacts.list',
   'runs.start',
   'runs.resume',
   'runs.retry',
@@ -72,6 +75,12 @@ export const clientOperations: ReadonlyArray<string> = [
   'triggers.history',
   'triggers.enable',
   'triggers.disable',
+  // The thread header's goal chip: read and follow the thread's goal, pause or resume it (resume refuses non-persons).
+  'goals.get',
+  'goals.list',
+  'goals.watch',
+  'goals.pause',
+  'goals.resume',
   // Review gates and approval envelopes: the review card decides, comments and reads; decisions are human-only by guard.
   'reviews.list',
   'reviews.get',

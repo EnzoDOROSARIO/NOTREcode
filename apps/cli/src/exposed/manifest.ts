@@ -23,11 +23,13 @@ export const ExposedOperation = Schema.Struct({
   cli: Schema.optionalKey(CliNaming),
   /** Input field → the exposed list (and rows path) that completes it. */
   complete: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ list: Schema.String, rows: Schema.optionalKey(Schema.String) }))),
+  /** The plugin that serves it (`plugins.list`); only built-in plugins may name commands outside their own group. */
+  origin: Schema.optionalKey(Schema.Struct({ plugin: Schema.String, kind: Schema.Literals(['builtin', 'installed', 'hot']) })),
 })
 export type ExposedOperation = typeof ExposedOperation.Type
 
 const Manifest = Schema.Struct({
-  format: Schema.Literal(3),
+  format: Schema.Literal(4),
   key: Schema.String,
   /** The kernel generation identity the list was read from. */
   generation: Schema.String,
@@ -119,6 +121,38 @@ const read = (file: string) =>
     return yield* Schema.decodeUnknownEffect(ManifestJson)(text)
   }).pipe(Effect.option)
 
+const PluginKinds = Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.Literals(['builtin', 'installed', 'hot']) }))
+type Origin = { readonly plugin: string; readonly kind: 'builtin' | 'installed' | 'hot' }
+
+const pluginOf = (contribution: string) => contribution.slice(0, contribution.lastIndexOf('/'))
+
+/**
+ * Operation id → the plugin it belongs to, for the clash policy. An operation any built-in plugin implements is built
+ * in, even while a plugin file replaces its implementation (a hot `threads.list` override keeps `mao threads list`);
+ * otherwise it belongs to the plugin whose implementation wins. Without the plugin manager (`plugins.list`), or for an
+ * operation `explain` cannot plan without an input, nothing is recorded and it counts as built in.
+ */
+const originsOf = (options: { readonly kernel: KernelShape; readonly operations: ReadonlyArray<string> }) =>
+  Effect.gen(function* () {
+    const kinds = new Map(
+      (yield* options.kernel.invokeEncoded('plugins.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(PluginKinds)))).map(
+        plugin => [plugin.id, plugin.kind] as const,
+      ),
+    )
+    const entries = yield* Effect.forEach(options.operations, id =>
+      Effect.gen(function* () {
+        const operation = yield* options.kernel.operation(id)
+        const plan = yield* options.kernel.explain(operation)
+        const plugins = [plan.impl.winner, ...plan.impl.shadowed.map(each => each.contribution)].map(pluginOf)
+        const builtIn = plugins.find(plugin => kinds.get(plugin) === 'builtin')
+        const winner = plugins[0] ?? ''
+        const origin: Origin = { plugin: builtIn ?? winner, kind: builtIn === undefined ? (kinds.get(winner) ?? 'builtin') : 'builtin' }
+        return [[id, origin] as const]
+      }).pipe(Effect.orElseSucceed(() => [])),
+    )
+    return new Map(entries.flat())
+  }).pipe(Effect.orElseSucceed(() => new Map<string, Origin>()))
+
 /** `tools.list` in this kernel, written as the manifest for the signature computed now. */
 const write = (kernel: KernelShape) =>
   Effect.gen(function* () {
@@ -129,22 +163,27 @@ const write = (kernel: KernelShape) =>
     const key = yield* signature(where)
     const generation = yield* kernel.generation
     const catalog = yield* kernel.invoke(toolsList, {})
+    const origins = yield* originsOf({ kernel, operations: catalog.tools.map(tool => tool.operation) })
     const manifest: Manifest = {
-      format: 3,
+      format: 4,
       key,
       generation: generation.identity,
-      operations: catalog.tools.map(tool => ({
-        operation: tool.operation,
-        kind: tool.kind,
-        ...(tool.title === undefined ? {} : { title: tool.title }),
-        description: tool.description,
-        readOnly: tool.readOnly,
-        destructive: tool.destructive,
-        inputSchema: tool.inputSchema,
-        ...(tool.render === undefined ? {} : { render: tool.render }),
-        ...(tool.cli === undefined ? {} : { cli: tool.cli }),
-        ...(tool.complete === undefined ? {} : { complete: tool.complete }),
-      })),
+      operations: catalog.tools.map(tool => {
+        const origin = origins.get(tool.operation)
+        return {
+          operation: tool.operation,
+          kind: tool.kind,
+          ...(tool.title === undefined ? {} : { title: tool.title }),
+          description: tool.description,
+          readOnly: tool.readOnly,
+          destructive: tool.destructive,
+          inputSchema: tool.inputSchema,
+          ...(tool.render === undefined ? {} : { render: tool.render }),
+          ...(tool.cli === undefined ? {} : { cli: tool.cli }),
+          ...(tool.complete === undefined ? {} : { complete: tool.complete }),
+          ...(origin === undefined ? {} : { origin }),
+        }
+      }),
     }
     yield* fs.makeDirectory(path.dirname(where.file), { recursive: true })
     // Write then rename: a concurrent `mao --help` reads the old manifest or the new one, never half of one.

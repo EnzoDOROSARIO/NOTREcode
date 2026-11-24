@@ -103,6 +103,113 @@ describe('planning commands from exposure', () => {
     )
   })
 
+  describe('clash policy', () => {
+    const empty = { type: 'object', properties: {} }
+    const hot = (plugin: string) => ({ origin: { plugin, kind: 'hot' as const } })
+    const paths = (operations: ReadonlyArray<ExposedOperation>) => exposedPlan.commands({ operations }).map(command => command.path.join(' '))
+    const drops = (operations: ReadonlyArray<ExposedOperation>) =>
+      exposedPlan.dropped({ operations }).map(each => [each.operation, each.path, each.alias, each.fallback] as const)
+
+    it('1: a hand-written command at the path wins; the operation is overridden, not dropped', () => {
+      const operations = [exposed('threads.tail', empty)]
+      assert.deepStrictEqual(paths(operations), [])
+      assert.deepStrictEqual(drops(operations), [])
+      assert.deepStrictEqual(exposedPlan.overrides({ operations }), [{ operation: 'threads.tail', by: 'threads tail' }])
+    })
+
+    it('2: a primary path beats an alias, and two aliases on one path are both dropped', () => {
+      const operations = [
+        exposed('notes.list', empty),
+        exposed('notes.find', empty, {
+          cli: {
+            aliases: [
+              ['notes', 'list'],
+              ['notes', 'seek'],
+            ],
+          },
+        }),
+        exposed('notes.search', empty, {
+          cli: {
+            aliases: [
+              ['notes', 'seek'],
+              ['threads', 'tail'],
+            ],
+          },
+        }),
+      ]
+      const plan = new Map(exposedPlan.commands({ operations }).map(command => [command.exposed.operation, command]))
+      assert.deepStrictEqual([...plan.keys()], ['notes.list', 'notes.find', 'notes.search'])
+      assert.deepStrictEqual(plan.get('notes.find')?.aliases, [])
+      assert.deepStrictEqual(plan.get('notes.search')?.aliases, [])
+      assert.deepStrictEqual(drops(operations), [
+        ['notes.find', 'notes list', true, 'mao notes find'],
+        ['notes.find', 'notes seek', true, 'mao notes find'],
+        ['notes.search', 'notes seek', true, 'mao notes search'],
+        ['notes.search', 'threads tail', true, 'mao notes search'],
+      ])
+    })
+
+    it('3: two primaries on one path: neither gets it, both run with mao tool <id>, and neither counts as overridden', () => {
+      const operations = [
+        exposed('notes.show', empty),
+        exposed('acme.show', empty, { ...hot('acme'), cli: { path: ['acme', 'show'] } }),
+        exposed('acme.display', empty, { ...hot('acme'), cli: { path: ['acme', 'show'] } }),
+      ]
+      assert.deepStrictEqual(paths(operations), ['notes show'])
+      assert.deepStrictEqual(drops(operations), [
+        ['acme.show', 'acme show', false, 'mao tool acme.show'],
+        ['acme.display', 'acme show', false, 'mao tool acme.display'],
+      ])
+      assert.include(exposedPlan.dropped({ operations })[0]?.reason ?? '', 'acme.display')
+      assert.deepStrictEqual(exposedPlan.overrides({ operations }), [])
+    })
+
+    it('4: a third-party plugin generates commands only under its own group, never a built-in group or a reserved word', () => {
+      const operations = [
+        exposed('acme.run', empty, hot('acme')),
+        exposed('acme.steal', empty, { ...hot('acme'), cli: { path: ['threads', 'steal'] } }),
+        exposed('acme.short', empty, { ...hot('acme'), cli: { path: ['acme', 'short'], aliases: [['short'], ['acme', 's']] } }),
+        exposed('threads.extra', empty, hot('acme')),
+        exposed('chat.extra', empty, hot('acme')),
+        exposed('backlog.list', empty),
+        exposed('backlog.more', empty, hot('acme')),
+        // Built in: may name a top-level command outside its group.
+        exposed('processes.list', empty, { origin: { plugin: 'processes', kind: 'builtin' }, cli: { path: ['plist'], aliases: [['pk']] } }),
+        // Refused for leaving its group, so it never counts against the built-in `pk` alias.
+        exposed('acme.peek', empty, { ...hot('acme'), cli: { aliases: [['pk']] } }),
+      ]
+      assert.deepStrictEqual(paths(operations), ['acme run', 'acme short', 'backlog list', 'plist', 'acme peek'])
+      assert.deepStrictEqual(exposedPlan.commands({ operations }).find(command => command.path[0] === 'plist')?.aliases, [['pk']])
+      const reasons = new Map(exposedPlan.dropped({ operations }).map(each => [`${each.operation} ${each.path}`, each]))
+      assert.include(reasons.get('acme.steal threads steal')?.reason, 'own group `mao acme`')
+      assert.include(reasons.get('acme.short short')?.reason, 'own group `mao acme`')
+      assert.strictEqual(reasons.get('acme.short short')?.fallback, 'mao acme short')
+      assert.include(reasons.get('threads.extra threads extra')?.reason, '`threads` is a built-in command name')
+      assert.include(reasons.get('chat.extra chat extra')?.reason, '`chat` is a built-in command name')
+      assert.include(reasons.get('backlog.more backlog more')?.reason, '`backlog` is a built-in command name')
+      assert.strictEqual(reasons.get('threads.extra threads extra')?.plugin, 'acme')
+      assert.strictEqual(reasons.get('threads.extra threads extra')?.fallback, 'mao tool threads.extra')
+      assert.deepStrictEqual(exposedPlan.commands({ operations }).find(command => command.exposed.operation === 'acme.short')?.aliases, [['acme', 's']])
+    })
+
+    it('5: the parsed tree has one command per kept path, so help and completion never pick between clashing ones', () => {
+      const operations = [exposed('notes.show', empty, { cli: { aliases: [['notes', 'peek']] } }), exposed('notes.peek', empty)]
+      const cli = cliTree.make({ commands: exposedPlan.commands({ operations }) })
+      const notes = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'notes']))
+      assert.deepStrictEqual(notes?.subcommands.map(sub => sub.name).sort(), ['peek', 'show'])
+      assert.include(Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'notes', 'peek']))?.description ?? '', 'Calls notes.peek')
+    })
+  })
+
+  it("ops exposed names the hand-written command at an exposure's cli.path, not only at the id-derived path", () => {
+    // `agents show` hand-written while agents.get is spelled `agents show`: the planner skips the operation, and the
+    // report must name the command that took its place (it looked up `agents get` and found nothing).
+    const renamed = exposed('agents.get', { type: 'object', properties: {} }, { cli: { path: ['agents', 'show'] } })
+    const table = [{ path: 'agents show', summary: 'Show an agent.', target: { kind: 'operations' as const, operations: ['agents.get'] }, json: 'Agent' }]
+    assert.deepStrictEqual(exposedPlan.overrides({ operations: [renamed], table }), [{ operation: 'agents.get', by: 'agents show' }])
+    assert.deepStrictEqual(exposedPlan.overrides({ operations: [renamed], table: [] }), [])
+  })
+
   it('global flag names are not shadowed, ids become the first argument and complete from the matching list', () => {
     const plan = new Map(exposedPlan.commands({ operations }).map(command => [command.exposed.operation, command]))
     assert.deepStrictEqual(
@@ -261,7 +368,8 @@ export default definePlugin({
       name: 'notes',
       entries: [
         { _tag: 'Tool', operation: 'notes.add' },
-        { _tag: 'Tool', operation: 'notes.list' },
+        // \`mao ps\` is built in: a plugin's alias outside its own group is dropped and reported.
+        { _tag: 'Tool', operation: 'notes.list', cli: { aliases: [['ps']] } },
         { _tag: 'Tool', operation: 'notes.get' },
         { _tag: 'Tool', operation: 'notes.remove', destructive: true },
       ],
@@ -380,6 +488,9 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
               fresh: Schema.Boolean,
               commands: Schema.Array(Schema.Struct({ path: Schema.String })),
               overridden: Schema.Array(Schema.Struct({ operation: Schema.String, by: Schema.NullOr(Schema.String) })),
+              dropped: Schema.Array(
+                Schema.Struct({ operation: Schema.String, path: Schema.String, alias: Schema.Boolean, plugin: Schema.NullOr(Schema.String) }),
+              ),
             }),
           ),
         )(exposedReport.stdout)
@@ -389,6 +500,13 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
           'notes add',
         )
         assert.deepInclude(report.overridden, { operation: 'wake.me', by: 'wake' })
+        // The clash policy's drops are reported, with the plugin, here and in `mao plugins info`.
+        assert.deepStrictEqual(report.dropped, [{ operation: 'notes.list', path: 'ps', alias: true, plugin: 'notes' }])
+        const info = yield* mao('plugins', 'info', 'notes')
+        assert.include(
+          info.stdout,
+          "! mao ps (notes.list, alias) dropped: a plugin's commands stay under its own group `mao notes`; run it with mao notes list",
+        )
         // Every exposed operation is a command: generated, or overridden by a hand-written one that names it.
         for (const each of report.overridden) {
           const entry = commandTable.find(candidate => candidate.path === each.by)

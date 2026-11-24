@@ -87,15 +87,18 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'runs.list',
+    cli: { capabilities: [], flags: { states: 'state', threadId: 'thread' } },
     render: {
       _tag: 'Table',
       columns: [
         { label: 'run', value: '{runId}' },
-        { label: 'kind', value: '{kind}' },
         { label: 'state', value: '{state}[[: {reason}]]' },
+        { label: 'kind', value: '{kind}' },
         { label: 'thread', value: '{threadId|default:-}' },
+        { label: 'updated', value: '{updatedAt|time}' },
+        { label: 'approval', value: '{pendingApproval.reason|default:}' },
       ],
-      empty: 'no runs yet.',
+      empty: 'no runs match.',
     },
   },
   // The run detail is long and nested: pretty JSON is its rendering.
@@ -145,7 +148,22 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'trust.grant' },
-  { _tag: 'Tool', operation: 'trust.revoke', destructive: true },
+  {
+    _tag: 'Tool',
+    operation: 'trust.revoke',
+    destructive: true,
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{status}\t{source}\t{project}',
+        {
+          when: '{status|map:trusted=yes,*=}',
+          lines: [{ status: 'still trusted through {source}; that setting is not a grant `mao trust revoke` can remove.' }],
+        },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'plugins.history' },
   { _tag: 'Tool', operation: 'plugins.outcomes' },
   { _tag: 'Tool', operation: 'plugins.revert' },
@@ -550,7 +568,13 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'mcp.servers.add' },
-  { _tag: 'Tool', operation: 'mcp.servers.remove', destructive: true },
+  {
+    _tag: 'Tool',
+    operation: 'mcp.servers.remove',
+    destructive: true,
+    cli: { capabilities: [], path: ['mcp', 'remove'], aliases: [['mcp', 'servers', 'remove']], positional: ['name'] },
+    render: { _tag: 'Text', lines: ['removed {name}; `mao mcp add` adds it again'] },
+  },
   {
     _tag: 'Tool',
     operation: 'mcp.servers.refresh',

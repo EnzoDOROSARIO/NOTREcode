@@ -1,0 +1,3 @@
+$ mao mcp remove offline
+
+[exit 1] mao mcp remove is destructive and needs a confirmation

@@ -1,7 +1,7 @@
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
 import { type KernelShape } from '@maocode/kernel'
 import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs'
-import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
+import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, Ref, Semaphore, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
@@ -115,7 +115,7 @@ export interface TurnOptions<R> {
    * `/approve` and `/reject`) and follow the resumed run the same way.
    */
   readonly start:
-    | { readonly _tag: 'message'; readonly parts: ReadonlyArray<MessagePart> }
+    | { readonly _tag: 'message'; readonly parts: ReadonlyArray<MessagePart>; readonly attachments?: ReadonlyArray<AttachmentInput> }
     | { readonly _tag: 'answer'; readonly runId: string; readonly answer: 'approve' | 'reject'; readonly reason: string | undefined }
   readonly agent: string | undefined
   readonly model: string | undefined
@@ -223,9 +223,11 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
       start._tag === 'answer'
         ? start.runId
         : yield* Effect.gen(function* () {
-            const [first, ...rest] = start.parts
-            if (first !== undefined)
-              yield* kernel.invoke(messagesSend, { thread: options.threadId, parts: [first, ...rest] }).pipe(Effect.mapError(cliErrors.renderError))
+            const attachments = start.attachments ?? []
+            if (start.parts.length > 0 || attachments.length > 0)
+              yield* kernel
+                .invoke(messagesSend, { thread: options.threadId, parts: start.parts, ...(attachments.length === 0 ? {} : { attachments }) })
+                .pipe(Effect.mapError(cliErrors.renderError))
             const started = yield* kernel
               .invoke(agentRun, {
                 threadId: options.threadId,

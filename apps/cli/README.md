@@ -55,7 +55,7 @@ Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--n
 | `mao workspaces list` / `integrate [<thread>]` / `recipe [<thread>]`                                                                                                     | `workspaces.list` / `.integrate` / `.recipe`                                      | as the operation                                                                                 |
 | `mao workspaces create [<thread>] [--base]` / `status` / `snapshot -m` / `path` / `remove [--yes --force]`                                                               | `workspaces.create/status/snapshot/get/remove`                                    | as the operation                                                                                 |
 | `mao watchtower scan [--source <id>…] [--offline]` / `report [--write <path>]` / `diff`                                                                                  | `watchtower.scan/report/diff`                                                     | `ScanResult` / `Report` / `WatchDiff`                                                            |
-| `mao trust` [`--yes`] / `trust status` / `trust revoke`                                                                                                                  | `trust.status` + `trust.grant` / `trust.revoke`                                   | `TrustReport`                                                                                    |
+| `mao trust` [`--yes`] / `trust status` / `trust revoke [--yes]`                                                                                                          | `trust.status` + `trust.grant` / `trust.revoke`                                   | `TrustReport`                                                                                    |
 | `mao checkpoints list [<thread>]` / `diff <id>` / `rewind <id> [--files] [--conversation] [--yes]`                                                                       | `checkpoints.list/diff/rewind`                                                    | `Checkpoint[]` / diff / `RewindResult`                                                           |
 | `mao ps`, `mao processes list\|start <name> <cmd…>\|logs <name> [-f]\|stop\|restart`                                                                                     | `processes.*` (`-f`: `processes.follow`)                                          | `Process[]` / `Process` / logs (JSONL with -f)                                                   |
 | `mao inbox [--all]` / `inbox read <id…> \| --all`                                                                                                                        | `inbox.list` / `inbox.markRead/markAllRead`                                       | `{items}` / `{marked}`                                                                           |
@@ -152,13 +152,18 @@ one operation and rendered it is deleted once an exposure entry reproduces it: `
 then (2026-11-24) `threads list|rename|archive|unarchive|search|export|fork`, `runs show|approve|reject|cancel|pause|resume|retry`,
 `triggers list|show|history|sources|enable|disable|fire`, `agents show`, `checkpoints list|diff`, `ps`,
 `processes list|stop|restart`, `review show|accept|changes|reject`, `envelopes show|revoke`, `mcp list|refresh`,
-`code diagnostics`, `watchtower scan|report|diff`, `trust status`, `workspaces path|status|snapshot` (45 commands).
+`code diagnostics`, `watchtower scan|report|diff`, `trust status`, `workspaces path|status|snapshot` (45 commands),
+then `trust revoke`, `mcp remove` and `runs list` (third wave).
 [test/render-parity.test.ts](test/render-parity.test.ts) runs each against the text the hand-written command printed,
 recorded in [artifacts/render-parity/](artifacts/render-parity/) before it was deleted (`MAOCODE_RENDER_BASELINE=1`, or a
-comma list of case names), failures included: the second wave is byte-identical in 56 of 56 cases (11 record a failure); of the first wave,
+comma list of case names), failures included: the second wave is byte-identical in 56 of 56 cases (11 record a failure);
+`trust revoke` and `mcp remove` print the same in 5 of 5 cases once confirmed, and now ask first (destructive: `--yes`,
+a y/n on a terminal, refused in a pipe or with `--json`; `trust-revoke-unconfirmed`, `mcp-remove-unconfirmed`); `runs
+list` deliberately switched to the `runs.list` Table every channel draws (run, state, kind, thread, updated, approval;
+`runs-list*.txt` recorded after the switch, no parity); of the first wave,
 `models list`, `agents list` and `runs kinds` list more (the generated command boots every capability; the
 `*.hand-written.txt` files keep the old lists). Their old paths still work: `mao reviews get`, `mao runs get`,
-`mao triggers get`, `mao agents get`, `mao envelopes get`, `mao workspaces get`, `mao mcp servers list|refresh` are
+`mao triggers get`, `mao agents get`, `mao envelopes get`, `mao workspaces get`, `mao mcp servers list|refresh|remove` are
 aliases. With `--json`, stdout is the same bare output; status hints a hand-written command also printed with `--json`
 (`watchtower scan` warnings) are human output now, so `--json` omits them.
 
@@ -173,21 +178,20 @@ What stays hand-written, and why:
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | bare `mao`, `-p`, `repl`, `tui`, `chat`                                                                  | a turn: streams, approvals, Ctrl-C, the REPL's line editor                                                  |
 | `serve`, `mcp serve`, `worker join`                                                                      | long-running processes                                                                                      |
-| `setup`, `plugins add                                                                                    | install                                                                                                     | update                                                                                                          | sync                                                     | remove                 | enable | disable     | configure | onboarding`, `packs *`                                                      | prompts (grants, confirmation), the generation diff and onboarding after the call                                                 |
+| `setup`, `plugins add                                                                                    | install                                                                                                     | update                                                                                       | sync                                                     | remove                 | enable | disable     | configure | onboarding`, `packs *`                                                      | prompts (grants, confirmation), the generation diff and onboarding after the call                                                 |
 | `lkg *`, `guide`, `completions`, `__complete`, `ops *`, `tool`                                           | local actions, or any operation by id                                                                       |
 | `wake`                                                                                                   | `<thread> on <source> [target]` shorthand                                                                   |
 | `threads tail`, `runs watch`, `triggers run`, `processes logs`                                           | streams that resume from a cursor or follow (`-f`)                                                          |
-| `threads show`, `threads digest`, `threads steer                                                         | interrupt`, `identity`, `status`, `inbox read`, `tests run`, `share`                                        | several operations per command                                                                                  |
-| `threads new`, `workspaces create                                                                        | recipe`, `processes start`                                                                                  | fill the project (or `$MAO_THREAD_ID`) from the invocation; `processes start` joins `<cmd…>`                    |
-| `threads import`, `threads send`, `config set                                                            | import                                                                                                      | edit`                                                                                                           | read a file or stdin (`-`), decode it, or open `$EDITOR` |
-| `trust`, `trust revoke`, `checkpoints rewind`, `workspaces remove`, `devices revoke                      | self`, `mcp remove`                                                                                         | their own confirmation wording (`trust revoke`, `mcp remove` do not ask, while their exposure is `destructive`) |
+| `threads show`, `threads digest`, `threads steer                                                         | interrupt`, `identity`, `status`, `inbox read`, `tests run`, `share`                                        | several operations per command                                                               |
+| `threads new`, `workspaces create                                                                        | recipe`, `processes start`                                                                                  | fill the project (or `$MAO_THREAD_ID`) from the invocation; `processes start` joins `<cmd…>` |
+| `threads import`, `threads send`, `config set                                                            | import                                                                                                      | edit`                                                                                        | read a file or stdin (`-`), decode it, or open `$EDITOR` |
+| `trust`, `checkpoints rewind`, `workspaces remove`, `devices revoke                                      | self`                                                                                                       | their own confirmation wording                                                               |
 | `triggers remove`                                                                                        | confirms with `--confirm`, not `--yes`                                                                      |
-| `runs list`                                                                                              | its tab-separated lines differ from the `runs.list` Table spec the web palette and TUI draw                 |
 | `review list`, `envelopes list`, `inbox`, `sessions enable`                                              | a flag maps to another value (`pending` unless `--all`, `active: !--all`, `status: all`, `enabled: !--off`) |
 | `review comment`, `envelopes create`, `mcp add`, `memory note`, `pair`                                   | parse their arguments (`file:line`, `--op` into a scope, `-- <command…>` or `--url`, comma lists)           |
 | `decisions`, `usage`                                                                                     | defaults the operation does not have (`--limit 20`), `--since 7d` parsing                                   |
 | `fleet *`, `federation id`, `accept`, `devices list`, `relay status`, `threads remote list`, `budgets *` | a precondition with its own recovery hint (the feature is off)                                              |
-| `config get                                                                                              | unset                                                                                                       | diff                                                                                                            | search                                                   | schema`, `plugins list | info   | permissions | history   | revert`, `skills show`, `tools`, `threads messages`, `workspaces integrate` | conditional or computed text (column widths, per-part message text, value layers, filtered rows) a render spec cannot express yet |
+| `config get                                                                                              | unset                                                                                                       | diff                                                                                         | search                                                   | schema`, `plugins list | info   | permissions | history   | revert`, `skills show`, `tools`, `threads messages`, `workspaces integrate` | conditional or computed text (column widths, per-part message text, value layers, filtered rows) a render spec cannot express yet |
 
 A hand-written command at the generated path wins (its table entry must name the operation: `test/generated.test.ts`
 checks it); one at another path lists the operation in its `replaces` field (`wake` replaces `wake.me`, `tools` replaces
@@ -195,6 +199,29 @@ checks it); one at another path lists the operation in its `replaces` field (`wa
 does a hand-written leaf without arguments (`mao tools search`); a leaf with a positional argument (`wake <thread>`)
 cannot also take verbs, so such operations stay reachable with `mao tool <id>`. `mao ops exposed [--json]` lists the
 generated commands and which hand-written command overrides each other exposed operation.
+
+**Clash policy.** Two exposures may ask for the same spelling (two plugins' `cli.path`, an alias equal to another
+command's path). One function decides, when the generated table is built from the cached manifest
+([src/exposed/plan.ts](src/exposed/plan.ts) `planAll`), so `--help`, completion, the REPL and `mao ops exposed` agree:
+
+1. Hand-written commands (and `replaces`) win, as above: the operation is overridden, not dropped.
+2. A primary path beats an alias: an alias that another command's path or a hand-written command holds is dropped, and
+   two aliases on one path are both dropped; the command keeps its own path.
+3. Two primaries on one path: neither gets it; both stay reachable with `mao tool <id>`.
+4. A third-party plugin (installed or hot, per `plugins.list`, recorded in the manifest as each operation's `origin`:
+   the plugin whose implementation wins, unless any built-in plugin implements the operation, so a plugin file that
+   replaces `threads.list` keeps `mao threads list`; `acceptance/test/03`) generates commands, aliases included, only
+   under its own group, the first segment of its operation id, and that
+   group may not be a built-in name: every built-in group (hand-written or generated) and `chat`, `serve`, `setup`,
+   `lkg`, `tui`, `repl`, `tool`, `ops`, `guide`, `completions`, `help`, `version`, `status`, `wake`, `pair`. Its refused
+   alias never costs a built-in command its alias. Built-in plugins may name any path (`mao ps`).
+5. Every drop is reported with its reason and fallback (`mao tool <id>`, or the command's own path for an alias):
+   `dropped` in `mao ops exposed [--json]`, and a `!` diagnostic line in `mao plugins info <id>` for that plugin's
+   operations (also in its `--json` `diagnostics`).
+
+Without the plugin manager (no `plugins.list`) every operation counts as built in. Tests: `test/generated.test.ts`
+"clash policy" (each rule fails with the policy removed) and the installed `notes` plugin, whose `ps` alias is dropped
+and reported while `processes.list` keeps it.
 
 **Lazy: a cached manifest per generation.** Building the table needs `tools.list`, which needs the plugins. So the
 exposed operations (id, kind, description, flags, input schema) are cached in
@@ -789,9 +816,10 @@ $ mao threads digest <thread>
     (`src/thread-digest.ts`). Turns open at each non-agent message; files are the `path`/`file_path`/`filePath`/`paths`
     fields of tool inputs; attention lines are fixed heuristics (parked, paused, failed run; calls without a result;
     failed calls or a call repeated 3× in the last turn; an unanswered message), each naming the command that acts on it.
-19. **`threads tail` polls storage as well as watching.** `messages.watch` publishes in-process only, so a tail in one
-    process never saw what another `mao` (or `mao serve`) posted. The tail merges the watch with a `messages.list` read
-    after the last printed seq every `--poll-ms` (default 1000) and prints each seq once.
+19. **`threads tail` polls storage as well as watching.** On a file home `messages.watch` already carries what another
+    `mao` (or `mao serve`) posts (the `sqlite` event backend; `test/events-cross-process.system.test.ts`); the tail
+    still merges a `messages.list` read after the last printed seq every `--poll-ms` (default 1000), so an installation
+    that sets `events.backend: in-process` loses nothing, and prints each seq once.
 20. **`threads steer`/`interrupt` act on the thread's active `agent.turn`** (`runs.list` with the active states) and
     refuse with exit 4 when none runs, instead of letting `agent.steer` start a new turn in a one-shot process that
     would exit under it.
@@ -851,8 +879,8 @@ $ mao threads digest <thread>
     The pure derivation in `src/thread-digest.ts` is ready to move into the threads plugin as a `threads.digest` query
     whose attention heuristics plugins can extend; token/context use, jj revisions and goal/todos (dshx's digest) need
     `usage.report` by thread and `workspaces.status` composed in.
-20. **`messages.watch` is in-process only** (threads plugin `PubSub`); `threads tail` covers it with a poll. A storage
-    change feed in the threads plugin (like `runs.watch`'s journal poll) would serve the web UI and peers too.
+20. **`messages.watch` crosses processes only through the event bus**: a `:memory:` home or `events.backend:
+    in-process` keeps it local, and `threads tail` covers that with its poll.
 21. **`mao identity` shows the installation's federation key, not a per-participant one**: `identities.ensure` creates a
     key, so a read command does not call it.
 

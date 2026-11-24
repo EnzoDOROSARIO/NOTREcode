@@ -100,18 +100,22 @@ describe.concurrent('json contract and exit codes', () => {
     }),
   )
 
-  live('an unknown command and a missing argument are usage errors (2)', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const unknown = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['thraeds', '--json'] })
-      assert.strictEqual(unknown.exitCode, 2)
-      const envelope = decodeEnvelope(unknown.stderr)
-      assert.strictEqual(envelope.error.code, 'unknown_command')
-      assert.include(envelope.error.hint, 'threads')
-      const missing = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', '--json'] })
-      assert.strictEqual(missing.exitCode, 2)
-      assert.strictEqual(decodeEnvelope(missing.stderr).error.code, 'missing_required')
-    }),
+  live(
+    'an unknown command and a missing argument are usage errors (2)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const unknown = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['thraeds', '--json'] })
+        assert.strictEqual(unknown.exitCode, 2)
+        const envelope = decodeEnvelope(unknown.stderr)
+        assert.strictEqual(envelope.error.code, 'unknown_command')
+        assert.include(envelope.error.hint, 'threads')
+        const missing = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', '--json'] })
+        assert.strictEqual(missing.exitCode, 2)
+        assert.strictEqual(decodeEnvelope(missing.stderr).error.code, 'missing_required')
+      }),
+    // Two `main` runs (~0.3 s idle); under the full suite's six workers they reached 2.1 s.
+    10_000,
   )
 
   live(
@@ -135,26 +139,30 @@ describe.concurrent('json contract and exit codes', () => {
     10_000,
   )
 
-  live('success with --json is the bare operation output, and --quiet drops human output only', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'json please', '--json'] })
-      const thread = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String, title: Schema.String })))(created.stdout)
-      assert.strictEqual(thread.title, 'json please')
-      const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '--json'] })
-      const page = Schema.decodeUnknownSync(
-        Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String })), next: Schema.NullOr(Schema.String) })),
-      )(listed.stdout)
-      assert.deepStrictEqual(
-        page.threads.map(each => each.id),
-        [thread.id],
-      )
-      const quiet = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '-q'] })
-      assert.strictEqual(quiet.stdout, '')
-      const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status', '--json'] })
-      const info = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ profile: Schema.String, home: Schema.String })))(status.stdout)
-      assert.strictEqual(info.home, dirs.home)
-    }),
+  live(
+    'success with --json is the bare operation output, and --quiet drops human output only',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'json please', '--json'] })
+        const thread = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String, title: Schema.String })))(created.stdout)
+        assert.strictEqual(thread.title, 'json please')
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '--json'] })
+        const page = Schema.decodeUnknownSync(
+          Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String })), next: Schema.NullOr(Schema.String) })),
+        )(listed.stdout)
+        assert.deepStrictEqual(
+          page.threads.map(each => each.id),
+          [thread.id],
+        )
+        const quiet = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '-q'] })
+        assert.strictEqual(quiet.stdout, '')
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status', '--json'] })
+        const info = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ profile: Schema.String, home: Schema.String })))(status.stdout)
+        assert.strictEqual(info.home, dirs.home)
+      }),
+    // Four in-process CLI boots (~0.7 s idle, 1.96 s in a green full run): the 2 s default had no headroom.
+    10_000,
   )
 
   live('bare mao without a terminal prints the help and exits 0', () =>

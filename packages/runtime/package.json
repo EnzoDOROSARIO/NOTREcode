@@ -11,12 +11,14 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/artifacts": "workspace:*",
     "@maocode/backlog": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/delegation": "workspace:*",
     "@maocode/events-bus": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/fleet": "workspace:*",
+    "@maocode/goals": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -32,6 +34,7 @@
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",
+    "@maocode/web-tools": "workspace:*",
     "effect": "catalog:"
   }
 }

@@ -129,7 +129,7 @@ describe.concurrent('chat', () => {
 
         // The hint's other path: approve from another shell. That process resumes the turn on the plugins it pinned.
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
-        const runId = /^([0-9a-f-]{36})\twaitingApproval\tagent\.turn/m.exec(listed.output)?.[1] ?? ''
+        const runId = /^([0-9a-f-]{36}) +waitingApproval +agent\.turn/m.exec(listed.output)?.[1] ?? ''
         assert.notStrictEqual(runId, '', listed.output)
         const rest = dirs.file('rest.json')
         yield* dirs.writeFile(rest, JSON.stringify([{ text: ['Done after approval.'] }]))
@@ -177,7 +177,7 @@ export default claude
         // Completion comes from the run's terminal state (runs.watch replay + runs.get), not from agent.events.
         assert.match(result.output, /^run [0-9a-f-]{36}: completed$/m)
         const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
-        assert.match(runs.output, /\tagent\.external\.claude-code\t/)
+        assert.match(runs.output, / agent\.external\.claude-code /)
       }),
     // Below the 5 s the old agent.events wait added: this command must finish as soon as its run is terminal.
     4_000,

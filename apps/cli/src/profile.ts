@@ -500,8 +500,6 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
     const profileOptions = {
       project: options.project,
       builtins,
-      // `mao serve` and every other `mao` on the home see each other's changes live; `:memory:` stays in-process.
-      eventsBackend: 'sqlite' as const,
       ...(options.pluginLoad === 'config' ? {} : { pluginLoad: options.pluginLoad ?? 'off' }),
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
       ...(options.server === undefined ? {} : { server: options.server }),

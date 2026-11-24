@@ -1,4 +1,4 @@
-import { agentInterrupt, agentSteer, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
+import { agentInterrupt, agentMode, agentPlanApprove, agentSteer, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
 import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contracts'
 import { type Kernel } from '@maocode/kernel'
 import { modelsList } from '@maocode/models/contracts'
@@ -300,7 +300,7 @@ export const runRepl = (options: ReplOptions) =>
             const expanded = yield* expandMentions({ text, project })
             if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
             if (expanded.skipped.length > 0) yield* out.status(`[too large to attach: ${expanded.skipped.join(', ')}; the agent can read them]`)
-            return yield* drive({ _tag: 'message', parts: expanded.parts }, threadId)
+            return yield* drive({ _tag: 'message', parts: expanded.parts, attachments: expanded.attachments }, threadId)
           })
 
         const answer = (kind: 'approve' | 'reject', reason: string | undefined) =>
@@ -488,6 +488,50 @@ export const runRepl = (options: ReplOptions) =>
                     .pipe(Effect.mapError(cliErrors.renderError))
                   yield* out.status(compacted.compacted ? `[compacted: ${compacted.tokensBefore} → ${compacted.tokensAfter} tokens]` : '[nothing to compact]')
                 }
+                return false
+              case 'plan': {
+                if (argument === 'approve') {
+                  if (current.threadId === null) {
+                    yield* out.status('no thread yet: /plan, then describe the task, and approve the plan it answers with.')
+                    return false
+                  }
+                  const approved = yield* kernel
+                    .invoke(agentPlanApprove, {
+                      threadId: current.threadId,
+                      run: false,
+                      ...(current.agent === undefined ? {} : { agent: current.agent }),
+                    })
+                    .pipe(Effect.mapError(cliErrors.renderError))
+                  yield* out.status(`[plan approved: build mode, the plan is your instruction (seq ${approved.messageSeq})]`)
+                  return yield* drive({ _tag: 'message', parts: [] }, current.threadId)
+                }
+                if (argument !== '' && argument !== 'off') {
+                  yield* out.status('usage: /plan (read-only planning), /plan approve (build it), /plan off (back to build)')
+                  return false
+                }
+                const threadId =
+                  current.threadId ??
+                  (yield* kernel.invoke(threadsCreate, { title: 'Plan', project }).pipe(
+                    Effect.mapError(cliErrors.renderError),
+                    Effect.map(thread => thread.id),
+                  ))
+                if (current.threadId === null) yield* Ref.update(session, state => ({ ...state, threadId }))
+                const switched = yield* kernel
+                  .invoke(agentMode, { threadId, mode: argument === 'off' ? 'build' : 'plan' })
+                  .pipe(Effect.mapError(cliErrors.renderError))
+                yield* out.status(
+                  switched.mode === 'plan'
+                    ? '[plan mode: the agent only reads and answers with a plan · /plan approve builds it · /plan off]'
+                    : '[build mode: every tool again]',
+                )
+                return false
+              }
+              case 'context':
+                if (current.threadId === null) {
+                  yield* out.status('no thread yet; send a message first.')
+                  return false
+                }
+                yield* tableCommand(['context', current.threadId])
                 return false
               case 'status': {
                 const info = yield* kernel.invoke(runtimeInfo, {}).pipe(Effect.mapError(cliErrors.renderError))

@@ -39,11 +39,11 @@ describe.concurrent('mao repl (line mode, scripted terminal)', () => {
         assert.include(result.stderr, '⏸ approval needed')
         assert.include(result.stdout, 'Reading.\n')
         assert.include(result.stdout, 'Edited.\n')
-        assert.match(result.stdout, /\tcompleted\tagent\.turn\t/, '/runs list ran the table command in the REPL runtime')
+        assert.match(result.stdout, / completed +agent\.turn /, '/runs list ran the table command in the REPL runtime')
         assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
 
         const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
-        assert.match(runs.stdout, /\tcompleted\tagent\.turn\t/, 'another process sees the same run')
+        assert.match(runs.stdout, / completed +agent\.turn /, 'another process sees the same run')
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const history = yield* fs.readFileString(path.join(dirs.home, 'history'))
@@ -68,7 +68,7 @@ describe.concurrent('mao repl (line mode, scripted terminal)', () => {
         assert.isTrue(left.success, left.output)
         assert.include(left.stderr, 'still waits for approval')
         const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'list'] })
-        const runId = /^(\S+)\twaitingApproval\tagent\.turn/m.exec(runs.stdout)?.[1]
+        const runId = /^(\S+) +waitingApproval +agent\.turn/m.exec(runs.stdout)?.[1]
         assert.isString(runId, runs.stdout)
         const approved = yield* runCliIn({
           home: dirs.home,

@@ -67,7 +67,8 @@ describe('remote', () => {
           yield* frames.until(seen => seen.model.overlay._tag === 'Palette' && seen.model.tools !== null && seen.text.includes('› threads.list    '))
           yield* term.press('return', 'return')
           const result = yield* frames.until(seen => seen.model.overlay._tag === 'OpResult')
-          assert.include(result.text, '"title": "Hi from the TUI"', 'the palette ran the exposed operation over the socket')
+          // threads.list has a render spec: the result is its rendered row (id, time, title), not pretty JSON.
+          assert.match(result.text, /[0-9a-f-]{36}\s+\S+Z\s+Hi from/u, 'the palette ran the exposed operation over the socket')
 
           yield* term.press('escape', 'ctrl+q')
           yield* Fiber.join(tui)

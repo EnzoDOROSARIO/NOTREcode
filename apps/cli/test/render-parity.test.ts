@@ -116,9 +116,12 @@ const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, string>> = {
     const check = (name: string, args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
       Effect.gen(function* () {
         const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env: { ...env, ...extra } })
+        // `--yes` is the generated command's confirmation, not part of what it prints: a baseline recorded from a
+        // hand-written command that never asked reads the same.
+        const shown = args.filter(arg => arg !== '--yes')
         const text = normalize(
           [
-            `$ mao ${args.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
+            `$ mao ${shown.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
             result.output,
             result.failure === undefined ? '' : `[exit ${result.exitCode}] ${result.failure.message}\n`,
           ].join('\n'),
@@ -182,8 +185,16 @@ describe('the second wave of retired commands prints what the hand-written ones 
         yield* dirs.write('notes.txt', 'hello world\n')
         const parked = yield* mao(dirs, ['chat', 'new', 'rename hello again'], env)
         assert.isFalse(parked.success, parked.output)
-        const waiting = /^([0-9a-f-]{36})\twaitingApproval/mu.exec((yield* mao(dirs, ['runs', 'list'])).stdout)?.[1] ?? '<none>'
+        const runs = Schema.decodeUnknownSync(
+          Schema.fromJsonString(Schema.Array(Schema.Struct({ runId: Schema.String, state: Schema.String, threadId: Schema.NullOr(Schema.String) }))),
+        )((yield* mao(dirs, ['runs', 'list', '--json'])).stdout)
+        const waitingRun = runs.find(run => run.state === 'waitingApproval')
+        const waiting = waitingRun?.runId ?? '<none>'
 
+        // Not parity: `runs list` switched to the `runs.list` Table every channel draws (recorded after the switch).
+        yield* check('runs-list', ['runs', 'list'])
+        yield* check('runs-list-waiting', ['runs', 'list', '--state', 'waitingApproval', '--thread', waitingRun?.threadId ?? '<none>'])
+        yield* check('runs-list-none', ['runs', 'list', '--kind', 'nope'])
         yield* check('runs-show', ['runs', 'show', turn.runId])
         yield* check('runs-show-env', ['runs', 'show'], { MAO_RUN_ID: turn.runId })
         yield* check('runs-pause', ['runs', 'pause', waiting])
@@ -277,5 +288,36 @@ describe('the second wave of retired commands prints what the hand-written ones 
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Some twenty-five in-process boots of the full CLI profile and two scripted gated turns.
     120_000,
+  )
+
+  it.live(
+    'third wave: trust revoke and mcp remove print the same once confirmed, and refuse without --yes',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const dirs = yield* scratch
+        yield* fs.makeDirectory(`${dirs.project}/.maocode`, { recursive: true })
+        yield* dirs.write('.maocode/config.json', '{}')
+        const parity = yield* parityRecorder(dirs)
+        const check = parity.check
+
+        const granted = yield* mao(dirs, ['trust', '--yes'])
+        assert.isTrue(granted.success, granted.output)
+        // New with the generated command (destructive): nobody can be asked here, so it refuses and nothing changes.
+        yield* check('trust-revoke-unconfirmed', ['trust', 'revoke'])
+        yield* check('trust-revoke', ['trust', 'revoke', '--yes'])
+        yield* check('trust-revoke-untrusted', ['trust', 'revoke', '--yes'])
+        yield* check('trust-revoke-default', ['trust', 'revoke', '--yes'], { MAOCODE_TRUST_ALL: '1' })
+
+        // Port 9 (discard) refuses connections on loopback, so the add fails to connect at once and is still stored.
+        const added = yield* mao(dirs, ['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'])
+        assert.isTrue(added.success, added.output)
+        yield* check('mcp-remove-unconfirmed', ['mcp', 'remove', 'offline'])
+        yield* check('mcp-remove', ['mcp', 'remove', 'offline', '--yes'])
+        yield* check('mcp-remove-missing', ['mcp', 'remove', 'offline', '--yes'])
+        assert.deepStrictEqual(parity.mismatches, [])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Some ten in-process boots of the core CLI profile.
+    30_000,
   )
 })

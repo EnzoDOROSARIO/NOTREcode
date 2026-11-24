@@ -21,6 +21,9 @@ import { reviewsBuiltin } from './reviews-builtin.ts'
 import { relayBuiltin } from './relay-builtin.ts'
 import { backlogBuiltin } from './backlog-builtin.ts'
 import { ContentRuntime } from './content-builtins.ts'
+import { goalsBuiltin } from './goals-builtin.ts'
+import { webToolsBuiltin } from './web-tools-builtin.ts'
+import { artifactsBuiltin } from './artifacts-builtin.ts'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
@@ -227,11 +230,16 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     load: async config => [(await import('@maocode/budgets')).budgetsPlugin(config)],
   }),
   ...TriggersRuntime.builtins(),
+  // After triggers: a goal's rounds are a trigger whose action is goals.continue.
+  goalsBuiltin(),
   reviewsBuiltin(),
   relayBuiltin(),
   // After threads, runs and reviews: the backlog observes messages.send and the review decisions.
   backlogBuiltin(),
   ...ContentRuntime.builtins(),
+  webToolsBuiltin(),
+  // After threads: it stores messages.send attachments in a prepare step.
+  artifactsBuiltin(),
 ]
 
 /** The enabled built-ins' plugins, in list order. Unknown ids and invalid plugin configs fail with a recovery hint. */

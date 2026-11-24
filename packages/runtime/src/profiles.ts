@@ -158,9 +158,9 @@ export interface ProfileOptions {
    */
   readonly watchConfig?: boolean
   /**
-   * The live-event backend when the installation's `events.backend` is unset. Default `in-process` (libraries, tests);
-   * the `mao` CLI passes `sqlite`, so `mao serve` and another `mao` on the same home see each other's changes live. A
-   * `:memory:` database always stays in-process: no other process can read it.
+   * The live-event backend when the installation's `events.backend` is unset. Default `sqlite` for a file-backed home
+   * (the `mao` CLI, the web dev server, the SDK's `connectLocal`), so every process on the home sees each other's
+   * changes live. A `:memory:` database always stays in-process: no other process can read it.
    */
   readonly eventsBackend?: 'in-process' | 'sqlite'
 }
@@ -386,7 +386,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(LiveConfig, liveConfig),
         // Built once per runtime, so watchers keep their feeds across generations; `events.backend: sqlite` reaches
         // every process on this home (a CLI sees what `mao serve` publishes).
-        layerFromSettings(eventSettings(config, options.eventsBackend ?? 'in-process')),
+        layerFromSettings(eventSettings(config, options.eventsBackend ?? 'sqlite')),
       ).pipe(Layer.provideMerge(storage))
       const kernel = kernelLayer(base, { planCacheCapacity: config.planCacheCapacity, scopes: coreScopeModel, approvalIssuers }).pipe(
         Layer.provideMerge(services),

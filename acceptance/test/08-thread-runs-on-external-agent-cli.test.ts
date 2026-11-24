@@ -59,7 +59,7 @@ describe('criterion 8: a thread runs on an external agent CLI through agent.run'
         const resumed = (yield* maoOk(cli, where, ['threads', 'show', threadId])).stdout
         assert.include(resumed, 'prompt:and again resume:sess-1', 'the next turn resumed the stored CLI session with only the new prompt')
         const runs = (yield* maoOk(cli, where, ['runs', 'list'])).stdout
-        assert.strictEqual(runs.split('\n').filter(line => line.includes('\tcompleted\tagent.external.claude-code\t')).length, 2, runs)
+        assert.strictEqual(runs.split('\n').filter(line => / completed +agent\.external\.claude-code /u.test(line)).length, 2, runs)
 
         // Run control: a running external turn is interrupted like a native one (the CLI's process group is killed).
         yield* where.writeConfig({

@@ -1,4 +1,4 @@
-import { mcpServersAdd, mcpServersRemove, type ServerConfig } from '@maocode/mcp/contracts'
+import { mcpServersAdd, type ServerConfig } from '@maocode/mcp/contracts'
 import { Effect, Layer } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
@@ -103,15 +103,4 @@ const add = (options: AddOptions) =>
     core,
   )
 
-const remove = (name: string) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const result = yield* kernel.invoke(mcpServersRemove, { name }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(result, out.line(`removed ${result.name}; \`mao mcp add\` adds it again`))
-      }),
-    core,
-  )
-
-export const mcp = { serve, add, remove }
+export const mcp = { serve, add }

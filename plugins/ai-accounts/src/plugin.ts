@@ -174,7 +174,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         }),
       ])
 
+      // An external agent no `agents` entry maps (a custom `externalAgentPlugin`) keeps its CLI's own login, as
+      // without this plugin; the keyed impls above win for the mapped ones (normal beats default strength).
+      const unmapped = contribute(agentExternalAccount).impl({
+        name: 'account-unmapped',
+        strength: 'default',
+        run: () => Effect.succeed({ account: null, environment: {} }),
+      })
+
       return [
+        unmapped,
         contribute(accountsList).impl({ name: 'sqlite', run: input => accounts.list(input) }),
         contribute(accountsAdd).impl({ name: 'sqlite', run: input => accounts.add(input) }),
         contribute(accountsDetect).impl({ name: 'files', run: () => accounts.detect() }),

@@ -40,12 +40,12 @@ describe('events backend', () => {
   // Two runtimes boot on one home (migrations, built-ins), the second while the first polls the same file: above the
   // 2 s default, and slower when the machine is loaded.
   it.live(
-    'eventsBackend sqlite: a runtime sees what another runtime on the same home did, live',
+    'default backend on a file home is sqlite: a runtime sees what another runtime on the same home did, live',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        // In-process (the library default) never reaches the other runtime's watcher: this would time out.
-        assert.isString(yield* seenAcross(dirs.home, { eventsBackend: 'sqlite' }))
+        // No `eventsBackend`: the library default. With an in-process default the watcher never sees the other runtime.
+        assert.isString(yield* seenAcross(dirs.home, {}))
       }).pipe(Effect.provide(platform)),
     20_000,
   )

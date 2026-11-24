@@ -202,9 +202,9 @@ A rejected configuration (an invalid built-in config, a missing token secret, a 
 10. **Fingerprint cost is unbounded per file.** Every `.maocode/` file is hashed on each status check, including on every plugin reload's trust gate; a repository holding large files under `.maocode/` pays for it. A size cap or a cached digest keyed by mtime/size would fix it if it shows up.
 
 11. **`eventsBackend` (profile option) picks the bus when `events.backend` is unset**; `:memory:` always stays
-    in-process (`test/events-backend.test.ts`). The runtime's own default stays `in-process` (libraries, tests); the
-    `mao` CLI passes `sqlite` (`apps/cli/src/profile.ts`), so `mao serve` and every other `mao` on a file-backed home
-    see each other's changes live. A process's own events skip the table's round trip (the bus ingests them at once),
+    in-process (`test/events-backend.test.ts`). The runtime's default is `sqlite` (2026-11-24), so every entry on a
+    file-backed home (the `mao` CLI, the web dev server, the SDK's `connectLocal`) sees every other process's changes
+    live without its own setting; `:memory:` homes (most tests) stay in-process. A process's own events skip the table's round trip (the bus ingests them at once),
     so a terminal shows streamed text and approvals in the same order as in-process.
 
 ## Kernel changes wanted (not made)

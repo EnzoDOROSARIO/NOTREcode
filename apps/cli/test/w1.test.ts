@@ -122,7 +122,7 @@ describe.concurrent('W1 wiring', () => {
         assert.isTrue((yield* run(['trust', '--yes'])).success)
         assert.include((yield* run(['trust'])).stdout, 'already trusted')
 
-        const revoked = yield* run(['trust', 'revoke', '--json'])
+        const revoked = yield* run(['trust', 'revoke', '--yes', '--json'])
         assert.strictEqual(parse<{ status: string }>(revoked.stdout).status, 'untrusted')
         assert.isTrue((yield* run(['threads', 'list'])).success)
       }),

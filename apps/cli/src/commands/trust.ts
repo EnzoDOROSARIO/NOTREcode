@@ -1,11 +1,11 @@
-import { type TrustReport, trustGrant, trustRevoke, trustStatus } from '@maocode/runtime'
+import { type TrustReport, trustGrant, trustStatus } from '@maocode/runtime'
 import { Effect } from 'effect'
 import { confirm } from '../confirm.ts'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 
-/** Trust needs no capability: the runtime plugin serves the three operations in every profile. */
+/** Trust needs no capability: the runtime plugin serves its operations in every profile. */
 const core = { capabilities: [] } as const
 
 /** What trusting the project would load: the config keys, the `.maocode/` files and the plugin directories. */
@@ -52,23 +52,5 @@ const grant = (options: { readonly yes: boolean }) =>
     core,
   )
 
-const revoke = () =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const report = yield* kernel.invoke(trustRevoke, {}).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          report,
-          Effect.gen(function* () {
-            yield* out.line(summary(report))
-            if (report.status === 'trusted')
-              yield* out.status(`still trusted through ${report.source}; that setting is not a grant \`mao trust revoke\` can remove.`)
-          }),
-        )
-      }),
-    core,
-  )
-
 /** The trust commands, grouped so the module has one export. */
-export const trust = { grant, revoke }
+export const trust = { grant }

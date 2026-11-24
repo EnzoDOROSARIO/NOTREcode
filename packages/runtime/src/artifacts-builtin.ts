@@ -1,0 +1,42 @@
+import { ArtifactsOptions as ArtifactsConfig } from '@maocode/artifacts/options'
+import { definePlugin } from '@maocode/kernel'
+import { Effect, Path } from 'effect'
+import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { PluginControl } from './plugin-control.ts'
+
+/**
+ * Content-addressed artifacts and message attachments (`artifacts.*`). On by default: attaching an image or a file is
+ * part of a first chat, and the plugin spends nothing on its own (one migration and an expiry sweep at start). Bytes go
+ * under `<home>/artifacts` unless `store: 'sqlite'`; relative attachment paths resolve against the project.
+ */
+export const artifactsBuiltin = (): BuiltinPlugin =>
+  builtin({
+    id: 'artifacts',
+    description: 'Files and images as content-addressed artifacts: message attachments, tool screenshots, size limits and retention.',
+    enabledByDefault: true,
+    // Imported with the config Schema only; the plugin module loads when the entry is enabled.
+    config: ArtifactsConfig,
+    manifest: { name: 'Artifacts', requires: { plugins: ['threads'] }, capabilities: { operations: ['artifacts.*'], permissions: ['fs', 'net'] } },
+    load: async config => {
+      const { artifactsPlugin } = await import('@maocode/artifacts')
+      return [
+        definePlugin({
+          id: 'artifacts',
+          version: '0.1.0',
+          operations: (await import('@maocode/artifacts/contracts')).operations,
+          setup: Effect.gen(function* () {
+            const control = yield* PluginControl
+            const path = yield* Path.Path
+            const active = yield* control.active
+            return yield* artifactsPlugin({
+              ...config,
+              root: path.join(control.home, 'artifacts'),
+              baseDir: control.project ?? undefined,
+              // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
+              expose: active.builtin.includes('mcp'),
+            }).setup
+          }),
+        }),
+      ]
+    },
+  })
