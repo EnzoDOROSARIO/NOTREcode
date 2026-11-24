@@ -1,0 +1,3 @@
+$ mao threads list
+no threads yet; create one with `mao threads new "<title>"`.
+

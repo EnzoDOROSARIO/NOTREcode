@@ -2,14 +2,29 @@ import { type CommandEntry, commandTable } from '../command-table.ts'
 import type { ExposedOperation } from './manifest.ts'
 import { type FieldSpec, fieldsOf, kebab } from '@maocode/mcp/schema-fields'
 
+/** One positional argument of a generated command. */
+export interface PositionalSpec {
+  readonly field: FieldSpec
+  /** Read when the argument is omitted (`MAO_THREAD_ID`). */
+  readonly env: string | undefined
+  /** An array field: every remaining argument (`<file…>`). */
+  readonly variadic: boolean
+}
+
 /** One `mao <group> <verb>` generated from an exposed operation. */
 export interface GeneratedCommand {
-  /** `reviews.requestChanges` → `['reviews', 'request-changes']`. */
+  /** `reviews.requestChanges` → `['reviews', 'request-changes']`, or the exposure's `cli.path`. */
   readonly path: ReadonlyArray<string>
+  /** Other paths that run the same command, unlisted in help and completion (`cli.aliases`). */
+  readonly aliases: ReadonlyArray<ReadonlyArray<string>>
   readonly exposed: ExposedOperation
   /** Flags, in schema order; the confirm opt-in is not among them (`--yes` sets it). */
   readonly fields: ReadonlyArray<FieldSpec>
-  /** The id the command acts on, also accepted as its first argument (`mao reviews get <reviewId>`). */
+  /** Flag name → the other spellings it accepts (`cli.flags`). */
+  readonly flagAliases: Readonly<Record<string, ReadonlyArray<string>>>
+  /** The arguments, in order (`cli.positional`, else the id the command acts on: `mao reviews get <reviewId>`). */
+  readonly positionals: ReadonlyArray<PositionalSpec>
+  /** The first argument, which completion offers candidates for. */
   readonly positional: FieldSpec | undefined
   /** The input key `--yes` sets to `true`, when the operation has the destructive opt-in. */
   readonly confirmKey: string | undefined
@@ -53,6 +68,34 @@ const handWritten = (table: ReadonlyArray<CommandEntry> = commandTable): HandWri
   replaces: new Set(table.flatMap(entry => entry.replaces ?? [])),
 })
 
+/** `cli.flags` renames a field's flag (keyed by the dotted input field) and gives it aliases. */
+const namedFields = (operation: ExposedOperation, fields: ReadonlyArray<FieldSpec>) => {
+  const names = operation.cli?.flags ?? {}
+  const renamed = fields.map(field => {
+    const name = names[field.key.join('.')]
+    if (name === undefined) return { field: reserved.has(field.flag) ? { ...field, flag: `${field.flag}-value` } : field, aliases: [] }
+    return typeof name === 'string' ? { field: { ...field, flag: name }, aliases: [] } : { field: { ...field, flag: name.name }, aliases: name.aliases }
+  })
+  return {
+    fields: renamed.map(each => each.field),
+    flagAliases: Object.fromEntries(renamed.filter(each => each.aliases.length > 0).map(each => [each.field.flag, each.aliases] as const)),
+  }
+}
+
+/** `cli.positional` in order; without it, the required id-like string the command acts on (`mao notes get <id>`). */
+const positionalsOf = (operation: ExposedOperation, fields: ReadonlyArray<FieldSpec>): ReadonlyArray<PositionalSpec> => {
+  const declared = operation.cli?.positional
+  if (declared === undefined) {
+    const id = fields.find(field => field.key.length === 1 && field.type === 'string' && !field.repeated && field.required && idField.test(field.key[0] ?? ''))
+    return id === undefined ? [] : [{ field: id, env: undefined, variadic: false }]
+  }
+  return declared.flatMap(entry => {
+    const name = typeof entry === 'string' ? entry : entry.field
+    const field = fields.find(each => each.key.length === 1 && each.key[0] === name && each.type !== 'json' && each.type !== 'boolean')
+    return field === undefined ? [] : [{ field, env: typeof entry === 'string' ? undefined : entry.env, variadic: field.repeated }]
+  })
+}
+
 /**
  * Every exposed operation as a command, except where a hand-written command overrides it explicitly: one at the same
  * path (its table entry must name the operation), or one that lists it in `replaces` (`wake` replaces `wake.me`).
@@ -61,20 +104,24 @@ const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOpera
   const written = options.handWritten ?? handWritten()
   const exposed = new Set(options.operations.map(each => each.operation))
   return options.operations.flatMap((operation): ReadonlyArray<GeneratedCommand> => {
-    const path = pathOf(operation.operation)
-    if (path.length < 2 || written.paths.has(path.join(' ')) || written.replaces.has(operation.operation)) return []
-    const all = fieldsOf(operation.inputSchema).map(field => (reserved.has(field.flag) ? { ...field, flag: `${field.flag}-value` } : field))
+    const path = operation.cli?.path ?? pathOf(operation.operation)
+    if ((operation.cli?.path === undefined && path.length < 2) || written.paths.has(path.join(' ')) || written.replaces.has(operation.operation)) return []
+    const all = fieldsOf(operation.inputSchema)
     const confirm = all.find(field => field.confirm)
-    const fields = all.filter(field => !field.confirm)
+    const named = namedFields(
+      operation,
+      all.filter(field => !field.confirm),
+    )
+    const fields = named.fields
     const group = operation.operation.split('.')[0] ?? ''
     // A completion the exposure declares wins over the naming convention (`status` of backlog.move → backlog.list columns).
     const declared = (name: string | undefined) => (name === undefined ? undefined : operation.complete?.[name])
     const idLists = Object.fromEntries(
       fields.flatMap(field => {
         const [name] = field.key
-        const named = field.key.length === 1 ? declared(name)?.list : undefined
+        const listed = field.key.length === 1 ? declared(name)?.list : undefined
         const list =
-          named ??
+          listed ??
           (field.key.length === 1 && field.type === 'string' && name !== undefined && idField.test(name) ? listFor({ group, field: name, exposed }) : undefined)
         return list === undefined ? [] : [[field.flag, list] as const]
       }),
@@ -85,17 +132,17 @@ const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOpera
         return rows === undefined ? [] : [[field.flag, rows] as const]
       }),
     )
-    const named = operation.positional
-    const positional =
-      named === undefined
-        ? fields.find(field => field.key.length === 1 && field.type === 'string' && !field.repeated && field.required && idField.test(field.key[0] ?? ''))
-        : fields.find(field => field.key.length === 1 && field.key[0] === named && !field.repeated && (field.type === 'string' || field.type === 'choice'))
+    const positionals = positionalsOf(operation, fields)
+    const aliases = (operation.cli?.aliases ?? []).filter(alias => !written.paths.has(alias.join(' ')))
     return [
       {
         path,
+        aliases,
         exposed: operation,
         fields,
-        positional,
+        flagAliases: named.flagAliases,
+        positionals,
+        positional: positionals[0]?.field,
         confirmKey: confirm?.key[0],
         destructive: operation.destructive || confirm !== undefined,
         idLists,

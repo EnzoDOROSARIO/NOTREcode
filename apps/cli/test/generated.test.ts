@@ -84,7 +84,7 @@ describe('planning commands from exposure', () => {
       properties: { id: { type: 'string' }, confirm: { type: 'boolean', enum: [true] } },
       required: ['id', 'confirm'],
     }),
-    exposed('threads.list', { type: 'object', properties: {} }),
+    exposed('threads.tail', { type: 'object', properties: {} }),
     exposed('wake.me', { type: 'object', properties: {} }),
     exposed('single', { type: 'object', properties: {} }),
   ]
@@ -95,11 +95,11 @@ describe('planning commands from exposure', () => {
       plan.map(command => command.path.join(' ')),
       ['notes add', 'notes list', 'notes get', 'notes tag', 'notes remove'],
     )
-    // `threads list` is hand-written at the same path (and names threads.list); `wake` replaces wake.me; `single` has no group.
+    // `threads tail` is hand-written at the same path; `wake` replaces wake.me; `single` has no group.
     const custom = exposedPlan.commands({ operations, handWritten: { paths: new Set(['notes list']), replaces: new Set(['notes.get']) } })
     assert.deepStrictEqual(
       custom.map(command => command.path.join(' ')),
-      ['notes add', 'notes tag', 'notes remove', 'threads list', 'wake me'],
+      ['notes add', 'notes tag', 'notes remove', 'threads tail', 'wake me'],
     )
   })
 
@@ -111,8 +111,8 @@ describe('planning commands from exposure', () => {
     )
     assert.strictEqual(plan.get('notes.get')?.positional?.flag, 'id')
     assert.deepStrictEqual(plan.get('notes.get')?.idLists, { id: 'notes.list' })
-    // `noteId` → `notes.list`; `threadId` → `threads.list` (exposed here).
-    assert.deepStrictEqual(plan.get('notes.tag')?.idLists, { 'note-id': 'notes.list', 'thread-id': 'threads.list' })
+    // `noteId` → `notes.list`; `threadId` would complete from `threads.list`, which is not exposed here.
+    assert.deepStrictEqual(plan.get('notes.tag')?.idLists, { 'note-id': 'notes.list' })
     assert.isTrue(plan.get('notes.remove')?.destructive)
     assert.strictEqual(plan.get('notes.remove')?.confirmKey, 'confirm')
     assert.notInclude(plan.get('notes.remove')?.fields.map(field => field.flag) ?? [], 'confirm')
@@ -147,11 +147,65 @@ describe('planning commands from exposure', () => {
     assert.isFalse(needsCurrent(['__complete', '--', '-p', '--resume', 'ab']))
     assert.isTrue(needsCurrent(['notes', 'add', '--text', 'x']))
     assert.isTrue(needsCurrent(['--json', 'triggers', 'create']))
-    assert.isFalse(needsCurrent(['threads', 'list', '--json']))
+    assert.isFalse(needsCurrent(['threads', 'show', '--json']))
     assert.isFalse(needsCurrent(['status']))
     assert.isFalse(needsCurrent(['-p', 'hello']))
     assert.isFalse(needsCurrent(['fix the failing test']))
     assert.isFalse(needsCurrent([]))
+  })
+
+  it('the exposure names the command: path, unlisted aliases, renamed flags with aliases, ordered and variadic arguments', () => {
+    const named = exposed(
+      'reviews.get',
+      {
+        type: 'object',
+        properties: {
+          reviewId: { type: 'string' },
+          includeRevoked: { type: 'boolean' },
+          message: { type: 'string' },
+          paths: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['reviewId'],
+      },
+      {
+        cli: {
+          path: ['review', 'show'],
+          aliases: [
+            ['reviews', 'get'],
+            ['threads', 'tail'],
+          ],
+          flags: { includeRevoked: 'all', message: { name: 'message', aliases: ['m'] } },
+          positional: [{ field: 'reviewId', env: 'MAO_REVIEW_ID' }, 'paths', 'missing'],
+        },
+      },
+    )
+    const [command] = exposedPlan.commands({ operations: [named] })
+    assert.deepStrictEqual(command?.path, ['review', 'show'])
+    // An alias that a hand-written command holds is dropped: the hand-written command keeps it.
+    assert.deepStrictEqual(command?.aliases, [['reviews', 'get']])
+    assert.deepStrictEqual(
+      command?.fields.map(field => field.flag),
+      ['review-id', 'all', 'message', 'paths'],
+    )
+    assert.deepStrictEqual(command?.flagAliases, { message: ['m'] })
+    // Unknown fields are skipped; the array field takes every remaining argument.
+    assert.deepStrictEqual(
+      command?.positionals.map(each => [each.field.flag, each.env, each.variadic]),
+      [
+        ['review-id', 'MAO_REVIEW_ID', false],
+        ['paths', undefined, true],
+      ],
+    )
+    const cli = cliTree.make({ commands: command === undefined ? [] : [command] })
+    const shown = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'review', 'show']))
+    assert.deepStrictEqual(shown?.flags.find(flag => flag.name === 'message')?.aliases, ['m'])
+    // The alias parses to the same command, and stays out of help and completion.
+    const group = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'reviews']))
+    assert.isDefined(Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', 'reviews', 'get'])))
+    assert.isTrue(group?.subcommands.find(sub => sub.name === 'get')?.unlisted)
+    // A one-word path is a top-level command (`mao ps` for processes.list).
+    const [top] = exposedPlan.commands({ operations: [exposed('processes.list', { type: 'object', properties: {} }, { cli: { path: ['plist'] } })] })
+    assert.deepStrictEqual(top?.path, ['plist'])
   })
 })
 
@@ -248,7 +302,7 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
         const cacheDirectory = path.join(home, 'cache', 'cli-commands')
 
         // A hand-written command never needs the generated table: no boot to rebuild it, so no manifest is written.
-        const listed = yield* mao('threads', 'list', '--json')
+        const listed = yield* mao('status', '--json')
         assert.isTrue(listed.success, listed.output)
         assert.isFalse(yield* fs.exists(cacheDirectory))
 

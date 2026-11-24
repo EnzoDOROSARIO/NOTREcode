@@ -21,25 +21,6 @@ const describeLoads = (report: TrustReport) =>
 
 const summary = (report: TrustReport) => `${report.status}\t${report.source}\t${report.project}`
 
-const status = () =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const report = yield* kernel.invoke(trustStatus, {}).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          report,
-          Effect.gen(function* () {
-            yield* out.line(summary(report))
-            yield* out.line(`fingerprint ${report.fingerprint}`)
-            yield* describeLoads(report)
-            if (report.hint !== null) yield* out.status(report.hint)
-          }),
-        )
-      }),
-    core,
-  )
-
 /**
  * `mao trust`: shows what the project would load, asks once (or `--yes`), then records the human grant. An already
  * trusted project is reported unchanged, so the command is safe to repeat.
@@ -90,4 +71,4 @@ const revoke = () =>
   )
 
 /** The trust commands, grouped so the module has one export. */
-export const trust = { grant, revoke, status }
+export const trust = { grant, revoke }

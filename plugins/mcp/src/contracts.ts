@@ -1,5 +1,6 @@
 import { contribute, defineOperation } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
+import { CliNaming } from './cli-naming.ts'
 import { RenderSpec } from './render.ts'
 
 /** Where a field's candidate values come from: the `id` (or `name`) of each row of an exposed list operation's output. */
@@ -15,8 +16,8 @@ export const ToolExposure = Schema.TaggedStruct('Tool', {
   title: Schema.optionalKey(Schema.String),
   /** How the CLI, the TUI and the web palette show the result as text (`render.ts`); omitted is pretty JSON. */
   render: Schema.optionalKey(RenderSpec),
-  /** The input field a command takes as its first argument (`mao memory search <query>`); ids are found without it. */
-  positional: Schema.optionalKey(Schema.NonEmptyString),
+  /** The command-line spelling of the generated `mao` command; without it the path is the id and flags are the fields. */
+  cli: Schema.optionalKey(CliNaming),
   /** Input field → the exposed list whose rows complete it, and the dotted path to those rows (`backlog.list`, `columns`). */
   complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
 })
@@ -68,7 +69,7 @@ export const ToolDescriptor = Schema.Struct({
   inputSchema: Schema.Json,
   outputSchema: Schema.Json,
   render: Schema.optionalKey(RenderSpec),
-  positional: Schema.optionalKey(Schema.String),
+  cli: Schema.optionalKey(CliNaming),
   complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
 })
 export type ToolDescriptor = typeof ToolDescriptor.Type

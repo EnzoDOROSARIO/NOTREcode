@@ -1,0 +1,3 @@
+$ mao triggers history <trg>
+<time>	dryRun	<trg>	would fire on timer: test fire
+

@@ -1,0 +1,3 @@
+$ mao threads archive <id>
+archived <id> since <time>	renamed parity thread
+

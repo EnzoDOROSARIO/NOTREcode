@@ -1,0 +1,4 @@
+$ mao checkpoints diff <id>
+no file changed since this checkpoint.
+5 message(s) after seq 1
+

@@ -1,16 +1,4 @@
-import {
-  type RunState,
-  type RunSummary,
-  runsApprove,
-  runsCancel,
-  runsGet,
-  runsList,
-  runsPause,
-  runsReject,
-  runsResume,
-  runsRetry,
-  runsWatch,
-} from '@maocode/runs'
+import { type RunState, type RunSummary, runsGet, runsList, runsWatch } from '@maocode/runs'
 import { Effect, Stream } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
@@ -49,17 +37,6 @@ const list = (options: RunsListOptions = { states: undefined, kind: undefined, t
     core,
   )
 
-const show = (runId: string) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const run = yield* kernel.invoke(runsGet, { runId }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* out.line(yield* formats.prettyJson(run))
-      }),
-    core,
-  )
-
 /** Follows a run's journal (or every run's, without an id): one line per lifecycle or activity event, JSONL with --json. */
 const watch = (options: { readonly runId: string | undefined; readonly after: number | undefined }) =>
   withCliRuntime(
@@ -90,69 +67,5 @@ const watch = (options: { readonly runId: string | undefined; readonly after: nu
     core,
   )
 
-/** Every capability: answering resumes the run in this process, on the plugins it pinned (an agent turn needs the agent loop). */
-const approve = (runId: string) =>
-  withCliRuntime(({ kernel }) =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const result = yield* kernel.invoke(runsApprove, { runId }).pipe(Effect.mapError(cliErrors.renderError))
-      yield* render(result, out.line(`${result.recorded ? 'approved' : 'already answered'}\t${result.run.state}`))
-    }),
-  )
-
-/** Every capability, like approve: a body that handles rejections continues in this process. */
-const reject = (options: { readonly runId: string; readonly reason: string | undefined }) =>
-  withCliRuntime(({ kernel }) =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const result = yield* kernel
-        .invoke(runsReject, { runId: options.runId, ...(options.reason === undefined ? {} : { reason: options.reason }) })
-        .pipe(Effect.mapError(cliErrors.renderError))
-      yield* render(result, out.line(`${result.recorded ? 'rejected' : 'already answered'}\t${result.run.state}`))
-    }),
-  )
-
-/** Every capability, like approve: cancelling a parked run settles it here. */
-const cancel = (runId: string) =>
-  withCliRuntime(({ kernel }) =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const result = yield* kernel.invoke(runsCancel, { runId }).pipe(Effect.mapError(cliErrors.renderError))
-      yield* render(result, out.line(`cancelled\t${result.run.state}`))
-    }),
-  )
-
-/** Pausing is a boundary signal: a parked run reports `recorded: false` and keeps its state. */
-const pause = (runId: string) =>
-  withCliRuntime(({ kernel }) =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const result = yield* kernel.invoke(runsPause, { runId }).pipe(Effect.mapError(cliErrors.renderError))
-      yield* render(result, out.line(`${result.recorded ? 'pausing' : 'nothing to pause'}\t${result.run.state}`))
-    }),
-  )
-
-const resume = (options: { readonly runId: string; readonly rePin: boolean }) =>
-  withCliRuntime(({ kernel }) =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const run = yield* kernel
-        .invoke(runsResume, { runId: options.runId, ...(options.rePin ? { rePin: true } : {}) })
-        .pipe(Effect.mapError(cliErrors.renderError))
-      yield* render(run, out.line(`resumed\t${run.state}`))
-    }),
-  )
-
-const retry = (options: { readonly runId: string; readonly rePin: boolean }) =>
-  withCliRuntime(({ kernel }) =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const run = yield* kernel
-        .invoke(runsRetry, { runId: options.runId, ...(options.rePin ? { rePin: true } : {}) })
-        .pipe(Effect.mapError(cliErrors.renderError))
-      yield* render(run, out.line(`retrying\t${run.state}`))
-    }),
-  )
-
 /** The run commands, grouped so the module has one export. */
-export const runs = { list, show, watch, approve, reject, cancel, pause, resume, retry }
+export const runs = { list, watch }

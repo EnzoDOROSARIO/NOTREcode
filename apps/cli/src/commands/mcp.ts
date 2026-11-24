@@ -1,4 +1,4 @@
-import { mcpServersAdd, mcpServersList, mcpServersRefresh, mcpServersRemove, type ServerConfig } from '@maocode/mcp/contracts'
+import { mcpServersAdd, mcpServersRemove, type ServerConfig } from '@maocode/mcp/contracts'
 import { Effect, Layer } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
@@ -103,21 +103,6 @@ const add = (options: AddOptions) =>
     core,
   )
 
-const list = withCliRuntime(
-  ({ kernel }) =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const servers = yield* kernel.invoke(mcpServersList, {}).pipe(Effect.mapError(cliErrors.renderError))
-      yield* render(
-        servers,
-        servers.length === 0
-          ? out.line('no MCP servers; `mao mcp add <name> -- <command…>` or `--url <url>` adds one.')
-          : Effect.forEach(servers, status => out.line(statusLine(status)), { discard: true }),
-      )
-    }),
-  core,
-)
-
 const remove = (name: string) =>
   withCliRuntime(
     ({ kernel }) =>
@@ -129,18 +114,4 @@ const remove = (name: string) =>
     core,
   )
 
-const refresh = (name: string | undefined) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const servers = yield* kernel.invoke(mcpServersRefresh, name === undefined ? {} : { name }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          servers,
-          Effect.forEach(servers, status => out.line(statusLine(status)), { discard: true }),
-        )
-      }),
-    core,
-  )
-
-export const mcp = { serve, add, list, remove, refresh }
+export const mcp = { serve, add, remove }

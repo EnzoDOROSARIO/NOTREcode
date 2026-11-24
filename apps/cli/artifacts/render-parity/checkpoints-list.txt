@@ -1,0 +1,3 @@
+$ mao checkpoints list <id>
+<id>	<time>	seq 1	3 files
+

@@ -1,0 +1,3 @@
+$ mao triggers fire <trg> --dry-run --data {"ref":"main"}
+<time>	dryRun	<trg>	would fire on timer: test fire
+

@@ -1,0 +1,18 @@
+$ mao agents show default
+default	The default coding agent.	(default)
+model     (no model)
+approvals inherit · max 50 steps
+system    You are a coding agent working in the user workspace through tools. Read files before you change them, keep changes minimal, and verify them when you can. When the task is done, reply with a short summary of what changed and how you checked it.
+tool      fs.read (fs_read) — not loaded
+tool      fs.write (fs_write) — not loaded
+tool      fs.edit (fs_edit) — not loaded
+tool      fs.applyPatch (fs_applyPatch) — not loaded
+tool      fs.glob (fs_glob) — not loaded
+tool      fs.grep (fs_grep) — not loaded
+tool      shell.run (shell_run) — not loaded
+tool      shell.output (shell_output) — not loaded
+tool      shell.kill (shell_kill) — not loaded
+tool      agent.delegate (agent_delegate)
+tool      agent.children (agent_children)
+tool      wake.me (wake_me)
+

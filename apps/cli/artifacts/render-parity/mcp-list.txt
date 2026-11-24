@@ -1,0 +1,3 @@
+$ mao mcp list
+no MCP servers; `mao mcp add <name> -- <command…>` or `--url <url>` adds one.
+

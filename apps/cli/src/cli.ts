@@ -34,6 +34,7 @@ const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as cons
 const shells = ['bash', 'zsh', 'fish'] as const
 /** Mirrors `runStates` in `@maocode/runs`; the contract's `RunState` schema stays the source of truth. */
 const runStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused', 'completed', 'failed', 'cancelled'] as const
+
 /** Mirrors `wakeSources` in `@maocode/triggers`. */
 const wakeSources = ['timer', 'cron', 'run', 'thread', 'process', 'tests', 'event', 'poll', 'script', 'pr', 'webhook'] as const
 /** Mirrors `UsageGroupBy` in `@maocode/observability`. */
@@ -126,33 +127,10 @@ const threadArgument = Argument.String('thread').pipe(
 const messageOrders = ['asc', 'desc'] as const
 const messageTextArgument = Argument.String('text').pipe(Argument.withDescription('The message text, or - to read it from stdin.'))
 
-const runArgument = Argument.String('id').pipe(
-  Argument.withDescription('Run id (default: $MAO_RUN_ID).'),
-  Argument.withFallbackConfig(Config.String('MAO_RUN_ID')),
-)
-
 const threads = (generated: Generated) =>
   Command.make('threads').pipe(
     described('threads'),
     generatedCommands.withGenerated(generated, 'threads', [
-      Command.make(
-        'list',
-        {
-          limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Threads per page (1–200).')),
-          cursor: Flag.optional(Flag.String('cursor')).pipe(Flag.withDescription('The `next` of the previous page.')),
-          all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Include archived threads.')),
-        },
-        config =>
-          run(
-            () => import('./commands/threads.ts'),
-            module =>
-              module.threads.list({
-                limit: Option.getOrUndefined(config.limit),
-                cursor: Option.getOrUndefined(config.cursor),
-                all: config.all,
-              }),
-          ),
-      ).pipe(described('threads list')),
       Command.make('new', { title: Argument.String('title').pipe(Argument.withDescription('Thread title.')) }, config =>
         run(
           () => import('./commands/threads.ts'),
@@ -165,39 +143,12 @@ const threads = (generated: Generated) =>
           module => module.threads.show(config.thread),
         ),
       ).pipe(described('threads show')),
-      Command.make(
-        'search',
-        {
-          query: Argument.String('query').pipe(Argument.withDescription('Words to find in titles and messages.')),
-          limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Maximum hits (1–100).')),
-        },
-        config =>
-          run(
-            () => import('./commands/threads.ts'),
-            module => module.threads.search({ query: config.query, limit: Option.getOrUndefined(config.limit) }),
-          ),
-      ).pipe(described('threads search')),
-      Command.make('export', { thread: threadArgument }, config =>
-        run(
-          () => import('./commands/threads.ts'),
-          module => module.threads.export(config.thread),
-        ),
-      ).pipe(described('threads export')),
       Command.make('import', { source: Argument.String('file').pipe(Argument.withDescription('An export document, or - for stdin.')) }, config =>
         run(
           () => import('./commands/threads.ts'),
           module => module.threads.import(config.source),
         ),
       ).pipe(described('threads import')),
-      Command.make(
-        'fork',
-        { thread: threadArgument, atSeq: Flag.optional(Flag.Int('at-seq')).pipe(Flag.withDescription('Keep messages up to this seq (default: all).')) },
-        config =>
-          run(
-            () => import('./commands/threads.ts'),
-            module => module.threads.fork({ thread: config.thread, atSeq: Option.getOrUndefined(config.atSeq) }),
-          ),
-      ).pipe(described('threads fork')),
       Command.make('remote').pipe(
         described('threads remote'),
         generatedCommands.withGenerated(generated, 'threads remote', [
@@ -209,30 +160,6 @@ const threads = (generated: Generated) =>
           ).pipe(described('threads remote list')),
         ]),
       ),
-      Command.make(
-        'rename',
-        {
-          thread: threadArgument,
-          title: Argument.String('title').pipe(Argument.withDescription('The new title (1–200 characters).')),
-        },
-        config =>
-          run(
-            () => import('./commands/threads.ts'),
-            module => module.threads.rename({ thread: config.thread, title: config.title }),
-          ),
-      ).pipe(described('threads rename')),
-      Command.make('archive', { thread: threadArgument }, config =>
-        run(
-          () => import('./commands/threads.ts'),
-          module => module.threads.archive(config.thread),
-        ),
-      ).pipe(described('threads archive')),
-      Command.make('unarchive', { thread: threadArgument }, config =>
-        run(
-          () => import('./commands/threads.ts'),
-          module => module.threads.unarchive(config.thread),
-        ),
-      ).pipe(described('threads unarchive')),
       Command.make(
         'messages',
         {
@@ -369,12 +296,6 @@ const runs = (generated: Generated) =>
             },
           ),
       ).pipe(described('runs list')),
-      Command.make('show', { runId: runArgument }, config =>
-        run(
-          () => import('./commands/runs.ts'),
-          module => module.runs.show(config.runId),
-        ),
-      ).pipe(described('runs show')),
       Command.make(
         'watch',
         {
@@ -387,76 +308,6 @@ const runs = (generated: Generated) =>
             module => module.runs.watch({ runId: Option.getOrUndefined(config.runId), after: Option.getOrUndefined(config.after) }),
           ),
       ).pipe(described('runs watch')),
-      Command.make('approve', { runId: runArgument }, config =>
-        run(
-          () => import('./commands/runs.ts'),
-          module => module.runs.approve(config.runId),
-        ),
-      ).pipe(described('runs approve')),
-      Command.make(
-        'reject',
-        { runId: runArgument, reason: Flag.optional(Flag.String('reason')).pipe(Flag.withDescription('Why, recorded with the rejection.')) },
-        config =>
-          run(
-            () => import('./commands/runs.ts'),
-            module => module.runs.reject({ runId: config.runId, reason: Option.getOrUndefined(config.reason) }),
-          ),
-      ).pipe(described('runs reject')),
-      Command.make('cancel', { runId: runArgument }, config =>
-        run(
-          () => import('./commands/runs.ts'),
-          module => module.runs.cancel(config.runId),
-        ),
-      ).pipe(described('runs cancel')),
-      Command.make('pause', { runId: runArgument }, config =>
-        run(
-          () => import('./commands/runs.ts'),
-          module => module.runs.pause(config.runId),
-        ),
-      ).pipe(described('runs pause')),
-      Command.make(
-        'resume',
-        {
-          runId: runArgument,
-          rePin: Flag.Boolean('re-pin').pipe(
-            Flag.withDefault(false),
-            Flag.withDescription('Resume on the current plugins even when the run was pinned to versions this installation no longer has.'),
-          ),
-        },
-        config =>
-          run(
-            () => import('./commands/runs.ts'),
-            module => module.runs.resume({ runId: config.runId, rePin: config.rePin }),
-          ),
-      ).pipe(described('runs resume')),
-      Command.make(
-        'retry',
-        {
-          runId: runArgument,
-          rePin: Flag.Boolean('re-pin').pipe(
-            Flag.withDefault(false),
-            Flag.withDescription('Retry on the current plugins even when the run was pinned to versions this installation no longer has.'),
-          ),
-        },
-        config =>
-          run(
-            () => import('./commands/runs.ts'),
-            module => module.runs.retry({ runId: config.runId, rePin: config.rePin }),
-          ),
-      ).pipe(described('runs retry')),
-    ]),
-  )
-
-const agents = (generated: Generated) =>
-  Command.make('agents').pipe(
-    described('agents'),
-    generatedCommands.withGenerated(generated, 'agents', [
-      Command.make('show', { id: Argument.String('id').pipe(Argument.withDescription('Agent id (`mao agents list`).')) }, config =>
-        run(
-          () => import('./commands/agents.ts'),
-          module => module.agents.show(config.id),
-        ),
-      ).pipe(described('agents show')),
     ]),
   )
 
@@ -906,30 +757,6 @@ const workspaces = (generated: Generated) =>
             module => module.workspaces.create({ thread: config.thread, base: Option.getOrUndefined(config.base) }),
           ),
       ).pipe(described('workspaces create')),
-      Command.make('status', { thread: threadArgument }, config =>
-        run(
-          () => import('./commands/workspaces.ts'),
-          module => module.workspaces.status(config.thread),
-        ),
-      ).pipe(described('workspaces status')),
-      Command.make(
-        'snapshot',
-        {
-          thread: threadArgument,
-          message: Flag.String('message').pipe(Flag.withAlias('m'), Flag.withDescription('Description of the change (required).')),
-        },
-        config =>
-          run(
-            () => import('./commands/workspaces.ts'),
-            module => module.workspaces.snapshot({ thread: config.thread, message: config.message }),
-          ),
-      ).pipe(described('workspaces snapshot')),
-      Command.make('path', { thread: threadArgument }, config =>
-        run(
-          () => import('./commands/workspaces.ts'),
-          module => module.workspaces.path(config.thread),
-        ),
-      ).pipe(described('workspaces path')),
       Command.make(
         'remove',
         {
@@ -957,12 +784,6 @@ const trust = (generated: Generated) =>
   ).pipe(
     described('trust'),
     generatedCommands.withGenerated(generated, 'trust', [
-      Command.make('status', {}, () =>
-        run(
-          () => import('./commands/trust.ts'),
-          module => module.trust.status(),
-        ),
-      ).pipe(described('trust status')),
       Command.make('revoke', {}, () =>
         run(
           () => import('./commands/trust.ts'),
@@ -978,21 +799,6 @@ const checkpoints = (generated: Generated) =>
   Command.make('checkpoints').pipe(
     described('checkpoints'),
     generatedCommands.withGenerated(generated, 'checkpoints', [
-      Command.make(
-        'list',
-        { thread: threadArgument, limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Most recent checkpoints to show (1–500).')) },
-        config =>
-          run(
-            () => import('./commands/checkpoints.ts'),
-            module => module.checkpoints.list({ thread: config.thread, limit: Option.getOrUndefined(config.limit) }),
-          ),
-      ).pipe(described('checkpoints list')),
-      Command.make('diff', { checkpoint: checkpointArgument }, config =>
-        run(
-          () => import('./commands/checkpoints.ts'),
-          module => module.checkpoints.diff(config.checkpoint),
-        ),
-      ).pipe(described('checkpoints diff')),
       Command.make(
         'rewind',
         {
@@ -1015,23 +821,10 @@ const checkpoints = (generated: Generated) =>
 
 const processName = Argument.String('name').pipe(Argument.withDescription('Process name (`mao ps` lists them).'))
 
-const ps = Command.make('ps', {}, () =>
-  run(
-    () => import('./commands/processes.ts'),
-    module => module.processes.list(),
-  ),
-).pipe(described('ps'))
-
 const processes = (generated: Generated) =>
   Command.make('processes').pipe(
     described('processes'),
     generatedCommands.withGenerated(generated, 'processes', [
-      Command.make('list', {}, () =>
-        run(
-          () => import('./commands/processes.ts'),
-          module => module.processes.list(),
-        ),
-      ).pipe(described('processes list')),
       Command.make(
         'start',
         {
@@ -1062,18 +855,6 @@ const processes = (generated: Generated) =>
             module => module.processes.logs({ name: config.name, follow: config.follow, tail: Option.getOrUndefined(config.tail) }),
           ),
       ).pipe(described('processes logs')),
-      Command.make('stop', { name: processName }, config =>
-        run(
-          () => import('./commands/processes.ts'),
-          module => module.processes.stop(config.name),
-        ),
-      ).pipe(described('processes stop')),
-      Command.make('restart', { name: processName }, config =>
-        run(
-          () => import('./commands/processes.ts'),
-          module => module.processes.restart(config.name),
-        ),
-      ).pipe(described('processes restart')),
     ]),
   )
 
@@ -1106,7 +887,6 @@ const repeated = (name: string, description: string) => Flag.String(name).pipe(F
 /** Mirrors `ReviewStatus` in `@maocode/reviews`; the contract stays the source of truth. */
 const reviewStatuses = ['reviewing', 'pending', 'accepted', 'changes-requested', 'rejected'] as const
 const reviewArgument = Argument.String('review').pipe(Argument.withDescription('Review id from `mao review list`.'))
-const envelopeArgument = Argument.String('envelope').pipe(Argument.withDescription('Envelope id from `mao envelopes list`.'))
 
 const review = (generated: Generated) =>
   Command.make('review').pipe(
@@ -1125,44 +905,6 @@ const review = (generated: Generated) =>
             module => module.review.list({ status: Option.getOrUndefined(config.status), threadId: Option.getOrUndefined(config.thread), all: config.all }),
           ),
       ).pipe(described('review list')),
-      Command.make('show', { id: reviewArgument }, config =>
-        run(
-          () => import('./commands/review.ts'),
-          module => module.review.show(config.id),
-        ),
-      ).pipe(described('review show')),
-      Command.make(
-        'accept',
-        {
-          id: reviewArgument,
-          integrate: Flag.optional(Flag.Boolean('integrate')).pipe(
-            Flag.withDescription('Also integrate the thread workspace onto its base (default: the plugin setting).'),
-          ),
-        },
-        config =>
-          run(
-            () => import('./commands/review.ts'),
-            module => module.review.accept({ reviewId: config.id, integrate: Option.getOrUndefined(config.integrate) }),
-          ),
-      ).pipe(described('review accept')),
-      Command.make(
-        'changes',
-        {
-          id: reviewArgument,
-          text: Flag.optional(Flag.String('text')).pipe(Flag.withDescription('What to change; the pending line comments are sent with it.')),
-        },
-        config =>
-          run(
-            () => import('./commands/review.ts'),
-            module => module.review.requestChanges({ reviewId: config.id, text: Option.getOrUndefined(config.text) }),
-          ),
-      ).pipe(described('review changes')),
-      Command.make('reject', { id: reviewArgument, reason: Flag.optional(Flag.String('reason')).pipe(Flag.withDescription('Why, for the record.')) }, config =>
-        run(
-          () => import('./commands/review.ts'),
-          module => module.review.reject({ reviewId: config.id, reason: Option.getOrUndefined(config.reason) }),
-        ),
-      ).pipe(described('review reject')),
       Command.make(
         'comment',
         {
@@ -1224,18 +966,6 @@ const envelopes = (generated: Generated) =>
             module => module.envelopes.list({ threadId: Option.getOrUndefined(config.thread), all: config.all }),
           ),
       ).pipe(described('envelopes list')),
-      Command.make('show', { id: envelopeArgument }, config =>
-        run(
-          () => import('./commands/review.ts'),
-          module => module.envelopes.show(config.id),
-        ),
-      ).pipe(described('envelopes show')),
-      Command.make('revoke', { id: envelopeArgument }, config =>
-        run(
-          () => import('./commands/review.ts'),
-          module => module.envelopes.revoke(config.id),
-        ),
-      ).pipe(described('envelopes revoke')),
     ]),
   )
 
@@ -1321,12 +1051,6 @@ const mcp = (generated: Generated) =>
             module => module.mcp.serve({ expose: config.expose, exclude: config.exclude }),
           ),
       ).pipe(described('mcp serve')),
-      Command.make('list', {}, () =>
-        run(
-          () => import('./commands/mcp.ts'),
-          module => module.mcp.list,
-        ),
-      ).pipe(described('mcp list')),
       Command.make(
         'add',
         {
@@ -1361,15 +1085,6 @@ const mcp = (generated: Generated) =>
           module => module.mcp.remove(config.name),
         ),
       ).pipe(described('mcp remove')),
-      Command.make(
-        'refresh',
-        { name: Argument.optional(Argument.String('name')).pipe(Argument.withDescription('One server; default every server.')) },
-        config =>
-          run(
-            () => import('./commands/mcp.ts'),
-            module => module.mcp.refresh(Option.getOrUndefined(config.name)),
-          ),
-      ).pipe(described('mcp refresh')),
     ]),
   )
 
@@ -1394,25 +1109,6 @@ const tool = Command.make(
       module => module.tools.call({ tool: config.tool, args: config.args }),
     ),
 ).pipe(described('tool'))
-
-const code = (generated: Generated) =>
-  Command.make('code').pipe(
-    described('code'),
-    generatedCommands.withGenerated(generated, 'code', [
-      Command.make(
-        'diagnostics',
-        {
-          paths: Argument.variadic(Argument.String('paths')).pipe(Argument.withDescription('Files to check, relative to the project.')),
-          timeoutMs: Flag.optional(Flag.Int('timeout-ms')).pipe(Flag.withDescription('Wait per file for the language server (default 3000).')),
-        },
-        config =>
-          run(
-            () => import('./commands/code.ts'),
-            module => module.code.diagnostics({ paths: config.paths, timeoutMs: Option.getOrUndefined(config.timeoutMs) }),
-          ),
-      ).pipe(described('code diagnostics')),
-    ]),
-  )
 
 const serverUrlFlag = Flag.optional(Flag.String('url')).pipe(
   Flag.withDescription('`mao serve` address when it is not server.host:server.port (for example after `mao serve --port 0`).'),
@@ -1570,40 +1266,6 @@ const identity = Command.make('identity', {}, () =>
     module => module.identity.show(),
   ),
 ).pipe(described('identity'))
-
-const watchtower = (generated: Generated) =>
-  Command.make('watchtower').pipe(
-    described('watchtower'),
-    generatedCommands.withGenerated(generated, 'watchtower', [
-      Command.make(
-        'scan',
-        {
-          sources: repeated('source', 'Only this source id (repeatable); default every watched project.'),
-          offline: Flag.Boolean('offline').pipe(Flag.withDefault(false), Flag.withDescription('Skip git fetches and URL reads; read what is cached.')),
-        },
-        config =>
-          run(
-            () => import('./commands/watchtower.ts'),
-            module => module.watchtower.scan({ sources: config.sources, offline: config.offline }),
-          ),
-      ).pipe(described('watchtower scan')),
-      Command.make(
-        'report',
-        { write: Flag.optional(Flag.String('write')).pipe(Flag.withDescription('Also write the Markdown to this path (overwrites it), e.g. COMPARISON.md.')) },
-        config =>
-          run(
-            () => import('./commands/watchtower.ts'),
-            module => module.watchtower.report({ write: Option.getOrUndefined(config.write) }),
-          ),
-      ).pipe(described('watchtower report')),
-      Command.make('diff', {}, () =>
-        run(
-          () => import('./commands/watchtower.ts'),
-          module => module.watchtower.diff(),
-        ),
-      ).pipe(described('watchtower diff')),
-    ]),
-  )
 
 /** Mirrors the sessions contract's source literals; the operation schemas stay the source of truth. */
 const sessionSourceIds = ['claude', 'codex', 'opencode', 'pi', 'maocode'] as const
@@ -2048,54 +1710,6 @@ const triggers = (generated: Generated) =>
     described('triggers'),
     generatedCommands.withGenerated(generated, 'triggers', [
       Command.make(
-        'list',
-        {
-          enabled: Flag.optional(Flag.Boolean('enabled')).pipe(Flag.withDescription('Only enabled (or with --no-enabled, disabled) triggers.')),
-          thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only triggers that wake this thread.')),
-        },
-        config =>
-          run(
-            () => import('./commands/wake.ts'),
-            module => module.triggers.list({ enabled: Option.getOrUndefined(config.enabled), threadId: Option.getOrUndefined(config.thread) }),
-          ),
-      ).pipe(described('triggers list')),
-      Command.make('show', { id: triggerArgument }, config =>
-        run(
-          () => import('./commands/wake.ts'),
-          module => module.triggers.show(config.id),
-        ),
-      ).pipe(described('triggers show')),
-      Command.make(
-        'history',
-        {
-          id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Trigger id; omitted lists every trigger’s fires.')),
-          limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Maximum fires to show (1–500).')),
-        },
-        config =>
-          run(
-            () => import('./commands/wake.ts'),
-            module => module.triggers.history({ id: Option.getOrUndefined(config.id), limit: Option.getOrUndefined(config.limit) }),
-          ),
-      ).pipe(described('triggers history')),
-      Command.make('sources', {}, () =>
-        run(
-          () => import('./commands/wake.ts'),
-          module => module.triggers.sources(),
-        ),
-      ).pipe(described('triggers sources')),
-      Command.make('enable', { id: triggerArgument }, config =>
-        run(
-          () => import('./commands/wake.ts'),
-          module => module.triggers.toggle(config.id, true),
-        ),
-      ).pipe(described('triggers enable')),
-      Command.make('disable', { id: triggerArgument }, config =>
-        run(
-          () => import('./commands/wake.ts'),
-          module => module.triggers.toggle(config.id, false),
-        ),
-      ).pipe(described('triggers disable')),
-      Command.make(
         'remove',
         { id: triggerArgument, confirm: Flag.Boolean('confirm').pipe(Flag.withDefault(false), Flag.withDescription('Required: the definition is deleted.')) },
         config =>
@@ -2104,26 +1718,6 @@ const triggers = (generated: Generated) =>
             module => module.triggers.remove(config.id, config.confirm),
           ),
       ).pipe(described('triggers remove')),
-      Command.make(
-        'fire',
-        {
-          id: triggerArgument,
-          data: Flag.optional(Flag.String('data')).pipe(Flag.withDescription('The test event’s data, as JSON.')),
-          summary: Flag.optional(Flag.String('summary')).pipe(Flag.withDescription('The test event’s one-line summary.')),
-          dryRun: Flag.Boolean('dry-run').pipe(Flag.withDefault(false), Flag.withDescription('Report what would happen without running the action.')),
-        },
-        config =>
-          run(
-            () => import('./commands/wake.ts'),
-            module =>
-              module.triggers.fire({
-                id: config.id,
-                data: Option.getOrUndefined(config.data),
-                summary: Option.getOrUndefined(config.summary),
-                dryRun: config.dryRun,
-              }),
-          ),
-      ).pipe(described('triggers fire')),
       Command.make('run', {}, () =>
         run(
           () => import('./commands/wake.ts'),
@@ -2146,7 +1740,6 @@ const makeCli = (generated: Generated) => {
     runs(generated),
     generatedCommands.attach(generated, wake),
     triggers(generated),
-    agents(generated),
     usage(generated),
     generatedCommands.attach(generated, decisions),
     generatedCommands.attach(generated, repl),
@@ -2161,7 +1754,6 @@ const makeCli = (generated: Generated) => {
     workspaces(generated),
     trust(generated),
     checkpoints(generated),
-    generatedCommands.attach(generated, ps),
     processes(generated),
     inbox(generated),
     review(generated),
@@ -2170,7 +1762,6 @@ const makeCli = (generated: Generated) => {
     mcp(generated),
     generatedCommands.attach(generated, tools),
     generatedCommands.attach(generated, tool),
-    code(generated),
     memory(generated),
     fleet(generated),
     worker(generated),
@@ -2183,7 +1774,6 @@ const makeCli = (generated: Generated) => {
     relay(generated),
     configCommand(generated),
     generatedCommands.attach(generated, identity),
-    watchtower(generated),
     lkg(generated),
     sessions(generated),
   ]

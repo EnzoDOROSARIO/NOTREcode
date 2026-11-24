@@ -11,28 +11,42 @@ import { Option, Schema } from 'effect'
  * - `{path|format|format:arg}` pipes the value through formats: `time` (ISO from epoch milliseconds), `fixed:N`,
  *   `dollars` (micro-dollars), `join[:sep]`, `count[:field]` (array length, or how many have `field` truthy), `json`,
  *   `default:text` (when empty), `yes:text` / `no:text` (when truthy / falsy), `present:text` / `missing:text`,
- *   `unless:value` (empty when equal), `first` / `last` (an array's element), `pick:path` (a field of an object value).
+ *   `unless:value` (empty when equal), `first` / `last` (an array's element), `pick:path` (a field of an object value),
+ *   `pad:N` / `padStart:N` (to a width), `head:N` (the first N characters), `firstLine`, `chomp` (one trailing newline off),
+ *   `map:a=x,b=y,*=z` (a value to a word, `*` for the rest), `guard` (prints nothing, but counts for `[[…]]`).
  * - `[[…]]` is optional: it prints only when every placeholder inside it has a value (not null, missing, `''` or `[]`).
  *
  * A line whose template has placeholders and renders to nothing is left out; a literal `''` prints a blank line.
+ * Blocks nest up to four levels: `{each}` repeats its lines per element of a list (an object's entries are
+ * `{key, value}` rows), optionally filtered (`where`), sorted (`sort`, a dotted path) and cut (`take`); `{when}`
+ * prints its lines only when its template renders to something.
  */
 
-/** One output line, a status line (stderr in the CLI), or a block repeated for each element of a list. */
+/** One output line, or a status line (stderr in the CLI). */
 const LeafLine = Schema.Union([Schema.String, Schema.Struct({ status: Schema.String })])
 
-const EachLine = <Inner extends Schema.Top>(inner: Inner) =>
-  Schema.Struct({
-    /** Dotted path to the list; `''` is the output itself. */
-    each: Schema.String,
-    lines: Schema.Array(inner),
-    /** Printed instead when the list is empty. */
-    empty: Schema.optionalKey(Schema.String),
-    /** Keeps the rows whose `field` equals the template, rendered in the enclosing row (items of one column). */
-    where: Schema.optionalKey(Schema.Struct({ field: Schema.String, equals: Schema.String })),
-  })
+const Blocks = <Inner extends Schema.Top>(inner: Inner) =>
+  Schema.Union([
+    LeafLine,
+    Schema.Struct({
+      /** Dotted path to the list; `''` is the output itself. */
+      each: Schema.String,
+      lines: Schema.Array(inner),
+      /** Printed instead when the list is empty. */
+      empty: Schema.optionalKey(Schema.String),
+      /** Keeps the rows whose `field` equals the template, rendered in the enclosing row (items of one column). */
+      where: Schema.optionalKey(Schema.Struct({ field: Schema.String, equals: Schema.String })),
+      /** Dotted path each row is ordered by (text order). */
+      sort: Schema.optionalKey(Schema.String),
+      /** Only the first rows. */
+      take: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+    }),
+    /** Lines printed only when the `when` template renders to something (`{commands|count}` …). */
+    Schema.Struct({ when: Schema.String, lines: Schema.Array(inner) }),
+  ])
 
-/** Two levels of `each` cover a list of rows that each list their own children (an agent and its tools). */
-export const RenderLine = Schema.Union([LeafLine, EachLine(Schema.Union([LeafLine, EachLine(LeafLine)]))])
+/** Blocks nest four levels: a list of rows that list their children, which list theirs (a diff: files, hunks, lines). */
+export const RenderLine = Blocks(Blocks(Blocks(Blocks(LeafLine))))
 export type RenderLine = typeof RenderLine.Type
 
 export const RenderColumn = Schema.Struct({ label: Schema.String, value: Schema.String })
@@ -160,6 +174,21 @@ const format = (value: unknown, spec: string): unknown => {
       return asArray(value)?.at(-1) ?? value
     case 'pick':
       return read(value, arg ?? '')
+    case 'pad':
+      return text(value).padEnd(Number(arg ?? '0'))
+    case 'padStart':
+      return text(value).padStart(Number(arg ?? '0'))
+    case 'head':
+      return typeof value === 'string' ? value.slice(0, Number(arg ?? '0')) : value
+    case 'firstLine':
+      return typeof value === 'string' ? (value.split('\n')[0] ?? '') : value
+    case 'chomp':
+      return typeof value === 'string' && value.endsWith('\n') ? value.slice(0, -1) : value
+    case 'map': {
+      const pairs = (arg ?? '').split(',').map(pair => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)] as const)
+      const found = pairs.find(([key]) => key === text(value)) ?? pairs.find(([key]) => key === '*')
+      return found === undefined ? value : found[1]
+    }
     default:
       return value
   }
@@ -168,9 +197,9 @@ const format = (value: unknown, spec: string): unknown => {
 /** A placeholder's value after its formats, and whether it counts as present for `[[…]]`. */
 const placeholder = (scope: Scope, body: string) => {
   const [path = '', ...formats] = body.split('|')
-  const raw = lookup(scope, path.trim())
-  const value = formats.reduce(format, raw)
-  return { text: text(value), present: !isEmpty(value) }
+  const guarded = formats.at(-1) === 'guard'
+  const value = (guarded ? formats.slice(0, -1) : formats).reduce(format, lookup(scope, path.trim()))
+  return { text: guarded ? '' : text(value), present: !isEmpty(value) && !(guarded && value === false) }
 }
 
 interface Fill {
@@ -229,6 +258,25 @@ const line = (template: string, scope: Scope): string | undefined => {
   return filled.placeholders > 0 && filled.text === '' ? undefined : filled.text
 }
 
+const asRows = (value: unknown): ReadonlyArray<unknown> => {
+  const list = asArray(value)
+  if (list !== undefined) return list
+  const object = asObject(value)
+  return object === undefined ? [] : Object.entries(object).map(([key, entry]) => ({ key, value: entry }))
+}
+
+type Block = Exclude<RenderLine, string | { readonly status: string }>
+
+const rowsOf = (entry: Extract<Block, { readonly each: string }>, scope: Scope) => {
+  const all = asRows(lookup(scope, entry.each))
+  const where = entry.where
+  const wanted = where === undefined ? undefined : fill(where.equals, scope).text
+  const kept = where === undefined ? all : all.filter(row => text(read(row, where.field)) === wanted)
+  const sortBy = entry.sort
+  const sorted = sortBy === undefined ? kept : kept.toSorted((left, right) => text(read(left, sortBy)).localeCompare(text(read(right, sortBy))))
+  return entry.take === undefined ? sorted : sorted.slice(0, entry.take)
+}
+
 const linesOf = (lines: ReadonlyArray<RenderLine>, scope: Scope): ReadonlyArray<RenderedLine> =>
   lines.flatMap((entry): ReadonlyArray<RenderedLine> => {
     if (typeof entry === 'string') {
@@ -239,10 +287,8 @@ const linesOf = (lines: ReadonlyArray<RenderLine>, scope: Scope): ReadonlyArray<
       const rendered = line(entry.status, scope)
       return rendered === undefined ? [] : [{ status: true, text: rendered }]
     }
-    const all = asArray(lookup(scope, entry.each)) ?? []
-    const where = entry.where
-    const wanted = where === undefined ? undefined : fill(where.equals, scope).text
-    const list = where === undefined ? all : all.filter(row => text(read(row, where.field)) === wanted)
+    if ('when' in entry) return fill(entry.when, scope).text === '' ? [] : linesOf(entry.lines, scope)
+    const list = rowsOf(entry, scope)
     if (list.length === 0) {
       const rendered = entry.empty === undefined ? undefined : line(entry.empty, scope)
       return rendered === undefined ? [] : [{ status: false, text: rendered }]

@@ -73,7 +73,7 @@ const describeTool = (operation: AnyOperation, exposure: Extract<Exposure, { _ta
     inputSchema: jsonSchemaOf(operation.input),
     outputSchema: jsonSchemaOf(operation.output),
     ...(exposure?.render === undefined ? {} : { render: exposure.render }),
-    ...(exposure?.positional === undefined ? {} : { positional: exposure.positional }),
+    ...(exposure?.cli === undefined ? {} : { cli: exposure.cli }),
     ...(exposure?.complete === undefined ? {} : { complete: exposure.complete }),
   }
 }

@@ -1,0 +1,23 @@
+$ mao threads export <id>
+{
+  "format": "maocode.threads.export",
+  "version": 1,
+  "exportedAt": <ms>,
+  "thread": {
+    "id": "<id>",
+    "title": "renamed parity thread",
+    "project": "<root>/project",
+    "createdBy": {
+      "id": "local",
+      "kind": "human",
+      "installation": null
+    },
+    "createdAt": <ms>,
+    "updatedAt": <ms>,
+    "archivedAt": null,
+    "forkedFrom": null,
+    "importedFrom": null
+  },
+  "messages": []
+}
+

@@ -1,9 +1,10 @@
 import { renderedFromFormatter, RenderFormatterOutput, renderOutput } from '@maocode/mcp/render'
-import { Effect, Option, Schema } from 'effect'
+import { Config, Effect, Option, Schema } from 'effect'
 import { confirm } from '../confirm.ts'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
+import { capabilities as knownCapabilities } from '../profile.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
@@ -67,7 +68,8 @@ const valueOf = (options: { readonly field: FieldSpec; readonly raw: unknown; re
 export const callGenerated = (options: {
   readonly command: GeneratedCommand
   readonly values: ReadonlyArray<unknown>
-  readonly positional: string | undefined
+  /** One per `command.positionals`: a string, every remaining argument (variadic), or nothing. */
+  readonly positionals: ReadonlyArray<string | ReadonlyArray<string> | undefined>
   readonly input: string | undefined
   readonly yes: boolean
 }) =>
@@ -82,15 +84,33 @@ export const callGenerated = (options: {
       (input, { field, raw }) =>
         raw === undefined ? Effect.succeed(input) : Effect.map(valueOf({ field, raw, operationId }), value => setAt(input, field.key, value)),
     )
-    const input =
-      command.positional === undefined || options.positional === undefined ? withFlags : setAt(withFlags, command.positional.key, options.positional)
+    const input = yield* Effect.reduce(
+      command.positionals.map((positional, index) => ({ positional, given: options.positionals[index] })),
+      (): InputObject => withFlags,
+      (current, { positional, given }) =>
+        Effect.gen(function* () {
+          // An argument wins over the flag; the environment fills only what neither set (`MAO_THREAD_ID` in a turn).
+          if (given !== undefined) return setAt(current, positional.field.key, positional.variadic && typeof given === 'string' ? [given] : given)
+          if (positional.env === undefined || getAt(current, positional.field.key) !== undefined) return current
+          const fromEnv = yield* Config.option(Config.String(positional.env)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+          return Option.match(fromEnv, { onNone: () => current, onSome: value => setAt(current, positional.field.key, value) })
+        }),
+    )
     const missing = command.fields.filter(field => field.required && getAt(input, field.key) === undefined)
-    if (missing.length > 0)
+    if (missing.length > 0) {
+      const argumentOf = (field: FieldSpec) => command.positionals.find(each => each.field.flag === field.flag)
+      const spelled = (field: FieldSpec) => {
+        const positional = argumentOf(field)
+        return positional === undefined ? `--${field.flag}` : `<${field.flag}${positional.variadic ? '…' : ''}>`
+      }
+      const arguments_ = command.positionals.map(each => `<${each.field.flag}${each.variadic ? '…' : ''}>`).join(' ')
+      const flags = missing.filter(field => argumentOf(field) === undefined).map(field => `--${field.flag} <${field.type}>`)
       return yield* cliErrors.failure(
-        `${usage} needs ${missing.map(field => `--${field.flag}`).join(', ')}`,
-        `Pass ${missing.map(field => `--${field.flag} <${field.type}>`).join(' ')}${command.positional === undefined ? '' : ` (or the ${command.positional.flag} as the first argument)`}, or the whole input with --input; \`${usage} --help\` lists every flag.`,
+        `${usage} needs ${missing.map(spelled).join(', ')}`,
+        `Run \`${`${usage} ${arguments_}`.trim()}${flags.length === 0 ? '' : ` ${flags.join(' ')}`}\`, or pass the whole input with --input; \`${usage} --help\` lists every flag.`,
         'missing_required',
       )
+    }
     if (command.destructive) {
       const accepted = yield* confirm({
         yes: options.yes,
@@ -101,16 +121,20 @@ export const callGenerated = (options: {
     }
     const final = command.confirmKey === undefined ? input : setAt(input, [command.confirmKey], true)
     const spec = command.exposed.render
-    const { output, rendered } = yield* withCliRuntime(({ kernel }) =>
-      Effect.gen(function* () {
-        const output = yield* kernel.invokeEncoded(operationId, final).pipe(Effect.mapError(cliErrors.renderWireError))
-        if (spec === undefined || (yield* CliSettings).json) return { output, rendered: undefined }
-        if (spec._tag !== 'Formatter') return { output, rendered: renderOutput({ spec, output, input: final }) }
-        const formatted = yield* kernel
-          .invokeEncoded(spec.operation, { operation: operationId, input: final, output })
-          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)), Effect.mapError(cliErrors.renderError))
-        return { output, rendered: renderedFromFormatter(formatted) }
-      }),
+    const wanted = command.exposed.cli?.capabilities
+    const capabilities = wanted === undefined ? undefined : knownCapabilities.filter(known => wanted.includes(known))
+    const { output, rendered } = yield* withCliRuntime(
+      ({ kernel }) =>
+        Effect.gen(function* () {
+          const output = yield* kernel.invokeEncoded(operationId, final).pipe(Effect.mapError(cliErrors.renderCommandError))
+          if (spec === undefined || (yield* CliSettings).json) return { output, rendered: undefined }
+          if (spec._tag !== 'Formatter') return { output, rendered: renderOutput({ spec, output, input: final }) }
+          const formatted = yield* kernel
+            .invokeEncoded(spec.operation, { operation: operationId, input: final, output })
+            .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)), Effect.mapError(cliErrors.renderError))
+          return { output, rendered: renderedFromFormatter(formatted) }
+        }),
+      capabilities === undefined ? {} : { capabilities },
     )
     const out = yield* Output
     yield* render(

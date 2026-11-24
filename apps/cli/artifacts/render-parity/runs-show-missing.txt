@@ -1,0 +1,3 @@
+$ mao runs show no-such-run
+
+[exit 4] no run no-such-run; list runs with runs.list

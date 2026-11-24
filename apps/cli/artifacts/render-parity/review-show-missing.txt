@@ -1,0 +1,3 @@
+$ mao review show no-such-review
+
+[exit 4] ReviewNotFound (reviewId no-such-review)

@@ -34,6 +34,7 @@ import {
   reviewsSubmit,
   type ReviewSummary,
 } from './contracts.ts'
+import { reviewExposures } from './exposures.ts'
 import { anchorExists } from './diff.ts'
 import { resolveMode, type ReviewsSettings } from './settings.ts'
 import { makeReviewStore } from './store.ts'
@@ -601,15 +602,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         ...[
           exposeTools({
             name: 'reviews',
-            entries: [
-              { _tag: 'Tool', operation: reviewsList.id },
-              { _tag: 'Tool', operation: reviewsGet.id },
-              { _tag: 'Tool', operation: reviewsAccept.id },
-              { _tag: 'Tool', operation: reviewsRequestChanges.id },
-              { _tag: 'Tool', operation: reviewsReject.id },
-              { _tag: 'Tool', operation: reviewsComment.id },
-              { _tag: 'Tool', operation: reviewsSubmit.id },
-            ],
+            entries: reviewExposures,
           }),
         ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
       ]

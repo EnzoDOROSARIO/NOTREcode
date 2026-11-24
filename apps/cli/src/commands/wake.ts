@@ -1,19 +1,5 @@
-import {
-  type Fire,
-  type Trigger,
-  triggersDisable,
-  triggersEnable,
-  triggersFire,
-  triggersGet,
-  triggersHistory,
-  triggersList,
-  triggersRemove,
-  triggersRun,
-  triggersSources,
-  type WakeInput,
-  wakeMe,
-} from '@maocode/triggers/contracts'
-import { Effect, Schema, Stream } from 'effect'
+import { type Fire, type Trigger, triggersRemove, triggersRun, type WakeInput, wakeMe } from '@maocode/triggers/contracts'
+import { Effect, Stream } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render, renderElement } from '../output.ts'
@@ -49,84 +35,6 @@ const wake = (options: WakeOptions) =>
     core,
   )
 
-const list = (options: { readonly enabled: boolean | undefined; readonly threadId: string | undefined }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const triggers = yield* kernel
-          .invoke(triggersList, {
-            ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
-            ...(options.threadId === undefined ? {} : { threadId: options.threadId }),
-          })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          triggers,
-          triggers.length === 0
-            ? out.line('no triggers yet; `mao wake <thread> on timer 30m` creates one.')
-            : Effect.forEach(triggers, trigger => out.line(triggerLine(trigger)), { discard: true }),
-        )
-      }),
-    core,
-  )
-
-const show = (id: string) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const trigger = yield* kernel.invoke(triggersGet, { id }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          trigger,
-          Effect.flatMap(formats.prettyJson(trigger), text => out.line(text)),
-        )
-      }),
-    core,
-  )
-
-const history = (options: { readonly id: string | undefined; readonly limit: number | undefined }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const fires = yield* kernel
-          .invoke(triggersHistory, {
-            ...(options.id === undefined ? {} : { id: options.id }),
-            ...(options.limit === undefined ? {} : { limit: options.limit }),
-          })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(fires, fires.length === 0 ? out.line('nothing fired yet.') : Effect.forEach(fires, fire => out.line(fireLine(fire)), { discard: true }))
-      }),
-    core,
-  )
-
-const sources = () =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const registered = (yield* kernel.invoke(triggersSources, {}).pipe(Effect.mapError(cliErrors.renderError))).toSorted((left, right) =>
-          left.type.localeCompare(right.type),
-        )
-        yield* render(
-          registered,
-          Effect.forEach(registered, source => out.line(`${source.type}\t${source.description}`), { discard: true }),
-        )
-      }),
-    core,
-  )
-
-const toggle = (id: string, enabled: boolean) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const trigger = yield* kernel.invoke(enabled ? triggersEnable : triggersDisable, { id }).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(trigger, out.line(triggerLine(trigger)))
-      }),
-    core,
-  )
-
 const remove = (id: string, confirm: boolean) =>
   withCliRuntime(
     ({ kernel }) =>
@@ -146,33 +54,6 @@ const remove = (id: string, confirm: boolean) =>
     core,
   )
 
-const decodeData = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))
-
-const fire = (options: { readonly id: string; readonly data: string | undefined; readonly summary: string | undefined; readonly dryRun: boolean }) =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const data =
-          options.data === undefined
-            ? undefined
-            : yield* decodeData(options.data).pipe(
-                Effect.mapError(() => cliErrors.failure('--data is not JSON', `Quote it, e.g. --data '{"ref":"main"}'`, 'invalid_value')),
-              )
-        const fired = yield* kernel
-          .invoke(triggersFire, {
-            id: options.id,
-            dryRun: options.dryRun,
-            ...(data === undefined ? {} : { data }),
-            ...(options.summary === undefined ? {} : { summary: options.summary }),
-          })
-          .pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(fired, out.line(fireLine(fired)))
-      }),
-    // A test fire runs the real action: waking an agent needs the agent loop and its models.
-    {},
-  )
-
 /** The supervisor in the foreground: every enabled trigger fires while this runs; each fire is one line (JSONL with --json). */
 const run = () =>
   withCliRuntime(
@@ -188,4 +69,4 @@ const run = () =>
     {},
   )
 
-export const triggers = { wake, list, show, history, sources, toggle, remove, fire, run }
+export const triggers = { wake, remove, run }

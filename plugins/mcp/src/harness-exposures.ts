@@ -10,14 +10,65 @@ import type { Exposure } from './contracts.ts'
  * reported as unclassified. A `render` replaces a hand-written CLI renderer; `apps/cli/test/render-parity.test.ts`
  * holds the text the hand-written command printed.
  */
+/** A thread id argument that falls back to the thread of the agent turn the command runs in. */
+const threadArgument = (field: string) => ({ field, env: 'MAO_THREAD_ID' })
+
+const runArgument = { field: 'runId', env: 'MAO_RUN_ID' }
+
+const processLine = '{name}\t{status}\t{pid|default:-}\t{updatedAt|time}\t{command}[[\t{note}]]'
+
+const mcpServerLine = '{name}\t{state}\t{operations|count} tools\t{target}\t{error}'
+
 export const harnessExposures: ReadonlyArray<Exposure> = [
   // Threads, runs, inbox and the runtime: what a person does from any client.
-  { _tag: 'Tool', operation: 'threads.rename' },
-  { _tag: 'Tool', operation: 'threads.archive' },
-  { _tag: 'Tool', operation: 'threads.unarchive' },
-  { _tag: 'Tool', operation: 'threads.export' },
+  {
+    _tag: 'Tool',
+    operation: 'threads.list',
+    cli: { capabilities: [], flags: { includeArchived: 'all' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'threads', lines: ['{id}\t{updatedAt|time}\t{title}'], empty: 'no threads yet; create one with `mao threads new "<title>"`.' },
+        { status: '[[more threads: mao threads list --cursor {next}]]' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.search',
+    cli: { capabilities: [], positional: ['query'] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'hits', lines: ['{thread.id}\t{thread.title}\t{matches} match(es)\t{snippet}'], empty: 'no thread matched.' }],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.rename',
+    cli: { capabilities: [], positional: [threadArgument('thread'), 'title'] },
+    render: { _tag: 'Text', lines: ['{id}\t{title}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.archive',
+    cli: { capabilities: [], positional: [threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['archived {id}[[ since {archivedAt|time}]]\t{title}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.unarchive',
+    cli: { capabilities: [], positional: [threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['unarchived {id}\t{title}'] },
+  },
+  // The export document is the artifact: pretty JSON in every mode (`mao threads export <id> > thread.json`).
+  { _tag: 'Tool', operation: 'threads.export', cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] } },
   { _tag: 'Tool', operation: 'threads.import' },
-  { _tag: 'Tool', operation: 'threads.fork' },
+  {
+    _tag: 'Tool',
+    operation: 'threads.fork',
+    cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] },
+    render: { _tag: 'Text', lines: ['{id}', '{title}'] },
+  },
   { _tag: 'Tool', operation: 'presence.get' },
   {
     _tag: 'Tool',
@@ -47,19 +98,52 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       empty: 'no runs yet.',
     },
   },
+  // The run detail is long and nested: pretty JSON is its rendering.
+  { _tag: 'Tool', operation: 'runs.get', cli: { capabilities: [], path: ['runs', 'show'], aliases: [['runs', 'get']], positional: [runArgument] } },
   { _tag: 'Tool', operation: 'runs.start' },
-  { _tag: 'Tool', operation: 'runs.approve' },
-  { _tag: 'Tool', operation: 'runs.reject' },
-  { _tag: 'Tool', operation: 'runs.cancel' },
-  { _tag: 'Tool', operation: 'runs.pause' },
-  { _tag: 'Tool', operation: 'runs.resume' },
-  { _tag: 'Tool', operation: 'runs.retry' },
+  {
+    _tag: 'Tool',
+    operation: 'runs.approve',
+    cli: { positional: [runArgument] },
+    render: { _tag: 'Text', lines: ['{recorded|yes:approved}{recorded|no:already answered}\t{run.state}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.reject',
+    cli: { positional: [runArgument] },
+    render: { _tag: 'Text', lines: ['{recorded|yes:rejected}{recorded|no:already answered}\t{run.state}'] },
+  },
+  { _tag: 'Tool', operation: 'runs.cancel', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['cancelled\t{run.state}'] } },
+  {
+    _tag: 'Tool',
+    operation: 'runs.pause',
+    cli: { positional: [runArgument] },
+    render: { _tag: 'Text', lines: ['{recorded|yes:pausing}{recorded|no:nothing to pause}\t{run.state}'] },
+  },
+  { _tag: 'Tool', operation: 'runs.resume', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['resumed\t{state}'] } },
+  { _tag: 'Tool', operation: 'runs.retry', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['retrying\t{state}'] } },
   { _tag: 'Tool', operation: 'runs.signal' },
   { _tag: 'Tool', operation: 'inbox.markRead' },
   { _tag: 'Tool', operation: 'inbox.markAllRead' },
   { _tag: 'Tool', operation: 'operations.explain' },
   { _tag: 'Tool', operation: 'config.resolve' },
-  { _tag: 'Tool', operation: 'trust.status' },
+  {
+    _tag: 'Tool',
+    operation: 'trust.status',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{status}\t{source}\t{project}',
+        'fingerprint {fingerprint}',
+        '[[config  {loads.config.path} ({loads.config.keys|join|default:no keys})]]',
+        { each: 'loads.files', lines: ['file    .maocode/{.}'] },
+        { each: 'loads.plugins', lines: ['plugin  {.}'] },
+        { each: 'loads.directories', lines: ['plugins {directory}{exists|no: (missing)}'] },
+        { status: '{hint}' },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'trust.grant' },
   { _tag: 'Tool', operation: 'trust.revoke', destructive: true },
   { _tag: 'Tool', operation: 'plugins.history' },
@@ -84,7 +168,21 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-  { _tag: 'Tool', operation: 'agents.get' },
+  {
+    _tag: 'Tool',
+    operation: 'agents.get',
+    cli: { capabilities: ['agent-loop'], path: ['agents', 'show'], aliases: [['agents', 'get']] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{id}\t{description}{isDefault|yes:\t(default)}',
+        'model     {model|default:(no model)}',
+        'approvals {approvalMode} · max {maxSteps} steps',
+        'system    {systemPrompt}',
+        { each: 'tools', lines: ['tool      {operationId} ({toolName}){available|no: — not loaded}'] },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'agent.tools' },
   { _tag: 'Tool', operation: 'agent.context' },
   { _tag: 'Tool', operation: 'agent.steer' },
@@ -127,7 +225,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'memory.search',
-    positional: 'query',
+    cli: { positional: ['query'] },
     render: {
       _tag: 'Text',
       lines: [
@@ -177,24 +275,111 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'workspaces.create' },
-  { _tag: 'Tool', operation: 'workspaces.get' },
-  { _tag: 'Tool', operation: 'workspaces.status' },
+  // The directory alone, so `cd "$(mao workspaces path <thread>)"` works.
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.get',
+    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'path'], aliases: [['workspaces', 'get']], positional: [threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['{path}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.status',
+    cli: { capabilities: ['tools', 'workspace'], positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{workspace.path} · base {workspace.base}',
+        '{status|chomp}',
+        { when: '{revisions|count|unless:0}', lines: ['revisions above {workspace.base}:'] },
+        {
+          each: 'revisions',
+          lines: ['{changeId}\t{description|firstLine|default:(no description)}{conflicted|yes:\tconflicted}{empty|yes:\tempty}'],
+          empty: 'no revisions above the base.',
+        },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'workspaces.diff' },
-  { _tag: 'Tool', operation: 'workspaces.snapshot' },
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.snapshot',
+    cli: { capabilities: ['tools', 'workspace'], flags: { message: { name: 'message', aliases: ['m'] } }, positional: [threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['{changeId}\t{description}'] },
+  },
   { _tag: 'Tool', operation: 'workspaces.integrate' },
   { _tag: 'Tool', operation: 'workspaces.remove', destructive: true },
   { _tag: 'Tool', operation: 'workspaces.recipe' },
   { _tag: 'Tool', operation: 'checkpoints.create' },
-  { _tag: 'Tool', operation: 'checkpoints.list' },
-  { _tag: 'Tool', operation: 'checkpoints.diff' },
+  {
+    _tag: 'Tool',
+    operation: 'checkpoints.list',
+    cli: { capabilities: ['tools', 'workspace', 'checkpoints'], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: [
+            '{id}\t{createdAt|time}\tseq {messageSeq}\t[[{kind|map:jj=1,*=|guard}jj {jjChangeId|head:12}]][[{kind|map:jj=,*=1|guard}{fileCount} files]][[{kind|map:jj=,*=1|guard}{truncated|yes: (truncated)}]][[\t{label}]]',
+          ],
+          empty: 'no checkpoints yet; one is taken at the start of every agent turn.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'checkpoints.diff',
+    cli: { capabilities: ['tools', 'workspace', 'checkpoints'], flags: { checkpointId: 'checkpoint' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'files', lines: ['{change|pad:9}{path}'], empty: 'no file changed since this checkpoint.' },
+        { status: '{truncated|yes:more files changed than one page shows.}' },
+        '{conversation.newMessages}{conversation.truncated|yes:+} message(s) after seq {messageSeq}',
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'checkpoints.rewind', destructive: true },
-  { _tag: 'Tool', operation: 'processes.list' },
+  {
+    _tag: 'Tool',
+    operation: 'processes.list',
+    cli: { capabilities: ['tools', 'processes'], aliases: [['ps']] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: '', lines: [processLine], empty: 'no processes yet; `mao processes start <name> "<command>"` starts one.' }],
+    },
+  },
   { _tag: 'Tool', operation: 'processes.logs' },
   { _tag: 'Tool', operation: 'processes.start' },
-  { _tag: 'Tool', operation: 'processes.stop' },
-  { _tag: 'Tool', operation: 'processes.restart' },
+  {
+    _tag: 'Tool',
+    operation: 'processes.stop',
+    cli: { capabilities: ['tools', 'processes'], positional: ['name'] },
+    render: { _tag: 'Text', lines: [processLine] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'processes.restart',
+    cli: { capabilities: ['tools', 'processes'], positional: ['name'] },
+    render: { _tag: 'Text', lines: [processLine] },
+  },
   { _tag: 'Tool', operation: 'processes.shutdown', destructive: true },
-  { _tag: 'Tool', operation: 'code.diagnostics' },
+  {
+    _tag: 'Tool',
+    operation: 'code.diagnostics',
+    cli: { capabilities: ['tools', 'code-intel'], flags: { paths: 'file' }, positional: ['paths'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'diagnostics', lines: ['{file}:{line}:{col}\t{severity}\t{message}'] },
+        '[[{diagnostics|count|map:0=1,*=|guard}{checked|count|unless:0|guard}no diagnostics in {checked|count} file(s).]]',
+        { status: '{truncated|yes:more diagnostics than the cap; fix these first.}' },
+        { each: 'unchecked', lines: [{ status: 'unchecked {file}: {reason}' }] },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'code.symbols' },
 
   // Session archive.
@@ -232,7 +417,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'sessions.search',
-    positional: 'query',
+    cli: { positional: ['query'] },
     render: {
       _tag: 'Text',
       lines: [
@@ -271,7 +456,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'skills.list',
-    positional: 'query',
+    cli: { positional: ['query'] },
     render: {
       _tag: 'Text',
       lines: [
@@ -354,10 +539,24 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     complete: { id: { list: 'backlog.list', rows: 'items' } },
   })),
 
-  // MCP servers and events.
+  // MCP servers and events: `mao mcp list|refresh` are the names people know; `mao mcp servers …` stays an alias.
+  {
+    _tag: 'Tool',
+    operation: 'mcp.servers.list',
+    cli: { capabilities: [], path: ['mcp', 'list'], aliases: [['mcp', 'servers', 'list']] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: '', lines: [mcpServerLine], empty: 'no MCP servers; `mao mcp add <name> -- <command…>` or `--url <url>` adds one.' }],
+    },
+  },
   { _tag: 'Tool', operation: 'mcp.servers.add' },
   { _tag: 'Tool', operation: 'mcp.servers.remove', destructive: true },
-  { _tag: 'Tool', operation: 'mcp.servers.refresh' },
+  {
+    _tag: 'Tool',
+    operation: 'mcp.servers.refresh',
+    cli: { capabilities: [], path: ['mcp', 'refresh'], aliases: [['mcp', 'servers', 'refresh']], positional: ['name'] },
+    render: { _tag: 'Text', lines: [{ each: '', lines: [mcpServerLine] }] },
+  },
   { _tag: 'Tool', operation: 'mcp.servers.config' },
   { _tag: 'Tool', operation: 'events.publish' },
 
@@ -381,10 +580,59 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
 
   // Watchtower.
   { _tag: 'Tool', operation: 'watchtower.sources' },
-  { _tag: 'Tool', operation: 'watchtower.scan' },
+  {
+    _tag: 'Tool',
+    operation: 'watchtower.scan',
+    cli: { capabilities: ['watchtower', 'models'], flags: { sources: 'source' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'scan {scanId}',
+        {
+          each: 'sources',
+          lines: [
+            '{sourceId}\t{head|head:12|default:no git head}\t{commits|count} new commit(s)\t+{featuresAdded|count}/-{featuresRemoved|count} features\t{signalCount} signals',
+            { each: 'featuresAdded', lines: ['  + {.}'] },
+            { each: 'featuresRemoved', lines: ['  - {.}'] },
+          ],
+        },
+        { each: 'sources', lines: [{ each: 'warnings', lines: [{ status: '{sourceId}: {.}' }] }] },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'watchtower.featuremap' },
-  { _tag: 'Tool', operation: 'watchtower.report' },
-  { _tag: 'Tool', operation: 'watchtower.diff' },
+  {
+    _tag: 'Tool',
+    operation: 'watchtower.report',
+    cli: { capabilities: ['watchtower'], flags: { writeTo: 'write' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { when: '{written|missing:1}', lines: ['{markdown|chomp}'] },
+        '{written}',
+        { status: 'report {reportId} recorded; `mao watchtower diff` compares the next scans against it.' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'watchtower.diff',
+    cli: { capabilities: ['watchtower'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{sinceReportId|missing:no report recorded yet: everything scanned counts as new.}[[since report {sinceReportId}]]',
+        {
+          each: 'sources',
+          lines: [
+            '{sourceId}\t{commits|count} commit(s)\t+{featuresAdded|count}/-{featuresRemoved|count} features',
+            { each: 'commits', take: 5, lines: ['  {hash|head:12} {subject}'] },
+          ],
+        },
+        { each: 'statusChanges', lines: ['{featureId}\t{projectId}\t{before} → {after}'] },
+      ],
+    },
+  },
 
   // Internal: subscriptions (tools are unary calls; views and `mao … tail`/`watch` follow them).
   { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `mao threads tail` follow it; tools are unary calls' },

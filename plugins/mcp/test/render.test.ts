@@ -40,6 +40,43 @@ describe('render specs', () => {
     assert.deepStrictEqual(text(spec, [{ id: 'a' }, { id: 'b' }]), ['a', 'b'])
   })
 
+  it('formats: pad, padStart, head, firstLine, chomp, map with a default, and guard (a condition that prints nothing)', () => {
+    const spec: RenderSpec = {
+      _tag: 'Text',
+      lines: [
+        '[{change|pad:9}][{line|padStart:4}][{hash|head:4}][{body|firstLine}][{log|chomp}]',
+        '{kind|map:add=+,delete=-,*= }{fires|map:1=,*=s}',
+        '[[{gone|guard}never]][[{here|guard}shown]][[{off|guard}not for false]]',
+      ],
+    }
+    assert.deepStrictEqual(
+      text(spec, { change: 'added', line: 7, hash: 'abcdef', body: 'one\ntwo', log: 'x\n', kind: 'context', fires: 2, here: 'yes', off: false }),
+      ['[added    ][   7][abcd][one][x]', ' s', 'shown'],
+    )
+    assert.deepStrictEqual(text({ _tag: 'Text', lines: ['{kind|map:add=+,delete=-,*= }{fires|map:1=,*=s}.'] }, { kind: 'add', fires: 1 }), ['+.'])
+  })
+
+  it('when blocks, sorted and cut lists, object entries, and blocks nested four deep', () => {
+    const spec: RenderSpec = {
+      _tag: 'Text',
+      lines: [
+        { when: '{commands|count|unless:0}', lines: ['commands:', { each: 'commands', sort: 'name', take: 2, lines: ['  {name}'] }] },
+        { each: 'ports', lines: ['port {key}={value}'] },
+        {
+          each: 'files',
+          lines: ['{path}', { each: 'hunks', lines: ['  {header}', { each: 'lines', lines: ['    {text}', { each: 'notes', lines: ['      {.}'] }] }] }],
+        },
+      ],
+    }
+    const output = {
+      commands: [{ name: 'c' }, { name: 'a' }, { name: 'b' }],
+      ports: { web: 3000, api: 3001 },
+      files: [{ path: 'a.ts', hunks: [{ header: '@@ -1 +1 @@', lines: [{ text: '+x', notes: ['deep'] }] }] }],
+    }
+    assert.deepStrictEqual(text(spec, output), ['commands:', '  a', '  b', 'port web=3000', 'port api=3001', 'a.ts', '  @@ -1 +1 @@', '    +x', '      deep'])
+    assert.deepStrictEqual(text(spec, { commands: [], ports: {}, files: [] }), [])
+  })
+
   it('a table pads its columns under the labels and keeps the cells for a page', () => {
     const spec: RenderSpec = {
       _tag: 'Table',

@@ -1,0 +1,3 @@
+$ mao envelopes show <id>
+<id>	until <time>	fs.write	src/**	0/3 uses	thread <id>	approved by local
+

@@ -35,19 +35,32 @@ const scalarFlag = (field: FieldSpec): Flag.Flag<unknown> => {
 }
 
 /** Every flag is optional on the command line: `--input` may carry the value; the handler checks what is required. */
-const flagOf = (field: FieldSpec): Flag.Flag<unknown> => {
-  const described = (flag: Flag.Flag<unknown>) => Flag.withDescription(flag, `${field.required ? '(required) ' : ''}${field.description}`.trim())
+const flagOf = (field: FieldSpec, aliases: ReadonlyArray<string>): Flag.Flag<unknown> => {
+  const described = (flag: Flag.Flag<unknown>) =>
+    aliases.reduce(
+      (named, alias) => Flag.withAlias(named, alias),
+      Flag.withDescription(flag, `${field.required ? '(required) ' : ''}${field.description}`.trim()),
+    )
   if (field.repeated) return described(Flag.map(Flag.atLeast(scalarFlag(field), 0), (values): unknown => (values.length === 0 ? undefined : values)))
   return described(Flag.map(Flag.optional(scalarFlag(field)), (value): unknown => Option.getOrUndefined(value)))
 }
 
 const fieldKey = (index: number) => `field${index}`
 
+const argumentKey = (index: number) => `argument${index}`
+
 interface LeafValues {
   readonly fields: Readonly<Record<string, unknown>>
-  readonly id: Option.Option<string>
+  /** Positional values by `argumentKey`: a string, an array (variadic) or nothing. */
+  readonly arguments: Readonly<Record<string, Option.Option<string> | ReadonlyArray<string>>>
   readonly input: Option.Option<string>
   readonly yes: boolean
+}
+
+const argumentValue = (value: Option.Option<string> | ReadonlyArray<string> | undefined): string | ReadonlyArray<string> | undefined => {
+  if (value === undefined) return undefined
+  if (Option.isOption(value)) return Option.getOrUndefined(value)
+  return value.length === 0 ? undefined : value
 }
 
 /** The call itself loads on demand: building the command tree for `--help` never imports the runtime. */
@@ -60,40 +73,35 @@ const handle =
         module.callGenerated({
           command,
           values: command.fields.map((_, index) => values.fields[fieldKey(index)]),
-          positional: Option.getOrUndefined(values.id),
+          positionals: command.positionals.map((_, index) => argumentValue(values.arguments[argumentKey(index)])),
           input: Option.getOrUndefined(values.input),
           yes: values.yes,
         }),
     ).pipe(Effect.mapError(cliErrors.renderError))
 
-const leaf = (command: GeneratedCommand) => {
+const argumentOf = (positional: GeneratedCommand['positionals'][number]) => {
+  const fallback = positional.env === undefined ? '' : ` (default: $${positional.env})`
+  const described = `${positional.field.description} Same as --${positional.field.flag}${fallback}.`.trim()
+  return positional.variadic
+    ? Argument.variadic(Argument.String(positional.field.flag)).pipe(Argument.withDescription(described))
+    : Argument.optional(Argument.String(positional.field.flag)).pipe(Argument.withDescription(described))
+}
+
+const leaf = (command: GeneratedCommand, name: string = command.path.at(-1) ?? command.exposed.operation) => {
   const operationId = command.exposed.operation
-  const name = command.path.at(-1) ?? operationId
-  const common = {
+  const config = {
     input: Flag.optional(Flag.String('input')).pipe(Flag.withDescription('The whole input as one JSON object, or - for stdin; flags set on top of it win.')),
     // Accepted everywhere so scripts can pass it uniformly; listed only where it confirms something.
     yes: command.destructive
       ? Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Confirm without asking (required when nobody can be asked: a pipe, --json).'))
       : Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withHidden),
-    // A record, not an array: effect/cli collects flags from a config's object fields.
-    fields: Object.fromEntries(command.fields.map((field, index) => [fieldKey(index), flagOf(field)])),
+    // Records, not arrays: effect/cli collects flags and arguments from a config's object fields.
+    fields: Object.fromEntries(command.fields.map((field, index) => [fieldKey(index), flagOf(field, command.flagAliases[field.flag] ?? [])])),
+    arguments: Object.fromEntries(command.positionals.map((positional, index) => [argumentKey(index), argumentOf(positional)])),
   }
   const kindLine = command.exposed.readOnly ? 'read-only' : command.destructive ? 'destructive: asks first, or pass --yes' : 'changes state'
   const description = `${command.exposed.description}\n\nCalls ${operationId} (${kindLine}).\n\n--json: ${exposedPlan.jsonShape(operationId)}`
-  const made =
-    command.positional === undefined
-      ? Command.make(name, common, values => handle(command)({ ...values, id: Option.none() }))
-      : Command.make(
-          name,
-          {
-            ...common,
-            id: Argument.optional(Argument.String(command.positional.flag)).pipe(
-              Argument.withDescription(`${command.positional.description} Same as --${command.positional.flag}.`),
-            ),
-          },
-          handle(command),
-        )
-  return made.pipe(Command.withDescription(description), Command.withShortDescription(exposedPlan.summaryOf(command)))
+  return Command.make(name, config, handle(command)).pipe(Command.withDescription(description), Command.withShortDescription(exposedPlan.summaryOf(command)))
 }
 
 /** Any generated command: its own input is private to it, so the tree only needs its errors and requirements. */
@@ -101,23 +109,42 @@ type GeneratedCli = Command.Command<string, never, unknown, CliFailure, CliRequi
 
 const startsWith = (path: ReadonlyArray<string>, prefix: ReadonlyArray<string>) => prefix.every((segment, index) => path[index] === segment)
 
+/** Where a command is reachable: its path, and each alias path (unlisted in help and completion). */
+interface Placement {
+  readonly path: ReadonlyArray<string>
+  readonly command: GeneratedCommand
+  readonly alias: boolean
+}
+
+const placements = (generated: Generated): ReadonlyArray<Placement> =>
+  generated.commands.flatMap(command => [{ path: command.path, command, alias: false }, ...command.aliases.map(path => ({ path, command, alias: true }))])
+
 /**
  * The generated commands directly under `path`, except names in `taken` (hand-written ones win). A name that is both
  * an operation and a prefix of longer ones (`mcp.servers` and `mcp.servers.list`) is one command with subcommands.
  */
-const childrenAt = (generated: Generated, path: ReadonlyArray<string>, taken: ReadonlySet<string>): ReadonlyArray<GeneratedCli> => {
-  const below = generated.commands.filter(command => command.path.length > path.length && startsWith(command.path, path))
-  const names = [...new Set(below.map(command => command.path[path.length] ?? ''))].filter(name => !taken.has(name)).sort()
+const childrenAt = (generated: Generated, path: ReadonlyArray<string>, taken: ReadonlySet<string>): ReadonlyArray<GeneratedCli> =>
+  placedAt(placements(generated), path, taken)
+
+const placedAt = (all: ReadonlyArray<Placement>, path: ReadonlyArray<string>, taken: ReadonlySet<string>): ReadonlyArray<GeneratedCli> => {
+  const below = all.filter(each => each.path.length > path.length && startsWith(each.path, path))
+  const names = [...new Set(below.map(each => each.path[path.length] ?? ''))].filter(name => !taken.has(name)).sort()
   return names.map((name): GeneratedCli => {
     const here = [...path, name]
-    const exact = below.find(command => command.path.length === here.length && startsWith(command.path, here))
-    const deeper = childrenAt(generated, here, new Set())
-    if (exact !== undefined) return deeper.length === 0 ? leaf(exact) : Command.withSubcommands(leaf(exact), deeper)
+    const exact = below.find(each => each.path.length === here.length && startsWith(each.path, here))
+    const deeper = placedAt(below, here, new Set())
+    if (exact !== undefined) {
+      const made = leaf(exact.command, name)
+      const command = deeper.length === 0 ? made : Command.withSubcommands(made, deeper)
+      return exact.alias ? Command.unlisted(command) : command
+    }
     // A group with a `list` verb runs it when called bare: `mao backlog` is `mao backlog list` with no flags.
-    const list = below.find(command => command.path.length === here.length + 1 && startsWith(command.path, [...here, 'list']))
+    const list = below.find(each => !each.alias && each.path.length === here.length + 1 && startsWith(each.path, [...here, 'list']))?.command
     const group =
-      list === undefined ? Command.make(name) : Command.make(name, {}, () => handle(list)({ fields: {}, id: Option.none(), input: Option.none(), yes: false }))
-    return group.pipe(Command.withDescription(groupDescription(here)), Command.withSubcommands(deeper))
+      list === undefined ? Command.make(name) : Command.make(name, {}, () => handle(list)({ fields: {}, arguments: {}, input: Option.none(), yes: false }))
+    const made = group.pipe(Command.withDescription(groupDescription(here)), Command.withSubcommands(deeper))
+    // A group only aliases lead to (`mao ps`-style shorthands under a new word) stays out of help too.
+    return below.every(each => each.alias) ? Command.unlisted(made) : made
   })
 }
 

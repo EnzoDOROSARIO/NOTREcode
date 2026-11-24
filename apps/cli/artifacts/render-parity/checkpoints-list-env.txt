@@ -1,0 +1,3 @@
+$ mao checkpoints list
+no checkpoints yet; one is taken at the start of every agent turn.
+

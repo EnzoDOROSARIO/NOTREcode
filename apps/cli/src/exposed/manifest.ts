@@ -1,4 +1,5 @@
 import type { KernelShape } from '@maocode/kernel'
+import { CliNaming } from '@maocode/mcp/cli-naming'
 import { RenderSpec } from '@maocode/mcp/render'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { projectPath } from '../project.ts'
@@ -18,15 +19,15 @@ export const ExposedOperation = Schema.Struct({
   inputSchema: Schema.Json,
   /** The exposure's text rendering (`@maocode/mcp/render`); omitted prints pretty JSON. */
   render: Schema.optionalKey(RenderSpec),
-  /** The input field taken as the first argument, when the exposure names one. */
-  positional: Schema.optionalKey(Schema.String),
+  /** The exposure's command-line spelling: path, aliases, flag names, positional arguments. */
+  cli: Schema.optionalKey(CliNaming),
   /** Input field → the exposed list (and rows path) that completes it. */
   complete: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ list: Schema.String, rows: Schema.optionalKey(Schema.String) }))),
 })
 export type ExposedOperation = typeof ExposedOperation.Type
 
 const Manifest = Schema.Struct({
-  format: Schema.Literal(2),
+  format: Schema.Literal(3),
   key: Schema.String,
   /** The kernel generation identity the list was read from. */
   generation: Schema.String,
@@ -129,7 +130,7 @@ const write = (kernel: KernelShape) =>
     const generation = yield* kernel.generation
     const catalog = yield* kernel.invoke(toolsList, {})
     const manifest: Manifest = {
-      format: 2,
+      format: 3,
       key,
       generation: generation.identity,
       operations: catalog.tools.map(tool => ({
@@ -141,7 +142,7 @@ const write = (kernel: KernelShape) =>
         destructive: tool.destructive,
         inputSchema: tool.inputSchema,
         ...(tool.render === undefined ? {} : { render: tool.render }),
-        ...(tool.positional === undefined ? {} : { positional: tool.positional }),
+        ...(tool.cli === undefined ? {} : { cli: tool.cli }),
         ...(tool.complete === undefined ? {} : { complete: tool.complete }),
       })),
     }

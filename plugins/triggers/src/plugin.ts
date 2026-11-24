@@ -30,6 +30,7 @@ import {
   type WebhookResult,
   wakeMe,
 } from './contracts.ts'
+import { triggerExposures } from './exposures.ts'
 import { defaultMaxDepth, makePipeline } from './pipeline.ts'
 import { triggerSource } from './source.ts'
 import { commandSources } from './sources/commands.ts'
@@ -606,21 +607,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         ...[
           exposeTools({
             name: 'triggers',
-            entries: [
-              ...[
-                triggersList,
-                triggersGet,
-                triggersHistory,
-                triggersSources,
-                triggersCreate,
-                triggersUpdate,
-                triggersEnable,
-                triggersDisable,
-                triggersFire,
-                wakeMe,
-              ].map(operation => ({ _tag: 'Tool' as const, operation: operation.id })),
-              { _tag: 'Tool' as const, operation: triggersRemove.id, destructive: true },
-            ],
+            entries: triggerExposures,
           }),
         ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
       ]

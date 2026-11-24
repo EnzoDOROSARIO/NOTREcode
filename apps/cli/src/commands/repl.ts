@@ -317,9 +317,12 @@ export const runRepl = (options: ReplOptions) =>
           Effect.gen(function* () {
             const [first] = words
             const generated = yield* generatedFor.current.pipe(Effect.provideService(SharedRuntime, shared))
-            const entry =
-              commandTable.find(candidate => candidate.path.split(' ')[0] === first && candidate.hidden !== true) ??
-              exposedPlan.entries(generated.commands).find(candidate => candidate.path.split(' ')[0] === first)
+            const entries = [...commandTable, ...exposedPlan.entries(generated.commands)].filter(candidate => candidate.hidden !== true)
+            // The longest path the words start with (`/runs list` is not `/runs watch`), else any command of the group.
+            const matched = entries
+              .filter(candidate => candidate.path.split(' ').every((word, index) => words[index] === word))
+              .toSorted((left, right) => right.path.length - left.path.length)[0]
+            const entry = matched ?? entries.find(candidate => candidate.path.split(' ')[0] === first)
             if (entry === undefined) return yield* out.status(`unknown command /${words.join(' ')}; /help lists what you can run.`)
             if (entry.repl === false) return yield* out.status(`/${entry.path} cannot run inside the REPL; run \`mao ${entry.path}\` in another shell.`)
             const { runMain } = yield* Effect.promise(() => import('../cli.ts'))

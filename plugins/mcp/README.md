@@ -40,7 +40,7 @@ subscription). Plugins that mark their own operations keep doing so; two entries
 fields winning, so the catalog can add a `render` to a plugin's entry. `pnpm run audit plugins packages apps` reports an
 operation that is neither as `unexposed-operation` (0 since 2026-11-24) and an `Internal` without a reason as an error.
 
-## Exposure entries: render, positional, complete
+## Exposure entries: render, cli, complete
 
 A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
 
@@ -48,14 +48,23 @@ A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
    generated command prints it (`--json` still prints the encoded output), the TUI's operation result shows it, the web
    palette draws it (a `Table` as an HTML table). Three shapes:
    1. `{ _tag: 'Text', lines }`: templates (`{path}`, `{path|format:arg}`, optional `[[…]]`), `{ status: … }` lines
-      (stderr in the CLI), `{ each: path, lines, empty?, where? }` blocks (two levels). Formats: `time`, `fixed:N`,
-      `dollars`, `join[:sep]`, `count[:field]`, `json`, `default:`, `yes:`/`no:`, `present:`/`missing:`, `unless:`,
-      `first`/`last`, `pick:path`; `{@count}`, `{@index}`, `{.}` (the row), `{@input.x}` (the call's input).
+      (stderr in the CLI), `{ each: path, lines, empty?, where?, sort?, take? }` blocks (an object's entries are
+      `{key, value}` rows) and `{ when: template, lines }` blocks (printed when the template renders to something),
+      nested four levels. Formats: `time`, `fixed:N`, `dollars`, `join[:sep]`, `count[:field]`, `json`, `default:`,
+      `yes:`/`no:`, `present:`/`missing:`, `unless:`, `first`/`last`, `pick:path`, `pad:N`/`padStart:N`, `head:N`,
+      `firstLine`, `chomp`, `map:a=x,b=y,*=z`, `guard` (prints nothing but counts for `[[…]]`); `{@count}`, `{@index}`,
+      `{.}` (the row), `{@input.x}` (the call's input).
    2. `{ _tag: 'Table', rows?, columns: [{ label, value }], empty?, after? }`.
    3. `{ _tag: 'Formatter', operation }`: another operation renders, taking `{ operation, input, output }` and answering
       `{ lines: [{ status, text }] }` (`RenderFormatterInput` / `RenderFormatterOutput`).
-2. `positional`: the input field `mao <group> <verb>` takes as its first argument (`mao memory search <query>`); without
-   it a required `id`-like string is positional.
+2. `cli` ([src/cli-naming.ts](src/cli-naming.ts), `@maocode/mcp/cli-naming`): how the generated `mao` command is spelled.
+   `path` replaces the id-derived path (`reviews.get` → `['review', 'show']`; one word is a top-level command);
+   `aliases` are other paths to the same command, unlisted in help and completion (`[['reviews', 'get']]`, `[['ps']]`);
+   `flags` maps a dotted input field to its flag name, or `{ name, aliases }` (`includeArchived: 'all'`,
+   `message: { name: 'message', aliases: ['m'] }`); `positional` lists the arguments in order, each a field name or
+   `{ field, env }` read from the environment when omitted (`{ field: 'thread', env: 'MAO_THREAD_ID' }`), an array field
+   last takes every remaining argument (`code diagnostics <file…>`); `capabilities` narrows what the one-shot command
+   boots (`[]`: the core profile). Without `positional`, a required `id`-like string is the one argument.
 3. `complete`: input field → `{ list, rows? }`, the exposed list operation whose rows' ids complete it (`backlog.move`
    `status` → `backlog.list` `columns`).
 
