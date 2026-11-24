@@ -82,6 +82,13 @@ export default definePlugin({
 11. **The recovery operations stay reachable:** if the first load of a process fails, the host still swaps in its own plugin so `plugins.history` and `plugins.revert` work.
 12. **Sources are trust-gated, fail closed.** `sourceTrust` is consulted before the history is created, before every reload and before a watcher starts; a rejection (or a failure) drops the source from the history's file list, so it is never read, hashed, watched or created. `setSources` replaces the candidates without I/O and `refreshSources` applies the trusted subset, then reloads; `watch` switches on a `SubscriptionRef` of active sources, so a newly trusted source gets its own `fs.watch` stream and a revoked one stops being watched — how a `trust.grant` in the runtime takes effect without a restart. A source that stops being trusted stops serving: its plugins leave the generation and a revert to an entry that needs its files is refused.
 
+## Relation to the CLI's last known good build
+
+This package is the plugin-level fallback: one hot plugin file goes back to its previous version while the process keeps
+running. When the CLI build itself cannot start, nothing here can run; the process-level fallback is `mao lkg` /
+`mao-lkg`, a pinned, health-gated CLI build that uses the same home and therefore the same plugin history. How the two
+compose: [apps/cli/README.md](../../apps/cli/README.md#last-known-good-build).
+
 ## Tests
 
 `pnpm exec vitest run packages/plugin-host`: 16 in-process tests. The watcher test re-applies its edit until an outcome arrives (skipping `Unchanged`), because `fs.watch` gives no ready signal; its ticker fixture is a live subscription (one element plus a never-ending tail), since the kernel completes a restart subscription whose stream ends. Mutation checks done while porting: removing the history lock, the version stamp, the transactional write-back, the module cache, the foreign marking, the claim deduplication, or restricting probation to changed plugins each makes at least one test fail. `test/trust.test.ts` covers an untrusted source never loading or watching, a grant loading and watching it live, a revoke dropping it, and a failing trust predicate counting as untrusted.
