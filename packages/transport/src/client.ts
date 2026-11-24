@@ -1,5 +1,6 @@
 import {
   type AnyOperation,
+  defineOperation,
   errorHints,
   type GenerationInfo,
   InvalidInput,
@@ -155,6 +156,18 @@ const contractDrift = (options: { readonly operation: string; readonly local: st
     hint: `Run the same version of the plugin that defines ${options.operation} on both sides (compare with operations.contracts { ids: ["${options.operation}"] } on each), or upgrade the older side.`,
   })
 
+const encodedOperations = new WeakSet<AnyOperation>()
+
+/**
+ * A JSON-in, JSON-out stand-in for an operation the client knows only by id; the server decodes with the real contract.
+ * Its own fingerprint describes `Json`, not the operation, so the contract drift check skips it.
+ */
+export const encodedOperation = <K extends UnaryKind | StreamKind>(id: string, kind: K) => {
+  const operation = defineOperation({ id, kind, input: Schema.Json, output: Schema.Json, error: Schema.Json })
+  encodedOperations.add(operation)
+  return operation
+}
+
 const utf8 = new TextEncoder()
 
 const frameTooLarge = (options: { readonly operation: string; readonly bytes: number; readonly limit: number }) =>
@@ -194,7 +207,7 @@ export const connect = Effect.fn('client connect')(function* (
   /** Refuses a call whose operation's contract differs from the server's, before anything is sent. */
   const checkContract = (connection: Connection, operation: AnyOperation): Effect.Effect<void, ProtocolError> => {
     const remote = connection.contracts?.[operation.id]
-    if (remote === undefined) return Effect.void
+    if (remote === undefined || encodedOperations.has(operation)) return Effect.void
     return Effect.flatMap(contractFingerprint(operation), local =>
       local === remote ? Effect.void : Effect.fail(contractDrift({ operation: operation.id, local, remote })),
     )
