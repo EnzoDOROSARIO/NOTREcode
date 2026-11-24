@@ -7,6 +7,7 @@ import type { AgentContext } from './context-contracts.ts'
 import type { AgentMode } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { Conversation, type ThreadHistory } from './history.ts'
+import { activeGoalTools } from './goal-tools.ts'
 import { memoryForPrompt } from './memory.ts'
 import { type FrozenPrefixes, PromptPrefix } from './prompt-prefix.ts'
 import { registered } from './registry.ts'
@@ -37,8 +38,10 @@ const instructionsFor = (threadId: string) =>
     const kernel = yield* Kernel
     if (!(yield* registered(workspaceRoot.id)) || !(yield* registered(instructionsResolve.id))) return []
     const invocation = yield* CurrentInvocation
-    const root = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: threadId } }))
-    const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.root })
+    // Thread-scoped like the root, so contributions to instructions.resolve (attached references) know the thread.
+    const inThread = withInvocation({ ...invocation, scope: { ...invocation.scope, thread: threadId } })
+    const root = yield* kernel.invoke(workspaceRoot, {}).pipe(inThread)
+    const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.root }).pipe(inThread)
     return resolved.documents.map(document => ({ path: document.path, content: document.content }))
   })
 
@@ -111,6 +114,7 @@ export const assemblePrompt = (input: {
       input.agent,
       messages,
       operation => !dropped.has(operation.id) && (mode === 'build' || operation.kind === 'query'),
+      yield* activeGoalTools(input.threadId),
     )
     const history = Conversation.of(messages, input.agent.participantId)
     const systemParts: SystemParts = {

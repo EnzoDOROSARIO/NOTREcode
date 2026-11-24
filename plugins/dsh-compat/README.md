@@ -83,6 +83,10 @@ The runner targets the public Cordis plugin contract and dshx's generated host e
 
 `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run --project system apps/cli/test/dsh-compat.system.test.ts` records, with a fresh home and the real dshfiles checkout: [dsh-enable](../../apps/cli/artifacts/dsh-enable.txt), [dsh-inspect](../../apps/cli/artifacts/dsh-inspect.txt) (policies: mapped and skipped rows), [dsh-import](../../apps/cli/artifacts/dsh-import.txt) (through `plugins.install`), [dsh-generated-command](../../apps/cli/artifacts/dsh-generated-command.txt) (`mao --json dsh-policies policy-check --tool bash`, served by the isolated child), [dsh-sync](../../apps/cli/artifacts/dsh-sync.txt), [dsh-inspect-unsupported](../../apps/cli/artifacts/dsh-inspect-unsupported.txt) (apply-patch).
 
+## Native ports
+
+Long term the DSH plugins that matter are ported as native plugins ([plans/22-dsh-ports.md](../../plans/22-dsh-ports.md)): [policies](../policies/README.md), [references](../references/README.md) and [agent-plan](../agent-plan/README.md) so far. Their packages still import here unchanged; a port's ids never start with `dsh-`, so both load in one installation (`test/native-ports.test.ts`).
+
 ## Progress
 
 Done: runner, four operations, built-in entry (`packages/runtime/src/dsh-compat-builtin.ts`), unit + system + CLI tests, recordings, plans/VISION rows. Resume here: Gaps 1–2 (React islands, service stand-ins backed by kernel callbacks).

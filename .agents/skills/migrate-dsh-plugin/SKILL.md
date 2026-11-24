@@ -19,7 +19,7 @@ skill (what was missing, and what to copy).
 ## When to use
 
 1. First-milestone item 6 ("Load one existing DSH plugin unmodified, or migrate it with the migration skill"): try
-   unmodified loading first (an adapter/Cordis embedding is a `CANDIDATE`, not built); migrate when the plugin depends on
+   unmodified loading first (`mao dsh inspect <package>`, `plugins/dsh-compat`: real Cordis, five service stand-ins); migrate when the plugin depends on
    Cordis services no adapter provides.
 2. A dshfiles capability is wanted in maocode: port the Host behavior onto operations (`plans/03-harness.md` capability
    inventory is the worklist).
@@ -197,6 +197,23 @@ These were missing here when `plugins/prompt-stash` was migrated; the walkthroug
 7. **No rule for the error-vs-outcome split** (conflict/limit as outcomes, failures as typed errors); added pitfall 13.
 8. **Missing `LICENSE` in the upstream package** made provenance ambiguous; record package + version and ask upstream for
    a license file before vendoring further.
+
+Found while porting `policies`, `references` and `agent-plan` ([plans/22-dsh-ports.md](../../../plans/22-dsh-ports.md)):
+
+9. **A `ctx.tools.guard` on every tool** is `contributeEach({ select, build: admit })` over every operation; match the
+   rule against the operation id *and* its agent tool name (`toolNameOf`). Verdicts combine Deny > Ask, so no approval
+   overrides it.
+10. **`HostPrompt.context` / system-prompt sections** become a `finalize` on `instructions.resolve` that appends one
+    document. The thread comes from `CurrentInvocation.scope.thread`; the agent loop resolves instructions in the
+    thread's scope for that reason.
+11. **A client half that loads data** is a `ui/*.js` module: `init` returns `[state, [api.Command.define(...)(args)]]`
+    and the Command calls `api.invoke`; test it by loading the module through `PluginUi.registerContributions` and
+    running the Commands' `effect`.
+12. **Do not name an input field `input`** (or `json`, `yes`, `help`…): `--input` is the generated CLI's reserved flag for
+    the whole JSON input (`apps/cli/src/exposed/plan.ts` `reserved`), so the field becomes `--input-value`; upstream's
+    `arguments` is a better name anyway.
+13. **Coexistence with the compat import**: a port uses its own ids; check it against `DshNaming.operationIdOf` for the
+    upstream tool names (`plugins/dsh-compat/test/native-ports.test.ts`).
 
 ## Verify the result
 
