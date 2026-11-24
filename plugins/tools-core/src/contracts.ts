@@ -131,12 +131,31 @@ export const fsRead = defineOperation({
   error: ReadError,
 })
 
+export const Diagnostic = Schema.Struct({
+  file: Schema.String,
+  line: Schema.Int,
+  col: Schema.Int,
+  severity: Schema.Literals(['error', 'warning', 'info', 'hint']),
+  message: Schema.String,
+})
+export type Diagnostic = typeof Diagnostic.Type
+
+/**
+ * Optional fields other plugins fill on file mutations (format-on-write, diagnostics), so the model sees them in the
+ * tool result. Output schemas drop unknown keys, so they have to be declared here.
+ */
+const MutationFeedback = {
+  formatted: Schema.optionalKey(Schema.Boolean),
+  formatError: Schema.optionalKey(Schema.String),
+  diagnostics: Schema.optionalKey(Schema.Array(Diagnostic)),
+}
+
 export const fsWrite = defineOperation({
   id: 'fs.write',
   kind: 'mutation',
   description: `Creates or replaces a whole file, creating parent directories. Replacing an existing file requires reading it first with fs.read in this thread. ${mutates}`,
   input: Schema.Struct({ path: RelativePath, content: Schema.String }),
-  output: Schema.Struct({ path: Schema.String, bytes: Count, created: Schema.Boolean }),
+  output: Schema.Struct({ path: Schema.String, bytes: Count, created: Schema.Boolean, ...MutationFeedback }),
   error: WriteError,
 })
 
@@ -158,6 +177,7 @@ export const fsEdit = defineOperation({
     exact: Count,
     /** Replacements that matched only after whitespace widening: worth a diff look. */
     fuzzy: Count,
+    ...MutationFeedback,
   }),
   error: EditError,
 })
@@ -177,7 +197,7 @@ export const fsApplyPatch = defineOperation({
     patch: Schema.String,
     allowDelete: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Required to apply `*** Delete File` hunks; never assumed.' }),
   }),
-  output: Schema.Struct({ changes: Schema.Array(PatchChange) }),
+  output: Schema.Struct({ changes: Schema.Array(PatchChange), ...MutationFeedback }),
   error: PatchError,
 })
 
