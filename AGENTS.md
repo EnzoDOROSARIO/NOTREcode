@@ -36,6 +36,21 @@ Choose one and say why:
 
 Verify against the installed version, not a README: read `node_modules/<pkg>` types and the matching reference checkout (`~/.references/effect-4.1.0` for Effect).
 
+## Golden rules (user `MUST`s)
+
+These are product requirements, not style preferences. A change that breaks one needs the user's explicit agreement.
+
+1. **Everything is a plugin**, on the same public API as third-party code: agent loop, storage, UI, CLI commands, transports.
+2. **Everything is configurable.** Behavior is an operation plugins and config can replace, guard, decorate or observe; options have a Schema, sensible defaults and are switchable per installation, project, thread or plugin.
+3. **Everything exposed is exposed on every channel.** An operation a plugin marks as exposed is, from that one declaration, a tool for agents and other plugins, an MCP tool on the built-in MCP server, a `mao` CLI command (flags generated from its Schema, with completions) and a web palette action. Never wire a capability to one channel only.
+4. **Plugins are effortless to manage, inside and outside the harness.** Add, install, configure, enable, disable, update, revert and remove a plugin (or a plugin pack) from the CLI, the web UI, an agent tool, or by editing files on disk; each path shows what changed. The harness and each plugin that needs setup have a guided onboarding (accounts, keys, first project), modeled on t3code, Claude Code, Codex and dshfiles.
+5. **Configuration is portable.** The whole configuration, one plugin's or one feature's can be exported, shared and imported, and the user can always see what differs from the defaults (like VS Code / dshfiles settings, or better).
+6. **Runs anywhere.** The same plugins run on a laptop, a VPS, a phone-reachable server, Cloudflare Durable Objects or a serverless function; storage, transport and process services are pluggable layers, never assumed.
+7. **Subscriptions through official CLIs.** Provider subscriptions (Claude, Codex, OpenCode Go, Copilot…) are used only by wrapping each provider's official CLI with a profile per account, never by extracting their tokens. Several accounts per provider and accounts on remote hosts are supported.
+8. **Know the competition.** The watchtower plugin tracks t3code, opencode, DSH, pi, Claude Code, Codex and dshfiles; [COMPARISON.md](COMPARISON.md) says what they do that we do not and the reverse.
+9. **Proof per feature.** Every plugin and user-visible feature ships with automated tests and, when it has UI or CLI output, verification evidence: screenshots (desktop and phone) or recorded CLI output, refreshed with `MAOCODE_SCREENSHOTS=1`, kept next to the feature.
+10. **Fast and lean.** The CLI boots under the budget in [plans/03-harness.md](plans/03-harness.md#performance-budgets); unused features cost nothing at startup.
+
 ## Writing plugins
 
 1. Make every significant or opinionated feature configurable or independently switchable, with sensible defaults. A feature that spends tokens, money or machine time on its own ships off by default until a measurement shows it pays for itself.
@@ -51,7 +66,7 @@ Verify against the installed version, not a README: read `node_modules/<pkg>` ty
 2. `Effect.gen` / `Effect.fn`, `Schema.TaggedError` for domain errors, `Context.Service` + `Layer` for services, `Scope` for lifetimes.
 3. Wrapping an unchanged Promise implementation in `Effect.tryPromise` is not a migration.
 4. Patterns: `~/.references/opencode/packages/core/src`, `~/.references/t3code/apps/server/src`.
-5. **No `node:*` imports.** Use Effect platform services: `FileSystem`, `Path`, `effect/process` (`ChildProcess`), `effect/http` (`HttpServer`, `HttpClient`), `effect/socket`, `effect/crypto`, `effect/sql` with `@effect/sql-sqlite-node` / `@effect/sql-sqlite-do`. Provide platform layers (`NodeServices.layer`, `NodeHttpServer`, …) once at the entry point, so the same code runs on Node, Bun, workerd and the browser. oxlint enforces this (`no-restricted-imports`); benchmarks and build scripts are exempt. A genuine gap gets one `oxlint-disable-next-line` with the reason at a single adapter.
+5. **No `node:*` imports.** Use Effect platform services: `FileSystem`, `Path`, `effect/process` (`ChildProcess`), `effect/http` (`HttpServer`, `HttpClient`), `effect/socket`, `effect/crypto`, `effect/sql` with `@effect/sql-sqlite-node` / `@effect/sql-sqlite-do`. Provide platform layers (`NodeServices.layer`, `NodeHttpServer`, …) once at the entry point, so the same code runs on Node, Bun, workerd and the browser. oxlint enforces this (`no-restricted-imports`) everywhere, benchmarks, build scripts and tests included, and `packages/transport/test/no-node-imports.test.ts` also catches dynamic imports and child-script strings. A genuine gap gets one `oxlint-disable-next-line` with the reason at a single adapter, listed in that test: `NodeHttpServer.make` needing the `node:http` factory lives in `packages/transport/src/node-server.ts` (`makeNodeHttpServer`; bind every Node HTTP server through it). The codemode sandbox child `plugins/codemode/src/sandbox-runner.ts` imports `node:vm` and `node:module`, because V8 contexts and TypeScript stripping have no Effect equivalent; it runs only inside the sandbox process and nothing imports it.
 
 ## Toolchain
 
