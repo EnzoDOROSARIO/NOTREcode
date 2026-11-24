@@ -19,6 +19,7 @@ import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/h
 import { SqlClient } from 'effect/sql'
 import {
   type Capability,
+  type CarriedSetting,
   FederatedOperationId,
   FederatedRequest,
   type FederationError,
@@ -42,6 +43,7 @@ import {
   type ExportPreview,
   hostingExport,
   hostingImport,
+  hostingProbe,
   identitiesEnsure,
   installationInfo,
   resourcesAnnounce,
@@ -52,7 +54,7 @@ import { ThreadCarry } from './carry.ts'
 import { federationExposures } from './exposures.ts'
 import { KeyIdentities } from './identity.ts'
 import { PeerClient } from './peer-client.ts'
-import { peersAuthorize, peersCall, peersDiscover, peersOffers, peersOperations, peersRedact, peersWatch } from './peer-contracts.ts'
+import { peersAsk, peersAuthorize, peersCall, peersDiscover, peersOffers, peersOperations, peersRedact, peersWatch } from './peer-contracts.ts'
 import { type RedactionSettings, makeRedactor } from './redaction.ts'
 import { sharingContributions } from './sharing.ts'
 import {
@@ -110,6 +112,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
       resourcesResolve,
       hostingExport,
       hostingImport,
+      hostingProbe,
       revocationsAccept,
       installationInfo,
       capabilitiesList,
@@ -119,6 +122,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
       peersCall,
       peersWatch,
       peersOffers,
+      peersAsk,
       peersDiscover,
       agentsShare,
       workersShare,
@@ -148,6 +152,56 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
       const redactor = yield* makeRedactor(options.redaction)
       const deps: FederationDeps = { store, identity: self, client, random, redactor }
       const now = Clock.currentTimeMillis
+
+      const ConfigKeys = Schema.Struct({ plugins: Schema.Array(Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String })) })) })
+      const ProbeAnswer = Schema.Struct({ known: Schema.Array(Schema.String) })
+      const keysOf = (value: Schema.Json): ReadonlySet<string> =>
+        Option.match(Schema.decodeUnknownOption(ConfigKeys)(value), {
+          onNone: () => new Set<string>(),
+          onSome: decoded => new Set(decoded.plugins.flatMap(plugin => plugin.settings.map(setting => setting.key))),
+        })
+
+      /**
+       * Which of `settings` the installation at `url` knows, from its own settings registry (`hosting.probe`), signed as
+       * this installation (not as the invoking participant, which may be app-local). None when it cannot answer (an older
+       * target, or one unreachable right now): the bundle then carries every setting and the target skips the keys it does
+       * not know at import, so a preview never needs the target to be up.
+       */
+      const knownOnTarget = (options: {
+        readonly url: string
+        readonly settings: ReadonlyArray<string>
+        readonly correlationId: string
+      }): Effect.Effect<Option.Option<ReadonlySet<string>>, never, Kernel> =>
+        options.settings.length === 0
+          ? Effect.succeed(Option.some<ReadonlySet<string>>(new Set<string>()))
+          : Effect.map(
+              Effect.option(
+                PeerClient.ask(deps, {
+                  url: options.url,
+                  operation: hostingProbe.id,
+                  input: { settings: [...options.settings] },
+                  participant: { id: self.did, kind: 'human' },
+                  correlationId: options.correlationId,
+                }),
+              ),
+              answer =>
+                Option.flatMap(answer, value =>
+                  Option.map(Schema.decodeUnknownOption(ProbeAnswer)(value.answer), (decoded): ReadonlySet<string> => new Set<string>(decoded.known)),
+                ),
+            )
+
+      /** The settings that move, and the keys the target does not know (they stay here). */
+      const partitionSettings = (
+        settings: ReadonlyArray<CarriedSetting>,
+        known: Option.Option<ReadonlySet<string>>,
+      ): { readonly moving: ReadonlyArray<CarriedSetting>; readonly unknown: ReadonlyArray<string> } =>
+        Option.match(known, {
+          onNone: () => ({ moving: settings, unknown: [] }),
+          onSome: keys => ({
+            moving: settings.filter(setting => keys.has(setting.key)),
+            unknown: settings.filter(setting => !keys.has(setting.key)).map(setting => setting.key),
+          }),
+        })
 
       const signHostRecord = (record: HostRecord): Effect.Effect<SignedHostRecord> => Effect.map(self.sign(record), signature => ({ record, signature }))
 
@@ -533,6 +587,17 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               const messages = yield* ThreadsMirror.readMessages({ sql, thread: parsed.thread })
               const revoked = yield* store.revokedFor(input.resource)
               const carried = yield* ThreadCarry.collect({ thread: parsed.thread, messages })
+              const invocation = yield* CurrentInvocation
+              const known = yield* knownOnTarget({
+                url: input.to.url,
+                settings: carried.settings.map(setting => setting.key),
+                correlationId: invocation.correlationId,
+              })
+              const split = partitionSettings(carried.settings, known)
+              const unknownHint =
+                split.unknown.length === 0
+                  ? ''
+                  : ` ${split.unknown.length} thread setting(s) won't move: unknown on target (its plugin is missing or older) — ${split.unknown.join(', ')}.`
               if (input.confirm !== true)
                 return {
                   _tag: 'Preview',
@@ -541,10 +606,11 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   messages: messages.length,
                   attachments: carried.attachments.length,
                   attachmentBytes: carried.attachmentBytes,
-                  settings: carried.settings.length,
+                  settings: split.moving.length,
                   credentialSettings: carried.credentialSettings,
+                  unknownSettings: split.unknown,
                   revokedCapabilities: revoked.length,
-                  hint: 'Nothing moved yet. Call hosting.export again with confirm: true (mao hosting export … --yes) to move the thread.',
+                  hint: `Nothing moved yet. Call hosting.export again with confirm: true (mao hosting export … --yes) to move the thread.${unknownHint}`,
                 } satisfies ExportPreview
               const record: HostRecord = {
                 resource: input.resource,
@@ -561,7 +627,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 thread,
                 messages,
                 attachments: carried.attachments,
-                settings: carried.settings,
+                settings: split.moving,
                 revoked,
               }
               const signed: SignedBundle = { bundle, signature: yield* self.sign(bundle) }
@@ -570,7 +636,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 Effect.tapError(() => (current === undefined ? store.clearHostRecord(input.resource) : store.saveHostRecord(current))),
               )
               yield* PubSub.publish(events.moved, host)
-              return { _tag: 'Exported', bundle: signed.bundle, signature: signed.signature } satisfies ExportDone
+              return { _tag: 'Exported', bundle: signed.bundle, signature: signed.signature, unknownSettings: split.unknown } satisfies ExportDone
             }),
         }),
 
@@ -778,6 +844,42 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               }),
             )
           },
+        }),
+
+        contribute(peersAsk).impl({
+          name: 'signed-installation',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const answer = yield* PeerClient.ask(deps, {
+                url: input.url,
+                operation: input.operation,
+                input: input.input,
+                participant: { id: self.did, kind: 'human' },
+                correlationId: invocation.correlationId,
+              })
+              return answer.answer
+            }),
+        }),
+
+        contribute(hostingProbe).impl({
+          name: 'config-keys',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const raw = yield* Effect.option(kernel.invokeEncoded('config.schema', {}))
+              const keys = Option.match(raw, {
+                onNone: () => new Set<string>(),
+                onSome: value =>
+                  Option.match(Schema.decodeUnknownOption(Schema.Json)(value), {
+                    onNone: () => new Set<string>(),
+                    onSome: json => keysOf(json),
+                  }),
+              })
+              return { known: input.settings.filter(setting => keys.has(setting)), unknown: input.settings.filter(setting => !keys.has(setting)) }
+            }),
         }),
 
         ...sharingContributions({ self, store, deps, identities, redactor, fs, path }).map(contribution =>

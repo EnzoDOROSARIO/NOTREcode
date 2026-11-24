@@ -231,10 +231,19 @@ const peerWatch = (deps: FederationDeps, options: PeerCallOptions): Stream.Strea
   )
 
 /**
- * Discovery: ask the installation at `url` what it shares with this participant. Its did comes from the public
- * `/federation/info` route; the offers request is signed (no capability) and audience-pinned to that did.
+ * A signed resource-free call: address `url` (its did comes from the public `/federation/info` route), sign the request
+ * with no capability and audience-pin it, then return the host's JSON answer. Discovery and pre-move probes use it.
  */
-const peerOffers = (deps: FederationDeps, options: { readonly url: string; readonly participant: Participant; readonly correlationId: string }) =>
+const peerAsk = (
+  deps: FederationDeps,
+  options: {
+    readonly url: string
+    readonly operation: string
+    readonly input: Json
+    readonly participant: Participant
+    readonly correlationId: string
+  },
+): Effect.Effect<{ readonly installation: string; readonly answer: Json }, PeerError | OperationDenied, Kernel> =>
   Effect.gen(function* () {
     const infoResponse = yield* post(deps, `${options.url}/federation/info`, {})
     const info = yield* infoResponse.json.pipe(
@@ -242,8 +251,8 @@ const peerOffers = (deps: FederationDeps, options: { readonly url: string; reado
       Effect.mapError(error => unreachable(options.url)({ message: `no federation identity at this url: ${error.message}` })),
     )
     const body = yield* signEnvelope(deps, {
-      operation: 'peers.offers',
-      input: {},
+      operation: options.operation,
+      input: options.input,
       participant: options.participant,
       capability: undefined,
       audience: info.did,
@@ -251,15 +260,20 @@ const peerOffers = (deps: FederationDeps, options: { readonly url: string; reado
     })
     const response = yield* post(deps, `${options.url}/federation/call`, body)
     const json = yield* response.json.pipe(Effect.mapError(unreachable(options.url)))
-    if (response.status !== 200) return yield* failWire('peers.offers', info.did, json)
-    return { installation: info.did, offers: json }
-  }).pipe(Effect.withSpan('federation peer discover'))
+    if (response.status !== 200) return yield* failWire(options.operation, info.did, json)
+    return { installation: info.did, answer: json }
+  }).pipe(Effect.withSpan('federation peer ask', { attributes: { operation: options.operation } }))
 
-/** Signed calls to other installations: who signs, the envelope, unary calls, subscriptions and discovery. */
+/** Discovery: ask the installation at `url` what it shares with this participant (a resource-free signed request). */
+const peerOffers = (deps: FederationDeps, options: { readonly url: string; readonly participant: Participant; readonly correlationId: string }) =>
+  Effect.map(peerAsk(deps, { ...options, operation: 'peers.offers', input: {} }), answer => ({ installation: answer.installation, offers: answer.answer }))
+
+/** Signed calls to other installations: who signs, the envelope, unary calls, subscriptions, discovery and bare asks. */
 export class PeerClient {
   static readonly resolveSigner = resolveSigner
   static readonly signEnvelope = signEnvelope
   static readonly call = peerCall
   static readonly watch = peerWatch
   static readonly offers = peerOffers
+  static readonly ask = peerAsk
 }

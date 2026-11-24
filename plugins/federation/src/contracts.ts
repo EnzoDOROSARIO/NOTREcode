@@ -66,8 +66,18 @@ export const Invitation = Schema.Struct({ capability: SignedCapability, host: Si
 export type Invitation = typeof Invitation.Type
 
 /** Everything the new host needs to keep the same resource id serving the same thread. */
-/** An attachment a moved thread references: its bytes travel, and the target re-stores them under the same content hash. */
-export const CarriedAttachment = Schema.Struct({ id: Schema.String, mediaType: Schema.String, name: Schema.NullOr(Schema.String), base64: Schema.String })
+/**
+ * An attachment a moved thread references: its bytes travel, and the target re-stores them under the same content hash.
+ * `pinned` is the source's retention state; it is optional so a bundle written before this field still decodes (such an
+ * attachment arrived pinned, which was the only behaviour then).
+ */
+export const CarriedAttachment = Schema.Struct({
+  id: Schema.String,
+  mediaType: Schema.String,
+  name: Schema.NullOr(Schema.String),
+  base64: Schema.String,
+  pinned: Schema.optionalKey(Schema.Boolean),
+})
 export type CarriedAttachment = typeof CarriedAttachment.Type
 
 /** A thread-scope setting a moved thread keeps; one holding a `secret:` reference never travels. */
@@ -184,20 +194,23 @@ export const ExportPreview = Schema.TaggedStruct('Preview', {
   settings: Schema.Int,
   /** Thread-scope settings holding a `secret:` reference: credentials stay here; set them again on the target. */
   credentialSettings: Schema.Int,
+  /** Thread-scope settings the target does not know (a plugin missing or older): they won't move and stay here. */
+  unknownSettings: Schema.Array(Schema.String),
   /** Revoked capability ids, which travel with the thread so the new host keeps refusing them. */
   revokedCapabilities: Schema.Int,
   hint: Schema.String,
 })
 export type ExportPreview = typeof ExportPreview.Type
 
-export const ExportDone = Schema.TaggedStruct('Exported', SignedBundle.fields)
+/** `unknownSettings` is not signed: it reports what the source left behind after probing the target, never thread data. */
+export const ExportDone = Schema.TaggedStruct('Exported', { ...SignedBundle.fields, unknownSettings: Schema.Array(Schema.String) })
 export type ExportDone = typeof ExportDone.Type
 
 export const hostingExport = defineOperation({
   id: 'hosting.export',
   kind: 'mutation',
   description:
-    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. It takes the messages, the stored attachments (re-stored on the target by content hash) and the thread-scope settings; settings holding a secret: reference stay. Without `confirm` it changes nothing and returns a preview of what leaves (counts and bytes); `confirm: true` moves it. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
+    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. It takes the messages, the stored attachments (re-stored on the target by content hash, keeping pinned or unpinned) and the thread-scope settings; settings holding a secret: reference stay. A setting the target does not know (plugin missing or older) is listed as won’t move: unknown on target and the move proceeds without it. Without `confirm` it changes nothing and returns a preview of what leaves (counts and bytes); `confirm: true` moves it. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
   input: Schema.Struct({
     resource: ResourceId,
     to: Schema.Struct({ installation: Did, url: HostUrl }),

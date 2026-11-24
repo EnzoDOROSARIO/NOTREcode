@@ -71,7 +71,13 @@ export const federationExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'peers.operations', cli: { capabilities: [] } },
   { _tag: 'Tool', operation: 'peers.call' },
   { _tag: 'Tool', operation: 'peers.watch' },
+  { _tag: 'Internal', operation: 'peers.ask', reason: 'a signed resource-free peer call; discovery and pre-move probes use it, never people' },
   { _tag: 'Internal', operation: 'peers.offers', reason: 'served to peers; people and agents reach it through peers.discover' },
+  {
+    _tag: 'Internal',
+    operation: 'hosting.probe',
+    reason: "peers call it before a move; people see its effect as hosting.export's preview and unknownSettings",
+  },
   { _tag: 'Internal', operation: 'peers.authorize', reason: 'the peer app’s gate after the envelope checks' },
   { _tag: 'Internal', operation: 'peers.redact', reason: 'the peer app applies the redaction rules to answers; redaction.preview is the exposed read' },
   {

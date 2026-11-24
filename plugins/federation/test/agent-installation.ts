@@ -32,6 +32,8 @@ export interface AgentInstallationOptions {
   readonly approvals?: ApprovalsOptions | undefined
   /** Loads the config built-in (`config.*`, thread-scope settings). */
   readonly withConfig?: boolean
+  /** Built-in ids left out of this installation, to act as a target whose plugin is missing or older. */
+  readonly omitBuiltins?: ReadonlyArray<string> | undefined
   /** More built-ins in this installation (members, for a guarded peer call). */
   readonly builtins?: ReadonlyArray<BuiltinPlugin> | undefined
 }
@@ -72,7 +74,7 @@ export const startAgentInstallation = Effect.fn('federation test agent installat
   })
   const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(workspace), ShellJobs.layer))
   const listed = [
-    ...builtinPlugins,
+    ...builtinPlugins.filter(entry => !(options.omitBuiltins ?? []).includes(entry.id)),
     builtin({
       id: 'models',
       description: 'Models with the scripted provider.',

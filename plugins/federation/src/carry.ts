@@ -1,6 +1,6 @@
 import { Kernel, type WireError } from '@maocode/kernel'
 import type { Message } from '@maocode/threads/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import type { CarriedAttachment, CarriedSetting } from './contracts.ts'
 import { InvalidRecord } from './errors.ts'
 
@@ -18,7 +18,13 @@ const artifactScheme = 'artifact:'
 const artifactId = /^sha256:[0-9a-f]{64}$/u
 
 const StoredArtifact = Schema.Struct({
-  artifact: Schema.Struct({ id: Schema.String, mediaType: Schema.String, size: Schema.Number, name: Schema.NullOr(Schema.String) }),
+  artifact: Schema.Struct({
+    id: Schema.String,
+    mediaType: Schema.String,
+    size: Schema.Number,
+    name: Schema.NullOr(Schema.String),
+    pinned: Schema.Boolean,
+  }),
   base64: Schema.NullOr(Schema.String),
 })
 const PutArtifact = Schema.Struct({ id: Schema.String })
@@ -30,8 +36,20 @@ const ThreadLayers = Schema.Struct({
   ),
 })
 
+const noneSkipped: ReadonlyArray<string> = []
+
 const failed = (reason: string, hint: string) => new InvalidRecord({ reason, hint })
 const wireMessage = (error: WireError) => ('message' in error && typeof error.message === 'string' && error.message !== '' ? error.message : error._tag)
+
+const UnknownKey = Schema.Struct({ _tag: Schema.Literal('ConfigKeyUnknown') })
+const decodeUnknownKey = Schema.decodeUnknownOption(UnknownKey)
+
+/** The target does not know this setting's key (its plugin is missing or older): the move leaves it behind. */
+const isUnknownKey = (error: WireError) => {
+  if (error._tag !== 'OperationFailed') return false
+  const encoded = Schema.decodeUnknownOption(Schema.Json)(error.error)
+  return Option.isSome(encoded) && Option.isSome(decodeUnknownKey(encoded.value))
+}
 
 const loaded = (operationId: string) =>
   Effect.flatMap(Kernel, kernel => Effect.map(Effect.option(kernel.operation(operationId)), operation => operation._tag === 'Some'))
@@ -92,7 +110,10 @@ const collect = Effect.fn('federation carry collect')(function* (options: { read
         output: StoredArtifact,
         hint: `Check the attachment with \`mao artifacts get ${id}\`; a pruned one must be removed from the thread before it can move.`,
       }),
-      stored => ({ stored, carried: { id, mediaType: stored.artifact.mediaType, name: stored.artifact.name, base64: stored.base64 ?? '' } }),
+      stored => ({
+        stored,
+        carried: { id, mediaType: stored.artifact.mediaType, name: stored.artifact.name, base64: stored.base64 ?? '', pinned: stored.artifact.pinned },
+      }),
     ),
   )
   const layers = (yield* loaded(configDiff))
@@ -116,7 +137,11 @@ const collect = Effect.fn('federation carry collect')(function* (options: { read
   } satisfies Carried
 })
 
-/** Re-stores what moved with `thread` on the target, refusing an attachment whose bytes do not hash to its id. */
+/**
+ * Re-stores what moved with `thread` on the target, refusing an attachment whose bytes do not hash to its id and keeping
+ * its pinned state. A thread setting the target does not know (its plugin is missing or older) is skipped, not fatal: the
+ * rows adopt and the skipped keys are reported so the caller can say what stayed on the source.
+ */
 const restore = Effect.fn('federation carry restore')(function* (options: {
   readonly thread: string
   readonly attachments: ReadonlyArray<CarriedAttachment>
@@ -126,11 +151,6 @@ const restore = Effect.fn('federation carry restore')(function* (options: {
     return yield* failed(
       'the moved thread carries stored attachments, but the artifacts plugin is not loaded on this installation',
       'Enable the artifacts plugin here (mao plugins enable artifacts), then export the thread again from its current host.',
-    )
-  if (options.settings.length > 0 && !(yield* loaded(configSet)))
-    return yield* failed(
-      'the moved thread carries thread settings, but the config plugin is not loaded on this installation',
-      'Enable the config plugin here, then export the thread again from its current host.',
     )
   yield* Effect.forEach(
     options.attachments,
@@ -142,7 +162,7 @@ const restore = Effect.fn('federation carry restore')(function* (options: {
             base64: attachment.base64,
             mediaType: attachment.mediaType,
             thread: options.thread,
-            pinned: true,
+            pinned: attachment.pinned ?? true,
             ...(attachment.name === null ? {} : { name: attachment.name }),
           },
           output: PutArtifact,
@@ -156,17 +176,29 @@ const restore = Effect.fn('federation carry restore')(function* (options: {
       }),
     { discard: true },
   )
-  yield* Effect.forEach(
-    options.settings,
-    setting =>
-      call({
-        operationId: configSet,
-        input: { key: setting.key, value: setting.value, scope: 'thread', thread: options.thread },
-        output: Schema.Unknown,
-        hint: `The setting ${setting.key} is not valid here (a plugin missing or older); install the plugin, then export the thread again.`,
-      }),
-    { discard: true },
+  if (options.settings.length === 0) return noneSkipped
+  // Without the config plugin the target knows no thread settings at all: every one of them stays on the source.
+  if (!(yield* loaded(configSet))) {
+    yield* Effect.annotateCurrentSpan({ skippedSettings: options.settings.length })
+    return options.settings.map(setting => setting.key)
+  }
+  const skipped = yield* Effect.forEach(options.settings, setting =>
+    Effect.flatMap(Kernel, kernel =>
+      kernel.invokeEncoded(configSet, { key: setting.key, value: setting.value, scope: 'thread', thread: options.thread }).pipe(
+        Effect.as(noneSkipped),
+        Effect.catchIf(isUnknownKey, () => Effect.succeed([setting.key])),
+        Effect.mapError(error =>
+          failed(
+            `config.set failed: ${wireMessage(error)}`,
+            `Check the setting ${setting.key} with \`mao config get ${setting.key}\` on this installation, then export the thread again.`,
+          ),
+        ),
+      ),
+    ),
   )
+  const settings = skipped.flat()
+  yield* Effect.annotateCurrentSpan({ skippedSettings: settings.length })
+  return settings
 })
 
 export const ThreadCarry = { collect, restore }
