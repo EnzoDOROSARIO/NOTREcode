@@ -319,7 +319,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
                 id: input.task.id,
                 status: done.id,
                 onBehalfOf: input.task.publishedBy,
-                reason: `verified task ${input.task.id}`,
+                reason: `verified task b:${input.task.id}`,
               })
               .pipe(
                 withInvocation({

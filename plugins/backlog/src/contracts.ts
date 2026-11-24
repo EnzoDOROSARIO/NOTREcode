@@ -135,7 +135,7 @@ export const Activity = Schema.Struct({
    * the person accountable for it, and why. Absent on a direct write, where the actor is the person.
    */
   onBehalfOf: Schema.optionalKey(Schema.NullOr(Principal)),
-  /** Why the write was attributed, in the writer's words (`verified task <id>`). */
+  /** Why the write was attributed, in the writer's words (`verified task b:<id>`). */
   reason: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(500)))),
 })
 export type Activity = typeof Activity.Type
@@ -307,7 +307,7 @@ export const backlogDone = defineOperation({
     status: ColumnId,
     /** The person the done is attributed to: the done rule asks for a person, through this field. */
     onBehalfOf: Principal,
-    /** Why this item is done, in the caller's words (`verified task <id>`). */
+    /** Why this item is done, in the caller's words (`verified task b:<id>`). */
     reason: Schema.NonEmptyString.check(Schema.isMaxLength(500)),
     expectedRevision: Schema.optionalKey(Count),
   }),

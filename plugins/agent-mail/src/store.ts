@@ -45,6 +45,13 @@ const migrations: ReadonlyArray<Migration> = [
     id: '002-agent-mail-message-seq',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE agent_mail ADD COLUMN message_seq INTEGER`)),
   },
+  {
+    // Where the answer to a peer's mail is pushed, and which of the peer's mails it answers (a plain `peers.call agents.send`).
+    id: '003-agent-mail-reply-address',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all([sql`ALTER TABLE agent_mail ADD COLUMN reply_thread TEXT`, sql`ALTER TABLE agent_mail ADD COLUMN reply_mail TEXT`], { discard: true }),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -65,6 +72,8 @@ const Row = Schema.Struct({
   message_seq: Schema.NullOr(Schema.Number),
   run_id: Schema.NullOr(Schema.String),
   answer_id: Schema.NullOr(Schema.String),
+  reply_thread: Schema.NullOr(Schema.String),
+  reply_mail: Schema.NullOr(Schema.String),
   created_at: Schema.Number,
   delivered_at: Schema.NullOr(Schema.Number),
   read_at: Schema.NullOr(Schema.Number),
@@ -101,6 +110,7 @@ const toMail = (row: Row): Mail => ({
   messageId: row.message_id,
   runId: row.run_id,
   answerId: row.answer_id,
+  reply: row.reply_thread === null ? null : { thread: row.reply_thread, mail: row.reply_mail },
   createdAt: row.created_at,
   deliveredAt: row.delivered_at,
   readAt: row.read_at,
@@ -119,6 +129,8 @@ export interface NewMail {
   readonly agent: string | null
   readonly body: string
   readonly replyTo: string | null
+  /** Where a peer's answer goes, when this mail came from a peer that named a reply address. */
+  readonly reply?: Mail['reply'] | null
   readonly depth: number
   readonly state: 'queued' | 'refused'
   readonly reason: string | null
@@ -151,9 +163,9 @@ export const makeStore = Effect.gen(function* () {
     Effect.flatMap(get(id), mail => (Option.isSome(mail) ? Effect.as(PubSub.publish(changes, mail.value), mail.value) : Effect.die(`mail ${id} vanished`)))
 
   const insert = (mail: NewMail) =>
-    sql`INSERT INTO agent_mail (id, from_id, from_kind, from_thread, to_address, to_kind, agent, body, reply_to, depth, state, reason, created_at)
+    sql`INSERT INTO agent_mail (id, from_id, from_kind, from_thread, to_address, to_kind, agent, body, reply_to, depth, state, reason, created_at, reply_thread, reply_mail)
       VALUES (${mail.id}, ${mail.from.id}, ${mail.from.kind}, ${mail.fromThread}, ${mail.to}, ${mail.toKind}, ${mail.agent}, ${mail.body},
-        ${mail.replyTo}, ${mail.depth}, ${mail.state}, ${mail.reason}, ${mail.at})`.pipe(
+        ${mail.replyTo}, ${mail.depth}, ${mail.state}, ${mail.reason}, ${mail.at}, ${mail.reply?.thread ?? null}, ${mail.reply?.mail ?? null})`.pipe(
       Effect.mapError(storage('record mail')),
       Effect.andThen(publish(mail.id)),
     )

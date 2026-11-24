@@ -71,7 +71,7 @@ for `doneWhen: integrated`.
 The done rule has one **attributed branch**, `backlog.done` (internal: not a tool, an MCP tool, a `mao` command or a
 palette action): a plugin that verified the work moves the item to a done column **for the person accountable for it**.
 The activity entry keeps the real actor, that person as `onBehalfOf`, and the reason
-(`verified task <id>`), and reads `todo → done on behalf of alice: verified task k3f9` on a board. The "only a person
+(`verified task b:<id>`), and reads `todo → done on behalf of alice: verified task b:k3f9` on a board. The "only a person
 marks done" rule holds through `onBehalfOf`: an agent (or any non-`human` kind) named there is refused
 `TransitionRefused`, and a pending review still has to be decided first. `@maocode/task-collab` is the one caller today
 (`doneWhen: verified` after a passing verification); the plain `backlog.move` rule is unchanged.

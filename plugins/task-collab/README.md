@@ -26,7 +26,7 @@ branch, never a task concept of its own.
 the item straight to done, for the person who published the task (the backlog's done rule asks for a person; that person
 chose this when publishing). An agent publishing with `verified` is refused `notAPerson`. The move goes through
 `backlog.done`, the done rule's attributed branch: the activity names the agent that ran the verification as the actor,
-the publisher as `onBehalfOf`, and the reason (`verified task <id>`), so the log no longer pretends the person clicked it
+the publisher as `onBehalfOf`, and the reason (`verified task b:<id>`), so the log no longer pretends the person clicked it
 or forgets who did (see [the backlog README](../backlog/README.md#lifecycle)).
 
 `verification` is `{ _tag: 'Command', command, timeoutMs? }` (through `shell.run` in the workspace; exit 0 passes) or
@@ -74,7 +74,7 @@ Off by default, like the backlog it needs: `mao plugins enable backlog`, then `m
    comments; late contributions are refused; four receipts verify and an edited one does not (fails with the
    signature check removed).
 2. `doneWhen: verified`: an agent may not choose it; alice's task, verified by an agent, ends in done with the activity
-   naming `agent:alpha` as the actor, `alice` as `onBehalfOf` and `verified task <id>` as the reason (fails before the
+   naming `agent:alpha` as the actor, `alice` as `onBehalfOf` and `verified task b:<id>` as the reason (fails before the
    attributed branch: the move was recorded as alice with no actor and no reason); an agent still cannot mark the item
    done directly, or attribute a done to itself.
 3. A reviewer agent (scripted) answers FAIL until a contribution adds the tests, then PASS; the panel is listed in

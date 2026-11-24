@@ -171,7 +171,7 @@ describe('task collaboration', () => {
             {
               actor: { id: 'agent:alpha', kind: 'agent' },
               onBehalfOf: { id: 'alice', kind: 'human' },
-              reason: `verified task ${item.id}`,
+              reason: `verified task b:${item.id}`,
             },
             'the move names the agent that ran the verification, on behalf of the person who opted in, and why',
           )
@@ -184,7 +184,7 @@ describe('task collaboration', () => {
                 id: item.id,
                 status: done?.id ?? 'done',
                 onBehalfOf: { id: 'agent:alpha', kind: 'agent' },
-                reason: `verified task ${item.id}`,
+                reason: `verified task b:${item.id}`,
               })
               .pipe(as(agent('alpha'))),
           )

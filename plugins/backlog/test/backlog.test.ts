@@ -444,14 +444,14 @@ describe('done governance', () => {
           const item = yield* kernel.invoke(backlogCreate, { title: 'Verified by an agent', status: 'todo' })
           // The agent ran the verification; the item is done for the person accountable for it.
           const moved = yield* kernel
-            .invoke(backlogDone, { id: item.id, status: 'done', onBehalfOf: person, reason: `verified task ${item.id}` })
+            .invoke(backlogDone, { id: item.id, status: 'done', onBehalfOf: person, reason: `verified task b:${item.id}` })
             .pipe(as(alice))
           assert.strictEqual(moved.status, 'done')
           assert.isNull(moved.claim, 'a done closes the item like any other done move')
           const activity = (yield* kernel.invoke(backlogGet, { id: item.id })).activity.findLast(entry => entry.kind === 'moved')
           assert.deepInclude(
             activity,
-            { actor: alice, onBehalfOf: person, reason: `verified task ${item.id}` },
+            { actor: alice, onBehalfOf: person, reason: `verified task b:${item.id}` },
             'the entry keeps the actor, the person it was done for, and the reason',
           )
           assert.include(activity?.text ?? '', 'on behalf of dana', 'and reads that way on a board')

@@ -122,6 +122,59 @@ describe('agent mail across installations', () => {
   )
 
   it.live(
+    "a mail a peer sends with agents.send via peer carries a reply address: the answer is pushed back and answers the sender's mail",
+    () =>
+      Effect.gen(function* () {
+        const b = yield* startAgentInstallation({
+          name: 'b',
+          turns: [
+            (request: ModelRequest) => ({ toolCalls: [{ name: 'agents_send', params: { replyTo: mailIdIn(request), body: '4, from B' } }] }),
+            { text: ['answered as asked'] },
+          ],
+        })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-agent-mail-a-' })
+        const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [agentMailPlugin()] })
+        const alice = yield* a.participant('alice')
+        const shared = yield* b.kernel.invoke(agentsShare, { agent: 'default', with: alice.id, scope: 'invoke' })
+        yield* a.kernel.invoke(peersDiscover, { url: b.url, accept: true }).pipe(as(alice))
+        const thread = yield* a.kernel.invoke(threadsCreate, { title: 'ask B' }).pipe(as(alice))
+
+        // `via: peer`: the mail travels through a plain peers.call agents.send carrying a reply address, and the peer's
+        // loop runs in its own mailbox thread (not over this installation's).
+        const sent = yield* a.kernel
+          .invoke(agentsSend, { to: shared.resource, body: 'What is 2+2?', via: 'peer' })
+          .pipe(withInvocation({ participant: alice, scope: { thread: thread.id }, correlationId: 'ask-b' }))
+        assert.deepInclude(sent, { toKind: 'remote', to: shared.resource, state: 'delivered' })
+        assert.isNull(sent.reply, "the sender's own mail has no reply address: it is the peer that pushes back to it")
+
+        const answered = yield* a.kernel.stream(agentsMailWatch, { id: sent.id }).pipe(
+          Stream.filter(mail => mail.state === 'answered'),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+          as(alice),
+        )
+        const reply = yield* a.kernel.invoke(agentsMail, { id: answered.answerId ?? '' }).pipe(as(alice))
+        assert.deepInclude(
+          reply,
+          { body: '4, from B', replyTo: sent.id, depth: 2, state: 'delivered' },
+          "the peer agent's answer came back over federation and answers the mail that carried the reply address",
+        )
+        assert.match(reply.from.id, /^did:key:/u, "the answer comes from the peer agent's own key")
+        assert.strictEqual(reply.thread, sent.thread, 'it landed in the mailbox thread the question was posted to')
+
+        const mailbox = yield* a.kernel.invoke(messagesList, { thread: sent.thread ?? '' }).pipe(as(alice))
+        const texts = mailbox.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
+        assert.lengthOf(texts, 2, 'the mailbox thread got the question and the pushed answer, nothing else')
+        assert.include(texts[1], '4, from B')
+        assert.notInclude(texts.join('\n'), 'answered as asked', "the run's last text did not become a second, synthesized answer")
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    // Two installations (runtime boot, loopback federation server), a capability grant and one remote agent turn.
+    20_000,
+  )
+
+  it.live(
     'a peer messages an agent shared with it through peers.call agents.send; once B turns membership on, the same send is refused for a non-member',
     () =>
       Effect.gen(function* () {

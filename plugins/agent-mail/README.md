@@ -24,13 +24,14 @@ Recorded CLI session: [apps/cli/artifacts/agents-send-tasks-session.txt](../../a
 
 ## Where a message goes and how it wakes
 
-| `to`                   | Posted to                                                    | Wake (default `wake: true`)                                                                                        | `read` when                                                                                          |
-| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `agent:<id>`           | the agent's mailbox thread (one per agent, `Mailbox · <id>`) | `agent.steer` on its last turn (a new turn when it ended), or `agent.run` with a run id chosen up front on a first | the steer's `SteerDelivery delivered` / the new run's first `StepStarted` (`agent.events`)           |
-| `thread:<id>`          | that thread                                                  | same, with the thread's last agent; a thread no agent ever worked in only gets the post                            | same                                                                                                 |
-| `run:<id>`             | the run's thread                                             | same, with the run's agent                                                                                         | same                                                                                                 |
-| `mao://…/agent/<name>` | this installation's mailbox thread for that shared agent     | `agents.remote.run { agent, thread }` (VT1): the loop runs on the peer over this thread                            | the remote run completed, or its `agents_send { replyTo }` was pushed to the peer and answered there |
-| `human:<id>`           | the person's inbox (`notifications.send`)                    | none                                                                                                               | not tracked                                                                                          |
+| `to`                                 | Posted to                                                               | Wake (default `wake: true`)                                                                                        | `read` when                                                                                          |
+| ------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `agent:<id>`                         | the agent's mailbox thread (one per agent, `Mailbox · <id>`)            | `agent.steer` on its last turn (a new turn when it ended), or `agent.run` with a run id chosen up front on a first | the steer's `SteerDelivery delivered` / the new run's first `StepStarted` (`agent.events`)           |
+| `thread:<id>`                        | that thread                                                             | same, with the thread's last agent; a thread no agent ever worked in only gets the post                            | same                                                                                                 |
+| `run:<id>`                           | the run's thread                                                        | same, with the run's agent                                                                                         | same                                                                                                 |
+| `mao://…/agent/<name>`               | this installation's mailbox thread for that shared agent                | `agents.remote.run { agent, thread }` (VT1): the loop runs on the peer over this thread                            | the remote run completed, or its `agents_send { replyTo }` was pushed to the peer and answered there |
+| `human:<id>`                         | the person's inbox (`notifications.send`)                               | none                                                                                                               | not tracked                                                                                          |
+| `mao://…/agent/<name>` + `via: peer` | the peer's own mailbox (`peers.call agents.send`, with a reply address) | the peer's turn there, on the peer                                                                                 | the peer's answer pushed back here (`answered` here, `replyTo` this mail)                            |
 
 The post is authored by `mail:<sender>` (kind `automation`, on behalf of the sender), so an agent messaging its own
 agent id still gives the recipient input (a turn never reads its own messages). The text names the message id and how
@@ -38,10 +39,11 @@ to answer (`agents_send { replyTo }`); an `Extension` part `agent-mail` carries 
 mail is posted directly (a steer posts text only).
 
 A reply (`replyTo`, no `to`) goes to the thread the original came from (`fromThread`, the sender's scope thread), else
-to the person's inbox; it marks the original `answered` with `answerId`. An answer from a shared agent that itself ran the
-loop arrives as a reply from its resource id. When the message is a **peer's** (not in this installation's store) and
-the turn runs in that peer's granted thread, the reply is pushed back there instead: the peer records it in the thread
-the mail came from and marks that mail `answered` (see [Peers](#peers)).
+to the person's inbox; it marks the original `answered` with `answerId`. When the message is a **peer's** (not in this
+installation's store) and the turn runs in that peer's granted thread, the reply is pushed back there instead: the peer
+records it in the thread the mail came from and marks that mail `answered`. The same push answers a peer's mail that
+named a reply address (`mail.reply`), whether it came through the remote loop or a plain `peers.call agents.send` (see
+[Peers](#peers)).
 
 ## Read tracking without a live event
 
@@ -62,13 +64,19 @@ request context (the grant was already checked, like sharing's own host-side wor
 `MailRefused notAllowed` with a recovery hint.
 
 `agents.send` is also federated on a **thread** (the same operation, a second allowlist entry carrying `requires:
-messages.send`): a peer a thread was granted to writes into it. That is the answer path — when this installation's agent
-answers a message a peer sent, the message is the peer's (it is not in this installation's store) and the agent's turn
-runs in the peer's thread (a remote loop, VT1). The reply is pushed back with `peers.call` → the peer's own
-`agents.send { to: <thread resource>, replyTo: <the peer's mail id> }`, which posts it in the thread the mail came from
-and marks that mail `answered` on the peer; a run that pushed its own answer does not get a second, synthesized one. A
-message a peer sent through a plain `peers.call agents.send` outside a granted thread has no address to answer to, so
-that reply stays local (the peer reads it with `agents.read`).
+messages.send`): a peer a thread was granted to writes into it. A mail carries a **reply address** when its sender
+expects the answer pushed back: `reply: { thread, invitation, mail? }` — the sender's mailbox thread as an owner-keyed
+resource, the sender-signed `capabilities.grant` invitation for that thread (federation JSON, as usual), and the id of
+the sender's mail the answer belongs to. The receiving installation accepts the invitation (only from a peer, only for
+that thread) and keeps `{ thread, mail }` on the row (`mail.reply`); answering that message pushes the answer there.
+`agents.send { via: 'peer' }` uses this for a shared agent: `loop` (default) runs its turn over a thread here, `peer`
+posts the mail in the peer's own mailbox and keeps the answer path.
+
+Either way the answer is pushed back with `peers.call` → the peer's own `agents.send { to: <thread resource>, replyTo:
+<the peer's mail id> }`, which posts it in the thread the mail came from and marks that mail `answered` on the peer. Two
+cases reach it: a turn running in the peer's granted thread (a remote loop, VT1), where the mail id is the peer's and the
+message is not in this installation's store; and a mail that carried a reply address, whatever thread its turn ran in.
+A run that pushed its own answer does not get a second, synthesized one.
 
 ## Budgets
 
@@ -110,7 +118,9 @@ by waking a turn, which an agent or person asked for.
 4. **A peer's answer is pushed, not polled.** The answering turn already runs in the peer's granted thread, so the reply
    is sent back over the same peer-call path (`peers.call`, the signed request a peer's own `agents.send` takes), not
    read by the peer on a timer. One operation federated on two resource kinds keeps it one delivery code path; the run
-   then skips its synthesized answer when the mail is already `answered`.
+   then skips its synthesized answer when the mail is already `answered`. A mail that arrived through a plain
+   `peers.call agents.send` carries its own reply address (`reply`, federation invitation included), so the answer path
+   does not depend on the turn running in a thread the peer granted.
 
 ## Tests
 
@@ -130,11 +140,15 @@ by waking a turn, which an agent or person asked for.
    (fails before the push: the answer landed as a copy of the run's last text). A peer calls `agents.send` on B through
    `peers.call`, B's turn reads it; after `orgs.create` on B the same send is refused `notAllowed` (failed before the fix:
    federation's request context refused the delivery's `messages.send`).
-5. Read tracking: a `wake: false` message is `delivered` until a turn of the recipient runs, then `read` (fails with the
+5. Reply address: `agents.send { via: 'peer' }` sends a shared agent's mail through a plain `peers.call agents.send`
+   carrying `reply: { thread, invitation, mail }`; the peer's loop answers in its own mailbox with
+   `agents_send { replyTo }`, pushes the answer back to A's mailbox thread, and A's mail becomes `answered` with the
+   answer as `replyTo` it (fails without the reply-address push: the answer never reaches A and the test times out).
+6. Read tracking: a `wake: false` message is `delivered` until a turn of the recipient runs, then `read` (fails with the
    step check removed); a message to a person is `read` once its inbox item is marked read (fails with the tap removed).
-6. Budgets: alpha → beta → alpha is one `run`-window subject holding every model call (fails when the mail turn runs
+7. Budgets: alpha → beta → alpha is one `run`-window subject holding every model call (fails when the mail turn runs
    under another correlation id).
-7. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts) (`MAOCODE_SCREENSHOTS=1` records).
+8. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts) (`MAOCODE_SCREENSHOTS=1` records).
 
 ## Not built
 
