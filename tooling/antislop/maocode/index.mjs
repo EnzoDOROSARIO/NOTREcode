@@ -1,0 +1,517 @@
+/*
+ * maocode repo rules: an Oxlint JS plugin adopted from the user's dshfiles repository (same author, no LICENSE file):
+ *   - Effect rules from `tooling/antislop/effect/repo-rules/index.mjs` (the `effect-migration` plugin), with the
+ *     DSH-only rules (Host files, Cordis, dshx plugin factories) left out and the path scope rewritten for
+ *     packages/plugins/apps;
+ *   - ast-grep rules from emilint (`tooling/antislop/ast-grep/rules/*.yml`) ported to Oxlint so maocode keeps one
+ *     checker (the antislop skill: one implementation per rule).
+ * Adopt/adapt/reject log: .agents/skills/adopt-from-reference/references/dshfiles-lint.md.
+ * Fixtures: tooling/antislop/maocode/fixtures/{bad,good}; check with `pnpm run lint:repo-rules`.
+ */
+
+const normalizePath = value => String(value).replaceAll('\\', '/')
+
+const memberName = node => {
+  if (node?.computed) return undefined
+  return node?.property?.type === 'Identifier' ? node.property.name : undefined
+}
+
+const perFile = compute => {
+  const cache = new WeakMap()
+  return context => {
+    const key = context.sourceCode.ast
+    if (!cache.has(key)) cache.set(key, compute(context))
+    return cache.get(key)
+  }
+}
+
+const effectImports = perFile(context => {
+  const imports = new Map()
+  for (const statement of context.sourceCode.ast.body) {
+    if (statement.type !== 'ImportDeclaration' || statement.source.value !== 'effect') continue
+    for (const specifier of statement.specifiers) {
+      if (specifier.type === 'ImportNamespaceSpecifier') {
+        imports.set(specifier.local.name, '*')
+        continue
+      }
+      if (specifier.type !== 'ImportSpecifier') continue
+      const imported = specifier.imported.type === 'Identifier' ? specifier.imported.name : specifier.imported.value
+      imports.set(specifier.local.name, imported)
+    }
+  }
+  return imports
+})
+
+const effectNamespaceName = (object, imports) => {
+  if (object?.type === 'Identifier') return imports.get(object.name) ?? object.name
+  if (object?.type === 'MemberExpression' && object.object?.type === 'Identifier' && imports.get(object.object.name) === '*') return memberName(object)
+  return undefined
+}
+
+const isMemberCall = (node, objectName, methodNames, imports = new Map()) => {
+  if (node?.type !== 'CallExpression' || node.callee?.type !== 'MemberExpression') return false
+  const method = memberName(node.callee)
+  const namespace = effectNamespaceName(node.callee.object, imports)
+  return (namespace === objectName || (namespace === '*' && objectName === 'Effect' && methodNames.has(method))) && methodNames.has(method)
+}
+
+const visit = (node, predicate, { crossFunctions = true } = {}) => {
+  if (node === null || typeof node !== 'object') return false
+  if (predicate(node)) return true
+  if (!crossFunctions && ['ArrowFunctionExpression', 'FunctionDeclaration', 'FunctionExpression'].includes(node.type)) return false
+  return Object.entries(node).some(([key, value]) => {
+    if (key === 'parent') return false
+    return Array.isArray(value) ? value.some(child => visit(child, predicate, { crossFunctions })) : visit(value, predicate, { crossFunctions })
+  })
+}
+
+const testFilePattern = /(?:\.test|\.spec|\.bench)\.[cm]?[jt]sx?$/u
+const testDirectoryPattern = /\/(?:test|tests|bench|fixtures)\//u
+const fixturesPath = '/tooling/antislop/maocode/fixtures/'
+const importsEffect = context => /from\s*['"]effect(?:\/[^'"]*)?['"]/u.test(context.sourceCode.text)
+
+/** Product source that imports Effect: packages, plugins and apps `src/`, never tests, benches or fixtures. */
+const isOwnedEffectSource = perFile(context => {
+  const filename = normalizePath(context.getFilename())
+  const owned = /\/(?:packages|plugins|apps)\/[^/]+\/src\//u.test(filename) || filename.includes(fixturesPath)
+  return owned && importsEffect(context) && !testFilePattern.test(filename)
+})
+
+/** Product source of any kind (for the ported ast-grep rules, which do not need Effect). */
+const isOwnedSource = perFile(context => {
+  const filename = normalizePath(context.getFilename())
+  if (filename.includes(fixturesPath)) return true
+  return /\/(?:packages|plugins|apps)\/[^/]+\/src\//u.test(filename) && !testFilePattern.test(filename) && !testDirectoryPattern.test(filename)
+})
+
+/** Code that runs in a browser tab: the web shell's client half. */
+const isBrowserSource = perFile(context => {
+  const filename = normalizePath(context.getFilename())
+  return filename.includes('/apps/web/src/web/') || filename.includes(`${fixturesPath}bad/browser-`) || filename.includes(`${fixturesPath}good/browser-`)
+})
+
+const effectProgramMethods = new Set(['fn', 'gen', 'sync', 'try', 'promise', 'tryPromise', 'fail', 'failSync', 'map', 'flatMap', 'catch', 'catchTag', 'catchIf', 'mapError', 'tapError'])
+const isEffectProgram = (node, context) => isMemberCall(node, 'Effect', effectProgramMethods, effectImports(context))
+const isRun = (node, context) => isMemberCall(node, 'Effect', new Set(['runPromise', 'runPromiseExit', 'runSync', 'runSyncExit']), effectImports(context))
+const isEffectCall = (node, methods, context) => isMemberCall(node, 'Effect', new Set(methods), effectImports(context))
+
+const effectMethods = new Set(['fail', 'failSync', 'fn', 'flatMap', 'gen', 'map', 'promise', 'runPromise', 'sleep', 'succeed', 'sync', 'try', 'tryPromise'])
+
+const hasEffectApiCall = (node, context) => {
+  const imports = effectImports(context)
+  return visit(node, child => {
+    if (child.type !== 'CallExpression' || child.callee?.type !== 'MemberExpression') return false
+    const namespace = effectNamespaceName(child.callee.object, imports)
+    return ['Effect', 'Stream', 'DateTime', 'Duration'].includes(namespace) || (namespace === '*' && effectMethods.has(memberName(child.callee)))
+  })
+}
+
+const declaratorInitializers = perFile(context => {
+  const initializers = new Map()
+  visit(context.sourceCode.ast, node => {
+    if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier') initializers.set(node.id.name, node.init)
+    return false
+  })
+  return initializers
+})
+
+const insideEffectTryBody = (node, context) => {
+  let current = node.parent
+  while (current !== undefined && current !== null) {
+    if (isEffectCall(current, ['try', 'tryPromise'], context)) {
+      const options = current.arguments[0]
+      if (options?.type !== 'ObjectExpression') return false
+      const tryProperty = options.properties.find(property => property.type === 'Property' && property.key?.type === 'Identifier' && property.key.name === 'try')
+      return tryProperty?.value?.start <= node.start && node.end <= tryProperty.value.end
+    }
+    current = current.parent
+  }
+  return false
+}
+
+const insideEffectProgram = (node, context) => {
+  let current = node.parent
+  while (current !== undefined && current !== null) {
+    if (isEffectProgram(current, context)) return true
+    current = current.parent
+  }
+  return false
+}
+
+const taggedErrorCallee = (node, context) => {
+  let callee = node.callee
+  if (callee?.type === 'TSInstantiationExpression') callee = callee.expression
+  return (
+    callee?.type === 'MemberExpression' &&
+    callee.object?.type === 'Identifier' &&
+    (effectImports(context).get(callee.object.name) ?? callee.object.name) === 'Schema' &&
+    memberName(callee) === 'TaggedError'
+  )
+}
+
+const isTimerResourceRelease = release => {
+  const parameter = release?.type === 'ArrowFunctionExpression' || release?.type === 'FunctionExpression' ? release.params[0] : undefined
+  if (parameter?.type !== 'Identifier') return false
+  return visit(
+    release,
+    child =>
+      child.type === 'CallExpression' &&
+      child.callee?.type === 'Identifier' &&
+      ['clearTimeout', 'clearInterval'].includes(child.callee.name) &&
+      child.arguments[0]?.type === 'Identifier' &&
+      child.arguments[0].name === parameter.name,
+  )
+}
+
+const insideEffectResourceScope = (node, context) => {
+  let current = node.parent
+  while (current !== undefined && current !== null) {
+    if (isEffectCall(current, ['acquireRelease', 'acquireUseRelease'], context)) {
+      const acquisition = current.arguments[0]
+      const release = current.arguments[current.callee.property.name === 'acquireRelease' ? 1 : 2]
+      if (acquisition?.start <= node.start && node.end <= acquisition.end && isTimerResourceRelease(release)) return true
+    }
+    current = current.parent
+  }
+  return false
+}
+
+const isFunctionNode = node => node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression'
+
+const objectProperty = (object, name) =>
+  object?.type === 'ObjectExpression'
+    ? object.properties.find(
+        property =>
+          property.type === 'Property' &&
+          ((property.key?.type === 'Identifier' && property.key.name === name) || (property.key?.type === 'Literal' && property.key.value === name)),
+      )
+    : undefined
+
+const returnedExpression = fn => {
+  if (!isFunctionNode(fn)) return undefined
+  if (fn.body?.type !== 'BlockStatement') return fn.body
+  const statements = fn.body.body
+  return statements.length === 1 && statements[0].type === 'ReturnStatement' ? statements[0].argument : undefined
+}
+
+const referencesIdentifier = (node, name) => visit(node, child => child.type === 'Identifier' && child.name === name)
+
+const catchDropsCause = fn => {
+  if (!isFunctionNode(fn)) return false
+  const parameter = fn.params[0]
+  if (parameter === undefined) return true
+  if (parameter.type !== 'Identifier') return false
+  const returned = returnedExpression(fn)
+  if (returned?.type === 'Identifier' && returned.name === parameter.name) return true
+  return !referencesIdentifier(fn.body, parameter.name)
+}
+
+const unwrapExpression = node => {
+  let current = node
+  while (current?.type === 'TSAsExpression' || current?.type === 'TSSatisfiesExpression' || current?.type === 'ParenthesizedExpression') current = current.expression
+  return current
+}
+
+const fallibleLifts = ['try', 'tryPromise', 'promise']
+const recoveringPipeSteps = new Set([
+  'catch',
+  'catchCause',
+  'catchTag',
+  'catchTags',
+  'catchIf',
+  'catchReason',
+  'catchReasons',
+  'catchDefect',
+  'ignore',
+  'ignoreCause',
+  'orElseSucceed',
+  'retry',
+  'exit',
+  'result',
+  'option',
+  'either',
+  'sandbox',
+])
+
+const isRecoveringStep = (node, context) => {
+  const step = node?.type === 'CallExpression' ? node.callee : node
+  if (step?.type !== 'MemberExpression') return false
+  return effectNamespaceName(step.object, effectImports(context)) === 'Effect' && recoveringPipeSteps.has(memberName(step))
+}
+
+const isUncaughtFallible = (expression, context, depth = 0) => {
+  const node = unwrapExpression(expression)
+  if (node === undefined || node === null || depth > 3) return false
+  if (isEffectCall(node, fallibleLifts, context)) return true
+  if (node.type === 'Identifier') return isUncaughtFallible(declaratorInitializers(context).get(node.name), context, depth + 1)
+  if (node.type === 'CallExpression' && node.callee?.type === 'Identifier') {
+    const initializer = declaratorInitializers(context).get(node.callee.name)
+    return isFunctionNode(initializer) && isUncaughtFallible(returnedExpression(initializer), context, depth + 1)
+  }
+  if (node.type === 'CallExpression' && node.callee?.type === 'MemberExpression' && memberName(node.callee) === 'pipe') {
+    if (node.arguments.some(argument => isRecoveringStep(argument, context))) return false
+    return isUncaughtFallible(node.callee.object, context, depth + 1)
+  }
+  return false
+}
+
+const repeatingSteps = new Set(['repeat', 'forever', 'repeatOrElse'])
+const spanNamePattern = /^[a-z][a-z0-9-]*(?: [a-z0-9][a-z0-9.-]*)+$/u
+
+const staticString = node => {
+  if (node?.type === 'Literal' && typeof node.value === 'string') return node.value
+  if (node?.type === 'TemplateLiteral' && node.expressions.length === 0) return node.quasis[0]?.value.cooked
+  return undefined
+}
+
+const isThenChain = node => {
+  let current = unwrapExpression(node)
+  while (current?.type === 'CallExpression' && current.callee?.type === 'MemberExpression') {
+    if (memberName(current.callee) === 'then') return true
+    current = unwrapExpression(current.callee.object)
+  }
+  return false
+}
+
+const repeatMessage =
+  'A repeated/forever Effect stops at its first failure; recover inside the loop (Effect.catch/catchCause/ignore) or retry so the background work keeps running.'
+
+const plugin = {
+  meta: { name: 'maocode' },
+  rules: {
+    'no-effect-unstable-import': {
+      create(context) {
+        const check = (node, source) => {
+          if (typeof source !== 'string' || !source.startsWith('effect/unstable/')) return
+          context.report({ node, message: 'effect/unstable/* does not exist in Effect 4.1; import from effect, effect/process, effect/http, effect/sql or effect/rpc.' })
+        }
+        return {
+          ImportDeclaration(node) {
+            check(node, node.source.value)
+          },
+          ExportNamedDeclaration(node) {
+            check(node, node.source?.value)
+          },
+          ExportAllDeclaration(node) {
+            check(node, node.source.value)
+          },
+          ImportExpression(node) {
+            check(node, staticString(node.source))
+          },
+        }
+      },
+    },
+    'require-curried-tagged-error': {
+      create(context) {
+        return {
+          CallExpression(node) {
+            if (!isOwnedEffectSource(context) || !taggedErrorCallee(node, context) || node.arguments.length === 0) return
+            context.report({ node, message: 'Construct Schema.TaggedError with the curried form Schema.TaggedError<T>()("Tag", fields).' })
+          },
+        }
+      },
+    },
+    'no-effect-api-promise-lift': {
+      create(context) {
+        return {
+          CallExpression(node) {
+            if (!isOwnedEffectSource(context) || !isEffectCall(node, ['promise', 'tryPromise'], context)) return
+            if (!hasEffectApiCall(node.arguments[0], context)) return
+            context.report({
+              node,
+              message: 'Do not lift an existing Effect API through Effect.promise/tryPromise; compose its Effect directly so interruption and typed failures are preserved.',
+            })
+          },
+        }
+      },
+    },
+    'no-try-catch-around-effect': {
+      create(context) {
+        return {
+          TryStatement(node) {
+            if (!isOwnedEffectSource(context) || node.handler === null) return
+            if (!visit(node.block, child => isRun(child, context) || (child.type === 'YieldExpression' && child.delegate), { crossFunctions: false })) return
+            context.report({ node, message: 'Do not use try/catch to handle an Effect failure; compose with Effect.catch/catchTag and keep the failure typed.' })
+          },
+        }
+      },
+    },
+    'no-raw-error-in-effect': {
+      create(context) {
+        return {
+          NewExpression(node) {
+            if (!isOwnedEffectSource(context) || node.callee?.type !== 'Identifier' || node.callee.name !== 'Error') return
+            if (!insideEffectProgram(node, context) || insideEffectTryBody(node, context)) return
+            context.report({ node, message: 'Avoid ad-hoc new Error inside an Effect; use a Schema.TaggedError with a hint so failures stay typed and say how to recover.' })
+          },
+        }
+      },
+    },
+    'no-unscoped-timer': {
+      create(context) {
+        return {
+          CallExpression(node) {
+            if (!isOwnedEffectSource(context) || node.callee?.type !== 'Identifier' || !['setTimeout', 'setInterval'].includes(node.callee.name)) return
+            if (!insideEffectProgram(node, context) || insideEffectResourceScope(node, context)) return
+            context.report({
+              node,
+              message:
+                'Timers inside Effect programs escape interruption and TestClock; use Effect.sleep/Schedule/Clock, or pair Effect.acquireRelease with its clearTimeout/clearInterval release.',
+            })
+          },
+        }
+      },
+    },
+    'no-cause-dropping-catch': {
+      create(context) {
+        return {
+          CallExpression(node) {
+            if (!isOwnedEffectSource(context) || !isEffectCall(node, ['try', 'tryPromise'], context)) return
+            const handler = objectProperty(node.arguments[0], 'catch')?.value
+            if (!catchDropsCause(handler)) return
+            context.report({
+              node: handler,
+              message: 'This Effect.try/tryPromise catch drops or leaks the raw cause; map it into a Schema.TaggedError carrying the cause (or its message) and a hint.',
+            })
+          },
+        }
+      },
+    },
+    'no-gen-inside-fn': {
+      create(context) {
+        return {
+          CallExpression(node) {
+            if (!isOwnedEffectSource(context) || !isEffectCall(node.callee, ['fn'], context)) return
+            const body = node.arguments[0]
+            if (!isEffectCall(unwrapExpression(returnedExpression(body)), ['gen'], context)) return
+            context.report({ node: body, message: 'Effect.fn already runs a generator; pass function* (params) { … } directly instead of wrapping Effect.gen in an arrow.' })
+          },
+        }
+      },
+    },
+    'no-repeat-over-uncaught-effect': {
+      create(context) {
+        return {
+          CallExpression(node) {
+            if (!isOwnedEffectSource(context)) return
+            if (isEffectCall(node, [...repeatingSteps], context) && node.arguments.length > 0 && isUncaughtFallible(node.arguments[0], context)) {
+              context.report({ node, message: repeatMessage })
+              return
+            }
+            if (node.callee?.type !== 'MemberExpression' || memberName(node.callee) !== 'pipe') return
+            const repeatIndex = node.arguments.findIndex(argument => {
+              const step = argument?.type === 'CallExpression' ? argument.callee : argument
+              return step?.type === 'MemberExpression' && effectNamespaceName(step.object, effectImports(context)) === 'Effect' && repeatingSteps.has(memberName(step))
+            })
+            if (repeatIndex === -1) return
+            if (node.arguments.slice(0, repeatIndex).some(argument => isRecoveringStep(argument, context))) return
+            if (!isUncaughtFallible(node.callee.object, context)) return
+            context.report({ node, message: repeatMessage })
+          },
+        }
+      },
+    },
+    'no-void-then': {
+      create(context) {
+        return {
+          UnaryExpression(node) {
+            if (node.operator !== 'void' || !importsEffect(context) || testFilePattern.test(normalizePath(context.getFilename()))) return
+            if (!isThenChain(node.argument)) return
+            context.report({ node, message: 'Do not fire and forget a Promise chain with void p.then(…); fork the work as an Effect in the owning scope (Effect.forkScoped / FiberMap).' })
+          },
+        }
+      },
+    },
+    'effect-span-name-format': {
+      create(context) {
+        return {
+          CallExpression(node) {
+            if (!isOwnedEffectSource(context) || !isEffectCall(node, ['fn', 'withSpan'], context)) return
+            const name = node.arguments
+              .slice(0, 2)
+              .map(staticString)
+              .find(value => value !== undefined)
+            if (name === undefined || spanNamePattern.test(name)) return
+            context.report({
+              node,
+              message: `Span name '${name}' must read '<subject> <verb>': lowercase words separated by single spaces, for example 'jj run' or 'memory notes list'.`,
+            })
+          },
+        }
+      },
+    },
+    'no-direct-json-parse': {
+      create(context) {
+        return {
+          CallExpression(node) {
+            if (!isOwnedSource(context) || node.callee?.type !== 'MemberExpression') return
+            if (node.callee.object?.type !== 'Identifier' || node.callee.object.name !== 'JSON' || memberName(node.callee) !== 'parse') return
+            context.report({ node, message: 'Decode JSON once at the boundary with Schema.fromJsonString(<Schema>) instead of JSON.parse, so a bad payload fails typed instead of flowing on as any.' })
+          },
+        }
+      },
+    },
+    'no-raw-response-json-assertion': {
+      create(context) {
+        return {
+          TSAsExpression(node) {
+            if (!isOwnedSource(context)) return
+            const inner = unwrapExpression(node.expression)
+            const call = inner?.type === 'AwaitExpression' ? unwrapExpression(inner.argument) : undefined
+            if (call?.type !== 'CallExpression' || call.callee?.type !== 'MemberExpression' || memberName(call.callee) !== 'json') return
+            context.report({ node, message: 'Decode response JSON with a Schema instead of asserting its raw type.' })
+          },
+        }
+      },
+    },
+    'no-database-row-spread': {
+      create(context) {
+        return {
+          ReturnStatement(node) {
+            if (!isOwnedSource(context)) return
+            const returned = unwrapExpression(node.argument)
+            if (returned?.type !== 'ObjectExpression' || returned.properties[0]?.type !== 'SpreadElement') return
+            const spread = returned.properties[0].argument
+            if (spread?.type !== 'Identifier' || !/^(row|record|rows?|raw|data|payload|body|input|params)$/iu.test(spread.name)) return
+            context.report({ node, message: 'Do not spread a database row or caller-controlled record into an output; enumerate the fields that cross the boundary.' })
+          },
+        }
+      },
+    },
+    'no-deeply-nested-ternary': {
+      create(context) {
+        const depth = node => (node?.type === 'ConditionalExpression' ? 1 + depth(unwrapExpression(node.alternate)) : 0)
+        return {
+          ConditionalExpression(node) {
+            if (!isOwnedSource(context)) return
+            const parent = node.parent?.type === 'ParenthesizedExpression' ? node.parent.parent : node.parent
+            if (parent?.type === 'ConditionalExpression' && unwrapExpression(parent.alternate) === node) return
+            if (depth(node) < 3) return
+            context.report({ node, message: 'Replace three-or-more-level cascading ternaries with a lookup Record, a switch or early returns.' })
+          },
+        }
+      },
+    },
+    'no-secure-context-api': {
+      create(context) {
+        const report = node =>
+          context.report({
+            node,
+            message:
+              'crypto.randomUUID, crypto.subtle and navigator.clipboard exist only in a secure context: they are missing when the web UI is opened over plain HTTP from a phone or LAN address. Use a fallback (crypto.getRandomValues) or a guarded helper.',
+          })
+        return {
+          MemberExpression(node) {
+            if (!isBrowserSource(context)) return
+            const name = memberName(node)
+            const object = node.object?.type === 'MemberExpression' ? memberName(node.object) : node.object?.type === 'Identifier' ? node.object.name : undefined
+            if (object === 'crypto' && (name === 'randomUUID' || name === 'subtle')) report(node)
+            if (object === 'navigator' && name === 'clipboard') report(node)
+          },
+        }
+      },
+    },
+  },
+}
+
+export default plugin

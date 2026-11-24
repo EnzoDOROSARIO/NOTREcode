@@ -8,6 +8,10 @@
     {
       "name": "effect-antislop",
       "specifier": "./tooling/antislop/effect/oxlint/index.mjs"
+    },
+    {
+      "name": "maocode",
+      "specifier": "./tooling/antislop/maocode/index.mjs"
     }
   ],
   "categories": {
@@ -44,6 +48,40 @@
     ],
     "effect-antislop/no-service-flat-map-facade": "error",
     "effect-antislop/no-untyped-readable-stream-error": "error",
+    "effect-antislop/no-fallible-database-promise": "error",
+    "effect-antislop/no-domain-effect-run": [
+      "warn",
+      {
+        "domainPaths": ["packages/*/src/", "plugins/*/src/"],
+        "excludePaths": [".test.", ".bench.", "/fixtures/"]
+      }
+    ],
+    "antislop/no-module-mocking": "error",
+    "antislop/no-unknown-type-aliases": "warn",
+    "antislop/no-runtime-typeof": [
+      "warn",
+      {
+        "allowInTypeGuards": true,
+        "allowWhenStaticallyTyped": true,
+        "allowInBoundaryFunctions": true
+      }
+    ],
+    "maocode/no-effect-unstable-import": "error",
+    "maocode/require-curried-tagged-error": "error",
+    "maocode/no-effect-api-promise-lift": "error",
+    "maocode/no-try-catch-around-effect": "error",
+    "maocode/no-unscoped-timer": "error",
+    "maocode/no-gen-inside-fn": "error",
+    "maocode/no-repeat-over-uncaught-effect": "error",
+    "maocode/no-void-then": "error",
+    "maocode/no-raw-response-json-assertion": "error",
+    "maocode/no-database-row-spread": "error",
+    "maocode/no-secure-context-api": "error",
+    "maocode/no-raw-error-in-effect": "warn",
+    "maocode/no-cause-dropping-catch": "warn",
+    "maocode/effect-span-name-format": "warn",
+    "maocode/no-direct-json-parse": "warn",
+    "maocode/no-deeply-nested-ternary": "warn",
     "no-unused-vars": [
       "error",
       {

@@ -17,7 +17,8 @@
     "eval": "node evals/src/main.ts",
     "sdk:gen": "node packages/sdk/src/bin/sdk-gen.ts",
     "audit": "node tooling/audit/main.ts",
-    "audit:self-test": "node tooling/audit/self-test.ts"
+    "audit:self-test": "node tooling/audit/self-test.ts",
+    "lint:repo-rules": "node tooling/antislop/maocode/check-fixtures.ts"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
