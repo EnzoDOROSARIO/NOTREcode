@@ -1,7 +1,7 @@
 import { type Migration, migrate } from '@maocode/storage-sqlite'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type Contributor, type Task, TaskFailure, TaskState, Verification } from './contracts.ts'
+import { type Contributor, DoneWhen, type Task, TaskFailure, TaskState, Verification } from './contracts.ts'
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -69,6 +69,12 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-task-collab-done-when',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`ALTER TABLE collab_tasks ADD COLUMN done_when TEXT NOT NULL DEFAULT 'review'`),
+    ),
+  },
 ]
 
 const TaskRow = Schema.Struct({
@@ -77,6 +83,7 @@ const TaskRow = Schema.Struct({
   pool: Schema.fromJsonString(Schema.Array(Schema.String)),
   verification: Schema.fromJsonString(Verification),
   max_contributors: Schema.Number,
+  done_when: DoneWhen,
   state: TaskState,
   published_by_id: Schema.String,
   published_by_kind: Schema.String,
@@ -175,6 +182,7 @@ export const makeStore = Effect.gen(function* () {
           pool: row.pool,
           verification: row.verification,
           maxContributors: row.max_contributors,
+          doneWhen: row.done_when,
           state: row.state,
           publishedBy: { id: row.published_by_id, kind: row.published_by_kind },
           publishedAt: row.published_at,
@@ -198,14 +206,15 @@ export const makeStore = Effect.gen(function* () {
     readonly pool: ReadonlyArray<string>
     readonly verification: Task['verification']
     readonly maxContributors: number
+    readonly doneWhen: Task['doneWhen']
     readonly publishedBy: { readonly id: string; readonly kind: string }
     readonly at: number
   }) =>
-    sql`INSERT INTO collab_tasks (id, title, pool, verification, max_contributors, state, published_by_id, published_by_kind, published_at)
-      VALUES (${input.id}, ${input.title}, ${JSON.stringify(input.pool)}, ${encodeVerification(input.verification)}, ${input.maxContributors}, 'open',
+    sql`INSERT INTO collab_tasks (id, title, pool, verification, max_contributors, done_when, state, published_by_id, published_by_kind, published_at)
+      VALUES (${input.id}, ${input.title}, ${JSON.stringify(input.pool)}, ${encodeVerification(input.verification)}, ${input.maxContributors}, ${input.doneWhen}, 'open',
         ${input.publishedBy.id}, ${input.publishedBy.kind}, ${input.at})
       ON CONFLICT (id) DO UPDATE SET title = excluded.title, pool = excluded.pool, verification = excluded.verification,
-        max_contributors = excluded.max_contributors, state = 'open', published_by_id = excluded.published_by_id,
+        max_contributors = excluded.max_contributors, done_when = excluded.done_when, state = 'open', published_by_id = excluded.published_by_id,
         published_by_kind = excluded.published_by_kind, published_at = excluded.published_at, completed_at = NULL`.pipe(
       Effect.asVoid,
       Effect.mapError(storage('record task')),

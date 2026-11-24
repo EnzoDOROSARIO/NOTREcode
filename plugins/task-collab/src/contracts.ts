@@ -17,6 +17,13 @@ export const Verification = Schema.Union([
 ])
 export type Verification = typeof Verification.Type
 
+/**
+ * What a passing verification does to the backlog item: `review` (default) moves it to the review column and a person
+ * marks it done, as for any item; `verified` moves it to done, as the person who published the task opted in to.
+ */
+export const DoneWhen = Schema.Literals(['review', 'verified'])
+export type DoneWhen = typeof DoneWhen.Type
+
 export const TaskState = Schema.Literals(['open', 'verifying', 'completed', 'cancelled'])
 export type TaskState = typeof TaskState.Type
 
@@ -30,6 +37,7 @@ export const Task = Schema.Struct({
   pool: Schema.Array(Schema.String),
   verification: Verification,
   maxContributors: Count,
+  doneWhen: DoneWhen,
   state: TaskState,
   publishedBy: Who,
   publishedAt: Count,
@@ -102,7 +110,7 @@ export type TaskDetail = typeof TaskDetail.Type
 export class TaskNotFound extends Schema.TaggedError<TaskNotFound>()('TaskNotFound', { id: Schema.String, hint: Schema.String }) {}
 
 export class TaskRefused extends Schema.TaggedError<TaskRefused>()('TaskRefused', {
-  reason: Schema.Literals(['notInPool', 'full', 'notClaimed', 'notOpen', 'noContributions', 'alreadyPublished']),
+  reason: Schema.Literals(['notInPool', 'full', 'notClaimed', 'notOpen', 'noContributions', 'alreadyPublished', 'notAPerson']),
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -123,6 +131,10 @@ export const tasksPublish = defineOperation({
     }),
     verification: Verification,
     maxContributors: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))),
+    doneWhen: Schema.optionalKey(DoneWhen).annotate({
+      description:
+        'review (default): a pass moves the item to review and a person marks it done; verified: a pass marks it done (only a person may choose it).',
+    }),
     notify: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Message each pool agent and wake it (spends tokens). Default false.' }),
   }),
   output: Task,

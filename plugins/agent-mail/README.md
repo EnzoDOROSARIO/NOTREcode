@@ -41,6 +41,30 @@ A reply (`replyTo`, no `to`) goes to the thread the original came from (`fromThr
 to the person's inbox; it marks the original `answered` with `answerId`. A shared agent's answer is forwarded the same
 way, as a reply from its resource id.
 
+## Read tracking without a live event
+
+1. **`wake: false`, a turn in another process, a restart.** The posted message's `seq` is stored; every step message an
+   agent turn posts carries `agent.step { runId, promptThrough }`. `agents.read`, `agents.mail` and the watch snapshot
+   settle a `delivered` mail as `read` once a step in its thread has `promptThrough ≥ seq` (durable, no polling: checked
+   when someone looks).
+2. **A person.** The mail becomes an inbox item (`notifications.send`); `inbox.markRead` of that item, or
+   `inbox.markAllRead` (for the whole inbox or the mail's thread), marks it `read` through an `observe` tap.
+
+## Peers
+
+`allowPeerOperations` lets a peer call `agents.send` with `to` = an agent this installation shared with it (the grant
+`agents.remote.run` on that agent resource covers it), plus `agents.read` / `agents.mail`, which show a peer only the
+messages it sent or received. The send runs as the peer (`mail:<peer did>` on behalf of it), minus federation's
+request context (the grant was already checked, like sharing's own host-side work), so `members`' guards on
+`threads.create`, `messages.send` and `agent.run` decide: with membership on, a non-member peer is refused
+`MailRefused notAllowed` with a recovery hint.
+
+## Budgets
+
+A mail-started turn runs with the sender's correlation id, so budgets' run-tree link puts it under the sender's root run:
+a whole conversation is one `scope: 'run'` subject. A steer into a turn that is still running stays in that turn's own
+tree.
+
 ## Loop guard and rate limit
 
 1. **Depth.** A reply is one hop deeper than what it answers; a message sent from a turn that read a message is one hop
@@ -85,14 +109,19 @@ by waking a turn, which an agent or person asked for.
 3. Rate limit (third message refused, recorded), an unknown agent refused with a hint, the panel listed in
    `ui.contributions`.
 4. Federation: alice on A messages B's shared agent; the loop runs on B over A's mailbox thread, the mail is read and
-   answered, B's answer is a reply message in alice's thread.
-5. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts) (`MAOCODE_SCREENSHOTS=1` records).
+   answered, B's answer is a reply message in alice's thread. A peer calls `agents.send` on B through `peers.call`, B's
+   turn reads it; after `orgs.create` on B the same send is refused `notAllowed` (failed before the fix: federation's
+   request context refused the delivery's `messages.send`).
+5. Read tracking: a `wake: false` message is `delivered` until a turn of the recipient runs, then `read` (fails with the
+   step check removed); a message to a person is `read` once its inbox item is marked read (fails with the tap removed).
+6. Budgets: alpha → beta → alpha is one `run`-window subject holding every model call (fails when the mail turn runs
+   under another correlation id).
+7. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts) (`MAOCODE_SCREENSHOTS=1` records).
 
 ## Not built
 
-1. Read tracking for `wake: false` and `human:` messages (no turn reports it).
-2. A peer sending mail _to_ this installation's agents (`agents.send` is not in the peer allowlist); a peer reaches a
-   shared agent through `agents.remote.run` today.
-3. Per-thread visibility: `agents.read box: all` shows a person every message (VT3 membership will narrow it).
-4. Web panel screenshots: the panel is a `Frame` contribution, and the runtime does not map plugin folders to
+1. A reply from this installation's agent to a peer's message stays in B's mailbox thread; the peer reads it with
+   `agents.read` over `peers.call`, nothing pushes it to A.
+2. Per-thread visibility: `agents.read box: all` shows a person every message (VT3 membership will narrow it).
+3. Web panel screenshots: the panel is a `Frame` contribution, and the runtime does not map plugin folders to
    `ui.module` roots yet ([plans/17-verification-debt.md](../../plans/17-verification-debt.md)).

@@ -40,6 +40,11 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // The posted message's seq: a step whose prompt reached it (`agent.step.promptThrough`) read the mail.
+    id: '002-agent-mail-message-seq',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE agent_mail ADD COLUMN message_seq INTEGER`)),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -57,6 +62,7 @@ const Row = Schema.Struct({
   state: MailState,
   reason: Schema.NullOr(Schema.String),
   message_id: Schema.NullOr(Schema.String),
+  message_seq: Schema.NullOr(Schema.Number),
   run_id: Schema.NullOr(Schema.String),
   answer_id: Schema.NullOr(Schema.String),
   created_at: Schema.Number,
@@ -68,8 +74,16 @@ type Row = typeof Row.Type
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const Counted = Schema.Struct({ count: Schema.Number })
 const decodeCount = Schema.decodeUnknownEffect(Schema.Array(Counted))
+const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 const MailboxRow = Schema.Struct({ thread: Schema.String })
 const decodeMailbox = Schema.decodeUnknownEffect(Schema.Array(MailboxRow))
+
+/** A delivered mail whose read state a later turn may settle: where it was posted and at which seq. */
+export interface Unread {
+  readonly id: string
+  readonly thread: string
+  readonly messageSeq: number
+}
 
 const toMail = (row: Row): Mail => ({
   id: row.id,
@@ -149,11 +163,12 @@ export const makeStore = Effect.gen(function* () {
     readonly thread: string | null
     readonly agent: string | null
     readonly messageId: string | null
+    readonly messageSeq: number | null
     readonly runId: string | null
     readonly at: number
   }) =>
     sql`UPDATE agent_mail SET state = 'delivered', thread = ${input.thread}, agent = COALESCE(${input.agent}, agent),
-        message_id = ${input.messageId}, run_id = ${input.runId}, delivered_at = ${input.at}
+        message_id = ${input.messageId}, message_seq = ${input.messageSeq}, run_id = ${input.runId}, delivered_at = ${input.at}
       WHERE id = ${input.id} AND state = 'queued'`.pipe(Effect.mapError(storage('record delivery')), Effect.andThen(publish(input.id)))
 
   /** Only forward: a mail already answered keeps its state (a reply can be recorded before the read event arrives). */
@@ -164,6 +179,39 @@ export const makeStore = Effect.gen(function* () {
   const answered = (input: { readonly id: string; readonly answerId: string; readonly at: number }) =>
     sql`UPDATE agent_mail SET state = 'answered', answered_at = ${input.at}, answer_id = ${input.answerId}, read_at = COALESCE(read_at, ${input.at})
       WHERE id = ${input.id} AND state IN ('queued', 'delivered', 'read')`.pipe(Effect.mapError(storage('record answer')), Effect.andThen(publish(input.id)))
+
+  /** Delivered mails posted to a thread that no turn has read yet (the durable read check settles them). */
+  const unread = (ids: ReadonlyArray<string>) =>
+    ids.length === 0
+      ? Effect.succeed<ReadonlyArray<Unread>>([])
+      : Effect.flatMap(
+          sql`SELECT * FROM agent_mail WHERE ${sql.in('id', ids)} AND state = 'delivered' AND thread IS NOT NULL AND message_seq IS NOT NULL AND to_kind != 'human'`,
+          decodeRows,
+        ).pipe(
+          Effect.map(rows =>
+            rows.flatMap(row => (row.thread === null || row.message_seq === null ? [] : [{ id: row.id, thread: row.thread, messageSeq: row.message_seq }])),
+          ),
+          Effect.mapError(storage('read mail')),
+        )
+
+  /** A person read inbox items: the mails delivered as those items are read. */
+  const readInboxItems = (input: { readonly items: ReadonlyArray<string>; readonly at: number }) =>
+    input.items.length === 0
+      ? Effect.succeed<ReadonlyArray<Mail>>([])
+      : Effect.flatMap(
+          sql`UPDATE agent_mail SET state = 'read', read_at = ${input.at}
+            WHERE to_kind = 'human' AND state = 'delivered' AND ${sql.in('message_id', input.items)} RETURNING id`,
+          rows => Effect.flatMap(decodeIds(rows), ids => Effect.forEach(ids, row => publish(row.id))),
+        ).pipe(Effect.mapError(storage('record read')))
+
+  /** `inbox.markAllRead` by a person: every mail delivered to them (in one thread, when it names one) is read. */
+  const readAllFor = (input: { readonly person: string; readonly thread: string | undefined; readonly at: number }) =>
+    Effect.flatMap(
+      sql`UPDATE agent_mail SET state = 'read', read_at = ${input.at}
+        WHERE to_address = ${`human:${input.person}`} AND state = 'delivered'
+          AND ${input.thread === undefined ? sql`1 = 1` : sql`from_thread = ${input.thread}`} RETURNING id`,
+      rows => Effect.flatMap(decodeIds(rows), ids => Effect.forEach(ids, row => publish(row.id))),
+    ).pipe(Effect.mapError(storage('record read')))
 
   const failed = (input: { readonly id: string; readonly reason: string }) =>
     sql`UPDATE agent_mail SET state = 'failed', reason = ${input.reason} WHERE id = ${input.id} AND state = 'queued'`.pipe(
@@ -214,7 +262,7 @@ export const makeStore = Effect.gen(function* () {
       Effect.map(Option.getOrElse(() => input.thread)),
     )
 
-  return { get, insert, delivered, read, answered, failed, sentSince, depthOfRun, list, mailbox, saveMailbox, changes }
+  return { get, insert, delivered, read, answered, failed, unread, readInboxItems, readAllFor, sentSince, depthOfRun, list, mailbox, saveMailbox, changes }
 })
 
 export type Store = Effect.Success<typeof makeStore>

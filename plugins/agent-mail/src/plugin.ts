@@ -1,11 +1,12 @@
 import { type AgentEvent, agentEvents, agentRun, agentsGet, agentSteer } from '@maocode/agent-loop/contracts'
-import { agentsRemoteRun, installationInfo, ResourceIds } from '@maocode/federation/contracts'
+import { agentsRemoteRun, allowPeerOperations, FederatedRequest, installationInfo, ResourceIds } from '@maocode/federation/contracts'
 import { CurrentInvocation, definePlugin, type Invocation, Kernel, type Participant, whenLoaded, withInvocation, contribute } from '@maocode/kernel'
 import { contributeUi } from '@maocode/docklayout/contracts'
+import { inboxMarkAllRead, inboxMarkRead, notificationsSend } from '@maocode/inbox/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsList } from '@maocode/runs/contracts'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Clock, Deferred, Duration, Effect, Option, PubSub, Schema, Stream } from 'effect'
+import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Clock, Context, Deferred, Duration, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
   agentsMail,
   agentsMailWatch,
@@ -55,8 +56,26 @@ const parseAddress = (address: string): Target => {
 const refused = (reason: MailRefused['reason'], message: string, hint: string, mailId: string | null = null) =>
   new MailRefused({ reason, message, hint, mailId })
 
-const failure = (what: string, hint: string) => (error: { readonly _tag: string; readonly message?: unknown }) =>
-  new MailFailure({ message: `${what} failed: ${error._tag}${typeof error.message === 'string' ? `: ${error.message}` : ''}`, hint })
+/** A dependency's error, named; a guard's refusal (members, approvals) is the sender's to fix, so it is a `notAllowed` refusal. */
+const failure =
+  (what: string, hint: string) =>
+  (error: { readonly _tag: string; readonly message?: unknown; readonly reason?: unknown }): MailFailure | MailRefused => {
+    const detail = typeof error.message === 'string' ? error.message : typeof error.reason === 'string' ? error.reason : ''
+    if (error._tag === 'OperationDenied')
+      return refused(
+        'notAllowed',
+        `${what} was refused${detail === '' ? '' : `: ${detail}`}`,
+        'Ask a person who manages the recipient to give you access (members.add or threads.share), then send again.',
+      )
+    return new MailFailure({ message: `${what} failed: ${error._tag}${detail === '' ? '' : `: ${detail}`}`, hint })
+  }
+
+const StepMeta = Schema.Struct({ runId: Schema.String, step: Schema.Int, promptThrough: Schema.Int })
+const decodeStep = Schema.decodeUnknownOption(StepMeta)
+
+/** What a step message says about the prompt it answered: `agent.step { runId, step, promptThrough }`. */
+const stepOf = (message: Message) =>
+  Option.firstSomeOf(message.parts.map(part => (part._tag === 'Extension' && part.kind === 'agent.step' ? decodeStep(part.data) : Option.none())))
 
 const textOf = (mail: { readonly id: string; readonly from: { readonly id: string }; readonly replyTo: string | null; readonly body: string }) =>
   [
@@ -151,6 +170,59 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           yield* store.read({ id: input.mailId, runId: 'runId' in read.value ? read.value.runId : null, at: yield* Clock.currentTimeMillis })
         }).pipe(Effect.ignore, Effect.withSpan('agent mail follow', { attributes: { mail: input.mailId } }))
 
+      /** This installation's did, when federation is loaded: a resource it owns is a local address. */
+      const selfDid = Effect.flatMap(Effect.service(Kernel), kernel =>
+        Effect.map(Effect.option(kernel.invoke(installationInfo, {})), info => Option.map(info, value => value.did)),
+      )
+
+      /** A caller from another installation (a federation peer) sees only the messages it sent or received. */
+      const isForeign = (participant: Participant) =>
+        Effect.map(
+          selfDid,
+          self => participant.installation !== undefined && participant.installation !== null && Option.getOrUndefined(self) !== participant.installation,
+        )
+
+      /**
+       * The durable read check, for what no live event reported (`wake: false`, a turn in another process, a restart): a
+       * mail is read once a step message in its thread says the step's prompt reached the mail (`promptThrough ≥ seq`).
+       */
+      const settle = (mails: ReadonlyArray<Mail>) =>
+        Effect.gen(function* () {
+          const unread = yield* store.unread(mails.filter(mail => mail.state === 'delivered').map(mail => mail.id))
+          if (unread.length === 0) return mails
+          const kernel = yield* Kernel
+          const settled = new Set<string>()
+          const threads = [...new Set(unread.map(mail => mail.thread))]
+          yield* Effect.forEach(threads, thread =>
+            Effect.gen(function* () {
+              const waiting = unread.filter(mail => mail.thread === thread)
+              const from = Math.min(...waiting.map(mail => mail.messageSeq))
+              const page = yield* kernel.invoke(messagesList, { thread, cursor: from, limit: 500 }).pipe(Effect.option)
+              const steps = Option.match(page, {
+                onNone: () => [],
+                onSome: value => value.messages.flatMap(message => Option.toArray(Option.map(stepOf(message), step => ({ step, at: message.at })))),
+              })
+              yield* Effect.forEach(waiting, mail =>
+                Effect.gen(function* () {
+                  const reader = steps.find(entry => entry.step.promptThrough >= mail.messageSeq)
+                  if (reader === undefined) return
+                  yield* store.read({ id: mail.id, runId: reader.step.runId, at: reader.at })
+                  settled.add(mail.id)
+                }),
+              )
+            }),
+          )
+          if (settled.size === 0) return mails
+          return yield* Effect.forEach(mails, mail =>
+            settled.has(mail.id)
+              ? Effect.map(
+                  store.get(mail.id),
+                  Option.getOrElse(() => mail),
+                )
+              : Effect.succeed(mail),
+          )
+        })
+
       /** Posts the mail to a thread and wakes its turn; resolves the follower with what to watch for. */
       const deliverToThread = (input: {
         readonly mail: Mail
@@ -175,7 +247,12 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 .invoke(agentSteer, { runId: previous.value.runId, text, mode: 'next-step' })
                 .pipe(as, Effect.mapError(failure('agent.steer', 'Check the agent loop, then send again.')))
               const messageId = steered.messageId ?? ''
-              return { messageId, runId: steered.runId, wake: { _tag: 'Steered', messageId, runId: steered.runId } satisfies Wake }
+              return {
+                messageId,
+                messageSeq: steered.messageSeq,
+                runId: steered.runId,
+                wake: { _tag: 'Steered', messageId, runId: steered.runId } satisfies Wake,
+              }
             }
             const message = yield* kernel
               .invoke(messagesSend, {
@@ -188,19 +265,25 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               .pipe(as, Effect.mapError(failure('messages.send', 'Check that the recipient thread exists and is not archived.')))
             // A thread no agent ever worked in (a person's thread a reply goes back to) only gets the post.
             if (!input.wake || (agent === undefined && Option.isNone(previous)))
-              return { messageId: message.id, runId: null, wake: { _tag: 'Posted', messageId: message.id } satisfies Wake }
+              return { messageId: message.id, messageSeq: message.seq, runId: null, wake: { _tag: 'Posted', messageId: message.id } satisfies Wake }
             const runId = crypto.randomUUID()
             const turn = agent === undefined ? { threadId: input.threadId, runId } : { threadId: input.threadId, runId, agent }
             const started = yield* kernel
               .invoke(agentRun, turn)
               .pipe(as, Effect.mapError(failure('agent.run', 'Check agents.list and the agent loop, then send again.')))
-            return { messageId: message.id, runId: started.runId, wake: { _tag: 'Started', messageId: message.id, runId: started.runId } satisfies Wake }
+            return {
+              messageId: message.id,
+              messageSeq: message.seq,
+              runId: started.runId,
+              wake: { _tag: 'Started', messageId: message.id, runId: started.runId } satisfies Wake,
+            }
           }).pipe(Effect.tapError(() => Deferred.succeed(signal, Option.none())))
           const delivered = yield* store.delivered({
             id: input.mail.id,
             thread: input.threadId,
             agent: agent ?? null,
             messageId: outcome.messageId,
+            messageSeq: outcome.messageSeq,
             runId: outcome.runId,
             at: yield* Clock.currentTimeMillis,
           })
@@ -221,6 +304,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             thread: threadId,
             agent: input.mail.to,
             messageId: message.id,
+            messageSeq: message.seq,
             runId: null,
             at: yield* Clock.currentTimeMillis,
           })
@@ -252,15 +336,24 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const kernel = yield* Kernel
           const id = input.mail.to.slice('human:'.length)
           const base = {
-            participant: { id, kind: 'human', installation: null },
+            participant: { id, kind: 'human' as const, installation: null },
             title: `Message from ${input.mail.from.id}`.slice(0, 200),
             body: input.mail.body.slice(0, 2_000),
           }
           const notification = input.mail.fromThread === null ? base : { ...base, thread: input.mail.fromThread }
-          yield* kernel
-            .invokeEncoded('notifications.send', notification)
+          const item = yield* kernel
+            .invoke(notificationsSend, notification)
             .pipe(Effect.mapError(failure('notifications.send', 'Enable the inbox plugin to message a person.')))
-          return yield* store.delivered({ id: input.mail.id, thread: null, agent: null, messageId: null, runId: null, at: yield* Clock.currentTimeMillis })
+          // The inbox item is the message: marking it read (inbox.markRead / markAllRead) reads the mail.
+          return yield* store.delivered({
+            id: input.mail.id,
+            thread: null,
+            agent: null,
+            messageId: item.id,
+            messageSeq: null,
+            runId: null,
+            at: yield* Clock.currentTimeMillis,
+          })
         })
 
       /** Where a reply goes: the thread the original came from, else the person's inbox. */
@@ -287,7 +380,13 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const original = input.replyTo === undefined ? Option.none<Mail>() : yield* store.get(input.replyTo)
           if (input.replyTo !== undefined && Option.isNone(original))
             return yield* new MailNotFound({ id: input.replyTo, hint: 'List your messages with agents.read to find the id to answer.' })
-          const target = input.to !== undefined ? parseAddress(input.to) : Option.isSome(original) ? yield* replyTarget(original.value) : undefined
+          const addressed = input.to !== undefined ? parseAddress(input.to) : Option.isSome(original) ? yield* replyTarget(original.value) : undefined
+          // A peer messaging one of this installation's shared agents names it by resource id: here it is a local agent.
+          const owned = addressed?.kind === 'remote' ? ResourceIds.parseAny(addressed.ref) : undefined
+          const target =
+            owned !== undefined && Option.getOrUndefined(yield* selfDid) === owned.owner
+              ? { to: `agent:${owned.id}`, kind: 'agent' as const, ref: owned.id }
+              : addressed
           if (target === undefined)
             return yield* refused('unknownRecipient', 'a message needs `to` or `replyTo`', 'Pass `to` (agent:<id>, thread:<id>, run:<id>, human:<id>).')
 
@@ -398,9 +497,9 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           ]
           const outgoing: MailFilter['any'] = [{ column: 'from_id', value: participant.id }]
           // A person sees every message of the installation with `all`; an agent only its own.
-          const everything = participant.kind === 'human' ? [] : [...incoming, ...outgoing]
+          const everything = participant.kind === 'human' && !(yield* isForeign(participant)) ? [] : [...incoming, ...outgoing]
           const any = { in: incoming, out: outgoing, all: everything }[box]
-          return yield* store.list({ any, thread: input.thread, state: input.state, limit: input.limit ?? 50 })
+          return yield* settle(yield* store.list({ any, thread: input.thread, state: input.state, limit: input.limit ?? 50 }))
         })
 
       const exposures = exposeTools({
@@ -448,19 +547,28 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
-              return yield* send(input, invocation.participant, invocation)
+              // A peer reaches this only through an agent shared with it (the federation allowlist checks the grant on `to`):
+              // delivery is then this installation's own work, still as the peer, so members' guards decide for it.
+              return yield* send(input, invocation.participant, invocation).pipe(
+                Effect.updateContext((context: Context.Context<Kernel>) => Context.omit(FederatedRequest)(context)),
+              )
             }),
         }),
         contribute(agentsRead).impl({ name: 'agent-mail', run: readBox }),
         contribute(agentsMail).impl({
           name: 'agent-mail',
           run: input =>
-            Effect.flatMap(store.get(input.id), mail =>
-              Option.match(mail, {
-                onNone: () => Effect.fail(new MailNotFound({ id: input.id, hint: 'List messages with agents.read.' })),
-                onSome: Effect.succeed,
-              }),
-            ),
+            Effect.gen(function* () {
+              const participant = (yield* CurrentInvocation).participant
+              const found = yield* store.get(input.id)
+              const missing = new MailNotFound({ id: input.id, hint: 'List messages with agents.read.' })
+              if (Option.isNone(found)) return yield* missing
+              const mail = found.value
+              // A peer sees a message only when it sent or received it; others do not learn it exists.
+              if ((yield* isForeign(participant)) && mail.from.id !== participant.id && mail.to !== `human:${participant.id}`) return yield* missing
+              const [settled] = yield* settle([mail])
+              return settled ?? mail
+            }),
         }),
         contribute(agentsMailWatch).impl({
           name: 'agent-mail',
@@ -470,14 +578,51 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 // Subscribed before the snapshot is read, so a change between the two is not lost (it may repeat).
                 const subscription = yield* PubSub.subscribe(store.changes)
                 const current = input.id === undefined ? Option.none<Mail>() : yield* store.get(input.id)
+                const snapshot = yield* settle(Option.toArray(current))
                 const wanted = (mail: Mail) =>
                   (input.id === undefined || mail.id === input.id) &&
                   (input.thread === undefined || mail.thread === input.thread || mail.fromThread === input.thread)
-                return Stream.concat(Stream.fromIterable(Option.toArray(current)), Stream.fromSubscription(subscription)).pipe(Stream.filter(wanted))
+                return Stream.concat(Stream.fromIterable(snapshot), Stream.fromSubscription(subscription)).pipe(Stream.filter(wanted))
               }),
             ),
         }),
         whenLoaded(exposures),
+        // A person reading the inbox item a message became reads the message.
+        whenLoaded(
+          contribute(inboxMarkRead).observe({
+            name: 'agent-mail-read',
+            tap: event =>
+              event._tag === 'Succeeded'
+                ? Effect.ignore(Effect.flatMap(Clock.currentTimeMillis, at => store.readInboxItems({ items: event.input.ids, at })))
+                : Effect.void,
+          }),
+        ),
+        whenLoaded(
+          contribute(inboxMarkAllRead).observe({
+            name: 'agent-mail-read-all',
+            tap: event =>
+              event._tag === 'Succeeded'
+                ? Effect.ignore(
+                    Effect.gen(function* () {
+                      const invocation = yield* CurrentInvocation
+                      yield* store.readAllFor({ person: invocation.participant.id, thread: event.input.thread, at: yield* Clock.currentTimeMillis })
+                    }),
+                  )
+                : Effect.void,
+          }),
+        ),
+        // Peers may message an agent shared with them (the agents.remote.run grant covers it) and read their own messages.
+        // Delivery then runs as the peer: members' guards on messages.send / agent.run decide like for any caller.
+        whenLoaded(
+          allowPeerOperations({
+            name: 'agent-mail',
+            entries: [
+              { operation: agentsSend.id, resourceKind: 'agent', resourceField: 'to', requires: 'agents.remote.run' },
+              { operation: agentsRead.id },
+              { operation: agentsMail.id },
+            ],
+          }),
+        ),
         // A dockable panel (sandboxed frame): it reads through the same operations, nothing else.
         contributeUi({
           plugin: 'agent-mail',

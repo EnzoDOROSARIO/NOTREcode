@@ -5,8 +5,10 @@ import { CurrentInvocation, Kernel } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
+import { inboxList, inboxMarkRead } from '@maocode/inbox/contracts'
 import { type Message, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Schema, type Scope, Stream } from 'effect'
+import { budgetsGet, budgetsPlugin, type BudgetsOptions } from '@maocode/budgets'
 import { agentMailPlugin, type AgentMailOptions, agentsMail, agentsMailWatch, agentsRead, agentsSend, type Mail, type MailState } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
@@ -38,11 +40,15 @@ const router =
       if (alpha) return { toolCalls: [{ name: 'agents_send', params: { to: 'agent:beta', body: 'What is 2+2?' } }] }
       return { text: ['nothing to do'] }
     }
+    if (text.includes('FYI')) return { text: ['noted'] }
     if (alpha && !options.pingPong) return { text: [`beta answered: ${text.split('\n')[2] ?? ''}`] }
     return { toolCalls: [{ name: 'agents_send', params: { replyTo: id, body: alpha ? 'ping' : '4' } }] }
   }
 
-const session = <A, E>(options: { readonly pingPong: boolean; readonly mail?: AgentMailOptions }, use: Effect.Effect<A, E, Kernel | Scope.Scope>) =>
+const session = <A, E>(
+  options: { readonly pingPong: boolean; readonly mail?: AgentMailOptions; readonly budgets?: BudgetsOptions; readonly calls?: { count: number } },
+  use: Effect.Effect<A, E, Kernel | Scope.Scope>,
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-agent-mail-' })
@@ -52,7 +58,18 @@ const session = <A, E>(options: { readonly pingPong: boolean; readonly mail?: Ag
         description: 'Scripted models.',
         enabledByDefault: true,
         config: NoConfig,
-        plugins: () => [modelsPlugin(), scriptedModels({ turns: [router(options)], repeat: true })],
+        plugins: () => [
+          modelsPlugin(),
+          scriptedModels({
+            turns: [
+              request => {
+                if (options.calls !== undefined) options.calls.count += 1
+                return router(options)(request)
+              },
+            ],
+            repeat: true,
+          }),
+        ],
       }),
       builtin({
         id: 'agent-loop',
@@ -74,7 +91,7 @@ const session = <A, E>(options: { readonly pingPong: boolean; readonly mail?: Ag
       project: null,
       pluginLoad: 'off',
       builtins: [...builtinPlugins.filter(entry => entry.id !== 'agent-mail'), ...extra],
-      plugins: [agentMailPlugin(options.mail)],
+      plugins: [agentMailPlugin(options.mail), ...(options.budgets === undefined ? [] : [budgetsPlugin(options.budgets)])],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))
     return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
@@ -168,6 +185,32 @@ describe('agent mail', () => {
   )
 
   it.live(
+    "a turn a message started counts against the sender's run tree: the whole conversation is one budget subject",
+    () => {
+      const calls = { count: 0 }
+      return session(
+        { pingPong: false, calls, budgets: { maxOutputTokens: 16, budgets: [{ id: 'tree', scope: 'run', metric: 'calls', window: 'run', limit: 100 }] } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'ask beta, on a budget' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Ask beta what 2+2 is.' }] })
+          const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'alpha', wait: true })
+          yield* agentSays(thread.id, 'beta answered:')
+          const tree = yield* kernel.invoke(budgetsGet, { id: 'tree' })
+          assert.deepStrictEqual(
+            tree.statuses.map(status => [status.subject, status.spent]),
+            [[first.runId, calls.count]],
+            "alpha's turns and beta's mail-started turn are all spent under alpha's first run",
+          )
+          assert.isAtLeast(calls.count, 5, 'alpha asked (2 calls), beta answered (2), alpha reported (1)')
+        }),
+      )
+    },
+    // Boots the local runtime with budgets and runs three scripted turns.
+    15_000,
+  )
+
+  it.live(
     'the loop guard stops two agents replying to each other forever, and records the refusal',
     () =>
       session(
@@ -204,6 +247,37 @@ describe('agent mail', () => {
           )
         }),
       ),
+    15_000,
+  )
+
+  it.live(
+    'read tracking without a live wake: a wake: false message is read once a turn’s prompt reached it; a person reads by marking the inbox item',
+    () =>
+      session(
+        { pingPong: false },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const quiet = yield* kernel.invoke(agentsSend, { to: 'agent:beta', body: 'FYI: the build is green.', wake: false })
+          assert.strictEqual(quiet.state, 'delivered')
+          assert.strictEqual((yield* kernel.invoke(agentsMail, { id: quiet.id })).state, 'delivered', 'no turn has read it yet')
+          yield* kernel.invoke(agentRun, { threadId: quiet.thread ?? '', agent: 'beta', wait: true })
+          const read = yield* kernel.invoke(agentsMail, { id: quiet.id })
+          assert.strictEqual(read.state, 'read', "the step's promptThrough reached the message")
+          assert.isNotNull(read.runId)
+
+          const toAlice = yield* kernel
+            .invoke(agentsSend, { to: 'human:alice', body: 'FYI: deploy done.' })
+            .pipe(Effect.provideService(CurrentInvocation, { participant: { id: 'agent:beta', kind: 'agent' }, scope: {}, correlationId: 'none' }))
+          assert.deepInclude(toAlice, { toKind: 'human', state: 'delivered' })
+          const reading = yield* Effect.forkChild(reaches(toAlice.id, 'read'), { startImmediately: true })
+          const items = yield* kernel.invoke(inboxList, {})
+          const item = items.items.find(entry => entry.id === toAlice.messageId)
+          if (item === undefined) return assert.fail('the message is not in alice’s inbox')
+          yield* kernel.invoke(inboxMarkRead, { ids: [item.id] })
+          assert.isNotNull((yield* Fiber.join(reading)).readAt, 'marking the inbox item read reads the message')
+        }),
+      ),
+    // Boots the local runtime and runs one scripted turn.
     15_000,
   )
 

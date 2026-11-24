@@ -147,6 +147,37 @@ describe('task collaboration', () => {
   )
 
   it.live(
+    'doneWhen: verified (people only) lets a passing verification mark the item done; the default leaves it in review',
+    () =>
+      session(() =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Bump the lockfile' })
+          const byAgent = yield* Effect.flip(
+            kernel.invoke(tasksPublish, { item: item.id, doneWhen: 'verified', verification: { _tag: 'Command', command: 'true' } }).pipe(as(agent('alpha'))),
+          )
+          assert.deepInclude(byAgent, { _tag: 'TaskRefused', reason: 'notAPerson' })
+          const task = yield* kernel.invoke(tasksPublish, { item: item.id, doneWhen: 'verified', verification: { _tag: 'Command', command: 'true' } })
+          assert.strictEqual(task.doneWhen, 'verified')
+          yield* kernel.invoke(tasksClaim, { task: item.id }).pipe(as(agent('alpha')))
+          yield* kernel.invoke(tasksContribute, { task: item.id, summary: 'lockfile bumped' }).pipe(as(agent('alpha')))
+          // The verification is triggered by the agent; the move to done is the publisher's opt-in.
+          assert.deepInclude(yield* kernel.invoke(tasksVerify, { task: item.id }).pipe(as(agent('alpha'))), { passed: true })
+          const board = yield* kernel.invoke(backlogGet, { id: item.id })
+          assert.strictEqual(board.item.status, 'done')
+          assert.isNull(board.item.claim)
+          assert.deepInclude(
+            board.activity.find(entry => entry.kind === 'moved'),
+            { actor: { id: 'alice', kind: 'human' } },
+            'the move is recorded as the person who opted in',
+          )
+        }),
+      ),
+    // Boots the local runtime and spawns the verification command once.
+    15_000,
+  )
+
+  it.live(
     'a reviewer agent verifies: FAIL until a contribution adds the tests, then PASS',
     () =>
       session(() =>

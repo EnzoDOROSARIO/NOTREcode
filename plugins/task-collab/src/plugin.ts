@@ -60,6 +60,9 @@ const textOf = (message: Message) =>
     .join('\n')
     .trim()
 
+const nonPersonKinds: ReadonlySet<string> = new Set(['agent', 'automation', 'bot', 'webhook', 'worker', 'service'])
+const isPerson = (participant: { readonly kind: string }) => !nonPersonKinds.has(participant.kind)
+
 const verdictPasses = (answer: string) => /\bVERDICT:\s*PASS\b/iu.test(answer)
 
 /**
@@ -136,6 +139,12 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
               message: `b:${id} is already a ${existing.value.state} task`,
               hint: 'Read it with tasks.get.',
             })
+          if (input.doneWhen === 'verified' && !isPerson(invocation.participant))
+            return yield* new TaskRefused({
+              reason: 'notAPerson',
+              message: `${invocation.participant.id} cannot let a verification mark b:${id} done`,
+              hint: 'Publish with doneWhen: review (a person marks it done after the review), or ask a person to publish it with doneWhen: verified.',
+            })
           const detail = yield* kernel
             .invoke(backlogGet, { id })
             .pipe(Effect.mapError(failure(`backlog.get b:${id}`, 'Create the item first (backlog.create), or enable the backlog plugin.')))
@@ -153,6 +162,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
             pool: input.pool ?? [],
             verification: input.verification,
             maxContributors: input.maxContributors ?? defaultMax,
+            doneWhen: input.doneWhen ?? 'review',
             publishedBy: { id: invocation.participant.id, kind: invocation.participant.kind },
             at,
           })
@@ -300,6 +310,17 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
             .pipe(as)
           if (!input.result.passed) return
           const board = yield* kernel.invoke(backlogList, {})
+          const done = board.columns.find(column => column.category === 'done')
+          if (input.task.doneWhen === 'verified' && done !== undefined) {
+            // The person who published the task chose this (people only); the move is theirs, as backlog's done rule asks.
+            const publisher = withInvocation({
+              participant: { id: input.task.publishedBy.id, kind: 'human' },
+              scope: input.invocation.scope,
+              correlationId: `task:${input.task.id}:${input.result.id}`,
+            })
+            yield* kernel.invoke(backlogMove, { id: input.task.id, status: done.id }).pipe(publisher)
+            return
+          }
           const review = board.columns.find(column => column.category === 'review')
           if (review !== undefined) yield* kernel.invoke(backlogMove, { id: input.task.id, status: review.id }).pipe(as)
           yield* kernel.invoke(backlogRelease, { id: input.task.id }).pipe(as)

@@ -12,6 +12,7 @@
     "@maocode/agent-loop": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/federation": "workspace:*",
+    "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runs": "workspace:*",

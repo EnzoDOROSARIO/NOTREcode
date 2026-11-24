@@ -21,6 +21,10 @@ comment/move/list`); the backlog plugin is unchanged.
 | `tasks.receipts`   | query    | `{ task }`: every receipt with `verified` re-checked.                                                                                                                                                    |
 | `tasks.cancel`     | mutation | `{ task, confirm: true }`: withdraw an open task and release the item; contributions and receipts stay. Destructive.                                                                                     |
 
+`doneWhen`: `review` (default) or `verified` (opt-in, people only, like backlog's `doneWhen: integrated`): a pass moves
+the item straight to done, as the person who published the task (the backlog's done rule asks for a person; that person
+chose this when publishing). An agent publishing with `verified` is refused `notAPerson`.
+
 `verification` is `{ _tag: 'Command', command, timeoutMs? }` (through `shell.run` in the workspace; exit 0 passes) or
 `{ _tag: 'Reviewer', agent, model? }` (a `Review · task b:<id>` thread with the contributions, `agent.run … wait`; the
 answer must contain `VERDICT: PASS`).
@@ -63,9 +67,11 @@ Off by default, like the backlog it needs: `mao plugins enable backlog`, then `m
    then passes once the flag file exists; the task is `completed`, the item in review with its claim released and two
    comments; late contributions are refused; four receipts verify and an edited one does not (fails with the
    signature check removed).
-2. A reviewer agent (scripted) answers FAIL until a contribution adds the tests, then PASS; the panel is listed in
+2. `doneWhen: verified`: an agent may not choose it; alice's task, verified by an agent, ends in done with the move
+   recorded as alice (fails with the option ignored).
+3. A reviewer agent (scripted) answers FAIL until a contribution adds the tests, then PASS; the panel is listed in
    `ui.contributions`.
-3. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts).
+4. CLI: [apps/cli/test/agent-collab.test.ts](../../apps/cli/test/agent-collab.test.ts).
 
 ## Not built
 
