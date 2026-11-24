@@ -51,14 +51,14 @@ export interface CatalogFeature {
 }
 
 /** When the curated baseline was last checked by hand. The report prints it next to the scan date. */
-export const curatedAt = '2026-11-24'
+export const curatedAt = '2026-11-25'
 
 const yes = (evidence: string): Curated => ['yes', evidence]
 const partial = (evidence: string): Curated => ['partial', evidence]
 const no = (evidence: string): Curated => ['no', evidence]
 
 /**
- * The feature catalog and its curated baseline. Evidence sources: plans/14-gap-audit.md and the plugin READMEs (maocode),
+ * The feature catalog and its curated baseline. Evidence sources: VISION.md marks, plans/14-gap-audit.md and the plugin READMEs (maocode),
  * plans/13-cli.md §2.1 (CLI surfaces), the local checkouts ~/.references/{t3code,opencode,codex,pi,claude-code,goose,
  * paperclip,gascity,symphony,multica,vibe-kanban,temporal-agent-harness,paseo,cmux,emdash,happier,orca,paradev} and
  * ~/dev/dshfiles, the DSH packages installed with the harness, the public docs of Conductor, Cursor, Zed and Factory, and
@@ -126,7 +126,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bsteer/i, /\bqueue\b.*\bmessage/i, /\bqueue-reorder\b/i, /^queue\b/i, /\binterrupt/i],
     operations: ['agent.steer', 'agent.interrupt'],
     curated: {
-      maocode: partial('`agent.steer`/`agent.interrupt` ops; no CLI command (plans/13 §2.1)'),
+      maocode: yes('`agent.steer`/`agent.interrupt`, steering lands mid-turn; `mao threads steer`'),
       opencode: yes('session prompt queue'),
       dsh: yes('prompt mode queue|steer'),
       dshfiles: yes('queue-reorder, request-messages'),
@@ -144,9 +144,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     name: 'Subagents and delegation',
     priority: 2,
     patterns: [/\bsub-?agents?\b/i, /\bdelegat/i, /^--agents\b/i, /\bsettings-subagent\b/i],
-    operations: ['subagents.', 'agents.delegate'],
+    operations: ['subagents.', 'agents.delegate', 'agent.delegate'],
     curated: {
-      maocode: no('agents.list presets only; H10 partial'),
+      maocode: yes('plugins/delegation: `agent.delegate` to child threads, the coordinator wakes on their results'),
       t3code: partial('orchestration-v2 orchestrator MCP server (docs)'),
       opencode: yes('subagent-job.ts, subagent-completion.ts'),
       dsh: yes('subagent / subagent_fork tools'),
@@ -171,7 +171,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/^goals?$/i, /\/goal\b/i, /\bgoal[- ](tool|mode|stall)/i, /\blong-running goals?\b/i],
     operations: ['goals.'],
     curated: {
-      maocode: no('H11 missing'),
+      maocode: yes('plugins/goals: rounds until done with evidence, blocked, stalled or out of budget'),
       t3code: yes('`/goal` with Codex and Claude (docs/user/composer.md)'),
       dsh: yes('create_goal / update_goal, continuation rounds'),
       dshfiles: yes('goal-tool, goal-stall-guard'),
@@ -187,9 +187,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     name: 'Plan / read-only exploration mode',
     priority: 4,
     patterns: [/\bplan mode\b/i, /^--plan\b/i, /\bagent-plan\b/i, /\bpermission[- ]modes?\b/i, /\bplan agent\b/i],
-    operations: ['agents.plan'],
+    operations: ['agents.plan', 'agent.mode', 'agent.plan.approve'],
     curated: {
-      maocode: no('G6: no deny-writes preset'),
+      maocode: yes('`agent.mode` plan (read-only), `agent.plan.approve` to build'),
       t3code: yes('docs/user/permission-modes.md'),
       opencode: yes('plan agent'),
       dshfiles: yes('plugins/@dshfiles/agent-plan'),
@@ -244,7 +244,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bweb[- ]?search\b/i, /\bweb[- ]?fetch\b/i],
     operations: ['web.search', 'web.fetch'],
     curated: {
-      maocode: no('H16: absent'),
+      maocode: yes('plugins/web-tools: `web.fetch` (SSRF guard), `web.search` over pluggable providers'),
       t3code: partial('via provider runtimes'),
       opencode: yes('packages/core/src/websearch.ts'),
       dsh: yes('web_search / web_fetch'),
@@ -393,7 +393,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bcompact/i, /^--autocompact\b/i],
     operations: ['context.compact'],
     curated: {
-      maocode: partial('`context.compact`; chars/4 estimate, no tokenizer or overflow recovery (H9)'),
+      maocode: yes('`context.compact`, stable prompt prefix, context inspector (plugins/agent-loop)'),
       opencode: yes('compaction.buffer (CHANGELOG v2.2.5)'),
       dsh: yes('automatic compaction'),
       dshfiles: yes('context-compaction'),
@@ -410,7 +410,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 6,
     patterns: [/\bprompt[- ]cach/i, /\bcache_control\b/i, /\bcache reuse\b/i],
     curated: {
-      maocode: no('H9: `cache_control` unused (models Open 5)'),
+      maocode: yes('stable prompt prefix with provider prompt caching (plugins/agent-loop)'),
       opencode: yes('provider cache hints'),
       'claude-code': yes('`--exclude-dynamic-system-prompt-sections` for cache reuse'),
       codex: yes('Responses API cache'),
@@ -441,9 +441,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     name: 'Run archive: every agent run, from any harness and machine, captured and hybrid-searchable',
     priority: 46,
     patterns: [/\brun archive\b/i, /\bhybrid[- ]search/i, /\bcapture-session\b/i, /\bdelta[- ]capture\b/i],
-    operations: ['threads.search'],
+    operations: ['threads.search', 'sessions.search'],
     curated: {
-      maocode: partial('`threads.search` over maocode threads; external CLI sessions and embeddings not captured'),
+      maocode: partial('plugins/sessions: Claude Code, Codex, opencode and pi sessions searched with maocode threads; no embeddings or hybrid ranking'),
       dsh: partial('memory_search over thread digests'),
       dshfiles: partial('session-search, optmem-core'),
       joelclaw: yes('Stop hooks ship jsonl deltas; BM25 + vector; rebuildable index'),
@@ -457,7 +457,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bskills?\b/i],
     operations: ['skills.'],
     curated: {
-      maocode: no('H16: absent'),
+      maocode: yes('plugins/skills: `skills.*`, no context cost until a task needs one'),
       opencode: yes('packages/core/src/skill'),
       dsh: yes('skill tool and catalog'),
       dshfiles: yes('skills shipped with the profile'),
@@ -486,7 +486,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     ],
     operations: ['usage.report'],
     curated: {
-      maocode: partial('`usage.report` op only; no context inspector (G32)'),
+      maocode: yes('`usage.report` per thread, model and participant; context inspector'),
       t3code: yes('docs/user/usage.md'),
       opencode: yes('`opencode stats`'),
       dsh: yes('usage plugin'),
@@ -507,7 +507,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bresume\b/i, /^--continue\b/i, /\bsessions?\b/i, /\bthreads?\b/i],
     operations: ['threads.'],
     curated: {
-      maocode: partial('plugins/threads; no `--continue`/`--resume` CLI (plans/13 §2.1)'),
+      maocode: yes('plugins/threads; `mao --continue` / `--resume <thread>`'),
       t3code: yes('thread sidebar'),
       opencode: yes('`-c`, `-s`, `session`'),
       dsh: yes('sessions'),
@@ -582,9 +582,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     name: 'Portable handoff to another agent or provider',
     priority: 25,
     patterns: [/\bhandoffs?\b/i, /\bprovider[- ]switching\b/i, /\bcontext[- ]transfer\b/i, /\bthread-transfer\b/i],
-    operations: ['threads.handoff'],
+    operations: ['threads.handoff', 'handoff.'],
     curated: {
-      maocode: partial('federation thread handoff; no cross-provider handoff (G16)'),
+      maocode: partial('plugins/handoff: `threads.handoff` with a brief to a fresh context or another runtime (no README yet)'),
       t3code: yes('portable-handoffs, provider-switching-and-context'),
       dshfiles: yes('thread-transfer'),
       opencode: no('not in docs'),
@@ -680,7 +680,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bremote[- ](access|control)\b/i, /\bpair(ing)?\b/i, /\bphone/i, /\btailscale\b/i, /\bmobile\b/i],
     operations: ['devices.'],
     curated: {
-      maocode: partial('`mao serve` with tokens; no pairing, no phone UI (H23)'),
+      maocode: yes('plugins/relay: phone access through an end-to-end encrypted relay, paired by QR code'),
       t3code: yes('remote-access, devices, tailscale, ssh, apps/mobile'),
       opencode: yes('`pair`, `service`, `--server`'),
       dsh: yes('LAN web GUI, phone pairing'),
@@ -729,9 +729,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     name: 'Schedules and automations',
     priority: 9,
     patterns: [/\bschedul/i, /\bautomations?\b/i, /\bcron\b/i],
-    operations: ['schedules.', 'automations.'],
+    operations: ['schedules.', 'automations.', 'triggers.', 'wake.me'],
     curated: {
-      maocode: no('H17: missing; watchtower documents cron instead'),
+      maocode: yes('plugins/triggers: timer, cron, event, webhook… automations and `wake.me` prompts'),
       t3code: yes('scheduled tasks and webhook automations (docs/user/project-settings.md)'),
       opencode: yes('packages/core/src/schedule'),
       dsh: yes('schedule_create / schedule_edit'),
@@ -991,7 +991,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bbacklog\b/i, /\bkanban\b/i, /\bjira\b/i, /\btasks?\b.*\bboard\b/i],
     operations: ['backlog.', 'tasks.'],
     curated: {
-      maocode: no('H21: missing'),
+      maocode: yes('plugins/backlog: board shared by people and agents, GitHub issues and Linear sync'),
       t3code: no('not in docs'),
       dsh: yes('backlog items linked to threads (`b:k3f9`)'),
       dshfiles: yes('backlog, backlog-jira, backlog-notion'),
@@ -1015,7 +1015,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bhtml[- ]render/i, /\bmermaid\b/i, /\bwhiteboard\b/i, /\bdeliverables?\b/i, /\bvisual replies\b/i, /\battachments?\b/i, /\bartifacts?\b/i],
     operations: ['artifacts.'],
     curated: {
-      maocode: no('H22: missing'),
+      maocode: partial('plugins/artifacts: content-addressed store, attachments reach vision models; no HTML/mermaid previews or whiteboard'),
       t3code: yes('docs/user/html-renders.md (visual replies)'),
       opencode: partial('artifact.ts'),
       dsh: yes('present files, whiteboard'),
@@ -1034,7 +1034,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\btui\b/i, /^mini\b/i, /\bterminal ui\b/i, /\binteractive mode\b/i],
     operations: ['tui.'],
     curated: {
-      maocode: partial('apps/tui (`@maocode/tui`); `mao tui` not wired yet (C11)'),
+      maocode: yes('apps/tui: full-screen terminal UI over the same operations'),
       t3code: no('web/desktop app'),
       opencode: yes('packages/tui, `mini`'),
       dsh: no('web GUI'),
@@ -1053,7 +1053,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 80,
     patterns: [/\bweb (ui|app|server)\b/i, /^serve\b/i, /\bapps\/web\b/i, /^web\b/i],
     curated: {
-      maocode: partial('Foldkit web UI (apps/web), no PWA'),
+      maocode: yes('Foldkit web UI (apps/web): threads, run control, plugins, palette, phone width; no installable PWA'),
       t3code: yes('apps/web'),
       opencode: yes('packages/web, `serve`'),
       dsh: yes('DSH web GUI'),
@@ -1110,7 +1110,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       /\bjsonl\b/i,
     ],
     curated: {
-      maocode: partial('`mao chat` one turn; JSON only in `ops`/`op` (C12)'),
+      maocode: yes('`mao -p` with JSON and stream-JSON output'),
       t3code: no('server API'),
       opencode: yes('`run --format json`'),
       dshfiles: yes('dshx `--json` envelope'),
@@ -1146,7 +1146,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 24,
     patterns: [/^doctor\b/i, /^debug\b/i, /\bcompletions?\b/i],
     curated: {
-      maocode: partial('generated help; no doctor, no completion install (C14)'),
+      maocode: partial('generated help and completions; no `mao doctor` (plans/13)'),
       t3code: yes('`t3 trace`, `triage`'),
       opencode: yes('`debug`, `--completions`'),
       dshfiles: yes('dshx check/doctor'),
@@ -1193,9 +1193,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       /^--from-pr\b/i,
       /\bsource-control-(github|gitlab)\b/i,
     ],
-    operations: ['pulls.', 'reviews.'],
+    operations: ['pulls.', 'reviews.', 'prSteward.'],
     curated: {
-      maocode: no('G10–G12: absent'),
+      maocode: partial('plugins/reviews review gates, plugins/pr-steward watches a PR until green (no README yet); no PR list/create'),
       t3code: yes('source-control-github/gitlab/forgejo/…'),
       dsh: yes('pull request tools'),
       opencode: yes('GitHub agent'),
@@ -1218,9 +1218,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     name: 'Line comments on an agent diff, sent back to the agent',
     priority: 19,
     patterns: [/\bdiff viewer\b/i, /\bcomments? on (code|changes|lines)\b/i, /\bannotate\b/i, /\bsend (focused )?feedback\b/i, /\bdiffs-review\b/i],
-    operations: ['changes.review'],
+    operations: ['changes.review', 'reviews.comment'],
     curated: {
-      maocode: no('G11: no diff-line notes'),
+      maocode: yes('plugins/reviews: line comments on the diff go back to the agent'),
       dshfiles: yes('diffs-review, pulls-review'),
       'vibe-kanban': yes('diff comments the agent reads'),
       orca: yes('notes on exact changed lines'),
@@ -1342,7 +1342,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bevals?\b/i, /\bbenchmarks?\b/i],
     operations: ['evals.'],
     curated: {
-      maocode: no('G33/G34: absent'),
+      maocode: partial('evals/: agent evals comparing tool calls with code mode; no plugin evals with cost (plans/11)'),
       dshfiles: partial('project-checks, test-runs'),
       paperclip: yes('Skill Studio test runs, evals/'),
       pi: partial('packages/evals'),
@@ -1398,8 +1398,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     name: 'Enforced review and approval stages before work counts as done',
     priority: 29,
     patterns: [/\breview gates?\b/i, /\bexecution polic/i, /\bapproval stages?\b/i, /\bwatchdogs?\b/i],
+    operations: ['reviews.'],
     curated: {
-      maocode: partial('runs approvals pause an activity; no review stage per task'),
+      maocode: yes('plugins/reviews: finished work waits in review with its diff; one approval envelope per run'),
       paperclip: yes('execution policy: review then approval stages'),
       gascity: yes('each step gated on review'),
       multica: yes('work lands in review, not main'),
@@ -1414,7 +1415,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 16,
     patterns: [/\bassign(ing)? (an )?issues?\b/i, /\bissue tracker\b/i, /\bbots?\b/i, /\blinear\b/i, /@cursor\b/i],
     curated: {
-      maocode: no('no tracker triggers (D15)'),
+      maocode: partial('triggers + backlog + reviews exist; no end-to-end tracker-to-review flow (plans/14)'),
       t3code: partial('webhook automations'),
       symphony: yes('polls Linear, workspace per issue, runs to a handoff state'),
       orca: yes('Orca Bots from Slack, Linear, GitHub'),
@@ -1507,7 +1508,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bpack\.toml\b/i, /\bpacks?\b/i, /\bcompanies\.sh\b/i],
     operations: ['packs.'],
     curated: {
-      maocode: partial('`packs.*`: plugins + config presets; no agents or workflows in a pack'),
+      maocode: partial('`packs.*`: plugins, settings, agents, skills, triggers, MCP servers and prompts; no workflows'),
       dsh: partial('plugin bundles'),
       'claude-code': yes('plugins bundle commands, agents, hooks, skills, MCP'),
       gascity: yes('pack.toml: agents, formulas, orders, skills, MCP'),
@@ -1522,7 +1523,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 32,
     patterns: [/\bend-to-end\b/i, /\be2ee?\b/i, /\brelay\b/i],
     curated: {
-      maocode: no('`mao serve` with bearer tokens; no relay, no E2E (H23)'),
+      maocode: yes('plugins/relay: end-to-end encrypted relay, QR pairing'),
       paseo: yes('Noise NK relay, QR pairing, zero-knowledge'),
       happier: yes('E2E by default, self-hostable relay'),
       orca: partial('mobile pairing through a relay'),

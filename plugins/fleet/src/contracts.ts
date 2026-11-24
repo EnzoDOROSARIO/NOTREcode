@@ -259,7 +259,7 @@ export const fleetAcquire = defineOperation({
   id: 'fleet.acquire',
   kind: 'mutation',
   description:
-    'Finds or provisions a worker advertising every label and the required tool when none is connected. Answers the worker id, or null with the reason. May spend money: runs only as part of a call the user asked for.',
+    'Finds or provisions a worker advertising every label and the required tool when none is connected. Answers the worker id, or null with the reason. May spend money, so it is called only from a user-requested fleet.run. Runs only when the user asked.',
   input: Schema.Struct({ labels: Schema.Array(Schema.String), tool: Schema.String, reason: Schema.String }),
   output: Schema.Struct({ workerId: Schema.NullOr(Schema.String), summary: Schema.String }),
   error: FleetFailure,

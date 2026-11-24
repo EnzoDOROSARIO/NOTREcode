@@ -6,6 +6,7 @@ The host process, for what Effect has no service for. Command-line arguments and
 | --------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `env`                                   | A snapshot of every environment variable, for a child that inherits the whole environment.        |
 | `pid`, `execPath`, `script`, `platform` | This process, its executable (to start a child on the same runtime), its entry script and its OS. |
+| `memory`                                | This process's `rss`, `heapUsed` and `external` bytes (a benchmark's memory reading).             |
 | `isAlive(pid)`                          | `kill(pid, 0)`: the pid exists and this user may signal it.                                       |
 | `isGroupAlive(pid)`                     | The same for the process group `pid` leads.                                                       |
 | `signalGroup({ pid, signal })`          | Signals a detached child's whole group; fails `HostSignalFailed`.                                 |

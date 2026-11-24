@@ -2,7 +2,6 @@ import { AccountView } from '@maocode/ai-accounts/contracts'
 import { allowPeerOperations, ResourceIds } from '@maocode/federation/contracts'
 import { KeyIdentities, loadInstallationIdentity } from '@maocode/federation'
 import {
-  type Contribution,
   contribute,
   contributeEach,
   CurrentInvocation,
@@ -13,6 +12,7 @@ import {
   Verdict,
   type WireError,
   withInvocation,
+  whenLoaded,
 } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type ModelError, type ModelPart, type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
@@ -95,9 +95,6 @@ const FleetRunOutput = Schema.Struct({
   }),
 })
 const Ensured = Schema.Struct({ did: Schema.String })
-
-const whenLoaded = (contribution: Contribution) =>
-  contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })
 
 const limitsOf = (wanted: { readonly units: number | undefined; readonly calls: number | undefined }): LeaseLimits => {
   const limits: { -readonly [Key in keyof LeaseLimits]: LeaseLimits[Key] } = {}

@@ -5,11 +5,10 @@ import { NodeRuntime, NodeServices } from '@effect/platform-node'
 import { layerNode } from '@maocode/host'
 import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
-import { Clock, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { Clock, Config, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type LanguagePluginSpec, makeLanguageHost } from '../src/index.ts'
 
-const calls = Number(globalThis.process.argv[2] ?? 2000)
 const warmup = 200
 const noGrant = { read: [], write: [], childProcess: false, net: false, secrets: [], operations: ['demo.name'] }
 
@@ -32,7 +31,7 @@ const native = definePlugin({
   ]),
 })
 
-const measure = (kernel: KernelShape, operation: string, input: unknown) =>
+const measure = (calls: number, kernel: KernelShape, operation: string, input: unknown) =>
   Effect.gen(function* () {
     for (let index = 0; index < warmup; index++) yield* kernel.invokeEncoded(operation, input)
     const start = yield* Clock.currentTimeNanos
@@ -42,6 +41,7 @@ const measure = (kernel: KernelShape, operation: string, input: unknown) =>
   })
 
 const program = Effect.gen(function* () {
+  const calls = Number((yield* (yield* Stdio.Stdio).args)[0] ?? 2000)
   const path = yield* Path.Path
   const fs = yield* FileSystem.FileSystem
   const examples = yield* path.fromFileUrl(new URL('../examples', import.meta.url))
@@ -60,7 +60,7 @@ const program = Effect.gen(function* () {
     main.plugin(spec('wasm-text', 'wasm', 'wasm', ['text.wasm'])),
     main.plugin(spec('lua-tags', 'lua', 'lua', ['tags.lua'])),
   ]
-  const goBinary = globalThis.process.env.GO_BINARY
+  const goBinary = Option.getOrUndefined(yield* Config.option(Config.String('GO_BINARY')))
   const rows: Array<readonly [string, number]> = []
   if (goBinary !== undefined) {
     const out = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-bench-go-' })
@@ -71,16 +71,16 @@ const program = Effect.gen(function* () {
     plugins.push(main.plugin({ ...spec('hash-tools', 'stdio', 'go', ['./hash-tools']), root: out }))
   }
   const kernel = yield* makeKernel([native, ...plugins])
-  rows.push(['in-process TypeScript impl (native.shout)', yield* measure(kernel, 'native.shout', { text: 'hello' })])
-  rows.push(['stdio Python impl (text.wordcount)', yield* measure(kernel, 'text.wordcount', { text: 'hello' })])
-  if (goBinary !== undefined) rows.push(['stdio Go impl (hash.sha256)', yield* measure(kernel, 'hash.sha256', { text: 'hello' })])
-  rows.push(['WASM main thread impl (text.shout)', yield* measure(kernel, 'text.shout', { text: 'hello' })])
-  rows.push(['WASM main thread + kernel callback (wasm.whoami)', yield* measure(kernel, 'wasm.whoami', {})])
-  rows.push(['Lua impl (tags.normalize)', yield* measure(kernel, 'tags.normalize', { tags: ['B', 'a'] })])
-  rows.push(['Lua impl + kernel callback (tags.owner)', yield* measure(kernel, 'tags.owner', {})])
+  rows.push(['in-process TypeScript impl (native.shout)', yield* measure(calls, kernel, 'native.shout', { text: 'hello' })])
+  rows.push(['stdio Python impl (text.wordcount)', yield* measure(calls, kernel, 'text.wordcount', { text: 'hello' })])
+  if (goBinary !== undefined) rows.push(['stdio Go impl (hash.sha256)', yield* measure(calls, kernel, 'hash.sha256', { text: 'hello' })])
+  rows.push(['WASM main thread impl (text.shout)', yield* measure(calls, kernel, 'text.shout', { text: 'hello' })])
+  rows.push(['WASM main thread + kernel callback (wasm.whoami)', yield* measure(calls, kernel, 'wasm.whoami', {})])
+  rows.push(['Lua impl (tags.normalize)', yield* measure(calls, kernel, 'tags.normalize', { tags: ['B', 'a'] })])
+  rows.push(['Lua impl + kernel callback (tags.owner)', yield* measure(calls, kernel, 'tags.owner', {})])
   yield* kernel.reload([native, worker.plugin(spec('wasm-text', 'wasm', 'wasm', ['text.wasm']))])
-  rows.push(['WASM worker thread impl (text.shout)', yield* measure(kernel, 'text.shout', { text: 'hello' })])
-  rows.push(['WASM worker thread + kernel callback (wasm.whoami)', yield* measure(kernel, 'wasm.whoami', {})])
+  rows.push(['WASM worker thread impl (text.shout)', yield* measure(calls, kernel, 'text.shout', { text: 'hello' })])
+  rows.push(['WASM worker thread + kernel callback (wasm.whoami)', yield* measure(calls, kernel, 'wasm.whoami', {})])
   for (const [name, micros] of rows) yield* Effect.log(`${name.padEnd(52)} ${micros.toFixed(1).padStart(8)} µs/call`)
 })
 

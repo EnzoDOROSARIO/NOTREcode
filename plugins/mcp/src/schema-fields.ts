@@ -16,7 +16,10 @@ export interface FieldSpec {
   readonly choices: ReadonlyArray<string>
   readonly required: boolean
   readonly description: string
-  /** `confirm: true` with no default: the destructive opt-in a person gives with `--yes`, never a flag of its own. */
+  /**
+   * `confirm: true` with no default: the destructive opt-in a person gives with `--yes`, never a flag of its own. When it
+   * is optional, the call without it answers a preview of what the confirmed call would do.
+   */
   readonly confirm: boolean
 }
 
@@ -101,7 +104,7 @@ const fieldsAt = (options: {
   const node = withoutNull(options.root, resolve(options.root, options.node))
   const flag = options.key.map(kebab).join('.')
   const base = { key: options.key, flag, required: options.required, confirm: false }
-  if (options.key.length === 1 && options.required && isConfirm(options.root, node))
+  if (options.key.length === 1 && isConfirm(options.root, node))
     return [{ ...base, type: 'boolean', repeated: false, choices: [], description: 'Set by --yes.', confirm: true }]
   const scalar = scalarOf(options.root, node)
   if (scalar !== undefined) return [{ ...base, ...scalar, repeated: false, description: describe(node) }]

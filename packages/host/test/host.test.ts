@@ -34,6 +34,14 @@ describe('Host', () => {
     }),
   )
 
+  it.effect('measures this process memory', () =>
+    Effect.gen(function* () {
+      const memory = yield* nodeHost.memory
+      assert.isAbove(memory.rss, 0)
+      assert.isAbove(memory.heapUsed, 0)
+    }),
+  )
+
   it.effect('sees this process alive', () =>
     Effect.gen(function* () {
       assert.isTrue(yield* nodeHost.isAlive(nodeHost.pid))

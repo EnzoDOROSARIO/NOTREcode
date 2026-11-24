@@ -1,13 +1,13 @@
 import {
   type ApprovalRequired,
   contribute,
-  type Contribution,
   contributeEach,
   CurrentInvocation,
   definePlugin,
   invoke,
   Kernel,
   type OperationDenied,
+  whenLoaded,
 } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { ModelId, modelsInvoke } from '@maocode/models/contracts'
@@ -95,13 +95,6 @@ const errorTextOf = (error: unknown): string => {
   const hint = 'hint' in error && typeof error.hint === 'string' ? ` (hint: ${error.hint})` : ''
   return message === '' ? String(error) : `${message}${hint}`
 }
-
-/**
- * Bound to an operation another plugin defines, without making that plugin mandatory: `contributeEach` skips it when the
- * operation is not loaded, where a plain contribution would reject the generation.
- */
-const whenLoaded = (contribution: Contribution) =>
-  contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })
 
 const exposures = exposeTools({
   name: 'self-improve',

@@ -30,6 +30,8 @@ export interface HostShape {
   readonly arch: string
   /** The Node version (`24.1.0`), absent off Node. */
   readonly nodeVersion: string | undefined
+  /** This process's memory in bytes (resident set, used heap, memory outside the heap); zeros off Node. */
+  readonly memory: Effect.Effect<{ readonly rss: number; readonly heapUsed: number; readonly external: number }>
   /** `true` when the pid exists and this user may signal it. */
   readonly isAlive: (pid: number) => Effect.Effect<boolean>
   /** `true` while any member of the process group `pid` exists. */

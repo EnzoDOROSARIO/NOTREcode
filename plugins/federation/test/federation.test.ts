@@ -192,6 +192,30 @@ describe.concurrent('federation: independent installations share one thread thro
     }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
   )
 
+  it.live('without confirm, hosting.export previews what leaves and moves nothing', () =>
+    Effect.gen(function* () {
+      const { a, c, pathOf } = yield* startTrio
+      const alice = yield* a.participant('alice')
+      const thread = yield* a.kernel.invoke(threadsCreate, { title: 'preview' })
+      const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
+      yield* a.kernel.invoke(messagesSend, { thread: resource, parts: [text('one')] }).pipe(as(alice))
+      yield* a.kernel
+        .invoke(messagesSend, { thread: resource, parts: [text('two'), { _tag: 'AttachmentRef', uri: 'artifact://notes', mediaType: 'text/plain' }] })
+        .pipe(as(alice))
+      const to = { installation: c.did, url: c.url }
+
+      const preview = yield* a.kernel.invoke(hostingExport, { resource, to })
+      assert.deepInclude(preview, { _tag: 'Preview', messages: 2, attachments: 1, revokedCapabilities: 0 })
+      assert.include(preview._tag === 'Preview' ? preview.hint : '', 'confirm: true')
+      assert.strictEqual((yield* a.kernel.invoke(resourcesResolve, { resource }))._tag, 'Local', 'the preview fences nothing')
+      assert.strictEqual(yield* messageCounts(pathOf('c')), 0, 'the preview pushes nothing')
+
+      const moved = yield* a.kernel.invoke(hostingExport, { resource, to, confirm: true })
+      assert.strictEqual(moved._tag, 'Exported')
+      assert.strictEqual(yield* messageCounts(pathOf('c')), 2)
+    }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+  )
+
   it.live('replaying the exported bundle on the new host does not roll the thread back', () =>
     Effect.gen(function* () {
       const { a, b, c, pathOf } = yield* startTrio
@@ -205,6 +229,8 @@ describe.concurrent('federation: independent installations share one thread thro
       yield* b.kernel.invoke(messagesSend, { thread: resource, parts: [text('after move')] }).pipe(as(bob))
 
       // The old snapshot is owner-signed, but it is already applied: importing it again must not delete newer messages.
+      assert.strictEqual(exported._tag, 'Exported')
+      if (exported._tag !== 'Exported') return
       const replay = yield* postEnvelope({ url: c.url, path: '/federation/import', body: encodeSignedBundle(exported) })
       assert.strictEqual(replay.status, 204)
       assert.strictEqual(yield* messageCounts(pathOf('c')), 2)

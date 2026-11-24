@@ -162,17 +162,35 @@ export const resourcesResolve = defineOperation({
   error: FederationError,
 })
 
+/** What `hosting.export` would move, returned while `confirm` is absent: nothing changed yet. */
+export const ExportPreview = Schema.TaggedStruct('Preview', {
+  resource: ResourceId,
+  to: Schema.Struct({ installation: Did, url: HostUrl }),
+  messages: Schema.Int,
+  /** Attachment parts in those messages: their references move, the stored contents stay where they are. */
+  attachments: Schema.Int,
+  /** Revoked capability ids, which travel with the thread so the new host keeps refusing them. */
+  revokedCapabilities: Schema.Int,
+  /** What does not leave this installation with the thread. */
+  staysHere: Schema.Array(Schema.String),
+  hint: Schema.String,
+})
+export type ExportPreview = typeof ExportPreview.Type
+
+export const ExportDone = Schema.TaggedStruct('Exported', SignedBundle.fields)
+export type ExportDone = typeof ExportDone.Type
+
 export const hostingExport = defineOperation({
   id: 'hosting.export',
   kind: 'mutation',
   description:
-    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
+    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. Without `confirm` it changes nothing and returns a preview of what leaves (messages, attachments, revoked capabilities, what stays); `confirm: true` moves it. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
   input: Schema.Struct({
     resource: ResourceId,
     to: Schema.Struct({ installation: Did, url: HostUrl }),
-    confirm: Schema.Literal(true),
+    confirm: Schema.optionalKey(Schema.Literal(true)),
   }),
-  output: SignedBundle,
+  output: Schema.Union([ExportPreview, ExportDone]),
   error: FederationError,
 })
 

@@ -3,7 +3,7 @@ import { type HostShape, type HostSignal, HostSignalFailed } from './contracts.t
 
 /**
  * The Node adapter, and the single place in maocode source that touches `globalThis.process`: Effect has no service
- * that lists the environment, signals a foreign pid, listens to signals or sets the exit code. It is read through
+ * that lists the environment, signals a foreign pid, measures memory, listens to signals or sets the exit code. It is read through
  * `globalThis` rather than a `node:*` import, so Bun runs it too, and every read tolerates a runtime without
  * `process` (workerd, the browser), where it reports an empty environment and no live pids.
  */
@@ -41,6 +41,10 @@ export const nodeHost: HostShape = {
   get nodeVersion() {
     return current()?.versions.node
   },
+  memory: Effect.sync(() => {
+    const usage = current()?.memoryUsage()
+    return { rss: usage?.rss ?? 0, heapUsed: usage?.heapUsed ?? 0, external: usage?.external ?? 0 }
+  }),
   isAlive: pid => Effect.sync(() => probe(pid)),
   // A negative pid addresses the group, which is what reaches the grandchildren of `pnpm dev`.
   isGroupAlive: pid => Effect.sync(() => probe(-pid)),

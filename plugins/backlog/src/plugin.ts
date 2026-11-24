@@ -1,4 +1,4 @@
-import { type Contribution, contribute, contributeEach, definePlugin, KernelHandle, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, KernelHandle, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { reviewsAccept, reviewsMode, reviewsOpen, reviewsReject, reviewsRequestChanges } from '@maocode/reviews/contracts'
 import { messagesSend } from '@maocode/threads/contracts'
@@ -39,10 +39,6 @@ export interface BacklogPluginOptions extends BacklogSettings {
   /** HTTP for API trackers (Linear). Default: the platform `fetch`. */
   readonly http?: Layer.Layer<HttpClient.HttpClient>
 }
-
-/** Bound to an operation another plugin defines, without making that plugin mandatory. */
-const whenLoaded = (contribution: Contribution) =>
-  contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })
 
 const exposures = exposeTools({
   name: 'backlog',

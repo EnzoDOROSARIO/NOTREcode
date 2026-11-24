@@ -61,6 +61,71 @@ const valueOf = (options: { readonly field: FieldSpec; readonly raw: unknown; re
     : Effect.succeed(options.raw)
 
 /**
+ * A positional argument arrives as text; an `integer`, `number` or `boolean` field gets the value its JSON Schema
+ * expects (`mao pr-steward watch owner/repo 42` sends `number: 42`), so the kernel's decode sees the same input as a flag.
+ */
+const positionalValue = (options: { readonly field: FieldSpec; readonly text: string; readonly usage: string }) =>
+  Effect.gen(function* () {
+    const field = options.field
+    if (field.type === 'integer' || field.type === 'number') {
+      const value = options.text.trim() === '' ? Number.NaN : Number(options.text)
+      if (Number.isFinite(value) && (field.type === 'number' || Number.isInteger(value))) return value
+      return yield* cliErrors.failure(
+        `<${field.flag}> must be ${field.type === 'integer' ? 'a whole number' : 'a number'}, not "${options.text}"`,
+        `Pass a ${field.type === 'integer' ? 'whole number' : 'number'}: \`${options.usage} … <${field.flag}>\`; \`${options.usage} --help\` describes it.`,
+        'invalid_value',
+      )
+    }
+    if (field.type === 'boolean') {
+      if (options.text === 'true' || options.text === 'false') return options.text === 'true'
+      return yield* cliErrors.failure(
+        `<${field.flag}> must be true or false, not "${options.text}"`,
+        `Pass true or false; \`${options.usage} --help\` describes it.`,
+        'invalid_value',
+      )
+    }
+    return options.text
+  })
+
+/** The input a generated command sends: `--input`, then the flags, then the positional arguments (or their variables). */
+export const generatedInput = (options: {
+  readonly command: GeneratedCommand
+  readonly values: ReadonlyArray<unknown>
+  readonly positionals: ReadonlyArray<string | ReadonlyArray<string> | undefined>
+  readonly input: string | undefined
+}) =>
+  Effect.gen(function* () {
+    const command = options.command
+    const operationId = command.exposed.operation
+    const usage = `mao ${command.path.join(' ')}`
+    const base = yield* baseInput({ input: options.input, operationId })
+    const withFlags = yield* Effect.reduce(
+      command.fields.map((field, index) => ({ field, raw: options.values[index] })),
+      (): InputObject => base,
+      (input, { field, raw }) =>
+        raw === undefined ? Effect.succeed(input) : Effect.map(valueOf({ field, raw, operationId }), value => setAt(input, field.key, value)),
+    )
+    return yield* Effect.reduce(
+      command.positionals.map((positional, index) => ({ positional, given: options.positionals[index] })),
+      (): InputObject => withFlags,
+      (current, { positional, given }) =>
+        Effect.gen(function* () {
+          const convert = (text: string) => positionalValue({ field: positional.field, text, usage })
+          // An argument wins over the flag; the environment fills only what neither set (`MAO_THREAD_ID` in a turn).
+          if (given !== undefined)
+            return setAt(
+              current,
+              positional.field.key,
+              typeof given === 'string' ? (positional.variadic ? [yield* convert(given)] : yield* convert(given)) : yield* Effect.forEach(given, convert),
+            )
+          if (positional.env === undefined || getAt(current, positional.field.key) !== undefined) return current
+          const fromEnv = yield* Config.option(Config.String(positional.env)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+          return Option.isNone(fromEnv) ? current : setAt(current, positional.field.key, yield* convert(fromEnv.value))
+        }),
+    )
+  })
+
+/**
  * One generated command: the input from `--input`, the positional id and the flags; required fields checked with the
  * flag that sets them; destructive calls confirmed (`--yes`, or a y/n on a terminal); then one `invokeEncoded`, so the
  * kernel validates the input against the operation's Schema exactly as for MCP and agents.
@@ -77,25 +142,7 @@ export const callGenerated = (options: {
     const command = options.command
     const operationId = command.exposed.operation
     const usage = `mao ${command.path.join(' ')}`
-    const base = yield* baseInput({ input: options.input, operationId })
-    const withFlags = yield* Effect.reduce(
-      command.fields.map((field, index) => ({ field, raw: options.values[index] })),
-      (): InputObject => base,
-      (input, { field, raw }) =>
-        raw === undefined ? Effect.succeed(input) : Effect.map(valueOf({ field, raw, operationId }), value => setAt(input, field.key, value)),
-    )
-    const input = yield* Effect.reduce(
-      command.positionals.map((positional, index) => ({ positional, given: options.positionals[index] })),
-      (): InputObject => withFlags,
-      (current, { positional, given }) =>
-        Effect.gen(function* () {
-          // An argument wins over the flag; the environment fills only what neither set (`MAO_THREAD_ID` in a turn).
-          if (given !== undefined) return setAt(current, positional.field.key, positional.variadic && typeof given === 'string' ? [given] : given)
-          if (positional.env === undefined || getAt(current, positional.field.key) !== undefined) return current
-          const fromEnv = yield* Config.option(Config.String(positional.env)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
-          return Option.match(fromEnv, { onNone: () => current, onSome: value => setAt(current, positional.field.key, value) })
-        }),
-    )
+    const input = yield* generatedInput(options)
     const missing = command.fields.filter(field => field.required && getAt(input, field.key) === undefined)
     if (missing.length > 0) {
       const argumentOf = (field: FieldSpec) => command.positionals.find(each => each.field.flag === field.flag)
@@ -111,18 +158,28 @@ export const callGenerated = (options: {
         'missing_required',
       )
     }
+    const wanted = command.exposed.cli?.capabilities
+    const capabilities = wanted === undefined ? undefined : knownCapabilities.filter(known => wanted.includes(known))
     if (command.destructive) {
+      // An optional opt-in: the call without it changes nothing and answers what the confirmed one would do.
+      const preview =
+        command.previewFirst && !options.yes
+          ? yield* withCliRuntime(
+              ({ kernel }) => kernel.invokeEncoded(operationId, input).pipe(Effect.mapError(cliErrors.renderCommandError)),
+              capabilities === undefined ? {} : { capabilities },
+            )
+          : undefined
+      if (preview !== undefined) yield* Effect.flatMap(formats.prettyJson(preview), text => Effect.flatMap(Output, out => out.line(text)))
       const accepted = yield* confirm({
         yes: options.yes,
-        question: `${operationId} ${JSON.stringify(input)}: ${command.exposed.description}`,
+        question:
+          preview === undefined ? `${operationId} ${JSON.stringify(input)}: ${command.exposed.description}` : `${operationId}: apply the preview above?`,
         unattended: { message: `${usage} is destructive and needs a confirmation`, hint: `Re-run with --yes once you are sure: \`${usage} … --yes\`.` },
       })
       if (!accepted) return yield* cliErrors.failure(`${operationId} was not called`, 'Nothing changed. Re-run with --yes to confirm.', 'not_applied')
     }
     const final = command.confirmKey === undefined ? input : setAt(input, [command.confirmKey], true)
     const spec = command.exposed.render
-    const wanted = command.exposed.cli?.capabilities
-    const capabilities = wanted === undefined ? undefined : knownCapabilities.filter(known => wanted.includes(known))
     const { output, rendered } = yield* withCliRuntime(
       ({ kernel }) =>
         Effect.gen(function* () {

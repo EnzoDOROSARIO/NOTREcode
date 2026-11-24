@@ -20,13 +20,5 @@
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/fleet": "workspace:*",
-    "@maocode/instructions": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/tools-core": "workspace:*"
   }
 }

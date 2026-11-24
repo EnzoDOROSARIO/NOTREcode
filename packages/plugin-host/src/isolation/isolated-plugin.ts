@@ -2,12 +2,14 @@ import {
   type AnyOperation,
   type Contribution,
   defineOperation,
+  type EachContribution,
   Kernel,
   KernelHandle,
   type KernelShape,
   type ObserveEvent,
   OperationDenied,
   type Plugin,
+  whenLoaded,
 } from '@maocode/kernel'
 import { Cause, type Context, Deferred, type Duration, Effect, Exit, Option, Queue, Ref, Schema, Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
@@ -517,7 +519,9 @@ export const makeIsolatedPlugin = (options: {
         }
       })
 
-    const contributions = yield* Effect.forEach(declared.contributions, proxy)
+    const contributions: ReadonlyArray<Contribution | EachContribution> = yield* Effect.forEach(declared.contributions, meta =>
+      Effect.map(proxy(meta), contribution => (meta.conditional === true ? whenLoaded(contribution) : contribution)),
+    )
     operations = declared.operations.map(operationOf)
     return contributions
   })

@@ -1,5 +1,5 @@
 import { loadInstallationIdentity } from '@maocode/federation'
-import { type Contribution, contribute, contributeEach, CurrentInvocation, definePlugin } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { Duration, Effect, PubSub, Queue, Ref, Stream } from 'effect'
@@ -32,9 +32,6 @@ export interface RelayPluginOptions extends RelayOptions {
 
 /** How long a self-revoking device keeps its session so the answer is delivered; reconnects are refused from the start. */
 const selfRevokeGrace = Duration.millis(200)
-
-const whenLoaded = (contribution: Contribution) =>
-  contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })
 
 const exposures = exposeTools({
   name: 'relay',

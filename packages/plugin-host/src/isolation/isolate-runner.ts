@@ -300,15 +300,28 @@ const main = Effect.gen(function* () {
         Scope.Scope
       >
       const made = yield* Scope.provide(setup, setupScope)
-      const each = made.filter(isEach)
-      if (each.length > 0)
-        return yield* Effect.fail(new BridgeFault({ reason: 'contributeEach is not supported in an isolated plugin; contribute to each operation by id' }))
       const metas: Array<ContributionMeta> = []
-      for (const contribution of made) {
-        if (isEach(contribution)) continue
-        metas.push(metaOf(contributions.length, contribution))
+      const declare = (contribution: Contribution, conditional: boolean) => {
+        metas.push({ ...metaOf(contributions.length, contribution), ...(conditional ? { conditional } : {}) })
         contributions.push(contribution.spec)
         operationIds.push(contribution.operationId)
+      }
+      for (const contribution of made) {
+        if (!isEach(contribution)) {
+          declare(contribution, false)
+          continue
+        }
+        // `select` cannot cross the bridge: it runs here against every operation the plugin knows, and the host keeps
+        // each match conditional, so the generation skips it when that operation is not loaded.
+        const targets = [...definitions.values()].filter(operation => contribution.select(operation))
+        if (targets.length === 0)
+          return yield* Effect.fail(
+            new BridgeFault({
+              reason: 'a whenLoaded or contributeEach contribution matches none of the operations the plugin knows',
+              hint: 'Export the operations it targets from the plugin entry as `contracts` (export const contracts = [toolsExposed]).',
+            }),
+          )
+        for (const operation of targets) declare({ operationId: operation.id, spec: contribution.build(operation) }, true)
       }
       const operations: ReadonlyArray<OperationMeta> = yield* Effect.forEach(plugin.operations ?? [], operation =>
         Effect.gen(function* () {

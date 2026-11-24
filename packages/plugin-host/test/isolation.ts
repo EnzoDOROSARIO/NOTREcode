@@ -1,4 +1,4 @@
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel, type Plugin } from '@maocode/kernel'
 import { NodeSocketServer } from '@effect/platform-node'
 import { Effect, FileSystem, Path } from 'effect'
 import { makePluginHost, type IsolationGrant, type IsolationOptions } from '../src/index.ts'
@@ -90,7 +90,15 @@ export const emptyGrant: IsolationGrant = { read: [], write: [], childProcess: f
  * A plugin source holding one generated shim (`<id>.plugin.ts`, exporting `isolated`) and the plugin's content next to
  * it, inside this package so the child resolves `@maocode/kernel` and `effect` like an installed plugin does.
  */
-export const isolatedWorkspace = (options: { readonly id: string; readonly grant: IsolationGrant; readonly isolation?: IsolationOptions }) =>
+export const isolatedWorkspace = (options: {
+  readonly id: string
+  readonly grant: IsolationGrant
+  readonly isolation?: IsolationOptions
+  /** The isolated plugin's module; defaults to `isolatedSource`. */
+  readonly source?: (options: { readonly id: string; readonly fixtures: string }) => string
+  /** The plugins that never reload; defaults to `basePlugin`. */
+  readonly base?: ReadonlyArray<Plugin>
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -99,19 +107,20 @@ export const isolatedWorkspace = (options: { readonly id: string; readonly grant
     yield* fs.makeDirectory(path.join(source, 'content'), { recursive: true })
     yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
     const fixtures = (yield* path.toFileUrl(path.join(import.meta.dirname, 'fixtures.ts'))).href
-    yield* fs.writeFileString(path.join(source, 'content', 'plugin.ts'), isolatedSource({ id: options.id, fixtures }))
+    yield* fs.writeFileString(path.join(source, 'content', 'plugin.ts'), (options.source ?? isolatedSource)({ id: options.id, fixtures }))
     const writeShim = (grant: IsolationGrant) =>
       fs.writeFileString(
         path.join(source, `${options.id}.plugin.ts`),
         `export const isolated = ${JSON.stringify({ id: options.id, version: '1.0.0', root: './content', entry: 'plugin.ts', grant })}\n`,
       )
     yield* writeShim(options.grant)
-    const kernel = yield* makeKernel([basePlugin])
+    const base = options.base ?? [basePlugin]
+    const kernel = yield* makeKernel(base)
     const host = yield* makePluginHost({
       kernel,
       sources: [{ name: 'installed', directory: source }],
       historyDirectory: path.join(root, 'history'),
-      base: [basePlugin],
+      base,
       ...(options.isolation === undefined ? {} : { isolation: options.isolation }),
     })
     return { kernel, host, writeShim, owner: (hash: string) => `${options.id}@1.0.0+${hash.slice(0, 12)}` }

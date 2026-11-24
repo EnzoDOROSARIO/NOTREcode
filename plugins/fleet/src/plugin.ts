@@ -1,8 +1,10 @@
-import { contribute, contributeEach, definePlugin, invoke, Kernel } from '@maocode/kernel'
+import { contribute, definePlugin, invoke, Kernel, whenLoaded } from '@maocode/kernel'
 import { type Exposure, exposeTools } from '@maocode/mcp/contracts'
+import { activity, type RunScope, runKind } from '@maocode/runs/authoring'
+import { runsGet, runsStart } from '@maocode/runs/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
-import { Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import type { Digest } from 'effect/crypto'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
@@ -18,8 +20,11 @@ import {
   type FleetRunInput,
   fleetWorkers,
   NoSuchWorker,
+  Placement,
   PlacementFailed,
-  type TestsInput,
+  TestResult,
+  TestsInput,
+  TestsRunOutput,
   testsPlan,
   testsRun,
 } from './contracts.ts'
@@ -27,7 +32,7 @@ import { defaultCostModel } from './contracts.ts'
 import { type Coordinator, hasLabels, type LeaseExpired, makeCoordinator, type WorkerInfo, type WorkerUnavailable } from './coordinator.ts'
 import { PlacementPlanner } from './planner.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
-import { runSharded } from './run-sharded.ts'
+import { runSharded, type ShardStep } from './run-sharded.ts'
 import { type Snapshot, SnapshotFailed, takeSnapshot } from './snapshot.ts'
 
 type PlatformServices = FileSystem.FileSystem | Path.Path | Digest.Digest | ChildProcessSpawner.ChildProcessSpawner
@@ -55,6 +60,12 @@ export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
   /** WebSocket frame cap for snapshot blobs. Default 256 MiB. */
   readonly maxPayloadBytes?: number | undefined
 }
+
+/** The run kind `tests.run` becomes when the runs plugin is loaded: plan and every shard are journaled activities. */
+const testsRunKind = 'tests.run'
+
+const encodeTestsInput = Schema.encodeUnknownEffect(Schema.toCodecJson(TestsInput))
+const decodeTestsRunOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(TestsRunOutput))
 
 const workerFailure = (error: LeaseExpired | WorkerUnavailable | SnapshotFailed) =>
   new FleetFailure({
@@ -221,10 +232,9 @@ export const fleetPlugin = (options: FleetOptions) =>
           Effect.provide(services),
         )
 
-      const run = Effect.fn('fleet tests-run')(function* (input: TestsInput) {
+      /** Runs a planned test list; `step` journals each shard when a durable run drives it. */
+      const execute = Effect.fn('fleet tests-execute')(function* <E = never, R = never>(input: TestsInput, placement: Placement, step?: ShardStep<E, R>) {
         const startedAt = performance.now()
-        const kernel = yield* Kernel
-        const placement = yield* kernel.invoke(testsPlan, input)
         yield* Effect.annotateCurrentSpan({ files: input.files.length, chosen: placement.chosen, reason: placement.reason })
         const root = yield* rootOf(input)
         // The plan may have been a separate invocation (its snapshot then left the cache): sync the current content.
@@ -233,8 +243,16 @@ export const fleetPlugin = (options: FleetOptions) =>
         const runLocallyFor = runLocally(root, input)
         const outcome =
           placement.chosen === 'remote' && placement.remote !== undefined && snapshot !== undefined
-            ? yield* runSharded({ coordinator, snapshot, shards: placement.remote.shards, runLocally: runLocallyFor })
-            : { results: yield* runLocallyFor(input.files.map(file => file.path)), syncs: [], rescheduled: 0, ranLocallyAfterLoss: 0 }
+            ? yield* runSharded({ coordinator, snapshot, shards: placement.remote.shards, runLocally: runLocallyFor, ...(step === undefined ? {} : { step }) })
+            : {
+                results:
+                  step === undefined
+                    ? yield* runLocallyFor(input.files.map(file => file.path))
+                    : yield* step(0, runLocallyFor(input.files.map(file => file.path))),
+                syncs: [],
+                rescheduled: 0,
+                ranLocallyAfterLoss: 0,
+              }
         return {
           placement,
           results: [...outcome.results].sort((left, right) => left.path.localeCompare(right.path)),
@@ -243,6 +261,37 @@ export const fleetPlugin = (options: FleetOptions) =>
           rescheduledShards: outcome.rescheduled,
           ranLocallyAfterLoss: outcome.ranLocallyAfterLoss,
         }
+      })
+
+      /** The durable body: a resumed run reuses the journaled placement and every shard that already committed. */
+      const durableBody = (input: TestsInput) =>
+        Effect.gen(function* () {
+          const placement = yield* activity('plan', invoke(testsPlan, input), { output: Placement })
+          const step: ShardStep<unknown, RunScope> = (index, shard) => activity(`shard:${index}`, shard, { output: Schema.Array(TestResult) })
+          return yield* execute(input, placement, step)
+        })
+
+      /** With the runs plugin, a sharded run survives a coordinator restart (runs.recover resumes it); without it, runs in memory. */
+      const run = Effect.fn('fleet tests-run')(function* (input: TestsInput) {
+        const kernel = yield* Kernel
+        if (Option.isNone(yield* Effect.option(kernel.operation(runsStart.id)))) return yield* execute(input, yield* kernel.invoke(testsPlan, input))
+        const failed = (message: string, runId?: string) =>
+          new PlacementFailed({
+            message,
+            hint:
+              runId === undefined
+                ? 'Check that the runs plugin is enabled and its database writable (mao plugins list), then retry.'
+                : `\`mao runs timeline ${runId}\` shows the failing step; \`mao runs retry ${runId}\` resumes it without rerunning finished shards.`,
+          })
+        const encoded = yield* Effect.orDie(encodeTestsInput(input))
+        const summary = yield* kernel
+          .invoke(runsStart, { kind: testsRunKind, input: encoded })
+          .pipe(Effect.mapError(error => failed(`the durable tests.run could not start: ${error.message}`)))
+        if (summary.state !== 'completed') return yield* failed(`run ${summary.runId} is ${summary.state}: ${summary.reason ?? 'not finished'}`, summary.runId)
+        const detail = yield* kernel.invoke(runsGet, { runId: summary.runId }).pipe(Effect.mapError(error => failed(error.message, summary.runId)))
+        return yield* decodeTestsRunOutput(detail.output).pipe(
+          Effect.mapError(error => failed(`run ${summary.runId} returned ${error.message}`, summary.runId)),
+        )
       })
 
       const runCommand = Effect.fn('fleet run')(function* (input: FleetRunInput) {
@@ -395,10 +444,17 @@ export const fleetPlugin = (options: FleetOptions) =>
         contribute(testsPlan).impl({ name: 'cost-model', strength: 'default', run: plan }),
         contribute(testsRun).impl({ name: 'placement', strength: 'default', run }),
         contribute(fleetRun).impl({ name: 'placement', strength: 'default', run: runCommand }),
-        // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
-        ...[exposeTools({ name: 'fleet', entries: fleetExposures })].map(contribution =>
-          contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec }),
-        ),
+        // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded; the run kind only with the runs plugin.
+        ...[
+          exposeTools({ name: 'fleet', entries: fleetExposures }),
+          ...runKind({
+            kind: testsRunKind,
+            description: 'A tests.run whose plan and shards are journaled, so a coordinator restart resumes it without rerunning finished shards.',
+            input: TestsInput,
+            output: TestsRunOutput,
+            run: durableBody,
+          }),
+        ].map(whenLoaded),
       ]
     }),
   })

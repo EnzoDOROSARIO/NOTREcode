@@ -28,6 +28,8 @@ export interface GeneratedCommand {
   readonly positional: FieldSpec | undefined
   /** The input key `--yes` sets to `true`, when the operation has the destructive opt-in. */
   readonly confirmKey: string | undefined
+  /** The opt-in is optional: without `--yes` the command first calls without it and shows the preview it answers. */
+  readonly previewFirst: boolean
   /** Destructive (marked so, or it takes the opt-in): a terminal asks first, anything else needs `--yes`. */
   readonly destructive: boolean
   /** Flag name → the exposed list operation whose results complete it (`review-id` → `reviews.list`). */
@@ -161,6 +163,7 @@ const commandOf = (options: {
     positionals,
     positional: positionals[0]?.field,
     confirmKey: confirm?.key[0],
+    previewFirst: confirm !== undefined && !confirm.required,
     destructive: operation.destructive || confirm !== undefined,
     idLists,
     idRows,

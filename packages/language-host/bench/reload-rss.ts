@@ -4,16 +4,14 @@
 // An isolated TypeScript plugin (a Node child per generation) is released the same way.
 // Run: node --expose-gc packages/language-host/bench/reload-rss.ts <ts|isolated|lua|wasm|stdio> [reloads]
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
-import { layerNode } from '@maocode/host'
+import { Host, layerNode } from '@maocode/host'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { makePluginHost } from '@maocode/plugin-host'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { Effect, FileSystem, Layer, Path, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makeLanguageHost } from '../src/index.ts'
 
-const scenario = globalThis.process.argv[2] ?? 'ts'
-const reloads = Number(globalThis.process.argv[3] ?? 40)
 const grant = { read: [], write: [], childProcess: false, net: false, secrets: [], operations: [] }
 const payload = (round: number) => `${round}:${'x'.repeat(256 * 1024)}`
 
@@ -24,13 +22,16 @@ const base = definePlugin({
   setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', run: () => Effect.succeed([]) })]),
 })
 
-const rssMb = Effect.promise(async () => {
+const rssMb = Effect.gen(function* () {
   for (let index = 0; index < 3; index++) globalThis.gc?.()
-  const usage = globalThis.process.memoryUsage()
+  const usage = yield* (yield* Host).memory
   return { rss: usage.rss / 1024 / 1024, retained: (usage.heapUsed + usage.external) / 1024 / 1024 }
 })
 
 const program = Effect.gen(function* () {
+  const args = yield* (yield* Stdio.Stdio).args
+  const scenario = args[0] ?? 'ts'
+  const reloads = Number(args[1] ?? 40)
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   // Inside the package (gitignored `.runtime/`) so an isolated child resolves `@maocode/kernel` and `effect` like an installed plugin.

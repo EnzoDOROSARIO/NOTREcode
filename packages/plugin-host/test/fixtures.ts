@@ -62,3 +62,28 @@ export const gate = (name: string) =>
     const found = gates.get(name)
     return found ? Effect.andThen(Deferred.succeed(found.started, undefined), found.open.await) : Effect.void
   })
+
+/** Stand-ins for mcp's `tools.exposed` and the layout's `ui.contributions`: optional targets of `whenLoaded`. */
+export const exposedTools = defineOperation({
+  id: 'tools.exposed',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ _tag: Schema.Literal('Tool'), operation: Schema.String })),
+})
+
+export const uiEntries = defineOperation({
+  id: 'ui.contributions',
+  kind: 'query',
+  input: Schema.Struct({ slot: Schema.optionalKey(Schema.String) }),
+  output: Schema.Array(Schema.Struct({ _tag: Schema.Literal('SlotItem'), plugin: Schema.String, slot: Schema.String, id: Schema.String })),
+})
+
+export const catalogPlugin = definePlugin({
+  id: 'catalog',
+  version: '1.0.0',
+  operations: [exposedTools, uiEntries],
+  setup: Effect.succeed([
+    contribute(exposedTools).impl({ name: 'default', strength: 'default', run: () => Effect.succeed([]) }),
+    contribute(uiEntries).impl({ name: 'default', strength: 'default', run: () => Effect.succeed([]) }),
+  ]),
+})

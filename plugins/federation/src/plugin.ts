@@ -38,6 +38,8 @@ import {
   capabilitiesGrant,
   capabilitiesList,
   capabilitiesRevoke,
+  type ExportDone,
+  type ExportPreview,
   hostingExport,
   hostingImport,
   identitiesEnsure,
@@ -527,6 +529,19 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   hint: 'export from the installation that currently hosts it',
                 })
               }
+              const messages = yield* ThreadsMirror.readMessages({ sql, thread: parsed.thread })
+              const revoked = yield* store.revokedFor(input.resource)
+              if (input.confirm !== true)
+                return {
+                  _tag: 'Preview',
+                  resource: input.resource,
+                  to: input.to,
+                  messages: messages.length,
+                  attachments: messages.reduce((sum, message) => sum + message.parts.filter(part => part._tag === 'AttachmentRef').length, 0),
+                  revokedCapabilities: revoked.length,
+                  staysHere: ['thread settings and agent configuration', 'attachment and artifact contents (only their references move)'],
+                  hint: 'Nothing moved yet. Call hosting.export again with confirm: true (mao hosting export … --yes) to move the thread.',
+                } satisfies ExportPreview
               const record: HostRecord = {
                 resource: input.resource,
                 installation: input.to.installation,
@@ -540,8 +555,8 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               const bundle: ThreadBundle = {
                 host,
                 thread,
-                messages: yield* ThreadsMirror.readMessages({ sql, thread: parsed.thread }),
-                revoked: yield* store.revokedFor(input.resource),
+                messages,
+                revoked,
               }
               const signed: SignedBundle = { bundle, signature: yield* self.sign(bundle) }
               yield* pushBundle({ host: record, signed }).pipe(
@@ -549,7 +564,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 Effect.tapError(() => (current === undefined ? store.clearHostRecord(input.resource) : store.saveHostRecord(current))),
               )
               yield* PubSub.publish(events.moved, host)
-              return signed
+              return { _tag: 'Exported', bundle: signed.bundle, signature: signed.signature } satisfies ExportDone
             }),
         }),
 

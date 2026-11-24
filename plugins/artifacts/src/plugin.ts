@@ -1,10 +1,13 @@
-import { type Contribution, contribute, contributeEach, CurrentInvocation, definePlugin, invoke } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, invoke, localParticipant, type Participant, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
-import { Clock, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { makeResolver } from '@maocode/tools-core/workspace'
+import { allowListOf, checkUrl } from '@maocode/web-tools/address-guard'
+import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Schema } from 'effect'
 import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
 import { FetchHttpClient, HttpClient } from 'effect/http'
+import { Dns } from 'effect/net'
 import { SqlClient } from 'effect/sql'
 import { ArtifactStore, blobMigrations, type BlobStoreFailure, filesystemArtifactStore, sqliteArtifactStore } from './blob-store.ts'
 import { catalogMigrations, makeCatalog } from './catalog.ts'
@@ -38,6 +41,10 @@ export interface ArtifactsPluginOptions extends ArtifactsOptions {
   readonly baseDir?: string | undefined
   /** Mark the exposed operations with `exposeTools`. Needs the mcp plugin's `tools.exposed` in the generation. Default true. */
   readonly expose?: boolean | undefined
+  /** The installation's own identity: the one caller whose `path` sources are read anywhere. Default `{ id: 'local', kind: 'human' }`. */
+  readonly localParticipant?: Participant | undefined
+  /** Name resolution for the URL address guard. Default: a `Dns` service from the context; without one only literals are checked. */
+  readonly dns?: Layer.Layer<Dns.Dns> | undefined
 }
 
 const dayMillis = 86_400_000
@@ -50,10 +57,6 @@ const blobFailure = (error: BlobStoreFailure) =>
 
 const notFound = (id: string) =>
   new ArtifactNotFound({ id, hint: 'List what is stored with artifacts.list; a removed or pruned artifact has to be attached again.' })
-
-/** Contributes only when the target operation is in the generation: models, threads and mcp are optional here. */
-const whenLoaded = (contribution: Contribution) =>
-  contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })
 
 const exposures = exposeTools({
   name: 'artifacts',
@@ -156,6 +159,58 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       const handles = makeHandles({ key: yield* Effect.orDie(Mac.key(Mac.hmacSha256, keyBytes)), mac })
       const platform = Effect.provideService(FileSystem.FileSystem, fs)
       const withPath = Effect.provideService(Path.Path, path)
+      const dns = options.dns === undefined ? yield* Effect.serviceOption(Dns.Dns) : Option.some(Context.get(yield* Layer.build(options.dns), Dns.Dns))
+      const allow = allowListOf(settings.allowHosts)
+      const guardUrl = (url: URL) =>
+        settings.allowPrivateUrls
+          ? Effect.void
+          : checkUrl({ url, allow }).pipe(
+              Option.isSome(dns) ? Effect.provideService(Dns.Dns, dns.value) : identity,
+              Effect.flatMap(verdict =>
+                verdict._tag === 'Allowed'
+                  ? Effect.void
+                  : Effect.fail(
+                      new ArtifactRejected({
+                        reason: 'blocked-url',
+                        message: `refused to fetch ${url.href}: ${verdict.reason}`,
+                        hint: `Download the file yourself and attach it by path, or add "${url.hostname}" (or its CIDR range) to plugins.builtin.artifacts.config.allowHosts.`,
+                      }),
+                    ),
+              ),
+            )
+      const resolveInWorkspace = yield* makeResolver.pipe(platform, withPath)
+      const local = options.localParticipant ?? localParticipant
+      const resolvePath = Effect.fn('artifacts resolve path')(function* (input: string) {
+        const caller = (yield* CurrentInvocation).participant
+        const isLocal = caller.id === local.id && caller.kind === local.kind
+        if (isLocal) return options.baseDir === undefined ? path.resolve(input) : path.resolve(options.baseDir, input)
+        // Agents, and remote callers once allowRemotePaths is on, read inside the workspace root only.
+        if (caller.kind === 'agent' || settings.allowRemotePaths)
+          return yield* resolveInWorkspace(input).pipe(
+            Effect.map(resolved => resolved.absolute),
+            Effect.mapError(error =>
+              error._tag === 'PathOutsideWorkspace'
+                ? new ArtifactRejected({
+                    reason: 'blocked-path',
+                    message: `${input} is outside the workspace ${error.root}`,
+                    hint:
+                      caller.kind === 'agent'
+                        ? 'Agents attach files inside the workspace only: copy the file into the workspace, or ask the user to attach it.'
+                        : 'Remote callers attach files inside the workspace root only: copy the file into the workspace, or send it as base64 or text.',
+                  })
+                : new ArtifactRejected({
+                    reason: 'blocked-path',
+                    message: `the workspace of this agent could not be resolved (${error._tag})`,
+                    hint: 'Enable the tools-core plugin (it serves workspace.root), or send the file as base64 or text.',
+                  }),
+            ),
+          )
+        return yield* new ArtifactRejected({
+          reason: 'blocked-path',
+          message: `${caller.kind} caller ${caller.id} may not read files on this machine by path`,
+          hint: 'Send the file as base64 or text instead, or set plugins.builtin.artifacts.config.allowRemotePaths to true to let remote callers attach local files.',
+        })
+      })
 
       const readBytes = (artifact: Artifact) =>
         store.read(artifact.id).pipe(
@@ -192,9 +247,10 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         const loaded = yield* loadSource({
           input,
           maxBytes: settings.maxBytes,
-          baseDir: options.baseDir,
+          resolvePath,
+          guardUrl,
           http,
-          allowPrivateUrls: settings.allowPrivateUrls,
+          maxRedirects: settings.maxRedirects,
           fetchTimeoutSeconds: settings.fetchTimeoutSeconds,
         }).pipe(platform, withPath)
         const id = `sha256:${yield* digest.digestHex(Digest.sha256, loaded.bytes)}`
@@ -318,7 +374,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
     }),
   })
 
-/** The config fields only: `root`, `baseDir` and `expose` come from the runtime, not from config. */
+/** The config fields only: `root`, `baseDir`, `expose`, `localParticipant` and `dns` come from the runtime, not from config. */
 const configOf = (options: ArtifactsPluginOptions): ArtifactsOptions => ({
   ...(options.store === undefined ? {} : { store: options.store }),
   ...(options.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }),
@@ -328,5 +384,8 @@ const configOf = (options: ArtifactsPluginOptions): ArtifactsOptions => ({
   ...(options.maxInlineTextChars === undefined ? {} : { maxInlineTextChars: options.maxInlineTextChars }),
   ...(options.maxImagesPerRequest === undefined ? {} : { maxImagesPerRequest: options.maxImagesPerRequest }),
   ...(options.allowPrivateUrls === undefined ? {} : { allowPrivateUrls: options.allowPrivateUrls }),
+  ...(options.allowHosts === undefined ? {} : { allowHosts: options.allowHosts }),
+  ...(options.maxRedirects === undefined ? {} : { maxRedirects: options.maxRedirects }),
+  ...(options.allowRemotePaths === undefined ? {} : { allowRemotePaths: options.allowRemotePaths }),
   ...(options.fetchTimeoutSeconds === undefined ? {} : { fetchTimeoutSeconds: options.fetchTimeoutSeconds }),
 })

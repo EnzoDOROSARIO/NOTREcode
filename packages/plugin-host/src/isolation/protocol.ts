@@ -52,6 +52,8 @@ export const ContributionMeta = Schema.Struct({
   after: Schema.optionalKey(Schema.Array(Schema.String)),
   strength: Schema.optionalKey(Schema.Literals(strengths)),
   overrides: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Declared through `whenLoaded` / `contributeEach`: the host registers it only when its operation is in the generation. */
+  conditional: Schema.optionalKey(Schema.Boolean),
 })
 export type ContributionMeta = typeof ContributionMeta.Type
 

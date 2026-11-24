@@ -1,12 +1,13 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { CommandSpec } from 'effect/cli'
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { commandTable } from '../src/command-table.ts'
 import { cliTree } from '../src/cli.ts'
 import { needsCurrent } from '../src/exposed/load.ts'
 import type { ExposedOperation } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
+import { generatedInput } from '../src/exposed/call.ts'
 import { fieldsOf } from '@maocode/mcp/schema-fields'
 import { type CliResult, recordOutput, runCliIn, runMainIn } from './harness.ts'
 
@@ -223,6 +224,26 @@ describe('planning commands from exposure', () => {
     assert.isTrue(plan.get('notes.remove')?.destructive)
     assert.strictEqual(plan.get('notes.remove')?.confirmKey, 'confirm')
     assert.notInclude(plan.get('notes.remove')?.fields.map(field => field.flag) ?? [], 'confirm')
+    assert.isFalse(plan.get('notes.remove')?.previewFirst)
+  })
+
+  it('an optional opt-in (hosting.export) is still filled by --yes, and the command previews first', () => {
+    const [command] = exposedPlan.commands({
+      operations: [
+        exposed('hosting.export', {
+          type: 'object',
+          properties: { resource: { type: 'string' }, confirm: { type: 'boolean', enum: [true] } },
+          required: ['resource'],
+        }),
+      ],
+    })
+    assert.strictEqual(command?.confirmKey, 'confirm')
+    assert.isTrue(command?.previewFirst)
+    assert.isTrue(command?.destructive)
+    assert.deepStrictEqual(
+      command?.fields.map(field => field.flag),
+      ['resource'],
+    )
   })
 
   it('the parsed tree holds every generated command next to the hand-written ones, and the table rows agree', () => {
@@ -314,6 +335,43 @@ describe('planning commands from exposure', () => {
     const [top] = exposedPlan.commands({ operations: [exposed('processes.list', { type: 'object', properties: {} }, { cli: { path: ['plist'] } })] })
     assert.deepStrictEqual(top?.path, ['plist'])
   })
+})
+
+describe('positional arguments follow the input schema', () => {
+  const watch = exposed(
+    'pr-steward.watch',
+    {
+      type: 'object',
+      properties: { repo: { type: 'string' }, number: { type: 'integer' }, ratio: { type: 'number' }, ids: { type: 'array', items: { type: 'integer' } } },
+      required: ['repo', 'number'],
+    },
+    { cli: { path: ['pr-steward', 'watch'], positional: ['repo', 'number', 'ratio', 'ids'] } },
+  )
+  const [command] = exposedPlan.commands({ operations: [watch] })
+  const inputOf = (positionals: ReadonlyArray<string | ReadonlyArray<string> | undefined>) =>
+    command === undefined
+      ? Effect.die('no command')
+      : generatedInput({ command, values: command.fields.map(() => undefined), positionals, input: undefined }).pipe(Effect.provide(Stdio.layerTest({})))
+
+  it.effect('integer and number arguments become numbers; a variadic integer list too', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* inputOf(['acme/app', '42', '0.5', ['1', '2']]), { repo: 'acme/app', number: 42, ratio: 0.5, ids: [1, 2] })
+    }),
+  )
+
+  it.effect('a non-number is refused before any call, naming the argument', () =>
+    Effect.gen(function* () {
+      for (const [positionals, expected] of [
+        [['acme/app', 'twelve'], '<number> must be a whole number, not "twelve"'],
+        [['acme/app', '1.5'], '<number> must be a whole number, not "1.5"'],
+        [['acme/app', '1', 'lots'], '<ratio> must be a number, not "lots"'],
+      ] as const) {
+        const refused = yield* Effect.flip(inputOf(positionals))
+        assert.strictEqual(refused.message, expected)
+        assert.strictEqual(refused.code, 'invalid_value')
+      }
+    }),
+  )
 })
 
 /** A third-party plugin the CLI has never heard of: four operations, all exposed with `exposeTools`. */
