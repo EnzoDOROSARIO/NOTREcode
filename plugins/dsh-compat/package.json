@@ -1,0 +1,19 @@
+{
+  "name": "@maocode/dsh-compat",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@maocode/host": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/language-host": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "effect": "catalog:",
+    "yaml": "2.9.1"
+  }
+}

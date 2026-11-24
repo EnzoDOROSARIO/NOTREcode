@@ -1,0 +1,321 @@
+import { Host } from '@maocode/host'
+import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Effect, FileSystem, JsonSchema, Option, Path, Schema, SchemaRepresentation } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
+import { DshCompatError, type DshReport, dshImport, dshInspect, dshProfile, dshSync, operations, type SyncRow } from './contracts.ts'
+import { describeRunner, runnerPath } from './describe.ts'
+import { type DshPackage, DshPackages, RunnerSpec } from './package.ts'
+import { DshProfile } from './profile.ts'
+import { buildReport } from './report.ts'
+
+export interface DshCompatOptions {
+  /** The maocode home: imported plugins are generated under `<home>/dsh-compat/<plugin id>/` before plugins.install copies them. */
+  readonly home: string
+  /** Where `@dshfiles/<name>` packages live, for dsh.profile. Default `~/dev/dshfiles/plugins/@dshfiles`. */
+  readonly pluginsRoot?: string
+  /** Mark the operations as tools (`tools.exposed` must be loaded: the mcp built-in). */
+  readonly expose?: boolean
+}
+
+/** What an import remembers next to the generated plugin, so dsh.sync can redo it with the same choices. */
+const ImportRecord = Schema.Struct({
+  profile: Schema.NullOr(Schema.String),
+  grant: Schema.Array(Schema.String),
+  guard: Schema.Array(Schema.String),
+  /** The operations the import served, so a sync can say what an upstream change added or removed. */
+  operations: Schema.Array(Schema.String),
+})
+type ImportRecord = typeof ImportRecord.Type
+
+const InstallOutput = Schema.Struct({ id: Schema.String, version: Schema.String })
+
+const decodeConfigObject = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
+
+const failed = (message: string, hint: string) => new DshCompatError({ message, hint })
+
+const configSchemaOf = (schema: { readonly [key: string]: Schema.Json }) =>
+  Schema.make<Schema.Codec<unknown, unknown>>(
+    SchemaRepresentation.fromJsonSchemaDocument(JsonSchema.fromSchemaDraft2020_12(schema), { patterns: 'ignore' }).ast,
+  )
+
+/** How a report reads on the CLI, the TUI and the palette: mapped rows, skipped rows with their reason, the next step. */
+const reportRender = (prefix: string, extra: ReadonlyArray<string> = []) => ({
+  _tag: 'Text' as const,
+  lines: [
+    `{${prefix}package.name} {${prefix}package.version} → {${prefix}pluginId} ({${prefix}state})`,
+    { each: `${prefix}mapped`, lines: ['  mapped   {kind}: {from} → {to}[[ ({note})]]'] },
+    { each: `${prefix}skipped`, lines: ['  skipped  {kind}: {name}: {reason}'] },
+    `[[  settings {${prefix}settings.namespace}: {${prefix}settings.keys|count} key(s) passed]]`,
+    ...extra,
+    `{${prefix}hint}`,
+  ],
+})
+
+/**
+ * DSH host compatibility as operations: inspect a DSH/Cordis plugin package, import it as an isolated maocode plugin
+ * (its tools become operations on every channel), re-import every imported one after an upstream change, and map a DSH
+ * profile onto maocode. The DSH plugin itself runs in `runner.ts` under the language host.
+ */
+export const dshCompatPlugin = (options: DshCompatOptions) =>
+  definePlugin({
+    id: 'dsh-compat',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const services = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        )
+      const importsDirectory = path.join(options.home, 'dsh-compat')
+      const pluginsRoot = options.pluginsRoot ?? path.join(path.dirname(options.home), 'dev', 'dshfiles', 'plugins', '@dshfiles')
+
+      /** Reads the package, takes its settings from the profile row, applies it once confined, and reports. */
+      const inspect = (input: {
+        readonly path: string
+        readonly profile?: string | undefined
+        readonly guard?: ReadonlyArray<string> | undefined
+        readonly forwardEvents?: boolean
+      }) =>
+        Effect.gen(function* () {
+          const pkg = yield* DshPackages.read(input.path)
+          const row = input.profile === undefined ? Option.none() : yield* DshProfile.rowFor({ profile: input.profile, packageName: pkg.name })
+          const entry = Option.match(row, { onNone: () => pkg.entry, onSome: each => each.id })
+          const config = Option.match(row, {
+            onNone: () => ({}),
+            onSome: each => Option.getOrElse(decodeConfigObject(each.config), () => ({})),
+          })
+          const unrunnable = DshPackages.unrunnable(pkg)
+          const forwardEvents = input.forwardEvents ?? false
+          const guardOperations = input.guard ?? []
+          const spec =
+            Option.isNone(pkg.module) || Option.isNone(pkg.cordis)
+              ? Option.none<RunnerSpec>()
+              : Option.some(DshPackages.specOf({ pkg, module: pkg.module.value, cordis: pkg.cordis.value, entry, config, guardOperations, forwardEvents }))
+          const runner = Option.isNone(spec) ? Option.none() : Option.some(yield* describeRunner(spec.value))
+          const served = Option.match(runner, { onNone: () => [], onSome: each => each.tools.map(tool => tool.operation) })
+          const report = buildReport({
+            pkg,
+            runner,
+            unrunnable,
+            entry,
+            guardOperations,
+            forwardEvents,
+            profile: Option.map(row, each => ({
+              source: input.profile ?? '',
+              id: each.id,
+              enabled: each.enabled,
+              keys: DshProfile.keysOf(each.config),
+              secretKeys: each.secretKeys,
+              dynamicKeys: each.dynamicKeys,
+            })),
+          })
+          return { pkg, spec, report, served, enabled: Option.match(row, { onNone: () => true, onSome: each => each.enabled }) }
+        }).pipe(Effect.withSpan('dsh plugin inspect'))
+
+      /** The settings the profile supplies, decoded with the plugin's own settings Schema before anything is written. */
+      const validateConfig = (report: DshReport, spec: RunnerSpec) =>
+        report.settings === null
+          ? Effect.void
+          : Schema.decodeUnknownEffect(configSchemaOf(report.settings.schema))(spec.config).pipe(
+              Effect.asVoid,
+              Effect.mapError(issue =>
+                failed(
+                  `the profile's settings for ${report.package.name} do not match its settings Schema: ${issue.message}`,
+                  'Fix the row in the DSH profile (cordis.patch.yml), or import without --profile to use the plugin defaults.',
+                ),
+              ),
+            )
+
+      /** Writes `<home>/dsh-compat/<id>/{maocode.plugin.json,dsh.json,import.json}`: the directory plugins.install copies. */
+      const generate = (options: { readonly pkg: DshPackage; readonly spec: RunnerSpec; readonly record: ImportRecord }) =>
+        Effect.gen(function* () {
+          const directory = path.join(importsDirectory, options.spec.plugin.id)
+          yield* fs.makeDirectory(directory, { recursive: true })
+          const manifest = {
+            id: options.spec.plugin.id,
+            name: `${options.pkg.name} (DSH)`,
+            description: `DSH plugin ${options.pkg.name} ${options.pkg.version}, loaded unmodified through dsh-compat.`,
+            version: options.spec.plugin.version,
+            kind: 'stdio',
+            entry: 'dsh.json',
+            command: [host.execPath, yield* runnerPath, 'dsh.json'],
+            capabilities: {
+              operations: [`${options.spec.plugin.id}.*`],
+              ...(options.spec.forwardEvents ? { access: { operations: ['events.publish'] } } : {}),
+            },
+          }
+          yield* fs.writeFileString(path.join(directory, 'maocode.plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+          yield* fs.writeFileString(path.join(directory, 'dsh.json'), `${JSON.stringify(options.spec, null, 2)}\n`)
+          yield* fs.writeFileString(path.join(directory, 'import.json'), `${JSON.stringify(options.record, null, 2)}\n`)
+          return directory
+        }).pipe(Effect.mapError(error => failed(`the generated plugin could not be written: ${error.message}`, `Check that ${importsDirectory} is writable.`)))
+
+      const install = (input: { readonly directory: string; readonly grant: ReadonlyArray<string>; readonly enable: boolean }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const output = yield* kernel
+            .invokeEncoded('plugins.install', { source: input.directory, enable: input.enable, ...(input.grant.length === 0 ? {} : { grant: input.grant }) })
+            .pipe(
+              Effect.mapError(error =>
+                failed(
+                  `plugins.install refused the generated plugin: ${error.message}`,
+                  'Read the message: grant what it asks (--grant), or enable the plugin-manager built-in (mao plugins enable plugin-manager).',
+                ),
+              ),
+            )
+          return yield* Schema.decodeUnknownEffect(InstallOutput)(output).pipe(
+            Effect.mapError(() => failed('plugins.install answered in an unknown shape', 'Update maocode: dsh-compat and plugin-manager disagree.')),
+          )
+        })
+
+      const importOne = (input: {
+        readonly path: string
+        readonly profile?: string | undefined
+        readonly grant?: ReadonlyArray<string> | undefined
+        readonly guard?: ReadonlyArray<string> | undefined
+        readonly dryRun?: boolean | undefined
+      }) =>
+        Effect.gen(function* () {
+          const grant = input.grant ?? []
+          const forwardEvents = grant.includes('trusted') || grant.includes('operation:events.publish') || grant.includes('operation:events.*')
+          const inspected = yield* inspect({ ...input, forwardEvents })
+          if (!inspected.report.importable || Option.isNone(inspected.spec)) return { report: inspected.report, installed: null }
+          yield* validateConfig(inspected.report, inspected.spec.value)
+          const record: ImportRecord = { profile: input.profile ?? null, grant: [...grant], guard: [...(input.guard ?? [])], operations: inspected.served }
+          const directory = yield* generate({ pkg: inspected.pkg, spec: inspected.spec.value, record })
+          if (input.dryRun === true) return { report: inspected.report, installed: null }
+          const installed = yield* install({ directory, grant, enable: inspected.enabled })
+          const hint = `Imported as ${installed.id}: its operations are ${installed.id}.* on every channel (mao ${installed.id} --help); mao plugins disable ${installed.id} turns it off, mao dsh sync re-imports it after an upstream change.`
+          return { report: { ...inspected.report, hint }, installed: { id: installed.id, version: installed.version, directory } }
+        }).pipe(Effect.withSpan('dsh plugin import'))
+
+      const readImports = Effect.gen(function* () {
+        const exists = yield* fs.exists(importsDirectory).pipe(Effect.orElseSucceed(() => false))
+        if (!exists) return []
+        const names = yield* fs.readDirectory(importsDirectory).pipe(Effect.orElseSucceed(() => []))
+        const read = (name: string) =>
+          Effect.gen(function* () {
+            const directory = path.join(importsDirectory, name)
+            const spec = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RunnerSpec))(yield* fs.readFileString(path.join(directory, 'dsh.json')))
+            const record = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ImportRecord))(yield* fs.readFileString(path.join(directory, 'import.json')))
+            return { spec, record }
+          }).pipe(Effect.option)
+        return (yield* Effect.forEach(names, read)).flatMap(Option.toArray)
+      })
+
+      /** Re-inspects every import from its upstream package; reinstalls the ones whose build or operations changed. */
+      const sync = (input: { readonly dryRun?: boolean | undefined }) =>
+        Effect.gen(function* () {
+          const imports = yield* readImports
+          return yield* Effect.forEach(imports, ({ spec, record }) =>
+            Effect.gen(function* () {
+              const forwardEvents = spec.forwardEvents
+              const inspected = yield* inspect({
+                path: spec.package.root,
+                ...(record.profile === null ? {} : { profile: record.profile }),
+                guard: record.guard,
+                forwardEvents,
+              })
+              const before = new Set(record.operations)
+              const after = new Set(inspected.served)
+              const added = [...after].filter(id => !before.has(id))
+              const removed = [...before].filter(id => !after.has(id))
+              const to = Option.match(inspected.spec, { onNone: () => spec.plugin.version, onSome: each => each.plugin.version })
+              const changed = to !== spec.plugin.version || added.length > 0 || removed.length > 0
+              if (changed && input.dryRun !== true && inspected.report.importable && Option.isSome(inspected.spec)) {
+                yield* validateConfig(inspected.report, inspected.spec.value)
+                const directory = yield* generate({ pkg: inspected.pkg, spec: inspected.spec.value, record: { ...record, operations: inspected.served } })
+                yield* install({ directory, grant: record.grant, enable: inspected.enabled })
+              }
+              return {
+                id: spec.plugin.id,
+                package: spec.package.name,
+                from: spec.plugin.version,
+                to,
+                changed,
+                state: inspected.report.state,
+                added,
+                removed,
+              } satisfies SyncRow
+            }),
+          )
+        }).pipe(Effect.withSpan('dsh plugins sync'))
+
+      return [
+        contribute(dshInspect).impl({
+          name: 'cordis',
+          strength: 'default',
+          run: input => services(Effect.map(inspect(input), each => each.report)),
+        }),
+        contribute(dshImport).impl({ name: 'cordis', strength: 'default', run: input => services(importOne(input)) }),
+        contribute(dshSync).impl({ name: 'cordis', strength: 'default', run: input => services(sync(input)) }),
+        contribute(dshProfile).impl({
+          name: 'yaml',
+          strength: 'default',
+          run: input => services(DshProfile.plan({ profile: input.profile, pluginsRoot: input.pluginsRoot ?? pluginsRoot })),
+        }),
+        ...(options.expose === true
+          ? [
+              exposeTools({
+                name: 'dsh-compat',
+                entries: [
+                  { _tag: 'Tool', operation: 'dsh.inspect', title: 'Inspect a DSH plugin', render: reportRender(''), cli: { positional: ['path'] } },
+                  {
+                    _tag: 'Tool',
+                    operation: 'dsh.import',
+                    title: 'Import a DSH plugin',
+                    render: reportRender('report.', ['[[installed {installed.id} {installed.version}: {installed.directory}]]']),
+                    cli: { positional: ['path'] },
+                  },
+                  {
+                    _tag: 'Tool',
+                    operation: 'dsh.sync',
+                    title: 'Re-import DSH plugins',
+                    render: {
+                      _tag: 'Table',
+                      columns: [
+                        { label: 'plugin', value: '{id}' },
+                        { label: 'state', value: '{state}' },
+                        { label: 'from', value: '{from}' },
+                        { label: 'to', value: '{to}' },
+                        { label: 'changed', value: '{changed|yes:yes|no:no}' },
+                        { label: 'added', value: '{added|join:, }' },
+                        { label: 'removed', value: '{removed|join:, }' },
+                      ],
+                      empty: 'No DSH plugin is imported yet: mao dsh import <path>.',
+                    },
+                  },
+                  {
+                    _tag: 'Tool',
+                    operation: 'dsh.profile',
+                    title: 'Map a DSH profile',
+                    render: {
+                      _tag: 'Table',
+                      rows: 'rows',
+                      columns: [
+                        { label: 'row', value: '{id}' },
+                        { label: 'package', value: '{package}' },
+                        { label: 'enabled', value: '{enabled|yes:yes|no:no}' },
+                        { label: 'action', value: '{action}' },
+                        { label: 'target', value: '{target}' },
+                        { label: 'keys', value: '{configKeys|count}' },
+                        { label: 'secret keys (not imported)', value: '{secretKeys|join:, }' },
+                      ],
+                      after: ['{patches|count} patch row(s) target rows a bundle layer defines (not composed).'],
+                    },
+                    cli: { positional: ['profile'] },
+                  },
+                ],
+              }),
+            ]
+          : []),
+      ]
+    }),
+  })
