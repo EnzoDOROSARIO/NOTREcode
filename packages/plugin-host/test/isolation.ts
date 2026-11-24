@@ -6,7 +6,7 @@ import { basePlugin } from './fixtures.ts'
 
 /**
  * The plugin an isolated child runs: implements `demo.greet` through its `previous`, wraps `demo.explode`, and defines
- * its own operations that probe the sandbox (read a file, invoke an operation, resolve a secret, crash, hang, ping).
+ * its own operations that probe the sandbox (read a file, invoke an operation, resolve a secret, crash, hang, ping, pid).
  */
 const isolatedSource = (options: { readonly id: string; readonly fixtures: string }) => `
 import { contribute, defineOperation, definePlugin, invoke } from '@maocode/kernel'
@@ -23,6 +23,7 @@ const secret = defineOperation({ id: '${options.id}.secret', kind: 'query', inpu
 const crash = defineOperation({ id: '${options.id}.crash', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 const hang = defineOperation({ id: '${options.id}.hang', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 const ping = defineOperation({ id: '${options.id}.ping', kind: 'query', input: Schema.Struct({}), output: Schema.String })
+const pid = defineOperation({ id: '${options.id}.pid', kind: 'query', input: Schema.Struct({}), output: Schema.Number })
 const connect = defineOperation({ id: '${options.id}.connect', kind: 'query', input: Schema.Struct({ port: Schema.Int }), output: Schema.String })
 
 /** The errno a failed connect ended with (EPERM under the sandbox, ECONNREFUSED with nothing listening). */
@@ -36,7 +37,7 @@ const explain = (error: unknown) => 'denied: ' + (typeof error === 'object' && e
 export default definePlugin({
   id: '${options.id}',
   version: '1.0.0',
-  operations: [read, call, secret, crash, hang, ping, connect],
+  operations: [read, call, secret, crash, hang, ping, pid, connect],
   setup: Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const secrets = yield* Secrets
@@ -60,6 +61,7 @@ export default definePlugin({
       contribute(crash).impl({ name: 'crash', run: () => Effect.sync(() => globalThis.process.exit(3)) }),
       contribute(hang).impl({ name: 'hang', run: () => Effect.never }),
       contribute(ping).impl({ name: 'ping', run: () => Effect.succeed('pong') }),
+      contribute(pid).impl({ name: 'pid', run: () => Effect.sync(() => globalThis.process.pid) }),
       contribute(connect).impl({
         name: 'connect',
         run: input =>

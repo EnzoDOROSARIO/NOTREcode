@@ -1,5 +1,6 @@
 import { assert, describe, layer } from '@effect/vitest'
-import { Cause, Context, Effect, Exit, FileSystem, Layer, Path } from 'effect'
+import { Host, layerNode } from '@maocode/host'
+import { Cause, Context, Effect, Exit, FileSystem, Layer, Path, Schedule } from 'effect'
 import { IsolatedPluginFault } from '../src/index.ts'
 import { born, explode, greet } from './fixtures.ts'
 import { emptyGrant, isolatedWorkspace, loopbackServer } from './isolation.ts'
@@ -168,6 +169,31 @@ layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('isolated 
       ),
     // Its own child, one Node boot with the kernel and Effect.
     10_000,
+  )
+})
+
+layer(Layer.mergeAll(platform, layerNode), { excludeTestServices: true, timeout: '20 seconds' })('a reloaded isolated plugin', it => {
+  it.effect(
+    'runs its next generation in a new child and stops the retired one once it drains (K14: an isolated version is unloaded)',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* Host
+          const { kernel, host: plugins, writeShim } = yield* isolatedWorkspace({ id: 'reborn', grant: emptyGrant })
+          yield* expectTag(yield* plugins.reload, 'Reloaded')
+          const before = Number(yield* kernel.invokeEncoded('reborn.pid', {}))
+          assert.isTrue(yield* host.isAlive(before))
+          // A different grant is a different shim, so a new version: the host builds it, swaps, then drains the old one.
+          yield* writeShim({ ...emptyGrant, operations: ['demo.born'] })
+          yield* expectTag(yield* plugins.reload, 'Reloaded')
+          const after = Number(yield* kernel.invokeEncoded('reborn.pid', {}))
+          assert.notStrictEqual(after, before)
+          yield* host.isAlive(before).pipe(Effect.repeat({ until: alive => !alive, schedule: Schedule.spaced('20 millis') }), Effect.timeout('5 seconds'))
+          assert.isTrue(yield* host.isAlive(after))
+        }),
+      ),
+    // Two children, one Node boot with the kernel and Effect each, and the old one's shutdown.
+    20_000,
   )
 })
 

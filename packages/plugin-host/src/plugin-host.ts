@@ -47,6 +47,26 @@ export interface PluginHostOptions {
   readonly debounce?: Duration.Input
   /** How plugin files that export `isolated` (installed, untrusted plugins) run: see the README's isolation section. */
   readonly isolation?: IsolationOptions
+  /**
+   * Loaders for plugin files that hold data instead of code: a file exporting `loader.export` (for example `polyglot`,
+   * a plugin written in another language) is turned into a plugin by that loader. The host stamps its version with the
+   * file hash and meters its contributions, like every hot plugin.
+   */
+  readonly loaders?: ReadonlyArray<ModuleLoader>
+}
+
+/** Turns the data a plugin file exports under `export` into a plugin; see `PluginHostOptions.loaders`. */
+export interface ModuleLoader {
+  readonly export: string
+  readonly load: (request: {
+    /** `<source>/<file name>` */
+    readonly key: string
+    /** The plugin file: paths in `value` are relative to its directory. */
+    readonly file: string
+    /** Content hash of the file; a loader may use it to stamp what it builds. */
+    readonly hash: string
+    readonly value: unknown
+  }) => Effect.Effect<Plugin<unknown>, { readonly reason: string }>
 }
 
 export interface IsolationOptions {
@@ -279,19 +299,48 @@ export const makePluginHost = (options: PluginHostOptions) =>
         return { key: request.key, hash: request.hash, plugin: stamped, owner, check: Option.none() } satisfies LoadedPlugin
       })
 
+    /** A file whose export a `ModuleLoader` claims: stamped and metered like any hot plugin. */
+    const loadedModule = (request: {
+      readonly key: string
+      readonly hash: string
+      readonly file: string
+      readonly loader: ModuleLoader
+      readonly value: unknown
+    }) =>
+      Effect.gen(function* () {
+        const plugin = yield* request.loader
+          .load({ key: request.key, file: request.file, hash: request.hash, value: request.value })
+          .pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `${request.key}: ${error.reason}` })))
+        const version = `${plugin.version}+${request.hash.slice(0, 12)}`
+        const owner = `${plugin.id}@${version}`
+        const setup = Effect.map(plugin.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
+        const stamped: Plugin<unknown> = {
+          id: plugin.id,
+          version,
+          get operations() {
+            return plugin.operations ?? []
+          },
+          setup,
+        }
+        return { key: request.key, hash: request.hash, plugin: stamped, owner, check: Option.none() } satisfies LoadedPlugin
+      })
+
     const importModule = (key: string, hash: string) =>
       Effect.gen(function* () {
         const file = Option.getOrThrow(history.fileOf(key))
         // A fresh URL per attempt: Node caches modules by URL, and this host caches them by verified content instead.
         importCount++
         const url = `${(yield* Effect.orDie(path.toFileUrl(file))).href}?v=${hash}&n=${importCount}`
-        const module: { readonly default?: unknown; readonly check?: unknown; readonly isolated?: unknown } = yield* Effect.tryPromise({
-          try: () => import(url),
-          catch: error => new PluginLoadFailed({ reason: `${key}: ${messageOf(error)}` }),
-        })
+        const module: { readonly default?: unknown; readonly check?: unknown; readonly isolated?: unknown; readonly [name: string]: unknown } =
+          yield* Effect.tryPromise({
+            try: () => import(url),
+            catch: error => new PluginLoadFailed({ reason: `${key}: ${messageOf(error)}` }),
+          })
         // The file can change between hashing and importing; a module is never kept under content it did not come from.
         if ((yield* history.store(file)) !== hash) return yield* new PluginLoadFailed({ reason: `${key} changed while loading; the next file event loads it` })
         if (module.isolated !== undefined) return yield* isolatedModule({ key, hash, file, isolated: module.isolated })
+        const loader = (options.loaders ?? []).find(each => module[each.export] !== undefined)
+        if (loader !== undefined) return yield* loadedModule({ key, hash, file, loader, value: module[loader.export] })
         const plugin = module.default
         if (!isPlugin(plugin)) return yield* new PluginLoadFailed({ reason: `${key}: the default export must be a plugin (definePlugin)` })
         if (module.check !== undefined && !isCheck(module.check)) return yield* new PluginLoadFailed({ reason: `${key}: export check must be an Effect` })

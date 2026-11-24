@@ -1,0 +1,8 @@
+$ mao plugins install <examples>/lua --yes
+lua-tags asks for:
+  operation:demo.name
+installed lua-tags 1.0.0 (sha256-3d836ed5a374…)
+  <tmp>/home/plugins.lock.json: lua-tags: sha256-3d836ed5a3744ccaec0cefeb2c9a9a3a50de128bad69d1b91921dfc8b44801cc
+  <tmp>/home/plugins/lua-tags/lua-tags.plugin.ts: written
+  <tmp>/home/config.json: plugins.installed.lua-tags.enabled = true
+  generation 3: +lua-tags

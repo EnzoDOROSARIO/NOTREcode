@@ -1,0 +1,7 @@
+$ mao --json ops run tags.normalize {"tags":["Beta"," alpha","beta"]}
+{
+  "tags": [
+    "alpha",
+    "beta"
+  ]
+}

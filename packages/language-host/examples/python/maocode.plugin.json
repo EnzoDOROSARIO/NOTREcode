@@ -1,0 +1,13 @@
+{
+  "id": "text-tools",
+  "description": "Counts words and greets, in Python over stdio.",
+  "version": "1.0.0",
+  "kind": "stdio",
+  "entry": "text_tools.py",
+  "command": ["python3", "text_tools.py"],
+  "capabilities": {
+    "operations": ["text.wordcount", "text.greet"],
+    "permissions": ["operations"],
+    "access": { "operations": ["demo.name"] }
+  }
+}

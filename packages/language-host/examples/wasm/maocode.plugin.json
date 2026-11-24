@@ -1,0 +1,12 @@
+{
+  "id": "wasm-text",
+  "description": "Upper-cases text, in WebAssembly.",
+  "version": "1.0.0",
+  "kind": "wasm",
+  "entry": "text.wasm",
+  "capabilities": {
+    "operations": ["text.shout", "wasm.whoami"],
+    "permissions": ["operations"],
+    "access": { "operations": ["demo.name"] }
+  }
+}
