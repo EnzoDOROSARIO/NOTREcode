@@ -24,16 +24,17 @@ Path-taking mutations say they run only when the user asked, as the kernel contr
 
 ## Exports (`src/index.ts`)
 
-| Export                                   | What                                                                                                                                                                                                                                                               |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `fleetPlugin(options)`                   | The plugin (`fleet@1.0.0`): the operations above. Setup needs `FileSystem`, `Path`, `Digest`, `ChildProcessSpawner` and the coordinator. Options: `coordinator` (required), `costModel`, `requiredTool` (`node`), `tokenTtlMs` (60 s), `commandTimeoutMs` (2 min). |
-| `makeCoordinator(options)`               | The WebSocket server in a scope: enrollment tokens, sessions, heartbeats/leases, snapshot sync, shard and command dispatch, and an event `PubSub`. Options: `leaseTtlMs`, `heartbeatMs`, `port` (0), `host`, `maxPayloadBytes`, `listen` (server factory).         |
-| `runWorker(options)`                     | A worker daemon in a scope: dials out, enrolls, keeps a blob cache in `homeDirectory`, materializes snapshots with hard links, runs shards and commands.                                                                                                           |
-| `joinWorker(input)` / `workerMain(argv)` | The `mao worker join` seam and the standalone CLI entry. `workerPlatformLayer` is the Node layer set the standalone entry provides once.                                                                                                                           |
-| `PlacementPlanner`                       | The pure cost model: `estimateLocalMs`, `estimateRemoteFloorMs`, `estimateRemote`, `packFiles` (LPT), `eligibleWorkers`, `earlyDecision`, `compare`. Unit tests use it with no cluster.                                                                            |
-| `takeSnapshot(root)`                     | A sha256 manifest of the working copy on disk (uncommitted and untracked files included; `node_modules`, `.git` and `.jj` skipped). Reads blobs back only if they still hash.                                                                                      |
-| `runProcess` / `runTestFile`             | The process runner both placements share (timeout kills the process group; stdout/stderr tails are kept).                                                                                                                                                          |
-| Schemas and errors                       | `Placement`, `CostModel`, `TestFile`, `TestResult`, `CommandResult`, `CommandPlacement`, `TestsInput`, `FleetRunInput`, `PlacementFailed`, `NoSuchWorker`, `FleetFailure` (`FleetError` is their union).                                                           |
+| Export                                             | What                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fleetPlugin(options)`                             | The plugin (`fleet@1.0.0`): the operations above. Setup needs `FileSystem`, `Path`, `Digest`, `ChildProcessSpawner` and the coordinator. Options: `coordinator` (required), `costModel`, `requiredTool` (`node`), `tokenTtlMs` (60 s), `commandTimeoutMs` (2 min).                 |
+| `hostedFleetPlugin(options)`                       | The same plugin owning its coordinator: the built-in a runtime server profile hosts when `fleet.enabled` is set. It builds `Digest`/`SecureRandom` in its generation scope. Options: `listen`, `leaseTtlMs` (10 s), `heartbeatMs` (1 s), plus the ones above except `coordinator`. |
+| `fleetOperations` / `fleetOperationIds`            | The operation list and its ids, for entries that expose them on the transport (the runtime adds them to `server.expose`).                                                                                                                                                          |
+| `makeCoordinator(options)`                         | The WebSocket server in a scope: enrollment tokens, sessions, heartbeats/leases, snapshot sync, shard and command dispatch, and an event `PubSub`. Options: `leaseTtlMs`, `heartbeatMs`, `port` (0), `host`, `maxPayloadBytes`, `listen` (server factory).                         |
+| `runWorker(options)`                               | A worker daemon in a scope: dials out, enrolls, keeps a blob cache in `homeDirectory`, materializes snapshots with hard links, runs shards and commands. `onJoined`/`onMessage` observe readiness and frames.                                                                      |
+| `joinWorker(input, options?)` / `workerMain(argv)` | The `mao worker join` seam and the standalone CLI entry. `workerPlatformLayer` is the Node layer set the standalone entry provides once.                                                                                                                                           |
+| `PlacementPlanner`                                 | The pure cost model: `estimateLocalMs`, `estimateRemoteFloorMs`, `estimateRemote`, `packFiles` (LPT), `eligibleWorkers`, `earlyDecision`, `compare`. Unit tests use it with no cluster.                                                                                            |     | `takeSnapshot(root)` | A sha256 manifest of the working copy on disk (uncommitted and untracked files included; `node_modules`, `.git` and `.jj` skipped). Reads blobs back only if they still hash. |
+| `runProcess` / `runTestFile`                       | The process runner both placements share (timeout kills the process group; stdout/stderr tails are kept).                                                                                                                                                                          |
+| Schemas and errors                                 | `Placement`, `CostModel`, `TestFile`, `TestResult`, `CommandResult`, `CommandPlacement`, `TestsInput`, `FleetRunInput`, `PlacementFailed`, `NoSuchWorker`, `FleetFailure` (`FleetError` is their union).                                                                           |
 
 ## Usage
 
@@ -70,6 +71,26 @@ Run it with the CLI: `mao op run fleet.enroll '{}'` prints the URL and token, th
 `--token`). `workerMain` is the parser behind that command: a CLI that embeds fleet calls `joinWorker(input)` and provides
 its own platform layers.
 
+### From a real installation
+
+`mao serve` hosts the coordinator when the installation file sets `fleet`:
+
+```json
+{ "fleet": { "enabled": true, "listen": { "host": "127.0.0.1", "port": 0 }, "leaseTtlMs": 10000, "heartbeatMs": 1000 } }
+```
+
+It is a runtime built-in (`hostedFleetPlugin`), appears in `runtime.info.plugins.builtin`, and its operations join
+`server.expose` so `mao` can reach them through the transport. Then:
+
+1. `mao fleet enroll` prints `mao worker join ws://… --token …` (short-lived, reusable until it expires).
+2. On the other machine: `mao worker join <url> --token <token> --id worker-b --slots 2`; it opens no port and needs no
+   `mao` home, kernel or database. Status lines (`joined`, `lease …`, `command …`) go to stderr.
+3. `mao fleet workers` lists who is connected; `mao tests run <files…> [--remote] [--workspace <dir>]` plans and runs them
+   (`--remote` forces workers instead of letting the planner choose), printing the placement and results as JSON.
+
+For workers on another machine, `fleet.listen.host` must be an address they can reach (the coordinator URL in
+`fleet.enroll` uses it); `fleet.leaseTtlMs`/`fleet.heartbeatMs` decide how fast a killed worker's shard is rescheduled.
+
 ## Design decisions (carried from the PoC)
 
 1. **Outbound workers, short-lived tokens.** A worker opens the WebSocket and sends `Hello` with an enrollment token; the
@@ -103,8 +124,9 @@ its own platform layers.
   early/compared decision vocabulary. No cluster.
 - `test/fleet.test.ts` — in-process workers over real loopback WebSockets and real `node` test processes: enrollment and a
   forged token, capabilities, tiny job stays local without hashing, forced remote gives the same results, a big job
-  shards across 3 workers, a slow link keeps it local after hashing, `workspace.root` resolution, delta sync, and
-  `fleet.run` (chosen worker, auto-pick, subdirectory, local fallback, unknown worker, cwd escape, timeout).
+  shards across 3 workers, a slow link keeps it local after hashing, `workspace.root` resolution, delta sync,
+  `fleet.run` (chosen worker, auto-pick, subdirectory, local fallback, unknown worker, cwd escape, timeout), and the
+  hosted plugin owning its coordinator with `onJoined`/`onMessage` callbacks.
 - `test/snapshot.test.ts` — snapshots skip `node_modules`, `.git` and `.jj`, and a blob read is refused when the file changed after the snapshot.
 - `test/worker-loss.system.test.ts` — the one cross-process claim: a `worker-main.ts` OS process is `SIGKILL`ed mid-shard;
   its lease (400 ms) expires, the shard is rescheduled to the live worker, and every result is still correct.
@@ -147,7 +169,8 @@ two runs:
 
 1. **Everything runs on one machine over loopback.** Bandwidth is a constant in the cost model, not measured. Workers on
    the same Mac compete for the coordinator's cores, so the 2.7× is a lower bound for separate machines with free CPU and
-   an upper bound across a slow link.
+   an upper bound across a slow link. The coordinator URL advertised by `fleet.enroll` is `fleet.listen.host`, so a
+   non-loopback listener needs that host to be what the other machine can dial.
 2. **Static cost model.** Defaults are calibrated by hand on one Mac. Learning per-worker startup/spawn cost and observed
    bandwidth from past runs is the next step.
 3. **Blobs travel inline** in one JSON message (base64; 256 MB server `maxPayload`, no chunking, compression or

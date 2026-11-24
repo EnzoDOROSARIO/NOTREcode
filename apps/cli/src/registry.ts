@@ -1,5 +1,19 @@
 import { definePlugin } from '@maocode/kernel'
 import { operations as agentLoopOperations } from '@maocode/agent-loop/contracts'
+import {
+  capabilitiesAccept,
+  capabilitiesGrant,
+  capabilitiesList,
+  capabilitiesRevoke,
+  hostingExport,
+  hostingImport,
+  identitiesEnsure,
+  installationInfo,
+  resourcesAnnounce,
+  resourcesResolve,
+  revocationsAccept,
+} from '@maocode/federation/contracts'
+import { fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '@maocode/fleet/contracts'
 import { instructionsList, instructionsResolve } from '@maocode/instructions/contracts'
 import { operations as memoryOperations } from '@maocode/memory/contracts'
 import { modelsInvoke, modelsList } from '@maocode/models/contracts'
@@ -78,6 +92,22 @@ const cliContracts = [
   ...memoryOperations,
   ...workspaceOperations,
   ...agentLoopOperations,
+  installationInfo,
+  identitiesEnsure,
+  capabilitiesGrant,
+  capabilitiesRevoke,
+  capabilitiesAccept,
+  capabilitiesList,
+  resourcesAnnounce,
+  resourcesResolve,
+  hostingExport,
+  hostingImport,
+  revocationsAccept,
+  fleetEnroll,
+  fleetWorkers,
+  testsPlan,
+  testsRun,
+  fleetRun,
 ]
 
 export const contractsPlugin = definePlugin({

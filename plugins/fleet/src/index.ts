@@ -33,9 +33,9 @@ export {
   type SyncStats,
   WorkerUnavailable,
 } from './coordinator.ts'
-export { fleetPlugin, type FleetOptions } from './plugin.ts'
+export { fleetOperationIds, fleetOperations, fleetPlugin, hostedFleetPlugin, type FleetOptions, type HostedFleetOptions } from './plugin.ts'
 export { PlacementPlanner, type ShardBin, type WorkerView } from './planner.ts'
 export { SnapshotFailed, takeSnapshot, type Snapshot } from './snapshot.ts'
 export { defaultExecPath, runProcess, runTestFile, type ProcessOutcome } from './run-process.ts'
 export { runWorker, WorkerError, type WorkerOptions } from './worker.ts'
-export { joinWorker, type JoinWorkerInput, workerMain, workerPlatformLayer } from './worker-main.ts'
+export { joinWorker, type JoinWorkerInput, type JoinWorkerOptions, workerMain, workerPlatformLayer } from './worker-main.ts'

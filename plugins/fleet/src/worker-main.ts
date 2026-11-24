@@ -4,6 +4,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { Config, Effect, Layer, Option, Path } from 'effect'
 import { Command, Flag } from 'effect/cli'
+import type { CoordinatorMessage } from './protocol.ts'
 import { runWorker } from './worker.ts'
 
 export interface JoinWorkerInput {
@@ -32,7 +33,7 @@ const homeFor = (workerId: string) =>
   })
 
 /** The worker daemon behind `mao worker join`: dial out, enroll, then serve until the connection closes. */
-export const joinWorker = (input: JoinWorkerInput) =>
+export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = {}) =>
   Effect.gen(function* () {
     const home = input.home ?? (yield* homeFor(input.workerId))
     yield* Effect.scoped(
@@ -44,9 +45,18 @@ export const joinWorker = (input: JoinWorkerInput) =>
         slots: input.slots,
         tools: input.tools,
         execPath: input.execPath,
+        ...(options.onJoined === undefined ? {} : { onJoined: options.onJoined }),
+        ...(options.onMessage === undefined ? {} : { onMessage: options.onMessage }),
       }),
     )
   })
+
+export interface JoinWorkerOptions {
+  /** Runs once the coordinator accepted this worker: a ready signal for a parent process. */
+  readonly onJoined?: Effect.Effect<void> | undefined
+  /** Observes each coordinator frame, for status lines and readiness signals. */
+  readonly onMessage?: ((message: CoordinatorMessage) => Effect.Effect<void>) | undefined
+}
 
 /** Usage: node plugins/fleet/src/worker-main.ts --url ws://host:port --id worker-1 [--home dir] [--slots 1] [--token …] */
 const join = Command.make(

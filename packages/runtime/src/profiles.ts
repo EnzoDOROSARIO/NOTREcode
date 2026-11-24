@@ -1,16 +1,85 @@
-import { Kernel, layer as kernelLayer, type Plugin } from '@maocode/kernel'
+import { definePlugin, Kernel, layer as kernelLayer, type Plugin } from '@maocode/kernel'
 import { decisionRing, sqlUsageStore } from '@maocode/observability'
 import { recoverRuns, type RecoveryReport, runsRecover } from '@maocode/runs'
 import type { PluginHostOptions } from '@maocode/plugin-host'
 import type { RunningServer } from '@maocode/transport'
 import { Clock, Context, Effect, Fiber, FileSystem, Layer, Option, Ref } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
+import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
 import { loadConfig, type MaocodeConfig, type PluginLoad, RuntimeConfig } from './config.ts'
+import { FederationMount, makeFederationMount } from './federation-mount.ts'
 import { withLocalParticipant } from './participant.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets } from './secrets.ts'
+
+interface HostedExtras {
+  /** Built-in ids to list in `runtime.info`, in load order. */
+  readonly ids: ReadonlyArray<string>
+  /** Plugins the runtime hosts on top of its built-ins; they need nothing beyond the entry's platform services. */
+  readonly plugins: ReadonlyArray<Plugin<RuntimeServices | ChildProcessSpawner.ChildProcessSpawner>>
+  /** Operation ids a hosted plugin serves, added to the transport exposure (fleet's coordinator). */
+  readonly expose: ReadonlyArray<string>
+}
+
+const federationUrl = (config: MaocodeConfig) => config.federation.publicUrl ?? `http://${config.server.host}:${config.server.port}`
+
+type FederationModule = typeof import('@maocode/federation')
+type FederationNodeModule = typeof import('@maocode/federation/node')
+type FleetModule = typeof import('@maocode/fleet')
+
+/**
+ * Federation as a runtime built-in: ensure the installation identity (created on first boot), load the plugin, and
+ * register the peer-facing app so the server profile mounts it beside the transport. The identity lives exactly as long
+ * as the runtime's generation, like every other plugin resource.
+ */
+const hostedFederation = (federation: FederationModule, node: FederationNodeModule, url: string) =>
+  definePlugin({
+    id: federation.federationPlugin.id,
+    version: federation.federationPlugin.version,
+    operations: federation.federationPlugin.operations ?? [],
+    setup: Effect.gen(function* () {
+      const services = yield* Layer.build(node.layerFederatedInstallation({ url }))
+      const contributions = yield* Effect.provideContext(federation.federationPlugin.setup, services)
+      const installation = Context.get(services, federation.LocalInstallation)
+      const identities = Context.get(services, federation.KeyIdentities)
+      const events = Context.get(services, federation.FederationEvents)
+      const mount = yield* FederationMount
+      yield* Ref.set(
+        mount,
+        Option.some(kernel => federation.makeFederationApp({ kernel, identities, installation: installation.identity, events })),
+      )
+      return contributions
+    }),
+  })
+
+/**
+ * The optional built-ins, imported only when config enables them: the fleet coordinator (server profile only) and the
+ * federation identity plus peer-facing app. Keeping the imports dynamic is what keeps a default boot free of them.
+ */
+const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: { readonly profile: Profile; readonly config: MaocodeConfig }) {
+  const plugins: Array<Plugin<RuntimeServices | ChildProcessSpawner.ChildProcessSpawner>> = []
+  const ids: Array<string> = []
+  const expose: Array<string> = []
+
+  if (options.profile === 'server' && options.config.fleet.enabled) {
+    const fleet: FleetModule = yield* Effect.promise(() => import('@maocode/fleet'))
+    const settings = options.config.fleet
+    plugins.push(fleet.hostedFleetPlugin({ listen: settings.listen, leaseTtlMs: settings.leaseTtlMs, heartbeatMs: settings.heartbeatMs }))
+    ids.push('fleet')
+    expose.push(...fleet.fleetOperationIds)
+  }
+
+  if (options.config.federation.enabled) {
+    const federation: FederationModule = yield* Effect.promise(() => import('@maocode/federation'))
+    const node: FederationNodeModule = yield* Effect.promise(() => import('@maocode/federation/node'))
+    plugins.push(hostedFederation(federation, node, federationUrl(options.config)))
+    ids.push('federation')
+  }
+
+  return { ids, plugins, expose } satisfies HostedExtras
+})
 
 export interface ProfileOptions {
   /** The project directory whose `.maocode/` is read. Default: the current directory. `null`: no project. */
@@ -68,6 +137,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         plugins: { ...loaded.plugins, load, sources: loaded.plugins.sources.filter(source => source.name !== 'project' || keepProject) },
       }
       const builtins = yield* resolveBuiltins({ builtins: options.builtins ?? builtinPlugins, config })
+      const hosted = yield* loadHostedExtras({ profile, config })
+      const federationMount = yield* makeFederationMount
       yield* fs.makeDirectory(config.dataDir, { recursive: true })
       const info = yield* Ref.make<RuntimeInfo>({
         profile,
@@ -75,22 +146,33 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         project: config.project,
         participant: config.participant,
         sqlite: config.sqlite,
-        plugins: { load, sources: load === 'off' ? [] : config.plugins.sources, builtin: builtins.ids },
+        plugins: { load, sources: load === 'off' ? [] : config.plugins.sources, builtin: [...builtins.ids, ...hosted.ids] },
         approvals: config.approvals.mode,
         bootMillis: null,
         server: null,
       })
-      const base = [runtimePlugin(info), ...builtins.plugins, ...(options.plugins ?? [])]
+      const base: ReadonlyArray<Plugin<RuntimeServices | ChildProcessSpawner.ChildProcessSpawner>> = [
+        runtimePlugin(info),
+        ...builtins.plugins,
+        ...hosted.plugins,
+        ...(options.plugins ?? []),
+      ]
 
       // Storage is provided to the kernel layer, so one connection lives exactly as long as the runtime.
       const storage = (options.sqlite ?? nodeSqlite)(config.sqlite)
-      const services = Layer.mergeAll(Layer.succeed(RuntimeConfig, config), layerEnvSecrets({ mapping: config.secrets }), decisionRing(), sqlUsageStore).pipe(
-        Layer.provideMerge(storage),
-      )
+      const services = Layer.mergeAll(
+        Layer.succeed(RuntimeConfig, config),
+        layerEnvSecrets({ mapping: config.secrets }),
+        decisionRing(),
+        sqlUsageStore,
+        Layer.succeed(FederationMount, federationMount),
+      ).pipe(Layer.provideMerge(storage))
       const kernel = kernelLayer(base).pipe(Layer.provideMerge(services))
 
       const boot = Effect.gen(function* () {
         const shape = yield* Kernel
+        const factory = Option.getOrUndefined(yield* Ref.get(federationMount))
+        const federation = factory === undefined ? undefined : factory(shape)
         if (load !== 'off') {
           const { makePluginHost } = yield* Effect.promise(() => import('@maocode/plugin-host'))
           const hostOptions: PluginHostOptions = { kernel: shape, base, sources: config.plugins.sources, historyDirectory: config.plugins.historyDirectory }
@@ -120,7 +202,13 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             ? Option.some(
                 yield* Effect.flatMap(
                   Effect.promise(() => import('./server.ts')),
-                  module => module.startServer({ config, kernel: shape }),
+                  module =>
+                    module.startServer({
+                      config,
+                      kernel: shape,
+                      extraExpose: hosted.expose,
+                      mounts: federation === undefined ? [] : [{ prefix: '/federation/', app: federation }],
+                    }),
                 ),
               )
             : Option.none()

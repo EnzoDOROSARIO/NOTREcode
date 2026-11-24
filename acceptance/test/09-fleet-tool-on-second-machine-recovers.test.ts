@@ -1,100 +1,113 @@
-import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { assert, describe, it } from '@effect/vitest'
-import { fleetEnroll, fleetPlugin, fleetRun, fleetWorkers, makeCoordinator, testsRun } from '@maocode/fleet'
-import { NodeServices } from '@effect/platform-node'
-import { definePlugin, Kernel } from '@maocode/kernel'
-import { local, Runtime } from '@maocode/runtime'
-import { ConfigProvider, Effect, Fiber, Layer, Path, PubSub, Stream } from 'effect'
-import { repoRoot, spawnLongRunning } from './support/processes.ts'
-import { installation, platform } from './support/installation.ts'
+import { Effect, Fiber, Path, Schema } from 'effect'
+import { spawnLongRunning, succeeded } from './support/processes.ts'
+import { buildCli, freePort, installation, mao, maoOk, platform } from './support/installation.ts'
 
 /** Four test files that print their name; each takes ~300 ms in its own process, so a shard is in flight when its worker dies. */
 const testFiles = ['a', 'b', 'c', 'd'].map(name => ({
-  path: `tests/${name}.test.mjs`,
+  path: `${name}.test.mjs`,
   source: `await new Promise(resolve => setTimeout(resolve, 300))\nconsole.log('${name} passed')\n`,
 }))
 
-describe('criterion 9 (spike): a tool runs on a second machine, and a disconnected worker is recovered from', () => {
+const RunOutput = Schema.Struct({
+  placement: Schema.Struct({ chosen: Schema.String, reason: Schema.String }),
+  results: Schema.Array(Schema.Struct({ path: Schema.String, exitCode: Schema.Number, ranOn: Schema.String })),
+  rescheduledShards: Schema.Number,
+  ranLocallyAfterLoss: Schema.Number,
+})
+
+const token = 'fleet-token-71c9'
+const secret = { MAOCODE_SECRET_FLEET: token }
+
+/** The `mao worker join <url> --token <t>` line `mao fleet enroll` prints. */
+const joinCommandOf = (stdout: string) => {
+  const line = stdout
+    .trim()
+    .split('\n')
+    .find(candidate => candidate.startsWith('mao worker join '))
+  assert.isDefined(line, `fleet enroll printed a join command:\n${stdout}`)
+  const [, , , url, , enrollmentToken] = (line ?? '').split(' ')
+  assert.isDefined(url)
+  assert.isDefined(enrollmentToken)
+  return { url: url ?? '', token: enrollmentToken ?? '' }
+}
+
+describe('criterion 9: a tool runs on a second machine, and a disconnected worker is recovered from', () => {
   it.live(
-    'two `worker join` processes dial in over loopback: fleet.run executes on one; SIGKILL of the other mid-shard reschedules its shard after the lease expires',
+    'a server installation with fleet.enabled plus two separate `mao worker join` processes: `mao tests run --remote` runs on them; SIGKILL mid-shard reschedules after the lease expires',
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
-        const root = yield* repoRoot
+        const cli = yield* buildCli
         const where = yield* installation()
         const workspace = path.join(where.root, 'workspace')
         yield* Effect.forEach(testFiles, file => where.writeText(path.join(workspace, file.path), file.source), { discard: true })
 
-        // The coordinator lives in the installation's process; heartbeat 50 ms vs lease 600 ms: only a dead worker misses 12 in a row.
-        const coordinator = yield* makeCoordinator({ leaseTtlMs: 600, heartbeatMs: 50 })
-        // The plugin's setup gets the platform it spawns and hashes with, the way an entry point wires a capability.
-        const fleet = fleetPlugin({ coordinator })
-        const fleetWithPlatform = definePlugin({
-          id: fleet.id,
-          version: fleet.version,
-          operations: fleet.operations ?? [],
-          setup: Effect.provide(fleet.setup, Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom)),
+        // The coordinator lives in `mao serve`; heartbeat 50 ms vs lease 600 ms: only a dead worker misses 12 in a row.
+        const port = yield* freePort
+        yield* where.writeConfig({
+          server: { host: '127.0.0.1', port, tokens: [{ token: 'secret:FLEET', participant: { id: 'alice', kind: 'human' } }] },
+          fleet: { enabled: true, listen: { host: '127.0.0.1', port: 0 }, leaseTtlMs: 600, heartbeatMs: 50 },
         })
-        const runtime = local({ project: null, pluginLoad: 'off', plugins: [fleetWithPlatform] }).pipe(
-          Layer.provide(Layer.mergeAll(platform, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: where.home } })))),
+        const served = yield* spawnLongRunning('node', [cli, 'serve'], { cwd: where.project, env: { ...where.env, ...secret } })
+        const url = yield* served.waitFor(/^http:\/\//)
+
+        // What a person runs to hand the other machine a short-lived token.
+        const enrolled = yield* maoOk(cli, where, ['fleet', 'enroll', '--url', url], secret)
+        const join = joinCommandOf(enrolled.stdout)
+
+        const joinWorker = (workerId: string) =>
+          spawnLongRunning(
+            'node',
+            [cli, 'worker', 'join', join.url, '--token', join.token, '--id', workerId, '--slots', '1', '--home', path.join(where.root, workerId)],
+            { cwd: where.root, env: where.env },
+          )
+        const worker1 = yield* joinWorker('worker-1')
+        const worker2 = yield* joinWorker('worker-2')
+        yield* worker1.waitFor(/^joined /)
+        yield* worker2.waitFor(/^joined /)
+
+        const listed = yield* maoOk(cli, where, ['fleet', 'workers', '--url', url], secret)
+        assert.include(listed.stdout, 'worker-1')
+        assert.include(listed.stdout, 'worker-2')
+
+        // A tool on the second machine: `--remote` forces worker placement, so the snapshot ships and the files run there.
+        const runArgs = ['tests', 'run', ...testFiles.map(file => file.path), '--remote', '--workspace', workspace, '--url', url]
+        const first = yield* maoOk(cli, where, runArgs, secret)
+        const firstRun = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RunOutput))(first.stdout.trim())
+        assert.strictEqual(firstRun.placement.chosen, 'remote')
+        assert.deepStrictEqual(
+          firstRun.results.map(result => [result.path, result.exitCode]),
+          testFiles.map(file => [file.path, 0]),
         )
+        assert.isTrue(
+          firstRun.results.every(result => result.ranOn === 'worker-1' || result.ranOn === 'worker-2'),
+          'every file ran on a worker',
+        )
+        assert.deepStrictEqual([...new Set(firstRun.results.map(result => result.ranOn))].sort(), ['worker-1', 'worker-2'], 'both OS processes took work')
 
-        yield* Effect.gen(function* () {
-          const kernel = yield* Kernel
-          yield* Effect.ignore((yield* Runtime).recovery)
-          // What `mao op run fleet.enroll` prints for the other machine.
-          const enrollment = yield* kernel.invoke(fleetEnroll, {})
-          const join = (workerId: string) =>
-            spawnLongRunning(
-              'node',
-              [path.join(root, 'plugins/fleet/src/worker-main.ts'), '--url', enrollment.url, '--id', workerId, '--home', path.join(where.root, workerId)],
-              { cwd: where.root, env: { MAOCODE_ENROLLMENT_TOKEN: enrollment.token } },
-            )
-          const first = yield* join('worker-1')
-          yield* join('worker-2')
-          yield* coordinator.awaitWorkers(2)
-          assert.deepStrictEqual((yield* kernel.invoke(fleetWorkers, {})).map(worker => worker.id).sort(), ['worker-1', 'worker-2'])
+        // Recovery: kill worker-1 while it runs a shard; its lease expires and worker-2 runs the shard again.
+        // Status lines (`lease …`) go to stderr, so count both streams before waiting on the next one.
+        const leasesSeen = (yield* worker1.stderr).split('\n').filter(line => line.startsWith('lease ')).length
+        const running = yield* Effect.forkChild(mao(cli, where, runArgs, secret))
+        yield* worker1.waitFor(/^lease /, leasesSeen + 1)
+        yield* worker1.kill('SIGKILL')
+        const second = yield* succeeded(yield* Fiber.join(running), 'mao tests run after the worker was killed')
+        const secondRun = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RunOutput))(second.stdout.trim())
+        assert.isAtLeast(secondRun.rescheduledShards, 1, 'the lost shard was rescheduled')
+        assert.strictEqual(secondRun.ranLocallyAfterLoss, 0, 'the surviving worker took the shard; nothing fell back here')
+        assert.deepStrictEqual(
+          secondRun.results.map(result => [result.path, result.exitCode, result.ranOn]).sort(),
+          testFiles.map(file => [file.path, 0, 'worker-2']).sort(),
+        )
+        assert.deepStrictEqual([...new Set(secondRun.results.map(result => result.ranOn))], ['worker-2'], 'the surviving worker ran every file once')
 
-          // A tool on the second machine: the workspace snapshot is shipped, the command runs in the worker's copy.
-          const ran = yield* kernel.invoke(fleetRun, { command: 'pwd && ls tests', workerId: 'worker-2', workspace })
-          assert.strictEqual(ran.result.ranOn, 'worker-2')
-          assert.strictEqual(ran.result.exitCode, 0)
-          assert.include(ran.result.stdout, path.join(where.root, 'worker-2'), 'it ran inside worker-2’s materialized snapshot, not here')
-          assert.include(ran.result.stdout, 'a.test.mjs')
-
-          // Recovery: kill worker-1 while it runs a shard; its lease expires and worker-2 runs the shard again.
-          const events = yield* PubSub.subscribe(coordinator.events)
-          const lost = yield* PubSub.subscribe(coordinator.events)
-          const running = yield* Effect.forkChild(
-            kernel.invoke(testsRun, { workspace, files: testFiles.map(file => ({ path: file.path, historicalMs: 300 })), localSlots: 1, placement: 'remote' }),
-          )
-          yield* Stream.fromSubscription(events).pipe(
-            Stream.filter(event => event._tag === 'ShardDispatched' && event.workerId === 'worker-1'),
-            Stream.runHead,
-          )
-          yield* first.kill('SIGKILL')
-          const run = yield* Fiber.join(running)
-          const workerLost = yield* Stream.fromSubscription(lost).pipe(
-            Stream.filter(event => event._tag === 'WorkerLost'),
-            Stream.runHead,
-          )
-          assert.isTrue(workerLost._tag === 'Some' && workerLost.value._tag === 'WorkerLost' && workerLost.value.workerId === 'worker-1')
-          assert.isTrue(workerLost._tag === 'Some' && workerLost.value._tag === 'WorkerLost' && workerLost.value.reason.startsWith('lease expired'))
-          assert.isAtLeast(run.rescheduledShards, 1)
-          assert.strictEqual(run.ranLocallyAfterLoss, 0, 'the surviving worker took the shard; nothing fell back here')
-          assert.deepStrictEqual(
-            run.results.map(result => [result.path, result.exitCode, result.output.trim()]),
-            testFiles.map(file => [file.path, 0, `${path.basename(file.path, '.test.mjs')} passed`]),
-            'every file ran exactly once to completion',
-          )
-          assert.isTrue(run.results.every(result => result.ranOn === 'worker-2' || result.ranOn === 'worker-1'))
-          assert.deepStrictEqual(
-            (yield* kernel.invoke(fleetWorkers, {})).map(worker => worker.id),
-            ['worker-2'],
-          )
-        }).pipe(Effect.provide(runtime))
-      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(platform, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom))),
-    // Two worker OS processes (~1 s each from source, more under load), a snapshot sync and one lease expiry.
+        // The coordinator saw worker-1 leave and lists only the live worker.
+        const stillLive = yield* maoOk(cli, where, ['fleet', 'workers', '--url', url], secret)
+        assert.include(stillLive.stdout, 'worker-2')
+        assert.notInclude(stillLive.stdout, 'worker-1')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Two worker OS processes, a server boot, a snapshot sync and one lease expiry (600 ms).
     30_000,
   )
 })

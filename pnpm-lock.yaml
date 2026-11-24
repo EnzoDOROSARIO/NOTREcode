@@ -398,6 +398,12 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop
+      '@maocode/federation':
+        specifier: workspace:*
+        version: link:../../plugins/federation
+      '@maocode/fleet':
+        specifier: workspace:*
+        version: link:../../plugins/fleet
       '@maocode/instructions':
         specifier: workspace:*
         version: link:../../plugins/instructions
@@ -591,6 +597,12 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/federation':
+        specifier: workspace:*
+        version: link:../../plugins/federation
+      '@maocode/fleet':
+        specifier: workspace:*
+        version: link:../../plugins/fleet
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../kernel

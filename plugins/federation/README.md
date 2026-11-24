@@ -15,22 +15,24 @@ and the host (the single writer) runs the same `messages.send` operation a local
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@maocode/federation`           | `federationPlugin` (setup needs `SqlClient`, `KeyIdentities`, `LocalInstallation`, `FederationEvents`, `HttpClient`, `SecureRandom`), `KeyIdentities`, `FederationEvents`, `LocalInstallation`, `makeFederationApp`, `bindFederationServer`, the two service layers |
 | `@maocode/federation/contracts` | Operation definitions, Schemas (`ResourceId`, `Capability`, `SignedCapability`, `HostRecord`, `SignedHostRecord`, `Invitation`, `ThreadBundle`, `SignedBundle`, `Revocation`), errors, `ResourceIds`, `FederatedOperations`, `FederatedRequest`                     |
-| `@maocode/federation/node`      | `startInstallation` (one Node installation: sqlite file + key + port + kernel), `InstallationOptions`, `Installation`, `nodeFederationLayer`                                                                                                                        |
+| `@maocode/federation/node`      | `startInstallation` (one Node installation: sqlite file + key + port + kernel), `layerFederatedInstallation` (the same identity and services inside another composition root, port-free), `InstallationOptions`, `Installation`, `nodeFederationLayer`              |
 
 Other plugins and apps import `contracts` only. `node` is the Node entry point; it pulls `@maocode/storage-sqlite/node`
 and `@effect/platform-node`, so the plugin itself stays platform-neutral.
 
-| Operation             | Kind     | Notes                                                                                                                    |
-| --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `identities.ensure`   | mutation | Creates or loads the Ed25519 key of a participant of this installation, returns its `did:key`. Seeds never leave sqlite. |
-| `capabilities.grant`  | mutation | Owner-only; signs `{resource, grantee, operations, expiresAt}` and returns an `Invitation` to hand over out of band.     |
-| `capabilities.revoke` | mutation | Owner-only; revokes locally and, when the owner is not the host, pushes an owner-signed revocation to the current host.  |
-| `capabilities.accept` | mutation | Verifies an invitation, requires the grantee's key to live here, stores the capability and the owner-signed host record. |
-| `resources.announce`  | mutation | Stores an owner-signed host record, newer wins; same version with a different signature is rejected.                     |
-| `resources.resolve`   | query    | `Local` or `Remote { host }` from the newest owner-signed record, falling back to a local thread for legacy rows.        |
-| `hosting.export`      | mutation | Owner-only; fences, pushes an owner-signed bundle, commits the redirect. `confirm: true` is required.                    |
-| `hosting.import`      | mutation | Becomes the host from an owner-signed bundle: verifies owner + target, adopts rows, keeps ids and seq.                   |
-| `revocations.accept`  | mutation | Applies an owner-signed revocation on whichever installation currently hosts the resource.                               |
+| Operation             | Kind     | Notes                                                                                                                     |
+| --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `identities.ensure`   | mutation | Creates or loads the Ed25519 key of a participant of this installation, returns its `did:key`. Seeds never leave sqlite.  |
+| `capabilities.grant`  | mutation | Owner-only; signs `{resource, grantee, operations, expiresAt}` and returns an `Invitation` to hand over out of band.      |
+| `capabilities.revoke` | mutation | Owner-only; revokes locally and, when the owner is not the host, pushes an owner-signed revocation to the current host.   |
+| `capabilities.accept` | mutation | Verifies an invitation, requires the grantee's key to live here, stores the capability and the owner-signed host record.  |
+| `resources.announce`  | mutation | Stores an owner-signed host record, newer wins; same version with a different signature is rejected.                      |
+| `resources.resolve`   | query    | `Local` or `Remote { host }` from the newest owner-signed record, falling back to a local thread for legacy rows.         |
+| `hosting.export`      | mutation | Owner-only; fences, pushes an owner-signed bundle, commits the redirect. `confirm: true` is required.                     |
+| `hosting.import`      | mutation | Becomes the host from an owner-signed bundle: verifies owner + target, adopts rows, keeps ids and seq.                    |
+| `revocations.accept`  | mutation | Applies an owner-signed revocation on whichever installation currently hosts the resource.                                |
+| `installation.info`   | query    | This installation's `did:key` and the URL it publishes in host records (`mao federation id`).                             |
+| `capabilities.list`   | query    | Capabilities another installation granted here, with operations, expiry and the current host (`mao threads remote list`). |
 
 `messages.send`, `messages.list` and `messages.watch` are not redefined: the plugin contributes a capability `admit`
 guard and a routing `impl` (strength `normal`, over `@maocode/threads`' `sqlite` impl) to those existing operations, so
@@ -74,6 +76,30 @@ A custom entry point composes the same pieces without `startInstallation`: bind 
 federation store, then create the kernel with `LocalInstallation { identity, url }` and `FederationEvents { moved }`,
 and pass `{ kernel, identities, installation, events }` to `serve`. `nodeFederationLayer` provides the Node crypto,
 HTTP client and platform services once.
+
+### From a real installation
+
+`@maocode/runtime` hosts federation as a built-in when the installation file sets `federation.enabled`:
+
+```json
+{ "server": { "port": 7340 }, "federation": { "enabled": true, "publicUrl": "http://192.168.1.44:7340" } }
+```
+
+It ensures the installation key (created on first boot, in `data/maocode.sqlite`), loads `federationPlugin`, and in the
+server profile mounts `makeFederationApp` **on the transport's own address** — `/federation/call|watch|import|revoke`
+before the transport sees the request. `federation.publicUrl` is the URL peers dial; without it the address is
+`http://server.host:server.port`, so a dynamic port or a `0.0.0.0` bind is rejected at boot with that hint. A local
+`mao` command still loads the plugin (same key, same database), which is how invitations are granted offline.
+
+Then, with `mao serve` running on both installations:
+
+1. On B: `mao op run identities.ensure '{"name":"bob"}'` creates bob's participant key; set
+   `participant: { "id": "<bob did>", "kind": "human" }` in B's config so local calls run as bob.
+2. On A: `mao federation id` prints A's installation did (also `mao://` resource prefix).
+3. On A: `mao threads new "design review"`, then `mao share <thread id> --with <bob did>` prints the invitation JSON.
+4. On B: `mao accept '<invitation>'`, then `mao threads remote list` shows the resource and its host.
+5. B calls `messages.send` / `messages.list` with the owner-keyed `mao://…` id (`mao op run messages.send '{"thread":"mao://…","parts":[…]}'`);
+   A remains the single writer and B stores no message rows. `capabilities.revoke` on A cuts B off from the next call.
 
 ## Trust model
 
@@ -135,9 +161,12 @@ above, but nothing here imports it today.
 6. Redirects were moved out of the kernel error channel (the PoC's `ResourceMoved`) into the HTTP envelope: a `409`
    `{_tag:'Redirect', host}` for unary calls and an in-band `{_tag:'Moved', host}` NDJSON line for watches. The kernel
    therefore only sees the three real operation ids and their own errors.
-7. Threads moved from the PoC's private thread contract to `@maocode/threads`; federation maps the host's local thread
+7. The peer app is mounted beside the token/WebSocket transport by the runtime's server profile: one `HttpServer`, one
+   address, a path split (`/federation/…` first). `layerFederatedInstallation` exists so a composition root can provide the
+   identity, key service and move feed without binding a second port.
+8. Threads moved from the PoC's private thread contract to `@maocode/threads`; federation maps the host's local thread
    id to the owner-keyed resource id on the way out, so callers never see a host-local id.
-8. On top of the PoC: revocations propagate from a non-hosting owner to the current host, bundle replay cannot roll a
+9. On top of the PoC: revocations propagate from a non-hosting owner to the current host, bundle replay cannot roll a
    thread back, and the allowlist/grant checks are enforced at both the request and capability layers.
 
 ## Tests
@@ -146,10 +175,10 @@ above, but nothing here imports it today.
 installations with separate temp sqlite files and loopback ports (no mocks).
 
 - `test/federation.test.ts` — B's participant posts to A's thread and both read the same messages, only A writes, the
-  sqlite files never merge; revoke denies the next call and writes nothing; A→C move keeps the resource id and B's
-  reference valid with a live watch reconnecting at the last cursor; owner revokes after the move and the new host
-  enforces it; a validly signed non-federated request is denied; replaying the exported bundle does not roll the thread
-  back; a watch opened after the move resolves the new host directly.
+  sqlite files never merge; `installation.info` and `capabilities.list`; revoke denies the next call and writes nothing;
+  A→C move keeps the resource id and B's reference valid with a live watch reconnecting at the last cursor; owner revokes
+  after the move and the new host enforces it; a validly signed non-federated request is denied; replaying the exported
+  bundle does not roll the thread back; a watch opened after the move resolves the new host directly.
 - `test/security.test.ts` — a correct signed request is accepted with B participant provenance; wrong audience, stale
   timestamp, reused nonce, tampered signature, expired/mis-granted/under-scoped capability, a local thread id in a peer
   call and a non-allowlisted operation are all refused.
@@ -158,7 +187,8 @@ installations with separate temp sqlite files and loopback ports (no mocks).
 
 ## Open
 
-1. Transport is plain HTTP on loopback: no TLS, no NAT traversal, no Iroh.
+1. Transport is plain HTTP on loopback: no TLS, no NAT traversal, no Iroh. The runtime mounts the app on the transport's
+   address, so a peer needs `federation.publicUrl` to name a reachable host (and a reverse proxy for TLS).
 2. Only the owner key can sign a redirect, so moving a thread hosted by a non-owner installation needs the owner online
    (no delegated `hosting.authorize` step). Export requires owner **and** current host.
 3. Handoff failure window: A fences before pushing the bundle. If the import response is lost after the new host
@@ -173,8 +203,8 @@ installations with separate temp sqlite files and loopback ports (no mocks).
 7. Participant and installation seeds are stored unencrypted in sqlite; no key rotation, recovery or hardware-backed
    keys.
 8. Only `messages.*` is location-transparent. `threads.create/get/list/watch/rename/archive` stay local, so a remote
-   thread does not appear in `threads.list`; there is no discovery or resource directory beyond invitations and host
-   records.
+   thread does not appear in `threads.list`; `mao threads remote list` reads the held capabilities instead, and there is no
+   discovery or resource directory beyond invitations and host records.
 9. A caller's own open watch on a locally hosted thread keeps reading the old copy if the thread moves under it; peers'
    watches follow the in-band `Moved` redirect. Local watchers must re-resolve and resubscribe.
 10. Moves copy the whole thread in one bundle (memory bound by thread size); no chunking, no incremental transfer.

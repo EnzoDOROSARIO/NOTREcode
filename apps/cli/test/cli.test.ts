@@ -236,3 +236,72 @@ export default definePlugin({ id: 'audit-runs', version: '1.0.0', setup: Effect.
     10_000,
   )
 })
+
+describe.concurrent('fleet and federation commands', () => {
+  live(
+    'ops lists the fleet and federation contracts, and the commands say how to enable what is off',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', '--json'] })
+        assert.isTrue(listed.success)
+        for (const id of ['fleet.enroll', 'fleet.workers', 'tests.plan', 'tests.run', 'installation.info', 'capabilities.grant', 'capabilities.list']) {
+          assert.include(listed.output, `"id": "${id}"`, `ops should list ${id}`)
+        }
+
+        const fleet = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['fleet', 'enroll'] })
+        assert.isFalse(fleet.success)
+        assert.include(fleet.failure?.hint ?? '', 'fleet')
+        assert.include(fleet.failure?.hint ?? '', 'mao serve')
+
+        const tests = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['tests', 'run', 'a.test.mjs', '--remote', '--url', 'http://127.0.0.1:1'],
+        })
+        assert.isFalse(tests.success)
+        assert.include(tests.failure?.hint ?? '', 'fleet')
+
+        const federation = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['federation', 'id'] })
+        assert.isFalse(federation.success)
+        assert.include(federation.failure?.hint ?? '', 'federation')
+      }),
+    10_000,
+  )
+
+  live(
+    'federation id names the installation; share prints an invitation; accept and threads remote list see the shared thread',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeFile(`${dirs.home}/config.json`, JSON.stringify({ federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' } }))
+
+        const identity = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['federation', 'id'] })
+        assert.isTrue(identity.success, identity.output)
+        const [did, url] = identity.output.trim().split('\n')
+        assert.match(did ?? '', /^did:key:z/)
+        assert.strictEqual(url, 'http://127.0.0.1:7340')
+
+        const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'shared on one installation'] })
+        assert.isTrue(created.success, created.output)
+        const thread = created.output.trim().split('\n')[0] ?? ''
+
+        // The installation's own key is a participant here, so it can accept an invitation addressed to it.
+        const shared = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['share', thread, '--with', did ?? ''] })
+        assert.isTrue(shared.success, shared.output)
+        const invitation = shared.output.trim().split('\n')[0] ?? ''
+        assert.include(invitation, 'mao://')
+        assert.include(invitation, did ?? '')
+
+        const accepted = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accept', invitation] })
+        assert.isTrue(accepted.success, accepted.output)
+        assert.include(accepted.output, 'mao://')
+
+        const remote = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'remote', 'list'] })
+        assert.isTrue(remote.success, remote.output)
+        assert.include(remote.output, 'mao://')
+        assert.include(remote.output, 'http://127.0.0.1:7340')
+      }),
+    15_000,
+  )
+})

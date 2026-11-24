@@ -56,6 +56,11 @@ const decodeSignedCapability = (rows: ReadonlyArray<unknown>) =>
   Effect.gen(function* () {
     const row = first(rows)
     if (row === undefined) return undefined
+    return yield* decodeCapabilityRow(row)
+  })
+
+const decodeCapabilityRow = (row: unknown) =>
+  Effect.gen(function* () {
     const signed = (yield* Schema.decodeUnknownEffect(SignedRow)(row).pipe(Effect.mapError(rowFailure))).signed
     return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SignedCapability))(signed).pipe(Effect.mapError(signedFailure))
   })
@@ -113,6 +118,9 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
         const rows = yield* failStorage(sql`SELECT signed FROM held_capabilities WHERE resource = ${options.resource} AND grantee = ${options.grantee}`)
         return yield* decodeSignedCapability(rows)
       }),
+    /** Every capability granted to a participant whose key lives here, in resource order. */
+    heldCapabilities: (): Effect.Effect<ReadonlyArray<SignedCapability>, FederationStorageFailure> =>
+      failStorage(sql`SELECT signed FROM held_capabilities ORDER BY resource`).pipe(Effect.flatMap(rows => Effect.forEach(rows, decodeCapabilityRow))),
   }
 }
 

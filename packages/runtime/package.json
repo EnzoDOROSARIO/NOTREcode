@@ -9,6 +9,8 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/federation": "workspace:*",
+    "@maocode/fleet": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/plugin-host": "workspace:*",

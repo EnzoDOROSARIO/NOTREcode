@@ -8,27 +8,35 @@ It is a thin boundary. Commands parse argv with `effect/cli`, boot one of two ru
 
 ## Commands
 
-| Command                                          | What it does                                                                                                       |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `mao`                                            | Prints a short `runtime.info` status block, then usage. `--help` renders the generated help.                       |
-| `mao ops [--json]`                               | Lists every operation contract the CLI can reach. Boots a bare kernel: no storage, no model provider, no tools.    |
-| `mao op run <id> [json]`                         | One encoded call through `kernel.invokeEncoded`; prints the encoded output as JSON.                                |
-| `mao op watch <id> [json]`                       | Follows a streaming operation with `kernel.streamEncoded`; one compact JSON element per line.                      |
-| `mao threads list`                               | Threads, most recently updated first.                                                                              |
-| `mao threads new <title>`                        | Creates a thread, prints its id and title.                                                                         |
-| `mao threads show <id>`                          | One thread plus its newest 50 messages.                                                                            |
-| `mao chat <threadId\|new> "<text>"`              | Posts the message and runs one agent turn, streaming text to stdout. `--agent`, `--model`, `--yes`, `--workspace`. |
-| `mao runs list`                                  | Runs with state, kind, thread and any pending approval.                                                            |
-| `mao runs show <id>`                             | One run as JSON: state, pending approval, input, output, pin, committed activities.                                |
-| `mao runs approve <id>`                          | Answers the pending approval and resumes the run (drives it in this process).                                      |
-| `mao runs cancel <id>`                           | Cancels a run (a parked run at once, a running one at its next boundary).                                          |
-| `mao serve [--port]`                             | Binds the transport (WebSocket + HTTP) and prints its URL and ws URL, then stays up. Needs `server.tokens`.        |
-| `mao plugins history`                            | Every plugin version this installation tried to load, with status and reason.                                      |
-| `mao plugins revert <id> [--restore-files]`      | Serves a previous plugin version again, optionally restoring its files on disk.                                    |
-| `mao memory note <text> [--scope --kind --tags]` | Saves a durable note (redacted before storage).                                                                    |
-| `mao memory search <query> [--scope --limit]`    | Ranked note search.                                                                                                |
-| `mao workspaces list`                            | Every thread's JJ workspace: thread, base revision and directory.                                                  |
-| `mao workspaces integrate <threadId>`            | Rebases the thread's revisions onto its base, advances the base bookmark when clean, prints the result as JSON.    |
+| Command                                                           | What it does                                                                                                                                    |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mao`                                                             | Prints a short `runtime.info` status block, then usage. `--help` renders the generated help.                                                    |
+| `mao ops [--json]`                                                | Lists every operation contract the CLI can reach. Boots a bare kernel: no storage, no model provider, no tools.                                 |
+| `mao op run <id> [json]`                                          | One encoded call through `kernel.invokeEncoded`; prints the encoded output as JSON.                                                             |
+| `mao op watch <id> [json]`                                        | Follows a streaming operation with `kernel.streamEncoded`; one compact JSON element per line.                                                   |
+| `mao threads list`                                                | Threads, most recently updated first.                                                                                                           |
+| `mao threads new <title>`                                         | Creates a thread, prints its id and title.                                                                                                      |
+| `mao threads show <id>`                                           | One thread plus its newest 50 messages.                                                                                                         |
+| `mao chat <threadId\|new> "<text>"`                               | Posts the message and runs one agent turn, streaming text to stdout. `--agent`, `--model`, `--yes`, `--workspace`.                              |
+| `mao runs list`                                                   | Runs with state, kind, thread and any pending approval.                                                                                         |
+| `mao runs show <id>`                                              | One run as JSON: state, pending approval, input, output, pin, committed activities.                                                             |
+| `mao runs approve <id>`                                           | Answers the pending approval and resumes the run (drives it in this process).                                                                   |
+| `mao runs cancel <id>`                                            | Cancels a run (a parked run at once, a running one at its next boundary).                                                                       |
+| `mao serve [--port]`                                              | Binds the transport (WebSocket + HTTP) and prints its URL and ws URL, then stays up. Needs `server.tokens`.                                     |
+| `mao fleet enroll [--url]`                                        | Issues a short-lived coordinator token (through the running server's transport) and prints the `mao worker join` command for the other machine. |
+| `mao fleet workers [--url]`                                       | Workers connected to the coordinator, with capabilities and cached blobs.                                                                       |
+| `mao worker join <url> --token <t> [--id --slots --home --tools]` | Runs a fleet worker on this machine: outbound WebSocket, no port, no kernel, no storage.                                                        |
+| `mao tests run <files…> [--remote] [--workspace --slots --url]`   | Plans a test run through the coordinator and prints the placement and every result as JSON.                                                     |
+| `mao federation id`                                               | This installation's `did:key` and the URL peers reach it at; creates the key on first use.                                                      |
+| `mao share <threadId> --with <did> [--ops send,list,watch]`       | Signs a capability and prints the invitation as JSON; hand it over out of band.                                                                 |
+| `mao accept <invitation>`                                         | Verifies and stores an invitation, so this installation can call the shared thread.                                                             |
+| `mao threads remote list`                                         | Resources another installation shared with a participant whose key lives here, with the current host.                                           |
+| `mao plugins history`                                             | Every plugin version this installation tried to load, with status and reason.                                                                   |
+| `mao plugins revert <id> [--restore-files]`                       | Serves a previous plugin version again, optionally restoring its files on disk.                                                                 |
+| `mao memory note <text> [--scope --kind --tags]`                  | Saves a durable note (redacted before storage).                                                                                                 |
+| `mao memory search <query> [--scope --limit]`                     | Ranked note search.                                                                                                                             |
+| `mao workspaces list`                                             | Every thread's JJ workspace: thread, base revision and directory.                                                                               |
+| `mao workspaces integrate <threadId>`                             | Rebases the thread's revisions onto its base, advances the base bookmark when clean, prints the result as JSON.                                 |
 
 Exit code is 0 on success and 1 on a rendered failure or a CLI parse error. **stdout carries results** (JSON, thread
 lines, streamed assistant text); **stderr carries diagnostics** (run lifecycle, tool calls, approval prompts, the final
@@ -69,6 +77,13 @@ The project directory is threaded through `MAOCODE_PROJECT`; each boot provides 
 configured `participant` (default `local`, human), scoped to the project, fresh correlation id — so provenance, memory
 filing and approval-mode resolution see the same caller. Commands wait for the runtime's boot `runs.recover` before
 starting work, so recovery can never resume a run this command just created.
+
+**Remote commands.** `mao fleet enroll|workers` and `mao tests run` drive the coordinator that `mao serve` hosts: they read
+`server.host`/`server.port` (or `--url`) and authenticate with the first `server.tokens` entry's secret, then call
+`POST /invoke/<operation>` on the transport. Fleet and federation are installation settings (`fleet.enabled`,
+`federation.enabled`); a command run against an installation without them fails with the key to set instead of starting a
+private coordinator. `mao worker join` is the exception: it boots no runtime at all and only runs `@maocode/fleet`'s
+worker daemon.
 
 ## Chat and approvals
 
@@ -183,6 +198,9 @@ Against [the budgets](../../plans/03-harness.md#performance-budgets) (warm < 50 
    project; the turn writes inside it and not in the project root; the default agent lists `workspaces.integrate`. A
    second case drives `mao chat new … --workspace`, `mao workspaces list` and `mao workspaces integrate` in-process and
    checks the integrated repository.
+5. `test/cli.test.ts` also covers the fleet/federation boundary: `ops` lists their contracts, commands against an
+   installation without them fail with the enabling key, and on an installation with `federation.enabled`
+   `federation id` / `share` / `accept` / `threads remote list` round-trip an invitation locally.
 
 The tests drive the real `Command.runWith` effect with explicit argv, a `ConfigProvider` temp environment and the
 buffered `Output` service — no mocks, no stdout scraping, no server.
@@ -213,6 +231,11 @@ buffered `Output` service — no mocks, no stdout scraping, no server.
    The command verifies the workspace exists afterwards and fails with a hint if the built-in is disabled, instead of
    running a turn in the project root. `mao workspaces list|integrate` load tools-core alongside workspace-jj because
    the plugin contributes to `workspace.root`.
+10. **Fleet and federation commands are transport clients, not local side doors.** The coordinator and the peer-facing
+    HTTP app belong to `mao serve` (the runtime's server profile); a one-shot command connects to that process with the
+    installation's own token, so there is exactly one coordinator, one identity and one key store per installation.
+    `mao worker join` stays standalone: it parses flags, calls `@maocode/fleet`'s `joinWorker` with Node's platform layers
+    and writes `joined`/`lease`/`command` lines to stderr for scripts and tests.
 
 ## Open
 
@@ -235,6 +258,8 @@ buffered `Output` service — no mocks, no stdout scraping, no server.
 10. **`mao chat --agent <external>` waits 5 s after the turn.** The external runtimes publish no `agent.events`, so the
     wait for `TurnFinished` only ends at its safety timeout. Waiting on the run's lifecycle instead would remove it.
 11. **Plugin load warnings are logged to stdout** (Effect's default logger), which mixes them into command results.
+12. **Fleet/federation commands need a running `mao serve`.** `fleet enroll`, `fleet workers` and `tests run` are transport
+    clients; there is no loopback shortcut that would boot a second coordinator or identity in the command process.
 
 ## Runtime / kernel changes wanted (not made)
 

@@ -4,6 +4,8 @@ export { builtin, builtinPlugins, type BuiltinPlugin, type RuntimeServices } fro
 export {
   ApprovalMode,
   ConfiguredParticipant,
+  FederationSettings,
+  FleetSettings,
   InstallationConfigFile,
   InvalidConfig,
   loadConfig,
@@ -15,6 +17,7 @@ export {
   ServerToken,
 } from './config.ts'
 export { clientOperations, exposureOf } from './exposure.ts'
+export type { MountedApp, MountedRoute } from './server.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
 export { operationsExplain, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
 export { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from './secrets.ts'
@@ -30,7 +33,8 @@ export const local = (options: ProfileOptions = {}) => runtimeLayer('local', opt
 export const server = (options: ProfileOptions = {}) => runtimeLayer('server', options)
 
 /**
- * Placeholder for the fleet step: storage and the built-ins without hot plugins, boot recovery or a server. The fleet
- * plugin will add joining a coordinator, leases and pinned plan sync on top of this layer.
+ * The worker profile: the built-ins without hot plugins, boot recovery or a server. A worker daemon (`mao worker join`)
+ * runs `@maocode/fleet`'s outbound loop with no kernel or storage at all; this profile is where a future worker-side
+ * plugin that needs the kernel loads, with plans pinned by its coordinator.
  */
 export const worker = (options: ProfileOptions = {}) => runtimeLayer('worker', options)

@@ -19,6 +19,10 @@ export interface WorkerOptions {
   readonly tools?: ReadonlyArray<string> | undefined
   /** Node executable for test files; defaults to this process's. */
   readonly execPath?: string | undefined
+  /** Runs once the coordinator accepted the worker: a caller's ready signal (`mao worker join` prints it). */
+  readonly onJoined?: Effect.Effect<void> | undefined
+  /** Observes each frame the coordinator sends, for progress lines and tests; never changes the work. */
+  readonly onMessage?: ((message: CoordinatorMessage) => Effect.Effect<void>) | undefined
 }
 
 const encodeOutbound = Schema.encodeSync(WorkerMessageJson)
@@ -81,6 +85,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   )
   if (welcome._tag === 'Denied') return yield* new WorkerError({ message: `enrollment denied: ${welcome.reason}` })
   if (welcome._tag !== 'Welcome') return yield* new WorkerError({ message: `expected Welcome, got ${welcome._tag}` })
+  if (options.onJoined !== undefined) yield* options.onJoined
   yield* Effect.forkScoped(send({ _tag: 'Heartbeat' }).pipe(Effect.ignore, Effect.repeat(Schedule.spaced(welcome.heartbeatMs))))
 
   const materialize = Effect.fn('worker materialize')(function* (snapshotId: string, manifest: ReadonlyArray<FileEntry>) {
@@ -105,7 +110,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
 
   const commandDirectory = (snapshotId: string, cwd: string) => resolveInside(path.join(runDirectory, snapshotId), cwd)
 
-  const handle = (message: CoordinatorMessage): Effect.Effect<void, WorkerError, ChildProcessSpawner.ChildProcessSpawner> => {
+  const handleFrame = (message: CoordinatorMessage): Effect.Effect<void, WorkerError, ChildProcessSpawner.ChildProcessSpawner> => {
     switch (message._tag) {
       case 'Prepare':
         return Effect.suspend(() => {
@@ -173,6 +178,13 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         return Effect.void
     }
   }
+
+  /** Every frame first reaches the observer (a progress line, a test's signal), then the worker's own handling. */
+  const handle = (message: CoordinatorMessage): Effect.Effect<void, WorkerError, ChildProcessSpawner.ChildProcessSpawner> =>
+    Effect.andThen(
+      options.onMessage === undefined ? Effect.void : options.onMessage(message),
+      Effect.suspend(() => handleFrame(message)),
+    )
 
   const replyFailure = (message: CoordinatorMessage) => (error: WorkerError) =>
     'requestId' in message ? send({ _tag: 'Failed', requestId: message.requestId, message: error.message }) : Effect.void

@@ -1,4 +1,5 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { NodeServices } from '@effect/platform-node'
 import { connect } from '@maocode/transport/client'
 import { Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
@@ -7,6 +8,19 @@ import { type LongRunning, repoRoot, run, spawnLongRunning, succeeded } from './
 
 /** Node platform services plus the WebSocket constructor the transport client needs; provided once per test file. */
 export const platform = Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)
+
+/**
+ * A port nothing listens on right now: bind a loopback socket server on port 0, read the assigned port, release it. A
+ * test that must put a fixed port in config (federation signs host records with it) uses this instead of guessing.
+ */
+export const freePort = Effect.scoped(
+  Effect.gen(function* () {
+    const server = yield* NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1' })
+    const address = server.address
+    if (address._tag !== 'InetAddressV4') return yield* Effect.die(new Error(`expected an IPv4 bound address, got ${address._tag}`))
+    return address.port
+  }),
+)
 
 export interface Installation {
   readonly root: string

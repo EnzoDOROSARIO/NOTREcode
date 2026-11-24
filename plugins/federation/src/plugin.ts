@@ -33,10 +33,12 @@ import {
   UnknownResource,
   capabilitiesAccept,
   capabilitiesGrant,
+  capabilitiesList,
   capabilitiesRevoke,
   hostingExport,
   hostingImport,
   identitiesEnsure,
+  installationInfo,
   resourcesAnnounce,
   resourcesResolve,
   revocationsAccept,
@@ -75,6 +77,8 @@ export const federationPlugin = definePlugin({
     hostingExport,
     hostingImport,
     revocationsAccept,
+    installationInfo,
+    capabilitiesList,
   ],
   setup: Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
@@ -255,6 +259,29 @@ export const federationPlugin = definePlugin({
         name: 'store',
         strength: 'default',
         run: input => Effect.map(store.identity(`participant:${input.name}`), identity => ({ did: identity.did })),
+      }),
+
+      contribute(installationInfo).impl({
+        name: 'local',
+        strength: 'default',
+        run: () => Effect.succeed({ did: self.did, url: local.url }),
+      }),
+
+      contribute(capabilitiesList).impl({
+        name: 'store',
+        strength: 'default',
+        run: () =>
+          Effect.gen(function* () {
+            const held = yield* store.heldCapabilities()
+            return yield* Effect.forEach(held, signed =>
+              Effect.map(store.hostRecord(signed.capability.resource), host => ({
+                resource: signed.capability.resource,
+                operations: signed.capability.operations,
+                expiresAt: signed.capability.expiresAt,
+                host: host?.record.url ?? local.url,
+              })),
+            )
+          }),
       }),
 
       contribute(threadsCreate).finalize({

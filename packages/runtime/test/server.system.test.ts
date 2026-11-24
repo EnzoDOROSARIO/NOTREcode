@@ -1,5 +1,8 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
+import { fleetEnroll } from '@maocode/fleet/contracts'
+import { Kernel } from '@maocode/kernel'
+import { installationInfo } from '@maocode/federation/contracts'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
 import { Effect, Layer, Option } from 'effect'
@@ -24,6 +27,13 @@ const get = (url: string) =>
     const client = yield* HttpClient.HttpClient
     const response = yield* client.execute(HttpClientRequest.get(url))
     return { status: response.status, body: yield* response.json }
+  }).pipe(Effect.orDie)
+
+const postFederation = (url: string, path: string, body: string) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const response = yield* client.execute(HttpClientRequest.post(`${url}${path}`).pipe(HttpClientRequest.bodyText(body, 'application/json')))
+    return response.status
   }).pipe(Effect.orDie)
 
 const aliceConfig = { server: { port: 0, tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }] } }
@@ -79,6 +89,45 @@ describe('server profile over loopback', () => {
         const missing = yield* boot({})
         assert.instanceOf(missing, SecretNotFound)
         assert.include(missing.message, 'export MAOCODE_SECRET_ALICE')
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('a fleet-enabled, federated server hosts the coordinator and mounts the peer app on the same address', () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fleetToken = 'fleet-token-3f9a'
+        yield* dirs.writeJson(dirs.installationFile, {
+          server: { host: '127.0.0.1', port: 0, tokens: [{ token: 'secret:FLEET', participant: { id: 'alice', kind: 'human' } }] },
+          fleet: { enabled: true, listen: { port: 0 } },
+          federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' },
+        })
+        yield* Effect.gen(function* () {
+          const runtime = yield* Runtime
+          const running = Option.getOrThrow(runtime.server)
+          const client = yield* connect(running.wsUrl, { token: fleetToken })
+
+          const info = yield* client.invoke(runtimeInfo, {})
+          assert.include(info.plugins.builtin, 'fleet', 'the coordinator is a built-in of the server profile')
+          assert.include(info.plugins.builtin, 'federation', 'federation is loaded as a built-in')
+
+          // fleet.enroll is exposed on the transport when the coordinator is hosted: that is what `mao fleet enroll` calls.
+          const enrollment = yield* client.invoke(fleetEnroll, {})
+          assert.match(enrollment.url, /^ws:\/\/[^:]+:\d+$/)
+          assert.isAbove(enrollment.expiresInMs, 0)
+
+          const kernel = yield* Kernel
+          const identity = yield* kernel.invoke(installationInfo, {})
+          assert.strictEqual(identity.url, 'http://127.0.0.1:7340')
+          assert.match(identity.did, /^did:key:z/)
+
+          // One address: the transport's liveness and the federation app are both mounted.
+          assert.deepStrictEqual(yield* get(`${running.url}/health`), { status: 200, body: { status: 'ok' } })
+          assert.strictEqual(yield* postFederation(running.url, '/federation/call', '{}'), 400, 'the federation app handled the path, not the transport')
+        }).pipe(
+          Effect.provide(
+            server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_FLEET: fleetToken }))),
+          ),
+        )
       }).pipe(Effect.scoped),
     )
   })

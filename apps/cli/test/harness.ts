@@ -1,5 +1,6 @@
 import { NodeServices } from '@effect/platform-node'
 import { Cause, ConfigProvider, Effect, Exit, FileSystem, Layer, Path, type Scope } from 'effect'
+import { FetchHttpClient } from 'effect/http'
 import { runCli } from '../src/cli.ts'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
 import { bufferedOutput } from '../src/output.ts'
@@ -53,6 +54,7 @@ export interface CliResult {
 const environment = (options: CliRunOptions) =>
   Layer.mergeAll(
     NodeServices.layer,
+    FetchHttpClient.layer,
     ConfigProvider.layer(
       ConfigProvider.fromEnv({
         env: {

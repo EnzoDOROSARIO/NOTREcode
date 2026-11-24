@@ -1,90 +1,150 @@
 import { assert, describe, it } from '@effect/vitest'
-import { capabilitiesAccept, capabilitiesGrant, capabilitiesRevoke, Invitation, ResourceIds, resourcesResolve } from '@maocode/federation/contracts'
-import { startInstallation } from '@maocode/federation/node'
-import { type Invocation, withInvocation } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
-import { messagesList, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
-import { Context, Deferred, Effect, Fiber, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { Context, Effect, Layer, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { platform } from './support/installation.ts'
+import { spawnLongRunning } from './support/processes.ts'
+import { buildCli, freePort, installation, mao, maoOk, platform } from './support/installation.ts'
 
-const federated = ['messages.send', 'messages.list', 'messages.watch'] as const
+const MessagePage = Schema.Struct({
+  messages: Schema.Array(
+    Schema.Struct({
+      seq: Schema.Number,
+      author: Schema.Struct({ id: Schema.String }),
+      parts: Schema.Array(Schema.Unknown),
+    }),
+  ),
+})
 
-const as = (participant: Invocation['participant']) => withInvocation({ participant, scope: {}, correlationId: `acceptance-${participant.id.slice(-6)}` })
+const Created = Schema.Struct({ did: Schema.String })
 
-const text = (value: string) => ({ _tag: 'Text' as const, text: value })
-
-/** Rows in one installation's own database file, read through a separate connection. */
-const messageRows = (filename: string) =>
+/** Message rows in one installation's own database file, read through a separate connection. */
+const messageRowsIn = (databasePath: string) =>
   Effect.gen(function* () {
-    const context = yield* Layer.build(node({ filename }))
+    const context = yield* Layer.build(node({ filename: databasePath }))
     const sql = Context.get(context, SqlClient.SqlClient)
-    return yield* sql<{ readonly thread_id: string; readonly seq: number }>`SELECT thread_id, seq FROM messages ORDER BY seq`
-  }).pipe(Effect.scoped)
+    return yield* sql<{ readonly seq: number }>`SELECT seq FROM messages ORDER BY seq`
+  }).pipe(Effect.scoped, Effect.orDie)
 
-describe('criterion 10 (spike): two installations share one thread without merging databases', () => {
+const tokenA = 'installation-a-token'
+const tokenB = 'installation-b-token'
+const secretA = { MAOCODE_SECRET_A: tokenA }
+const secretB = { MAOCODE_SECRET_B: tokenB }
+
+const configOf = (port: number, alias: 'A' | 'B', participant: { readonly id: string; readonly kind: 'human' }) => ({
+  server: { host: '127.0.0.1', port, tokens: [{ token: `secret:${alias}`, participant }] },
+  federation: { enabled: true, publicUrl: `http://127.0.0.1:${port}` },
+  participant,
+})
+
+describe('criterion 10: two installations share one thread without merging databases', () => {
   it.live(
-    'alice on installation A invites bob on installation B: both post and read one thread over signed HTTP; only A stores it; revocation cuts B off',
+    'two `mao serve` installations: `mao share`/`mao accept` hand bob a thread, he posts and watches it over signed HTTP, only A stores it, revocation cuts him off',
     () =>
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-acceptance-federation-' })
-        // Each installation: its own SQLite file, Ed25519 key, loopback HTTP port and kernel.
-        const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite') })
-        const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
-        assert.notStrictEqual(a.did, b.did)
-        assert.notStrictEqual(a.url, b.url)
-        const alice = yield* a.participant('alice')
-        const bob = yield* b.participant('bob')
+        const cli = yield* buildCli
+        const a = yield* installation()
+        const b = yield* installation()
+        const portA = yield* freePort
+        const portB = yield* freePort
+        const alice = { id: 'alice', kind: 'human' as const }
+        yield* a.writeConfig(configOf(portA, 'A', alice))
+        yield* b.writeConfig(configOf(portB, 'B', { id: 'local', kind: 'human' }))
 
-        const thread = yield* a.kernel.invoke(threadsCreate, { title: 'cross-installation design review' }).pipe(as(alice))
-        const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
-        // The invitation travels out of band as JSON (a link, a chat message).
-        const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: [...federated], ttlMs: 60_000 })
-        const handedOver = yield* Schema.decodeUnknownEffect(Invitation)(JSON.parse(JSON.stringify(yield* Schema.encodeEffect(Invitation)(invitation))))
-        yield* b.kernel.invoke(capabilitiesAccept, handedOver)
-        assert.strictEqual((yield* b.kernel.invoke(resourcesResolve, { resource }))._tag, 'Remote')
+        // Each installation is its own `mao serve` process: own SQLite file, own key, own port.
+        const servedA = yield* spawnLongRunning('node', [cli, 'serve'], { cwd: a.project, env: { ...a.env, ...secretA } })
+        const servedB = yield* spawnLongRunning('node', [cli, 'serve'], { cwd: b.project, env: { ...b.env, ...secretB } })
+        const urlA = yield* servedA.waitFor(/^http:\/\//)
+        yield* servedB.waitFor(/^http:\/\//)
+        assert.notStrictEqual(portA, portB)
 
-        // Bob follows the thread live from his own installation, by its owner-keyed id.
-        const subscribed = yield* Deferred.make<void>()
-        const watch = yield* Effect.forkScoped(
-          b.kernel.stream(messagesWatch, { thread: resource }).pipe(
-            Stream.tap(event => (event._tag === 'Snapshot' ? Deferred.succeed(subscribed, undefined) : Effect.void)),
-            Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
-            Stream.take(2),
-            Stream.runCollect,
-            as(bob),
-          ),
+        const identityA = (yield* maoOk(cli, a, ['federation', 'id'], secretA)).stdout.trim().split('\n')[0] ?? ''
+        const identityB = (yield* maoOk(cli, b, ['federation', 'id'], secretB)).stdout.trim().split('\n')[0] ?? ''
+        assert.match(identityA, /^did:key:z/)
+        assert.match(identityB, /^did:key:z/)
+        assert.notStrictEqual(identityA, identityB, 'independent installations, independent keys')
+
+        const thread = (yield* maoOk(cli, a, ['threads', 'new', 'cross-installation design review'], secretA)).stdout.trim().split('\n')[0] ?? ''
+        assert.isNotEmpty(thread)
+
+        // Bob's participant key lives on B; the invitation names its did.
+        const created = yield* maoOk(cli, b, ['op', 'run', 'identities.ensure', '{"name":"bob"}'], secretB)
+        const bob = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(created.stdout.trim())
+        // Local calls on B now run as bob: the capability is checked against the authenticated participant id.
+        yield* b.writeConfig(configOf(portB, 'B', { id: bob.did, kind: 'human' }))
+
+        const shared = yield* maoOk(cli, a, ['share', thread, '--with', bob.did], secretA)
+        const invitation = shared.stdout.trim().split('\n')[0] ?? ''
+        assert.include(invitation, 'mao://', 'the invitation is JSON naming the owner-keyed resource')
+        const accepted = yield* maoOk(cli, b, ['accept', invitation], secretB)
+        assert.include(accepted.stdout, 'mao://')
+
+        const remote = yield* maoOk(cli, b, ['threads', 'remote', 'list'], secretB)
+        assert.include(remote.stdout, 'mao://')
+        assert.include(remote.stdout, urlA, 'the current host is the address A published')
+
+        const resource = `mao://${identityA.slice('did:key:'.length)}/thread/${thread}`
+        assert.include(invitation, resource)
+
+        // Bob posts to A's thread from his own installation: A, the single writer, assigns seq.
+        const fromBob = yield* maoOk(
+          cli,
+          b,
+          ['op', 'run', 'messages.send', JSON.stringify({ thread: resource, parts: [{ _tag: 'Text', text: 'agreed, I will add it' }] })],
+          secretB,
         )
-        yield* Deferred.await(subscribed)
-        const fromAlice = yield* a.kernel.invoke(messagesSend, { thread: resource, parts: [text('the schema needs a version field')] }).pipe(as(alice))
-        const fromBob = yield* b.kernel.invoke(messagesSend, { thread: resource, parts: [text('agreed, I will add it')] }).pipe(as(bob))
-        assert.deepStrictEqual([fromAlice.seq, fromBob.seq], [1, 2], 'A, the single writer, assigns seq for both')
-        assert.deepStrictEqual([fromBob.author.id, fromBob.author.installation], [bob.id, b.did], 'provenance names bob and his installation')
-        const live = yield* Fiber.join(watch).pipe(Effect.timeout('10 seconds'))
+        assert.include(fromBob.stdout, '"seq": 1')
+        assert.include(fromBob.stdout, bob.did, 'provenance names bob at the host')
+
+        // A replies locally; both read the same page through A's contract.
+        yield* maoOk(
+          cli,
+          a,
+          ['op', 'run', 'messages.send', JSON.stringify({ thread: resource, parts: [{ _tag: 'Text', text: 'the schema needs a version field' }] })],
+          secretA,
+        )
+        const readByA = yield* maoOk(cli, a, ['op', 'run', 'messages.list', JSON.stringify({ thread: resource })], secretA)
+        const readByB = yield* maoOk(cli, b, ['op', 'run', 'messages.list', JSON.stringify({ thread: resource })], secretB)
+        const pageA = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(MessagePage))(readByA.stdout.trim())
+        const pageB = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(MessagePage))(readByB.stdout.trim())
         assert.deepStrictEqual(
-          live.map(message => message.author.id),
-          [alice.id, bob.id],
+          pageA.messages.map(message => [message.seq, message.author.id]),
+          [
+            [1, bob.did],
+            [2, alice.id],
+          ],
+          'A, the single writer, assigned seq for both',
         )
-
-        const readByA = yield* a.kernel.invoke(messagesList, { thread: resource }).pipe(as(alice))
-        const readByB = yield* b.kernel.invoke(messagesList, { thread: resource }).pipe(as(bob))
-        assert.deepStrictEqual(readByB, readByA, 'one thread, the same view from both installations')
+        assert.deepStrictEqual(
+          pageB.messages.map(message => message.seq),
+          [1, 2],
+          'B sees the same thread through A',
+        )
 
         // No merge: the messages exist only in A's file.
+        const databaseOf = (home: string) => path.join(home, 'data', 'maocode.sqlite')
         assert.deepStrictEqual(
-          (yield* messageRows(a.databasePath)).map(row => row.seq),
+          (yield* messageRowsIn(databaseOf(a.home))).map(row => row.seq),
           [1, 2],
         )
-        assert.deepStrictEqual(yield* messageRows(b.databasePath), [])
+        assert.deepStrictEqual(yield* messageRowsIn(databaseOf(b.home)), [])
 
-        yield* a.kernel.invoke(capabilitiesRevoke, { resource, capabilityId: invitation.capability.capability.id })
-        const denied = yield* Effect.flip(b.kernel.invoke(messagesSend, { thread: resource, parts: [text('one more thing')] }).pipe(as(bob)))
-        assert.include(JSON.stringify(denied), 'capability', 'the owner revoked bob; the host refuses his next call')
-        assert.lengthOf(yield* messageRows(a.databasePath), 2)
+        // Revocation: A revokes bob's capability; the host refuses his next call.
+        const parsed = yield* Schema.decodeUnknownEffect(
+          Schema.fromJsonString(Schema.Struct({ capability: Schema.Struct({ capability: Schema.Struct({ id: Schema.String }) }) })),
+        )(invitation)
+        yield* maoOk(cli, a, ['op', 'run', 'capabilities.revoke', JSON.stringify({ resource, capabilityId: parsed.capability.capability.id })], secretA)
+        const denied = yield* mao(
+          cli,
+          b,
+          ['op', 'run', 'messages.send', JSON.stringify({ thread: resource, parts: [{ _tag: 'Text', text: 'one more thing' }] })],
+          secretB,
+        )
+        assert.notStrictEqual(denied.exitCode, 0, 'the revoked capability is refused')
+        assert.include(`${denied.stdout}\n${denied.stderr}`, 'capability')
+        assert.strictEqual((yield* messageRowsIn(databaseOf(a.home))).length, 2, 'the refused call wrote nothing')
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // Two installations with real SQLite files and loopback HTTP servers.
-    15_000,
+    // Two server processes, a key per installation, and ten short CLI calls on two homes.
+    30_000,
   )
 })

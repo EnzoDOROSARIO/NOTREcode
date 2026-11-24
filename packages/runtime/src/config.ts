@@ -46,6 +46,30 @@ const ProjectPlugins = Schema.Struct({
   builtin: Schema.optionalKey(Schema.Record(Schema.String, BuiltinSettings)),
 })
 
+const Listen = Schema.Struct({
+  host: Schema.optionalKey(Schema.NonEmptyString),
+  port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65_535 }))),
+})
+
+/** `fleet` in the installation file: host the coordinator in the server profile, and how workers reach it. */
+export const FleetSettings = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  listen: Schema.optionalKey(Listen),
+  /** A worker silent this long loses its lease. Default 10 s. */
+  leaseTtlMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 50, maximum: 3_600_000 }))),
+  /** How often workers heartbeat. Default 1 s; keep it well under the lease. */
+  heartbeatMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 600_000 }))),
+})
+export type FleetSettings = typeof FleetSettings.Type
+
+/** `federation` in the installation file: publish this installation's identity and peer-facing HTTP app. */
+export const FederationSettings = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  /** The URL peers reach this installation at. Default `http://<server.host>:<server.port>`; required when that is not reachable. */
+  publicUrl: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^https?:\/\/[^\s]+$/))),
+})
+export type FederationSettings = typeof FederationSettings.Type
+
 /** `.maocode/config.json` in a project: settings a repository may carry. */
 export const ProjectConfigFile = Schema.Struct({
   plugins: Schema.optionalKey(ProjectPlugins),
@@ -57,6 +81,8 @@ export type ProjectConfigFile = typeof ProjectConfigFile.Type
 export const InstallationConfigFile = Schema.Struct({
   ...ProjectConfigFile.fields,
   participant: Schema.optionalKey(ConfiguredParticipant),
+  fleet: Schema.optionalKey(FleetSettings),
+  federation: Schema.optionalKey(FederationSettings),
   plugins: Schema.optionalKey(Schema.Struct({ ...ProjectPlugins.fields, probation: Schema.optionalKey(Schema.NullOr(Probation)) })),
   dataDir: Schema.optionalKey(Schema.NonEmptyString),
   sqlite: Schema.optionalKey(Schema.NonEmptyString),
@@ -73,7 +99,7 @@ export const InstallationConfigFile = Schema.Struct({
 export type InstallationConfigFile = typeof InstallationConfigFile.Type
 
 /** Keys a project file may not set: they decide who the installation is, where data lives, who may connect, and where credentials come from. */
-const installationOnly = ['participant', 'dataDir', 'sqlite', 'server', 'secrets'] as const
+const installationOnly = ['participant', 'dataDir', 'sqlite', 'server', 'secrets', 'fleet', 'federation'] as const
 
 export const PluginSourceConfig = Schema.Struct({ name: Schema.String, directory: Schema.String })
 
@@ -93,6 +119,13 @@ export const MaocodeConfig = Schema.Struct({
     builtin: Schema.Record(Schema.String, BuiltinSettings),
   }),
   server: Schema.Struct({ host: Schema.String, port: Schema.Int, tokens: Schema.Array(ServerToken), expose: Schema.Array(Schema.String) }),
+  fleet: Schema.Struct({
+    enabled: Schema.Boolean,
+    listen: Schema.Struct({ host: Schema.String, port: Schema.Int }),
+    leaseTtlMs: Schema.Int,
+    heartbeatMs: Schema.Int,
+  }),
+  federation: Schema.Struct({ enabled: Schema.Boolean, publicUrl: Schema.NullOr(Schema.String) }),
   approvals: Schema.Struct({ mode: ApprovalMode }),
   secrets: Schema.Record(Schema.String, Schema.String),
 })
@@ -175,6 +208,13 @@ export const mergeConfig = (options: {
       tokens: installation.server?.tokens ?? [],
       expose: installation.server?.expose ?? [defaultExposure],
     },
+    fleet: {
+      enabled: installation.fleet?.enabled ?? false,
+      listen: { host: installation.fleet?.listen?.host ?? '127.0.0.1', port: installation.fleet?.listen?.port ?? 0 },
+      leaseTtlMs: installation.fleet?.leaseTtlMs ?? 10_000,
+      heartbeatMs: installation.fleet?.heartbeatMs ?? 1_000,
+    },
+    federation: { enabled: installation.federation?.enabled ?? false, publicUrl: installation.federation?.publicUrl ?? null },
     approvals: { mode: strictness(projectMode) < strictness(installationMode) ? projectMode : installationMode },
     secrets: { ...installation.secrets },
   }
@@ -241,7 +281,7 @@ export const loadConfig = Effect.fn('runtime config load')(function* (options: {
           forbidden: installationOnly,
           hint: `Move them to ${installationFile}: where data lives, who may connect and where secrets come from belong to the installation owner.`,
         })
-  return mergeConfig({
+  const merged = mergeConfig({
     home,
     project,
     installation: Option.getOrElse(installation, () => ({})),
@@ -249,4 +289,16 @@ export const loadConfig = Effect.fn('runtime config load')(function* (options: {
     join: (...segments) => path.join(...segments),
     resolve: (base, target) => path.resolve(base, target),
   })
+  // Peers reach a federated installation by the URL in its host records: a moving port would make every record wrong.
+  if (
+    merged.federation.enabled &&
+    merged.federation.publicUrl === null &&
+    (merged.server.port === 0 || merged.server.host === '0.0.0.0' || merged.server.host === '::')
+  )
+    return yield* invalidConfig({
+      file: installationFile,
+      problem: `federation.enabled needs a fixed, reachable address, but server is ${merged.server.host}:${merged.server.port}`,
+      hint: 'Set server.port to the fixed port the transport binds, or federation.publicUrl to the URL peers reach this installation at.',
+    })
+  return merged
 })

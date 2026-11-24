@@ -204,6 +204,34 @@ export const hostingImport = defineOperation({
   error: FederationError,
 })
 
+export const installationInfo = defineOperation({
+  id: 'installation.info',
+  kind: 'query',
+  description: "This installation's Ed25519 identity (a did:key peers can verify) and the URL it publishes in host records. Show it with `mao federation id`.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ did: Did, url: HostUrl }),
+})
+
+/** One capability another installation granted this one, as `mao threads remote list` shows it. */
+export const HeldCapability = Schema.Struct({
+  resource: ResourceId,
+  operations: Schema.Array(FederatedOperationId),
+  expiresAt: Schema.Int,
+  /** Where the resource is hosted now, from the newest owner-signed host record. */
+  host: HostUrl,
+})
+export type HeldCapability = typeof HeldCapability.Type
+
+export const capabilitiesList = defineOperation({
+  id: 'capabilities.list',
+  kind: 'query',
+  description:
+    'Resources another installation shared with a participant whose key lives here: the capability, its operations, its expiry and the current host url.',
+  input: Schema.Struct({}),
+  output: Schema.Array(HeldCapability),
+  error: FederationError,
+})
+
 export const revocationsAccept = defineOperation({
   id: 'revocations.accept',
   kind: 'mutation',
@@ -223,6 +251,8 @@ export const operations = [
   hostingExport,
   hostingImport,
   revocationsAccept,
+  installationInfo,
+  capabilitiesList,
 ] as const
 
 /** Present only while serving an authenticated request from another installation. Local calls never see it. */

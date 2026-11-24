@@ -2,14 +2,16 @@ import { type ParticipantKind, makeKernel } from '@maocode/kernel'
 import { migrate } from '@maocode/storage-sqlite'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { Context, Effect, Layer, PubSub, type Scope } from 'effect'
+import { FetchHttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
 import { identitiesEnsure, type SignedHostRecord } from './contracts.ts'
 import { KeyIdentities } from './identity.ts'
 import { nodeFederationLayer } from './platform.ts'
 import { federationPlugin } from './plugin.ts'
 import { bindFederationServer } from './server.ts'
-import { FederationEvents, LocalInstallation } from './services.ts'
+import { FederationEvents, LocalInstallation, layerFederationEvents } from './services.ts'
 import { installationIdentity, makeFederationStore, migrations } from './store.ts'
 
 export interface InstallationOptions {
@@ -70,3 +72,26 @@ export type Installation = Effect.Success<ReturnType<typeof startInstallation>>
 
 /** The scope requirement is explicit so callers know the installation lives until their scope closes. */
 export type InstallationScope = Scope.Scope
+
+export interface FederatedInstallationOptions {
+  /** The URL peers reach this installation at, as host records and invitations carry it. */
+  readonly url: string
+}
+
+/**
+ * The services `federationPlugin` needs inside a larger composition root (the runtime's server profile): the installation
+ * key (created on first boot), the URL peers reach it at and the in-process move feed. It opens no port of its own; the
+ * host mounts `makeFederationApp` next to its transport. Needs `SqlClient` from the caller, so the installation keeps one
+ * database connection for its whole life.
+ */
+export const layerFederatedInstallation = (options: FederatedInstallationOptions) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const identities = yield* KeyIdentities
+      yield* migrate({ plugin: 'federation', migrations })
+      const store = makeFederationStore({ sql, identities })
+      const identity = yield* installationIdentity(store)
+      return Layer.mergeAll(Layer.succeed(LocalInstallation, { identity, url: options.url }), layerFederationEvents)
+    }),
+  ).pipe(Layer.provideMerge(Layer.mergeAll(KeyIdentities.layer.pipe(Layer.provide(NodeCrypto.layer)), FetchHttpClient.layer, NodeCrypto.layerSecureRandom)))

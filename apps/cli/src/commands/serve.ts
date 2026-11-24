@@ -1,27 +1,9 @@
 import { Runtime } from '@maocode/runtime'
-import { Deferred, Effect, Option } from 'effect'
+import { Effect, Option } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
-
-/** Resolves on SIGINT or SIGTERM, so the server closes its scope and the process exits cleanly. */
-const whenStopped = Effect.gen(function* () {
-  const stopped = yield* Deferred.make<void>()
-  const signals = ['SIGINT', 'SIGTERM'] as const
-  yield* Effect.acquireRelease(
-    Effect.sync(() =>
-      signals.map(signal => {
-        const handler = () => Effect.runFork(Deferred.succeed(stopped, undefined))
-        globalThis.process.once(signal, handler)
-        return { signal, handler }
-      }),
-    ),
-    registered =>
-      Effect.sync(() => {
-        for (const entry of registered) globalThis.process.off(entry.signal, entry.handler)
-      }),
-  ).pipe(Effect.andThen(Deferred.await(stopped)))
-})
+import { whenStopped } from '../stop.ts'
 
 export interface ServeOptions {
   readonly port: number | undefined

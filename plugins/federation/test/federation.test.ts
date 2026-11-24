@@ -7,8 +7,10 @@ import {
   ResourceId,
   capabilitiesAccept,
   capabilitiesGrant,
+  capabilitiesList,
   capabilitiesRevoke,
   hostingExport,
+  installationInfo,
   resourcesAnnounce,
   resourcesResolve,
 } from '../src/contracts.ts'
@@ -62,6 +64,23 @@ describe.concurrent('federation: independent installations share one thread thro
 
       // A local thread id keeps working for local callers: location transparency is additive.
       assert.deepStrictEqual((yield* a.kernel.invoke(messagesList, { thread: thread.id }).pipe(as(alice))).messages.length, 2)
+    }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+  )
+
+  it.live('installation.info names this installation; capabilities.list shows exactly what another one shared', () =>
+    Effect.gen(function* () {
+      const { a, b } = yield* startPair
+      const bob = yield* b.participant('bob')
+      assert.deepStrictEqual(yield* a.kernel.invoke(installationInfo, {}), { did: a.did, url: a.url })
+      assert.deepStrictEqual(yield* b.kernel.invoke(capabilitiesList, {}), [], 'nothing shared yet')
+
+      const thread = yield* a.kernel.invoke(threadsCreate, { title: 'listed' })
+      const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
+      const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: allOperations, ttlMs: 60_000 })
+      yield* b.kernel.invoke(capabilitiesAccept, invitation)
+      assert.deepStrictEqual(yield* b.kernel.invoke(capabilitiesList, {}), [
+        { resource, operations: [...allOperations], expiresAt: invitation.capability.capability.expiresAt, host: a.url },
+      ])
     }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
   )
 

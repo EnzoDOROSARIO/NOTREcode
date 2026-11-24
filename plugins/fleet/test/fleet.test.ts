@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, PubSub, Stream } from 'effect'
+import { makeKernel } from '@maocode/kernel'
+import { Deferred, Effect, Fiber, FileSystem, Path, PubSub, Stream } from 'effect'
 import type { CoordinatorEvent } from '../src/coordinator.ts'
-import { defaultCostModel, fleetRun, fleetWorkers, testsPlan, testsRun } from '../src/index.ts'
+import { defaultCostModel, fleetEnroll, fleetRun, fleetWorkers, hostedFleetPlugin, testsPlan, testsRun } from '../src/index.ts'
+import type { CoordinatorMessage } from '../src/protocol.ts'
 import { runWorker } from '../src/worker.ts'
 import { expectedOutput, type FixtureTest, live, makeWorkspace, startCluster, testPath } from './cluster.ts'
 
@@ -237,6 +239,56 @@ describe.concurrent('fleet', () => {
           const timedOut = yield* cluster.kernel.invoke(fleetRun, { ...input, command: 'sleep 5', placement: 'remote', timeoutMs: 250 })
           assert.strictEqual(timedOut.result.status, 'timedOut')
           assert.isNull(timedOut.result.exitCode)
+        }),
+      ),
+    deadline,
+  )
+
+  it.live(
+    'the runtime-hosted plugin owns its coordinator, and a joined worker reports readiness and every frame it handles',
+    () =>
+      live(
+        Effect.gen(function* () {
+          // No coordinator is passed in: the plugin builds (and scopes) its own, as the runtime's built-in does.
+          const kernel = yield* makeKernel([hostedFleetPlugin({ listen: { port: 0 }, leaseTtlMs: 10_000, heartbeatMs: 1_000 })])
+          const enrollment = yield* kernel.invoke(fleetEnroll, {})
+          assert.match(enrollment.url, /^ws:\/\/[^:]+:\d+$/)
+
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hosted-workspace-' })
+          yield* fs.writeFileString(path.join(workspace, 'note.txt'), 'from the host\n')
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hosted-worker-' })
+
+          const joined = yield* Deferred.make<void>()
+          const frames = yield* PubSub.unbounded<CoordinatorMessage['_tag']>()
+          yield* Effect.forkScoped(
+            Effect.scoped(
+              runWorker({
+                url: enrollment.url,
+                token: enrollment.token,
+                workerId: 'hosted-1',
+                homeDirectory: home,
+                onJoined: Deferred.succeed(joined, undefined),
+                onMessage: message => PubSub.publish(frames, message._tag),
+              }),
+            ),
+          )
+          yield* Deferred.await(joined)
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(fleetWorkers, {})).map(worker => worker.id),
+            ['hosted-1'],
+          )
+
+          const commandFrame = Stream.fromPubSub(frames).pipe(
+            Stream.filter(tag => tag === 'RunCommand'),
+            Stream.runHead,
+          )
+          const watching = yield* Effect.forkScoped(commandFrame)
+          const ran = yield* kernel.invoke(fleetRun, { command: 'cat note.txt', workspace, placement: 'remote' })
+          assert.strictEqual(ran.result.ranOn, 'hosted-1')
+          assert.strictEqual(ran.result.stdout, 'from the host\n')
+          assert.isTrue((yield* Fiber.join(watching))._tag === 'Some', 'the worker observer saw the command frame')
         }),
       ),
     deadline,

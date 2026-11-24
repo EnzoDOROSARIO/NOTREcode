@@ -1,6 +1,7 @@
 import { contribute, definePlugin, invoke, Kernel } from '@maocode/kernel'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { Effect, FileSystem, Option, Path } from 'effect'
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
+import { Effect, FileSystem, Layer, Option, Path } from 'effect'
 import type { Digest } from 'effect/crypto'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
@@ -19,7 +20,7 @@ import {
   testsRun,
 } from './contracts.ts'
 import { defaultCostModel } from './contracts.ts'
-import type { Coordinator, LeaseExpired, WorkerUnavailable } from './coordinator.ts'
+import { type Coordinator, type LeaseExpired, makeCoordinator, type WorkerUnavailable } from './coordinator.ts'
 import { PlacementPlanner } from './planner.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { runSharded } from './run-sharded.ts'
@@ -38,6 +39,17 @@ export interface FleetOptions {
   readonly tokenTtlMs?: number | undefined
   /** Default timeout of a `fleet.run` command. Default two minutes. */
   readonly commandTimeoutMs?: number | undefined
+}
+
+export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
+  /** Where the coordinator listens for workers. Default `127.0.0.1` and a free port (`fleet.enroll` reports the url). */
+  readonly listen?: { readonly host?: string; readonly port?: number } | undefined
+  /** A worker silent this long loses its lease and its work is rescheduled. Default 10 s. */
+  readonly leaseTtlMs?: number | undefined
+  /** How often a worker heartbeats. Default 1 s; keep it at least 4x under the lease. */
+  readonly heartbeatMs?: number | undefined
+  /** WebSocket frame cap for snapshot blobs. Default 256 MiB. */
+  readonly maxPayloadBytes?: number | undefined
 }
 
 const workerFailure = (error: LeaseExpired | WorkerUnavailable | SnapshotFailed) =>
@@ -62,6 +74,11 @@ const normalizeCwd = (cwd: string) => {
   return parts.length === 0 ? '.' : parts.join('/')
 }
 
+/** The operations this plugin provides; a runtime exposes these ids when it hosts the coordinator. */
+export const fleetOperations = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun] as const
+
+export const fleetOperationIds: ReadonlyArray<string> = fleetOperations.map(operation => operation.id)
+
 /**
  * Remote work: workers dial out and enroll with a short-lived token, advertise capabilities, receive content-addressed
  * workspace snapshots and run test files or commands under a lease. `tests.plan`, `tests.run` and `fleet.run` get their
@@ -71,7 +88,7 @@ export const fleetPlugin = (options: FleetOptions) =>
   definePlugin({
     id: 'fleet',
     version: '1.0.0',
-    operations: [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun],
+    operations: fleetOperations,
     setup: Effect.gen(function* () {
       const services = yield* Effect.context<PlatformServices>()
       const platformPath = yield* Path.Path
@@ -278,5 +295,32 @@ export const fleetPlugin = (options: FleetOptions) =>
         contribute(testsRun).impl({ name: 'placement', strength: 'default', run }),
         contribute(fleetRun).impl({ name: 'placement', strength: 'default', run: runCommand }),
       ]
+    }),
+  })
+
+/**
+ * The same plugin, owning its coordinator: the built-in a runtime server profile hosts when `fleet.enabled` is set.
+ * Building the coordinator in the plugin's setup keeps it in the generation's scope, so a reload closes its server and
+ * sessions. The runtime provides `SecureRandom`, `Digest` and the platform services it needs.
+ */
+export const hostedFleetPlugin = (options: HostedFleetOptions) =>
+  definePlugin({
+    id: 'fleet',
+    version: '1.0.0',
+    operations: fleetOperations,
+    setup: Effect.gen(function* () {
+      // The coordinator's tokens and request ids come from Node's crypto; the layer lives as long as the generation.
+      const crypto = yield* Layer.build(Layer.mergeAll(NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom))
+      const coordinator = yield* Effect.provideContext(
+        makeCoordinator({
+          ...(options.listen?.host === undefined ? {} : { host: options.listen.host }),
+          ...(options.listen?.port === undefined ? {} : { port: options.listen.port }),
+          leaseTtlMs: options.leaseTtlMs ?? 10_000,
+          heartbeatMs: options.heartbeatMs ?? 1_000,
+          ...(options.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: options.maxPayloadBytes }),
+        }),
+        crypto,
+      )
+      return yield* Effect.provideContext(fleetPlugin({ ...options, coordinator }).setup, crypto)
     }),
   })

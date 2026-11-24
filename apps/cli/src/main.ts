@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { NodeServices } from '@effect/platform-node'
 import { Cause, Effect, Exit, Layer } from 'effect'
+import { FetchHttpClient } from 'effect/http'
 import { runCli } from './cli.ts'
 import { cliErrors } from './errors.ts'
 import { stdioOutput } from './output.ts'
@@ -26,7 +27,9 @@ const main = async () => {
   quietSqliteWarning()
   const platform = NodeServices.layer
   const program = runCli(globalThis.process.argv.slice(2)).pipe(Effect.catch(error => Effect.sync(() => report(error))))
-  const exit = await Effect.runPromiseExit(program.pipe(Effect.provide(Layer.mergeAll(platform, stdioOutput.pipe(Layer.provide(platform))))))
+  const exit = await Effect.runPromiseExit(
+    program.pipe(Effect.provide(Layer.mergeAll(platform, FetchHttpClient.layer, stdioOutput.pipe(Layer.provide(platform))))),
+  )
   if (Exit.isFailure(exit)) {
     globalThis.process.stderr.write(`error: ${Cause.pretty(exit.cause)}\n`)
     globalThis.process.exitCode = 1

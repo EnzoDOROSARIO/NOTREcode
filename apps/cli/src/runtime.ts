@@ -12,6 +12,7 @@ import {
   type RuntimeShape,
 } from '@maocode/runtime'
 import { Effect, FileSystem, type Stdio, type Layer, type Terminal } from 'effect'
+import type { HttpClient } from 'effect/http'
 import type { SqlClient } from 'effect/sql'
 import { cliErrors } from './errors.ts'
 import { Output } from './output.ts'
@@ -23,10 +24,10 @@ import { loadScriptedTurns } from './scripted.ts'
  * What a command handler may use. The kernel, the runtime shape and secrets come from the profile layer; the platform
  * services, the terminal and the output sinks are provided once by the entry point.
  */
-export type CliEnvironment = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output | Kernel | Runtime | Secrets
+export type CliEnvironment = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output | Kernel | Runtime | Secrets | HttpClient.HttpClient
 
 /** What the caller must provide: everything a command may use that the profile does not build itself. */
-export type CliRequirements = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output
+export type CliRequirements = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output | HttpClient.HttpClient
 
 /** What every profile layer provides (the runtime's output plus the kernel and the boot services). */
 type ProfileLayer = Layer.Layer<

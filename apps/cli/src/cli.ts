@@ -240,13 +240,13 @@ const fleet = Command.make('fleet').pipe(
     Command.make('enroll', { url: serverUrlFlag }, config =>
       run(
         () => import('./commands/fleet.ts'),
-        module => module.enroll({ url: Option.getOrUndefined(config.url) }),
+        module => module.fleet.enroll({ url: Option.getOrUndefined(config.url) }),
       ),
     ).pipe(Command.withDescription('Issue a short-lived token and print the `mao worker join` command for the other machine.')),
     Command.make('workers', { url: serverUrlFlag }, config =>
       run(
         () => import('./commands/fleet.ts'),
-        module => module.workers({ url: Option.getOrUndefined(config.url) }),
+        module => module.fleet.workers({ url: Option.getOrUndefined(config.url) }),
       ),
     ).pipe(Command.withDescription('Workers connected to the coordinator, with capabilities and cached blobs.')),
   ]),
@@ -324,7 +324,7 @@ const federation = Command.make('federation').pipe(
     Command.make('id', {}, () =>
       run(
         () => import('./commands/federation.ts'),
-        module => module.id(),
+        module => module.federation.id(),
       ),
     ).pipe(Command.withDescription("This installation's did:key and the URL peers reach it at; creates the key on first use.")),
   ]),
@@ -341,7 +341,7 @@ const share = Command.make(
     run(
       () => import('./commands/federation.ts'),
       module =>
-        module.share({
+        module.federation.share({
           thread: config.thread,
           grantee: config.grantee,
           operations: config.ops
@@ -358,7 +358,7 @@ const accept = Command.make(
   config =>
     run(
       () => import('./commands/federation.ts'),
-      module => module.accept(config.invitation),
+      module => module.federation.accept(config.invitation),
     ),
 ).pipe(Command.withDescription('Verify and store an invitation, so this installation can call the shared thread.'))
 
