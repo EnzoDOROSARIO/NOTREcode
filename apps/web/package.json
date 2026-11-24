@@ -29,6 +29,7 @@
     "@maocode/runtime": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
+    "@maocode/triggers": "workspace:*",
     "effect": "catalog:",
     "foldkit": "catalog:",
     "foldkit-bundle": "catalog:",

@@ -17,20 +17,20 @@ coalesced wakes (PC3), Symphony's tracker-driven runs (SY1–SY3) and Grok/OpenA
 
 ## Operations
 
-| Id                                             | Kind         | What                                                                                                                                                                                 |
-| ---------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `triggers.create`                              | mutation     | `{ name, source: { type, config }, where?, action, dedupKey?, rateLimit?, once?, enabled?, id? }`; the source validates its config (`triggers.check`). Idempotent on `id`.           |
-| `triggers.list` / `triggers.get`               | query        | Definitions with `summary` (what the source watches), `fires`, `lastFiredAt`; filter by `enabled` or by the thread a wake targets.                                                   |
-| `triggers.update`                              | mutation     | Any field; the source restarts (its cursor resets only when the source changed).                                                                                                     |
-| `triggers.enable` / `triggers.disable`         | mutation     | Reversible on/off; history stays.                                                                                                                                                    |
-| `triggers.remove`                              | mutation     | `{ id, confirm: true }` (no default); history stays.                                                                                                                                 |
-| `triggers.fire`                                | mutation     | A test event through the same pipeline; `dryRun: true` reports without acting.                                                                                                       |
-| `triggers.history`                             | query        | Fires newest first: `fired`, `failed`, `deduped`, `rateLimited`, `loop`, `rejected` (webhook signature), `dryRun`, `firing`; each with `reason`, `event`, `result`, `depth`.         |
-| `triggers.sources`                             | query        | Registered source types with their config JSON Schema.                                                                                                                               |
-| `triggers.run`                                 | subscription | The supervisor: runs every enabled trigger while subscribed and streams fires. One per process; a second subscriber only follows. `mao serve` keeps it open; `mao triggers run` too. |
-| `triggers.webhook`                             | mutation     | One HTTP delivery (`POST /hooks/<id>` on the server profile): verifies the HMAC with the trigger's `secret:ALIAS`, refuses replays, fires.                                           |
-| `wake.me`                                      | mutation     | Sugar for agents and the CLI: `{ threadId?, on, target?, event?, match?, every?, secret?, message?, agent?, once? }` → a trigger whose action wakes the thread's agent.              |
-| `triggers.source`, `triggers.check` (internal) | sub./query   | The source registry (an `impl` per type, matched on `type`).                                                                                                                         |
+| Id                                             | Kind         | What                                                                                                                                                                                                      |
+| ---------------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `triggers.create`                              | mutation     | `{ name, source: { type, config }, where?, action, dedupKey?, rateLimit?, once?, enabled?, id? }`; the source validates its config (`triggers.check`). Idempotent on `id`.                                |
+| `triggers.list` / `triggers.get`               | query        | Definitions with `summary` (what the source watches), `fires`, `lastFiredAt`; filter by `enabled` or by the thread a wake targets.                                                                        |
+| `triggers.update`                              | mutation     | Any field; the source restarts (its cursor resets only when the source changed).                                                                                                                          |
+| `triggers.enable` / `triggers.disable`         | mutation     | Reversible on/off; history stays.                                                                                                                                                                         |
+| `triggers.remove`                              | mutation     | `{ id, confirm: true }` (no default); history stays.                                                                                                                                                      |
+| `triggers.fire`                                | mutation     | A test event through the same pipeline; `dryRun: true` reports without acting.                                                                                                                            |
+| `triggers.history`                             | query        | Fires newest first: `fired`, `failed`, `deduped`, `rateLimited`, `loop`, `rejected` (webhook signature), `dryRun`, `firing`; each with `reason`, `event`, `result`, `depth`.                              |
+| `triggers.sources`                             | query        | Registered source types with their config JSON Schema.                                                                                                                                                    |
+| `triggers.run`                                 | subscription | The supervisor: runs every enabled trigger while subscribed and streams fires. One per process; a second subscriber only follows. `mao serve`, the REPL (while open) and `mao triggers run` keep it open. |
+| `triggers.webhook`                             | mutation     | One HTTP delivery (`POST /hooks/<id>` on the server profile): verifies the HMAC with the trigger's `secret:ALIAS`, refuses replays, fires.                                                                |
+| `wake.me`                                      | mutation     | Sugar for agents and the CLI: `{ threadId?, on, target?, event?, match?, every?, secret?, message?, agent?, once? }` → a trigger whose action wakes the thread's agent.                                   |
+| `triggers.source`, `triggers.check` (internal) | sub./query   | The source registry (an `impl` per type, matched on `type`).                                                                                                                                              |
 
 Marked as exposed tools (CLI `mao tool`, MCP, agents' catalog) when the mcp plugin is loaded; `wake.me` is in the
 default agent's allowlist.
@@ -102,7 +102,7 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
    its type (like run kinds), plus `triggers.check` (config decoding, summary, one-shot default) and a `triggers.sources`
    entry. A plugin registers more with `triggerSource({ type, config, describe, events })`.
 2. **Supervisor = a subscription.** Nothing runs in one-shot CLI commands; `triggers.run` is opened by long-lived
-   entries. A process-wide semaphore keeps one supervisor across generations; the others follow its fires. It reconciles
+   entries: `mao serve` (and the web dev server, both on the server profile), the REPL while it is open, `mao triggers run`. A process-wide semaphore keeps one supervisor across generations; the others follow its fires. It reconciles
    on every local change and every `reconcileInterval` (another process's changes), restarts a source that ended or
    failed with exponential backoff (recorded as a `failed` fire), and marks fires a crash left `firing` as failed so
    their dedup key frees. A fire is uninterruptible once it starts, so an action that disables its own trigger still
@@ -137,7 +137,7 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
    `maxDepth`); dedup/dry run/rate limit/history; run source batched "all done" and `once`.
 2. `wake.test.ts`: `wake.me` on a 30-minute timer survives a restart (new runtime on the same home, `TestClock`), wakes
    the agent with the message and disables itself; every `wake … on …` expansion and its invalid forms.
-3. Coordinator wake: `plugins/delegation/test`. CLI: `apps/cli/test/wake.test.ts` (records the artifact).
+3. Coordinator wake: `plugins/delegation/test`. CLI: `apps/cli/test/wake.test.ts` (records the artifact; an open REPL fires a due timer). Web: `apps/web/test/wake-menu.system.test.ts` (header menu, desktop and phone screenshots `apps/web/artifacts/*-wake-*.png`).
 
 ## Open
 
@@ -148,6 +148,6 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
 3. A `run` source without `runIds` starts "from now" on its first start; events between creation and that start are
    missed (runs with `runIds` replay their own journal and miss nothing).
 4. `github.pr` polls `gh`; a GitHub webhook trigger with the `github` preset is the push alternative. No Linear poller.
-5. No web "Wake me when…" menu yet (CLI, MCP, agents and `mao tool wake.me` cover it).
+5. The web "Wake me when…" menu offers presets only (30 minutes, 2 hours, the current run, a PR merge); other sources go through the CLI, MCP or an agent.
 6. The `process` source needs the `processes` capability loaded in the supervising process; untested here (the supervisor
    tests in `plugins/processes` cover `processes.follow`).

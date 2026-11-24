@@ -15,6 +15,7 @@ const outlines = {
   check: ['M5 12l5 5L20 7'],
   chevron: ['M9 6l6 6-6 6'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
+  clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'],
 } as const
 
 type IconName = keyof typeof outlines

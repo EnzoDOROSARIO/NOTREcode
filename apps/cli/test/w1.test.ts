@@ -31,6 +31,8 @@ describe.concurrent('W1 wiring', () => {
           'usage',
           'decisions',
           'plugin-manager',
+          'triggers',
+          'delegation',
           'models',
           'tools',
           'instructions',

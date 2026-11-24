@@ -22,6 +22,7 @@ import { Onboarding } from './views/onboarding.ts'
 import { PluginManager } from './views/plugin-manager.ts'
 import { Plugins } from './views/plugins.ts'
 import { RunControl, runControlInitial } from './views/run-control.ts'
+import { WakeMenu, wakeMenuInitial } from './views/wake-menu.ts'
 import { ThreadList } from './views/thread-list.ts'
 import { openThread, pendingCall, ThreadView } from './views/thread-view.ts'
 import { Usage } from './views/usage.ts'
@@ -71,6 +72,7 @@ const Shell = Bundle.compose({
   }),
   // Placement order is what an `onOut` may write: run control before the thread view, the thread view before the list.
   Bundle.withChild('runControl', RunControl),
+  Bundle.withChild('wakeMenu', WakeMenu),
   Bundle.withChild('threadView', ThreadView, {
     onOut: out => model => {
       if (out._tag === 'StartedRun') return { model: { ...model, runControl: runControlInitial(out.runId) } }
@@ -92,6 +94,7 @@ const Shell = Bundle.compose({
           agentChoices: choices,
           threadView: openThread(model.threadView, threadId, title, threadId === '' ? undefined : choices[threadId]),
           runControl: runControlInitial(''),
+          wakeMenu: wakeMenuInitial,
         },
       }
     },
@@ -151,6 +154,10 @@ const RunControlSurface = App.surface('RunControl', {
   model: ({ model }) => ({ runControl: model.runControl }),
   messages: [Shell.Message.GotRunControlMessage],
 })
+const WakeMenuSurface = App.surface('WakeMenu', {
+  model: ({ model }) => ({ wakeMenu: model.wakeMenu }),
+  messages: [Shell.Message.GotWakeMenuMessage],
+})
 const ThreadViewSurface = App.surface('ThreadView', {
   model: ({ model }) => ({ threadView: model.threadView }),
   messages: [Shell.Message.GotThreadViewMessage],
@@ -188,6 +195,7 @@ const SettingsSurface = App.surface('Settings', {
 export const uiModule = Module.make(App, [
   ShellSurface,
   RunControlSurface,
+  WakeMenuSurface,
   ThreadViewSurface,
   ThreadListSurface,
   ConfigSurface,
@@ -550,6 +558,11 @@ const headerView = (model: Model, h: HtmlBuilder<Message>): Html => {
             ],
             [chipLabel],
           ),
+          children.wakeMenu.view(model, h, {
+            threadId: threadView.threadId,
+            runId: runControl.runId,
+            runActive: ['queued', 'running', 'waitingApproval', 'waiting', 'paused'].includes(runControl.state),
+          }),
           Button.view(
             {
               label: 'Commands',
@@ -710,6 +723,7 @@ const openThreadFrom = (model: Model, threadId: string, title: string): Model =>
     picker: pickerInitial,
     threadView: openThread(model.threadView, threadId, title, threadId === '' ? undefined : choices[threadId]),
     runControl: runControlInitial(''),
+    wakeMenu: wakeMenuInitial,
     agentChoices: choices,
   }
 }
