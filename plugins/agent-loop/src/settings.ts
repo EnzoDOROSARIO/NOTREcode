@@ -7,10 +7,23 @@ export const defaultAgentId = 'default'
 export const defaultTools = ['fs.read', 'fs.write', 'fs.edit', 'fs.applyPatch', 'fs.glob', 'fs.grep', 'shell.run', 'shell.output', 'shell.kill']
 
 /**
- * Operations the default agent gains only when a plugin loaded them: notes it can save and search, and the way to land
- * a thread workspace. A kernel without memory or workspace-jj offers exactly the tools-core set.
+ * Operations the default agent gains only when a plugin loaded them: notes it can save and search, the way to land a
+ * thread workspace, language-server diagnostics and symbols, long-running processes and the thread's checkpoints. A
+ * kernel without those plugins offers exactly the tools-core set. Starting and stopping a process sit behind the same
+ * approval as `shell.run` in the CLI's policy.
  */
-export const optionalDefaultTools = ['memory.note', 'memory.search', 'workspaces.integrate'] as const
+export const optionalDefaultTools = [
+  'memory.note',
+  'memory.search',
+  'workspaces.integrate',
+  'code.diagnostics',
+  'code.symbols',
+  'processes.start',
+  'processes.list',
+  'processes.logs',
+  'processes.stop',
+  'checkpoints.list',
+] as const
 
 export interface ResolvedMemory {
   readonly enabled: boolean

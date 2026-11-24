@@ -59,7 +59,7 @@ agentLoopPlugin({
 })
 ```
 
-The default agent (`default`, or `defaultAgent`) exists even when `agents` does not list it; its tools are the tools-core operations (`fs.*`, `shell.*`). The allowlist grows with what a plugin loaded, without a hard dependency: `memory.note` and `memory.search` when `@maocode/memory` is registered, and `workspaces.integrate` when `@maocode/workspace-jj` is. A configured `tools` list replaces that default and is used verbatim.
+The default agent (`default`, or `defaultAgent`) exists even when `agents` does not list it; its tools are the tools-core operations (`fs.*`, `shell.*`). The allowlist grows with what a plugin loaded, without a hard dependency: `memory.note` and `memory.search` when `@maocode/memory` is registered, `workspaces.integrate` when `@maocode/workspace-jj` is, `code.diagnostics` and `code.symbols` with `@maocode/code-intel`, `processes.start`, `processes.list`, `processes.logs` and `processes.stop` with `@maocode/processes`, and `checkpoints.list` with `@maocode/checkpoints`. Starting or stopping a process is a workspace-changing command: the CLI's approval policy guards it like `shell.run`. A configured `tools` list replaces that default and is used verbatim.
 
 ### Memory in the prompt
 
