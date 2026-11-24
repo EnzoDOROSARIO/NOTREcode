@@ -14,6 +14,7 @@ import {
   WorkspaceRemoveNotConfirmed,
   WorkspaceProjectNotFound,
   workspacesCreate,
+  workspacesDiff,
   workspacesGet,
   workspacesIntegrate,
   workspacesList,
@@ -361,6 +362,25 @@ export const workspaceContributions = ({
           yield* requireDirectory(workspace)
           const status = yield* jj.text(['status'], { cwd: workspace.path })
           return { workspace, status, revisions: yield* revisionsAbove(workspace) }
+        }),
+    }),
+
+    contribute(workspacesDiff).impl({
+      name: 'jj',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const workspace = yield* store.get(input.thread)
+          yield* requireDirectory(workspace)
+          const output = yield* jj.text(['diff', '--git', '--from', workspace.base, '--to', '@'], { cwd: workspace.path })
+          // The JJ runner keeps the last 64 KiB of a larger output: drop the partial file at its head.
+          const clipped = output.startsWith('… (')
+          const full = clipped ? output.slice(Math.max(0, output.indexOf('\ndiff --git ') + 1)) : output
+          const maxBytes = input.maxBytes ?? 60_000
+          if (full.length <= maxBytes) return { thread: workspace.thread, base: workspace.base, patch: full, truncated: clipped }
+          // Cut at the last file header that fits, so every file kept is whole.
+          const cut = full.lastIndexOf('\ndiff --git ', maxBytes)
+          return { thread: workspace.thread, base: workspace.base, patch: cut <= 0 ? '' : full.slice(0, cut), truncated: true }
         }),
     }),
 

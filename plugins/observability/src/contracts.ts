@@ -107,13 +107,16 @@ export const DecisionEntry = Schema.Struct({
   contribution: Schema.String,
   verdict: VerdictSchema,
   correlationId: Schema.String,
+  /** Set on an `Allow` that admitted an `Ask` because of an approval: the approver, or `envelope:<id>` for an approval envelope. */
+  approvedBy: Schema.optionalKey(Schema.String),
 })
 export type DecisionEntry = typeof DecisionEntry.Type
 
 export const decisionsRecent = defineOperation({
   id: 'decisions.recent',
   kind: 'query',
-  description: 'The most recent guard verdicts (deny, ask, defer), newest last, with the contribution that gave them.',
+  description:
+    'The most recent guard verdicts (deny, ask, defer, and asks admitted by an approval with `approvedBy`), newest last, with the contribution that gave them.',
   input: Schema.Struct({ limit: Schema.optionalKey(Count) }),
   output: Schema.Struct({ entries: Schema.Array(DecisionEntry) }),
 })

@@ -33,7 +33,7 @@ import { toolNameOf } from './tools.ts'
 import { makeSteering } from './steering.ts'
 import { hasPending, turnBody, TurnInput, TurnOutput } from './turn.ts'
 
-const activeStates = ['queued', 'running', 'waitingApproval', 'paused'] as const
+const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
 const decodeTurnInput = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnInput))
 const decodeTurnOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(TurnOutput))
 

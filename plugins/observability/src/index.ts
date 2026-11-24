@@ -1,4 +1,3 @@
-export { budgetsPlugin, type Budget, type BudgetsOptions } from './budgets.ts'
 export {
   DecisionEntry,
   decisionsRecent,

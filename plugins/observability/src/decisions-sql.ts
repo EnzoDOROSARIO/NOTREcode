@@ -20,6 +20,10 @@ const migrations: ReadonlyArray<Migration> = [
       )`
     }),
   },
+  {
+    id: '002_decisions_approved_by',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE decisions ADD COLUMN approved_by TEXT`)),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -29,6 +33,7 @@ const Row = Schema.Struct({
   contribution: Schema.String,
   verdict: Schema.String,
   correlationId: Schema.String,
+  approvedBy: Schema.NullOr(Schema.String),
 })
 
 const decodeEntry = Schema.decodeUnknownEffect(DecisionEntry)
@@ -58,8 +63,8 @@ export const sqlDecisionRing = (options: { readonly capacity?: number } = {}) =>
           ? Effect.void
           : Effect.gen(function* () {
               for (const entry of entries)
-                yield* sql`INSERT INTO decisions (at, operation_id, contribution, verdict, correlation_id)
-                  VALUES (${entry.at}, ${entry.operationId}, ${entry.contribution}, ${JSON.stringify(entry.verdict)}, ${entry.correlationId})`
+                yield* sql`INSERT INTO decisions (at, operation_id, contribution, verdict, correlation_id, approved_by)
+                  VALUES (${entry.at}, ${entry.operationId}, ${entry.contribution}, ${JSON.stringify(entry.verdict)}, ${entry.correlationId}, ${entry.approvedBy ?? null})`
               yield* sql`DELETE FROM decisions WHERE sequence <= (SELECT MAX(sequence) FROM decisions) - ${capacity}`
             }).pipe(
               Effect.uninterruptible,
@@ -71,7 +76,8 @@ export const sqlDecisionRing = (options: { readonly capacity?: number } = {}) =>
       const newest = SqlSchema.findAll({
         Request: Schema.Int,
         Result: Row,
-        execute: limit => sql`SELECT sequence, at, operation_id AS "operationId", contribution, verdict, correlation_id AS "correlationId"
+        execute:
+          limit => sql`SELECT sequence, at, operation_id AS "operationId", contribution, verdict, correlation_id AS "correlationId", approved_by AS "approvedBy"
           FROM decisions ORDER BY sequence DESC LIMIT ${limit}`,
       })
       return {
@@ -86,7 +92,19 @@ export const sqlDecisionRing = (options: { readonly capacity?: number } = {}) =>
           const count = Math.min(limit ?? capacity, capacity)
           return newest(count).pipe(
             Effect.flatMap(rows =>
-              Effect.forEach(rows.toReversed(), row => Effect.flatMap(verdictJson(row.verdict), verdict => decodeEntry({ ...row, verdict }))),
+              Effect.forEach(rows.toReversed(), row =>
+                Effect.flatMap(verdictJson(row.verdict), verdict =>
+                  decodeEntry({
+                    sequence: row.sequence,
+                    at: row.at,
+                    operationId: row.operationId,
+                    contribution: row.contribution,
+                    verdict,
+                    correlationId: row.correlationId,
+                    ...(row.approvedBy === null ? {} : { approvedBy: row.approvedBy }),
+                  }),
+                ),
+              ),
             ),
             // Read-your-writes: this process's verdicts the writer has not stored yet come from its own ring.
             Effect.map(stored => {

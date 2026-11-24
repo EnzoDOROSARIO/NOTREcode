@@ -293,7 +293,7 @@ export const AgentEvent = Schema.Union([
   Schema.TaggedStruct('ApprovalNeeded', { ...EventBase, callId: Schema.String, reason: Schema.String }),
   Schema.TaggedStruct('Compacted', { ...EventBase, pruned: Count, summarizedThrough: Schema.NullOr(Count) }),
   Schema.TaggedStruct('StepFinished', { ...EventBase, finishReason: Schema.String, messageSeq: Schema.NullOr(Count) }),
-  Schema.TaggedStruct('TurnFinished', { ...EventBase, stopReason: Schema.Literals(['stop', 'max-steps', 'interrupted']) }),
+  Schema.TaggedStruct('TurnFinished', { ...EventBase, stopReason: Schema.Literals(['stop', 'max-steps', 'interrupted', 'rejected']) }),
   /** A steering message moved: `queued` when posted, `delivered` when a model call's prompt includes it, `applied` once that call answered. */
   Schema.TaggedStruct('SteerDelivery', { ...EventBase, messageId: Schema.String, messageSeq: Count, mode: SteerMode, state: SteerState }),
 ])

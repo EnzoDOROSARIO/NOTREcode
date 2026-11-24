@@ -8,7 +8,7 @@ import {
   withApproval,
   withInvocation,
 } from '@maocode/kernel'
-import { activity, awaitApproval, RunScope } from '@maocode/runs'
+import { activity, awaitApproval, awaitEvent, RunScope } from '@maocode/runs'
 import { type MessagePart, messagesList, participantKinds } from '@maocode/threads/contracts'
 import { Deferred, Effect, Schema } from 'effect'
 import { toolsSearch } from '@maocode/mcp/contracts'
@@ -33,7 +33,7 @@ export type TurnInput = typeof TurnInput.Type
 
 export const TurnOutput = Schema.Struct({
   steps: Schema.Int,
-  stopReason: Schema.Literals(['stop', 'max-steps']),
+  stopReason: Schema.Literals(['stop', 'max-steps', 'rejected']),
   /** Highest thread seq the last model call saw; messages after it that the agent did not write are still pending. */
   seenThrough: Schema.Int,
 })
@@ -58,6 +58,31 @@ type ToolOutcome = typeof ToolOutcome.Type
 
 const Nothing = Schema.Struct({})
 const Seq = Schema.Int
+
+/** `reviews.open` and `reviews.decision` (`@maocode/reviews`), by id: the loop works without the reviews plugin. */
+const GateOutcome = Schema.Union([Schema.TaggedStruct('Off', {}), Schema.TaggedStruct('Gated', { reviewId: Schema.String, event: Schema.String })])
+const ReviewStatus = Schema.Struct({ status: Schema.Literals(['reviewing', 'pending', 'accepted', 'changes-requested', 'rejected']) })
+const decodeReviewStatus = Schema.decodeUnknownEffect(ReviewStatus)
+const decodeGate = Schema.decodeUnknownEffect(GateOutcome)
+/** How long a held turn waits for its review's wake before it reads the stored decision again. */
+const reviewRecheck = '5 minutes'
+
+/** `envelopes.invoke` (`@maocode/reviews`): an approval envelope admitted the call and ran it, or the call is outside it. */
+const EnvelopeAdmission = Schema.Union([
+  Schema.TaggedStruct('Outside', { reason: Schema.String }),
+  Schema.TaggedStruct('Admitted', {
+    envelopeId: Schema.String,
+    outcome: Schema.Union([
+      Schema.TaggedStruct('Done', { output: Schema.Json, isError: Schema.Boolean }),
+      Schema.TaggedStruct('Asked', { reason: Schema.String }),
+    ]),
+  }),
+])
+const decodeAdmission = Schema.decodeUnknownOption(EnvelopeAdmission)
+
+/** True when the kernel has the operation: optional seams are called only when a plugin provides them. */
+const registered = (operationId: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(Effect.option(kernel.operation(operationId)), operation => operation._tag === 'Some'))
 
 const encodeWireError = Schema.encodeUnknownEffect(Schema.toCodecJson(WireError))
 const toJson = Schema.decodeUnknownEffect(Schema.Json)
@@ -117,6 +142,22 @@ const grantInputOf = (operation: AnyOperation, input: typeof Schema.Json.Type) =
  * Runs one tool call as an operation. Approval asks come back as `NeedsApproval`; every other refusal or failure is an
  * error result for the model. A `tools.search` is scoped to the agent's catalog.
  */
+/**
+ * A call that asked for approval, offered to the thread's approval envelope: `Done` when the envelope admitted and ran it
+ * (its grant comes from the envelopes plugin's issuer, never from here), `undefined` when it is outside or no plugin offers
+ * envelopes, so the call parks as before.
+ */
+const viaEnvelope = (call: ToolCallRecord, as: Invocation) =>
+  Effect.gen(function* () {
+    if (call.operationId === null || !(yield* registered('envelopes.invoke'))) return undefined
+    const kernel = yield* Kernel
+    const admission = decodeAdmission(
+      yield* kernel.invokeEncoded('envelopes.invoke', { operationId: call.operationId, input: call.input }).pipe(withInvocation(as)),
+    )
+    if (admission._tag === 'None' || admission.value._tag === 'Outside' || admission.value.outcome._tag === 'Asked') return undefined
+    return { _tag: 'Done', output: admission.value.outcome.output, isError: admission.value.outcome.isError } satisfies ToolOutcome
+  }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('the approval envelope check failed; the call asks as usual', cause), undefined)))
+
 const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
@@ -253,9 +294,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const first = yield* activity(
           name,
           Effect.gen(function* () {
-            const outcome: ToolOutcome = asksFirst
+            const tried: ToolOutcome = asksFirst
               ? { _tag: 'NeedsApproval', reason: `agent ${agent.id} asks before every change` }
               : yield* steerableTool(call, operation, { step, through })
+            const outcome: ToolOutcome = tried._tag === 'NeedsApproval' ? ((yield* viaEnvelope(call, as)) ?? tried) : tried
             if (outcome._tag === 'NeedsApproval') yield* deps.publish({ _tag: 'ApprovalNeeded', ...base, step, callId: call.callId, reason: outcome.reason })
             return outcome
           }),
@@ -291,7 +333,43 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           : { _tag: 'Done' as const, output: { error: `still not allowed after approval: ${second.reason}` }, isError: true }
       })
 
+    /**
+     * The review gate: when a reviews plugin holds this turn, wait for its decision. A forged or early event finds the
+     * review still open and waits again. Returns the decided status, or `undefined` when no gate applies.
+     */
+    const reviewGate = (step: number, round: number) =>
+      Effect.gen(function* () {
+        if (!(yield* registered('reviews.open'))) return undefined
+        const opened = yield* activity(
+          `step:${step}:review`,
+          kernel
+            .invokeEncoded('reviews.open', {
+              runId,
+              threadId: input.threadId,
+              agent: agent.id,
+              startedBy: { id: input.user.id, kind: input.user.kind },
+              project: input.project,
+              round,
+            })
+            .pipe(withInvocation(as), Effect.flatMap(decodeGate)),
+          { output: GateOutcome },
+        )
+        if (opened._tag === 'Off') return undefined
+        // Read the stored decision before each wait, and wake every few minutes: an event delivered before the run parked
+        // is not buffered, so a lost wake costs a short delay instead of a run held forever.
+        for (let attempt = 1; ; attempt++) {
+          const decided = yield* activity(
+            `step:${step}:review:${attempt}:decision`,
+            kernel.invokeEncoded('reviews.decision', { reviewId: opened.reviewId }).pipe(withInvocation(as), Effect.flatMap(decodeReviewStatus)),
+            { output: ReviewStatus },
+          )
+          if (decided.status !== 'pending' && decided.status !== 'reviewing') return decided.status
+          yield* awaitEvent(opened.event, { key: `step:${step}:review:${attempt}`, timeout: reviewRecheck })
+        }
+      })
+
     let seenThrough = 0
+    let reviewRound = 0
     for (let step = 1; ; step++) {
       if (step > agent.maxSteps) {
         yield* activity(
@@ -322,6 +400,14 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           output: Schema.Boolean,
         })
         if (pending) continue
+        reviewRound++
+        const reviewed = yield* reviewGate(step, reviewRound)
+        // Changes requested: the request is a thread message after this step, so the next model call answers it.
+        if (reviewed === 'changes-requested') continue
+        if (reviewed === 'rejected') {
+          yield* deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'rejected' })
+          return { steps: step, stopReason: 'rejected', seenThrough } satisfies TurnOutput
+        }
         yield* deps.publish({ _tag: 'TurnFinished', ...base, step, stopReason: 'stop' })
         return { steps: step, stopReason: 'stop', seenThrough } satisfies TurnOutput
       }

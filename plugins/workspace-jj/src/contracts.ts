@@ -179,6 +179,19 @@ export const workspacesStatus = defineOperation({
   error: CommandError,
 })
 
+export const workspacesDiff = defineOperation({
+  id: 'workspaces.diff',
+  kind: 'query',
+  description:
+    'What a thread workspace changed against its base: `jj diff --git --from <base> --to @` (every revision above the base plus the working copy). Read-only. A patch over `maxBytes` (default 60000; the JJ runner keeps at most 64 KiB of output) is cut at a file boundary and `truncated` is true.',
+  input: Schema.Struct({
+    thread: ThreadId,
+    maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))),
+  }),
+  output: Schema.Struct({ thread: Schema.String, base: Schema.String, patch: Schema.String, truncated: Schema.Boolean }),
+  error: CommandError,
+})
+
 export const workspacesSnapshot = defineOperation({
   id: 'workspaces.snapshot',
   kind: 'mutation',
@@ -275,6 +288,7 @@ export const workspaceOperations = [
   workspacesGet,
   workspacesList,
   workspacesStatus,
+  workspacesDiff,
   workspacesSnapshot,
   workspacesIntegrate,
   workspacesRemove,

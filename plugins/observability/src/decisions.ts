@@ -25,6 +25,7 @@ export const makeRing = (capacity: number) =>
           contribution: decision.contribution,
           verdict: decision.verdict,
           correlationId: decision.correlationId,
+          ...(decision.approvedBy === undefined ? {} : { approvedBy: decision.approvedBy }),
         }
         sequence++
       },

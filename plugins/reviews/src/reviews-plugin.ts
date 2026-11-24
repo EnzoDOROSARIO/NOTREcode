@@ -1,0 +1,608 @@
+import { contribute, contributeEach, CurrentInvocation, definePlugin, type Invocation, Kernel, withInvocation } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { runsSignal, runsWatch } from '@maocode/runs'
+import { type MessagePart, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { workspacesIntegrate } from '@maocode/workspace-jj/contracts'
+import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { RunChanges } from './changes.ts'
+import { Humans } from './guards.ts'
+import {
+  type GateOutcome,
+  QuoteNotFound,
+  type Review,
+  ReviewClosed,
+  type ReviewComment,
+  reviewCommentsPartKind,
+  ReviewInvalid,
+  ReviewMode,
+  ReviewNotFound,
+  reviewOperations,
+  reviewPartKind,
+  reviewsAccept,
+  reviewsChanges,
+  reviewsComment,
+  reviewsDecision,
+  ReviewsFailure,
+  reviewsGet,
+  reviewsList,
+  reviewsOpen,
+  reviewsReject,
+  reviewsRequestChanges,
+  type ReviewStatus,
+  reviewsSubmit,
+  type ReviewSummary,
+} from './contracts.ts'
+import { anchorExists } from './diff.ts'
+import { resolveMode, type ReviewsSettings } from './settings.ts'
+import { makeReviewStore } from './store.ts'
+
+const service = (thread: string, correlationId: string): Invocation => ({
+  participant: { id: 'service:reviews', kind: 'service' },
+  scope: { thread },
+  correlationId,
+})
+
+const openStatuses: ReadonlyArray<ReviewStatus> = ['reviewing', 'pending']
+const reviewEvent = (reviewId: string) => `review:${reviewId}`
+
+const ThreadResolve = Schema.Struct({ value: Schema.Unknown, source: Schema.String })
+const decodeThreadResolve = Schema.decodeUnknownOption(ThreadResolve)
+const decodeMode = Schema.decodeUnknownOption(ReviewMode)
+
+const summarize = (review: Review): ReviewSummary => ({
+  id: review.id,
+  runId: review.runId,
+  threadId: review.threadId,
+  agent: review.agent,
+  mode: review.mode,
+  status: review.status,
+  round: review.round,
+  createdAt: review.createdAt,
+  files: review.changes.files.length,
+  comments: review.comments.length,
+})
+
+/** The text an agent reads for line comments: one bullet per comment, with the quoted line when there is one. */
+const formatComments = (reviewId: string, comments: ReadonlyArray<ReviewComment>) =>
+  [
+    `Review comments (review ${reviewId}):`,
+    ...comments.map(
+      comment =>
+        `- ${comment.file}:${comment.line}${comment.side === 'old' ? ' (old)' : ''}: ${comment.body}${comment.quote === null ? '' : `\n  > ${comment.quote}`}`,
+    ),
+  ].join('\n')
+
+const commentsPart = (deliveries: ReadonlyArray<{ readonly reviewId: string; readonly ids: ReadonlyArray<string> }>): MessagePart => ({
+  _tag: 'Extension',
+  kind: reviewCommentsPartKind,
+  data: { deliveries: deliveries.map(delivery => ({ reviewId: delivery.reviewId, ids: [...delivery.ids] })) },
+})
+
+const Deliveries = Schema.Struct({ deliveries: Schema.Array(Schema.Struct({ reviewId: Schema.String, ids: Schema.Array(Schema.String) })) })
+const decodeDeliveries = Schema.decodeUnknownOption(Deliveries)
+
+const reviewerPrompt = (review: Review) =>
+  [
+    `Review the work agent ${review.agent} did in thread ${review.threadId} (review ${review.id}, round ${review.round}).`,
+    '',
+    `The agent's summary: ${review.summary.length === 0 ? '(none)' : review.summary}`,
+    '',
+    review.commands.length === 0
+      ? 'It ran no shell commands.'
+      : `Commands it ran:\n${review.commands.map(command => `- ${command.command} (exit ${command.exitCode ?? '?'})${command.isTest ? ' [test]' : ''}`).join('\n')}`,
+    '',
+    review.changes.files.length === 0 ? 'No file changes were found.' : `Changes (${review.changes.source}):\n${RunChanges.render(review.changes)}`,
+    '',
+    `When done, call reviews_submit once with reviewId "${review.id}", a decision (accept, request-changes or reject), a summary, and comments on file:line. Each comment's quote must be text copied exactly from that file; read the file with fs_read first.`,
+  ].join('\n')
+
+export interface ReviewsPluginOptions extends ReviewsSettings {
+  /** A thread's own mode (`config.set reviews.mode … --thread`); default reads `config.resolve` when it is registered. */
+  readonly threadMode?: (threadId: string) => Effect.Effect<Option.Option<ReviewMode>, never, Kernel>
+}
+
+const configThreadMode = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    if (Option.isNone(yield* Effect.option(kernel.operation('config.resolve')))) return Option.none<ReviewMode>()
+    const resolved = decodeThreadResolve(yield* kernel.invokeEncoded('config.resolve', { key: 'reviews.mode', threadId }))
+    return Option.flatMap(
+      Option.filter(resolved, value => value.source === 'thread'),
+      value => decodeMode(value.value),
+    )
+  }).pipe(Effect.catchCause(() => Effect.succeedNone))
+
+/**
+ * Review gates: a run body calls `reviews.open` when its agent stops; unless the resolved mode is `off`, the review
+ * holds the run until a human (or the reviewer agent) accepts, requests changes or rejects. Line comments ride the next
+ * message to the thread; a reviewer agent's quotes are checked against the cited files.
+ */
+export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
+  definePlugin({
+    id: 'reviews',
+    version: '0.1.0',
+    operations: reviewOperations,
+    setup: Effect.gen(function* () {
+      const store = yield* makeReviewStore
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const reviewer = options.reviewer ?? 'reviewer'
+      const maxPatchBytes = options.maxPatchBytes ?? 60_000
+      const forkScope = yield* Effect.scope
+      const threadMode = options.threadMode ?? configThreadMode
+
+      const load = (reviewId: string) =>
+        Effect.flatMap(store.find(reviewId), found =>
+          Option.match(found, {
+            onNone: () => Effect.fail(new ReviewNotFound({ reviewId, hint: 'List reviews with reviews.list (`mao review list`).' })),
+            onSome: Effect.succeed,
+          }),
+        )
+
+      const requireOpen = (review: Review) =>
+        openStatuses.includes(review.status)
+          ? Effect.succeed(review)
+          : Effect.fail(
+              new ReviewClosed({
+                reviewId: review.id,
+                status: review.status,
+                hint: 'This review was already decided; a request for changes opens a new review when the agent stops again (reviews.list { runId }).',
+              }),
+            )
+
+      /** Applies a decision once (in a transaction), then wakes the held run; a lost wake is redelivered by deciding again. */
+      const decide = (reviewId: string, change: (review: Review) => Effect.Effect<Review, ReviewClosed | ReviewInvalid | ReviewsFailure>) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const updated = yield* store.update(reviewId, review => Effect.flatMap(requireOpen(review), change))
+          if (Option.isNone(updated)) return yield* new ReviewNotFound({ reviewId, hint: 'List reviews with reviews.list (`mao review list`).' })
+          yield* kernel.invoke(runsSignal, { event: reviewEvent(reviewId), runId: updated.value.runId }).pipe(
+            Effect.mapError(
+              error =>
+                new ReviewsFailure({
+                  message: `the decision was recorded but the held run was not woken: ${error._tag}`,
+                  hint: `Resume it with \`mao runs resume ${updated.value.runId}\`; it reads the recorded decision.`,
+                }),
+            ),
+          )
+          return updated.value
+        })
+
+      const decidedBy = Effect.map(Effect.service(CurrentInvocation), invocation => invocation.participant.id)
+
+      /** Posts `text` plus the review's undelivered comments to the reviewed thread as the caller; marks them delivered. */
+      const sendBack = (review: Review, text: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const pending = review.comments.filter(comment => !comment.delivered)
+          const parts: Array<MessagePart> = [{ _tag: 'Text', text }]
+          if (pending.length > 0)
+            parts.push(
+              { _tag: 'Text', text: formatComments(review.id, pending) },
+              commentsPart([{ reviewId: review.id, ids: pending.map(comment => comment.id) }]),
+            )
+          const [first, ...rest] = parts
+          if (first === undefined) return
+          yield* kernel
+            .invoke(messagesSend, { thread: review.threadId, parts: [first, ...rest] })
+            .pipe(
+              Effect.mapError(
+                error => new ReviewsFailure({ message: `posting the request failed: ${error._tag}`, hint: 'Check the thread, then request changes again.' }),
+              ),
+            )
+        })
+
+      const markDelivered = (reviewId: string, ids: ReadonlySet<string>) =>
+        store.update(reviewId, review =>
+          Effect.succeed({ ...review, comments: review.comments.map(comment => (ids.has(comment.id) ? { ...comment, delivered: true } : comment)) }),
+        )
+
+      /** Integrates the thread workspace when asked; a failure is reported in the review, never a reason to keep the run held. */
+      const integrateIfAsked = (review: Review, integrate: boolean): Effect.Effect<Review['integration'], never, Kernel> =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (!integrate) return null
+          if (Option.isNone(yield* Effect.option(kernel.operation(workspacesIntegrate.id))))
+            return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace-jj is not loaded; nothing was integrated.' }
+          const result = yield* Effect.result(kernel.invoke(workspacesIntegrate, { thread: review.threadId }))
+          if (result._tag === 'Failure')
+            return {
+              baseAdvanced: false,
+              upToDate: false,
+              conflicts: 0,
+              note: `integration failed (${result.failure._tag}); run \`mao workspaces integrate ${review.threadId}\` after fixing it.`,
+            }
+          return {
+            baseAdvanced: result.success.baseAdvanced,
+            upToDate: result.success.upToDate,
+            conflicts: result.success.conflicts.length,
+            note: result.success.note,
+          }
+        })
+
+      /** Reads a file of the reviewed thread's workspace, refusing paths that leave it. `undefined` when it cannot be read. */
+      const readWorkspaceFile = (threadId: string, file: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const root = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(service(threadId, `reviews:quotes:${threadId}`)))
+          const absolute = path.resolve(root.root, file)
+          const relative = path.relative(root.root, absolute)
+          if (relative.startsWith('..') || path.isAbsolute(relative)) return undefined
+          return yield* fs.readFileString(absolute)
+        }).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+
+      /** A comment needs an anchor in the diff; without hunks (tool-call source) it needs a file the run touched. */
+      const checkAnchor = (review: Review, comment: { readonly file: string; readonly line: number; readonly side: 'new' | 'old' }) => {
+        const file = review.changes.files.find(candidate => candidate.path === comment.file || candidate.oldPath === comment.file)
+        if (file === undefined)
+          return Effect.fail(
+            new ReviewInvalid({
+              message: `${comment.file} is not in the reviewed changes`,
+              hint: `Comment on one of: ${review.changes.files.map(candidate => candidate.path).join(', ') || '(no files changed)'}.`,
+            }),
+          )
+        if (file.hunks.length > 0 && !anchorExists(file, comment.line, comment.side))
+          return Effect.fail(
+            new ReviewInvalid({
+              message: `${comment.file}:${comment.line} (${comment.side}) is not a line the diff shows`,
+              hint: 'Anchor the comment to an added, deleted or context line of the diff (reviews.get shows the hunks).',
+            }),
+          )
+        return Effect.void
+      }
+
+      const startReviewer = (review: Review) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation('agent.run'))))
+            return yield* new ReviewsFailure({ message: 'agent.run is not registered', hint: 'Enable the agent loop, or set the review mode to `human`.' })
+          const thread = yield* kernel.invoke(threadsCreate, { title: `Review ${review.id.slice(0, 8)} of ${review.threadId.slice(0, 8)}` })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: reviewerPrompt(review) }] })
+          const started = yield* kernel.invokeEncoded('agent.run', { threadId: thread.id, agent: reviewer })
+          const runId = Option.getOrNull(Option.map(Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))(started), value => value.runId))
+          return { agent: reviewer, threadId: thread.id, runId }
+        }).pipe(
+          Effect.catch(error =>
+            Effect.fail(
+              error instanceof ReviewsFailure
+                ? error
+                : new ReviewsFailure({
+                    message: `starting reviewer agent ${reviewer} failed: ${error._tag}`,
+                    hint: `Configure an agent \`${reviewer}\` with reviews.submit and fs.read in its tools, or set reviews mode to \`human\`.`,
+                  }),
+            ),
+          ),
+        )
+
+      const notify = (review: Review, recipient: { readonly id: string; readonly kind: string }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation('notifications.send')))) return
+          yield* kernel.invokeEncoded('notifications.send', {
+            participant: { id: recipient.id, kind: recipient.kind, installation: null },
+            title: `Review: ${review.agent} finished (${review.changes.files.length} files)`,
+            body: review.summary.slice(0, 2_000) || 'Work is waiting for your review.',
+            thread: review.threadId,
+            source: { kind: 'review', id: review.id },
+          })
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`review ${review.id}: the inbox notification failed; reviews.list still shows it`, cause)))
+
+      /** The reviewer agent's own threads are never gated, or a reviewer would wait for a review of its review. */
+      const isReviewerThread = (threadId: string) => Effect.map(store.list({ limit: 1, reviewerThread: threadId }), rows => rows.length > 0)
+
+      /**
+       * Once the run is parked on the review's event: the timeline card, the inbox row and, in the agent modes, the
+       * reviewer's turn. Waiting for the park means no decision can arrive before the run listens for it.
+       */
+      const announce = (draft: Review, startedBy: { readonly id: string; readonly kind: string }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const event = reviewEvent(draft.id)
+          yield* kernel.stream(runsWatch, { runId: draft.runId }).pipe(
+            Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waiting' && entry.event.pendingWait?.event === event),
+            Stream.runHead,
+          )
+          yield* kernel.invoke(messagesSend, {
+            thread: draft.threadId,
+            parts: [{ _tag: 'Extension', kind: reviewPartKind, data: { reviewId: draft.id, status: draft.status, round: draft.round } }],
+          })
+          if (draft.mode === 'human') return yield* startedBy.kind === 'human' ? notify(draft, startedBy) : Effect.void
+          const started = yield* startReviewer(draft)
+          yield* store.update(draft.id, review => Effect.succeed({ ...review, reviewer: started }))
+        }).pipe(
+          Effect.timeout('1 hour'),
+          Effect.catchCause(cause =>
+            Effect.logWarning(`review ${draft.id}: announcing it failed; decide it with \`mao review\` (reviews.accept / requestChanges / reject)`, cause),
+          ),
+          Effect.withSpan('review announce', { attributes: { reviewId: draft.id } }),
+        )
+
+      const open = (input: typeof reviewsOpen.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const id = `${input.runId}-r${input.round}`
+          const existing = yield* store.find(id)
+          if (Option.isSome(existing)) return { _tag: 'Gated', reviewId: id, event: reviewEvent(id) } satisfies GateOutcome
+          if (yield* isReviewerThread(input.threadId)) return { _tag: 'Off' } satisfies GateOutcome
+          const mode = resolveMode(options, {
+            threadMode: Option.getOrUndefined(yield* threadMode(input.threadId)),
+            agent: input.agent,
+            startedBy: input.startedBy,
+            project: input.project,
+          })
+          if (mode === 'off') return { _tag: 'Off' } satisfies GateOutcome
+          const messages = yield* RunChanges.messages(input.threadId, input.runId)
+          const changes = yield* kernel.invoke(reviewsChanges, { threadId: input.threadId, runId: input.runId })
+          const draft: Review = {
+            id,
+            runId: input.runId,
+            threadId: input.threadId,
+            agent: input.agent,
+            mode,
+            status: mode === 'human' ? 'pending' : 'reviewing',
+            round: input.round,
+            createdAt: yield* Clock.currentTimeMillis,
+            decidedAt: null,
+            decidedBy: null,
+            note: null,
+            summary: RunChanges.summary(messages),
+            changes,
+            commands: RunChanges.commands(messages),
+            comments: [],
+            reviewer: null,
+            agentVerdict: null,
+            integration: null,
+          }
+          yield* store.save(draft)
+          yield* Effect.forkIn(announce(draft, input.startedBy), forkScope)
+          return { _tag: 'Gated', reviewId: id, event: reviewEvent(id) } satisfies GateOutcome
+        }).pipe(
+          Effect.catch(error =>
+            Effect.fail(
+              error instanceof ReviewsFailure
+                ? error
+                : new ReviewsFailure({
+                    message: `opening the review failed: ${error._tag}`,
+                    hint: 'Check the threads and runs plugins, then resume the run (`mao runs resume`).',
+                  }),
+            ),
+          ),
+          Effect.withSpan('review open', { attributes: { runId: input.runId, round: input.round } }),
+        )
+
+      const accept = (input: typeof reviewsAccept.input.Type) =>
+        Effect.gen(function* () {
+          const by = yield* decidedBy
+          const now = yield* Clock.currentTimeMillis
+          // Integrated before the decision is recorded, outside its transaction: JJ can take seconds.
+          const review = yield* Effect.flatMap(load(input.reviewId), requireOpen)
+          const integration = yield* integrateIfAsked(review, input.integrate ?? options.integrateOnAccept ?? false)
+          return yield* decide(input.reviewId, current =>
+            Effect.succeed({ ...current, status: 'accepted' as const, decidedAt: now, decidedBy: by, integration }),
+          )
+        })
+
+      const requestChanges = (input: typeof reviewsRequestChanges.input.Type) =>
+        Effect.gen(function* () {
+          const by = yield* decidedBy
+          const now = yield* Clock.currentTimeMillis
+          const text = input.text?.trim() ?? ''
+          const review = yield* Effect.flatMap(load(input.reviewId), requireOpen)
+          if (text.length === 0 && review.comments.every(comment => comment.delivered))
+            return yield* new ReviewInvalid({
+              message: 'a request for changes needs text or a line comment',
+              hint: 'Pass --text, or add comments with reviews.comment first.',
+            })
+          yield* sendBack(review, text.length === 0 ? 'Changes requested; see the comments below.' : text)
+          return yield* decide(input.reviewId, current =>
+            Effect.succeed({
+              ...current,
+              status: 'changes-requested' as const,
+              decidedAt: now,
+              decidedBy: by,
+              note: text.length === 0 ? null : text,
+              comments: current.comments.map(comment => ({ ...comment, delivered: true })),
+            }),
+          )
+        })
+
+      const reject = (input: typeof reviewsReject.input.Type) =>
+        Effect.gen(function* () {
+          const by = yield* decidedBy
+          const now = yield* Clock.currentTimeMillis
+          return yield* decide(input.reviewId, review =>
+            Effect.succeed({ ...review, status: 'rejected' as const, decidedAt: now, decidedBy: by, note: input.reason ?? null }),
+          )
+        })
+
+      const comment = (input: typeof reviewsComment.input.Type) =>
+        Effect.gen(function* () {
+          const by = yield* decidedBy
+          const now = yield* Clock.currentTimeMillis
+          const side = input.side ?? 'new'
+          const added: ReviewComment = {
+            id: crypto.randomUUID(),
+            file: input.file,
+            line: input.line,
+            side,
+            body: input.body,
+            quote: null,
+            author: by,
+            at: now,
+            delivered: false,
+          }
+          const updated = yield* store.update(input.reviewId, review =>
+            Effect.as(Effect.andThen(requireOpen(review), checkAnchor(review, { file: input.file, line: input.line, side })), {
+              ...review,
+              comments: [...review.comments, added],
+            }),
+          )
+          if (Option.isNone(updated))
+            return yield* new ReviewNotFound({ reviewId: input.reviewId, hint: 'List reviews with reviews.list (`mao review list`).' })
+          return added
+        })
+
+      const submit = (input: typeof reviewsSubmit.input.Type) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const now = yield* Clock.currentTimeMillis
+          const review = yield* Effect.flatMap(load(input.reviewId), requireOpen)
+          if (
+            review.status !== 'reviewing' ||
+            review.reviewer === null ||
+            invocation.participant.kind !== 'agent' ||
+            invocation.participant.id !== `agent:${review.reviewer.agent}` ||
+            invocation.scope.thread !== review.reviewer.threadId
+          )
+            return yield* new ReviewInvalid({
+              message: `only the reviewer agent of review ${review.id}, from its review thread, can submit a verdict`,
+              hint: 'Decide it as a human with reviews.accept, reviews.requestChanges or reviews.reject.',
+            })
+          const cited = input.comments ?? []
+          yield* Effect.forEach(cited, entry => checkAnchor(review, { file: entry.file, line: entry.line, side: 'new' }), { discard: true })
+          const files = [...new Set(cited.map(entry => entry.file))]
+          const read = yield* Effect.forEach(files, file => readWorkspaceFile(review.threadId, file), { concurrency: 4 })
+          const contents = new Map(files.map((file, index) => [file, read[index]]))
+          const unverified = cited.filter(entry => !(contents.get(entry.file)?.includes(entry.quote) ?? false))
+          if (unverified.length > 0)
+            return yield* new QuoteNotFound({
+              quotes: unverified.map(entry => `${entry.file}:${entry.line}: ${JSON.stringify(entry.quote)}`),
+              hint: 'Each quote must be copied exactly from the file it cites. Read the file with fs_read, fix or drop those comments, then call reviews_submit again.',
+            })
+          const comments: ReadonlyArray<ReviewComment> = cited.map(entry => ({
+            id: crypto.randomUUID(),
+            file: entry.file,
+            line: entry.line,
+            side: 'new',
+            body: entry.body,
+            quote: entry.quote,
+            author: invocation.participant.id,
+            at: now,
+            delivered: false,
+          }))
+          const verdict = { decision: input.decision, summary: input.summary, by: invocation.participant.id, at: now }
+          const withVerdict: Review = { ...review, agentVerdict: verdict, comments: [...review.comments, ...comments] }
+          // agent-then-human: a human has the last word on an accept or a reject; changes go straight back to the agent.
+          if (review.mode === 'agent-then-human' && input.decision !== 'request-changes') {
+            const pending: Review = { ...withVerdict, status: 'pending' }
+            yield* store.save(pending)
+            return pending
+          }
+          if (input.decision === 'request-changes') {
+            yield* sendBack(withVerdict, `Reviewer ${invocation.participant.id} requests changes: ${input.summary}`)
+            return yield* decide(review.id, current =>
+              Effect.succeed({
+                ...current,
+                agentVerdict: verdict,
+                status: 'changes-requested' as const,
+                decidedAt: now,
+                decidedBy: invocation.participant.id,
+                note: input.summary,
+                comments: [...current.comments, ...comments].map(entry => ({ ...entry, delivered: true })),
+              }),
+            )
+          }
+          const integration = input.decision === 'accept' ? yield* integrateIfAsked(review, options.integrateOnAccept ?? false) : null
+          return yield* decide(review.id, current =>
+            Effect.succeed({
+              ...current,
+              status: input.decision === 'accept' ? ('accepted' as const) : ('rejected' as const),
+              integration,
+              agentVerdict: verdict,
+              decidedAt: now,
+              decidedBy: invocation.participant.id,
+              note: input.summary,
+              comments: [...current.comments, ...comments],
+            }),
+          )
+        })
+
+      /** Line comments ride the next message a person sends to the thread; the agent's own messages never carry them. */
+      const attachComments = (input: typeof messagesSend.input.Type) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          if (invocation.participant.kind === 'agent' || invocation.participant.id === 'service:reviews') return input
+          if (input.parts.some(part => part._tag === 'Extension' && part.kind === reviewCommentsPartKind)) return input
+          const reviews = yield* store.withUndelivered(input.thread).pipe(Effect.orElseSucceed(() => []))
+          if (reviews.length === 0) return input
+          const deliveries = reviews.map(review => ({ review, pending: review.comments.filter(entry => !entry.delivered) }))
+          const text = deliveries.map(delivery => formatComments(delivery.review.id, delivery.pending)).join('\n\n')
+          return {
+            thread: input.thread,
+            parts: [
+              ...input.parts,
+              { _tag: 'Text' as const, text },
+              commentsPart(deliveries.map(delivery => ({ reviewId: delivery.review.id, ids: delivery.pending.map(entry => entry.id) }))),
+            ] as const,
+          }
+        })
+
+      const markSent = (message: typeof messagesSend.output.Type) =>
+        Effect.gen(function* () {
+          for (const part of message.parts) {
+            if (part._tag !== 'Extension' || part.kind !== reviewCommentsPartKind) continue
+            const parsed = decodeDeliveries(part.data)
+            if (Option.isNone(parsed)) continue
+            for (const delivery of parsed.value.deliveries) yield* markDelivered(delivery.reviewId, new Set(delivery.ids))
+          }
+          return message
+        }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('review comments were sent but not marked delivered', cause), message)))
+
+      return [
+        contribute(reviewsOpen).impl({ name: 'gate', run: open }),
+        contribute(reviewsDecision).impl({ name: 'store', run: input => Effect.map(load(input.reviewId), review => ({ status: review.status })) }),
+        contribute(reviewsChanges).impl({
+          name: 'default',
+          strength: 'default',
+          run: input =>
+            RunChanges.diff({ ...input, maxBytes: maxPatchBytes }).pipe(
+              Effect.catch(error =>
+                Effect.fail(
+                  new ReviewsFailure({ message: `reading the changes failed: ${error._tag}`, hint: 'Check the thread workspace (`mao workspaces status`).' }),
+                ),
+              ),
+            ),
+        }),
+        contribute(reviewsList).impl({
+          name: 'store',
+          run: input =>
+            Effect.map(
+              store.list({
+                limit: input.limit ?? 50,
+                ...(input.status === undefined ? {} : { status: input.status }),
+                ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                ...(input.runId === undefined ? {} : { runId: input.runId }),
+              }),
+              reviews => reviews.map(summarize),
+            ),
+        }),
+        contribute(reviewsGet).impl({ name: 'store', run: input => load(input.reviewId) }),
+        contribute(reviewsAccept).impl({ name: 'store', run: accept }),
+        contribute(reviewsRequestChanges).impl({ name: 'store', run: requestChanges }),
+        contribute(reviewsReject).impl({ name: 'store', run: reject }),
+        contribute(reviewsComment).impl({ name: 'store', run: comment }),
+        contribute(reviewsSubmit).impl({ name: 'store', run: submit }),
+        contribute(reviewsAccept).admit({ name: 'humans-decide', guard: () => Humans.only('accept a review') }),
+        contribute(reviewsRequestChanges).admit({ name: 'humans-decide', guard: () => Humans.only('request changes on a review') }),
+        contribute(reviewsReject).admit({ name: 'humans-decide', guard: () => Humans.only('reject a review') }),
+        contribute(reviewsComment).admit({ name: 'humans-decide', guard: () => Humans.only('comment on a review') }),
+        contribute(messagesSend).prepare({ name: 'review-comments', map: attachComments }),
+        contribute(messagesSend).finalize({ name: 'review-comments-sent', map: markSent }),
+        ...[
+          exposeTools({
+            name: 'reviews',
+            entries: [
+              { _tag: 'Tool', operation: reviewsList.id },
+              { _tag: 'Tool', operation: reviewsGet.id },
+              { _tag: 'Tool', operation: reviewsAccept.id },
+              { _tag: 'Tool', operation: reviewsRequestChanges.id },
+              { _tag: 'Tool', operation: reviewsReject.id },
+              { _tag: 'Tool', operation: reviewsComment.id },
+              { _tag: 'Tool', operation: reviewsSubmit.id },
+            ],
+          }),
+        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+      ]
+    }),
+  })

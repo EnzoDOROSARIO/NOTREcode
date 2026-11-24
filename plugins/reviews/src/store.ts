@@ -1,0 +1,173 @@
+import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { Effect, Option, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { Envelope, EnvelopesFailure, Review, ReviewsFailure } from './contracts.ts'
+
+const reviewMigrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-reviews',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`CREATE TABLE reviews (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          thread_id TEXT NOT NULL,
+          status TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          undelivered INTEGER NOT NULL DEFAULT 0,
+          reviewer_thread TEXT,
+          doc TEXT NOT NULL
+        )`,
+        Effect.andThen(
+          sql`CREATE INDEX reviews_thread ON reviews (thread_id, created_at)`,
+          Effect.andThen(sql`CREATE INDEX reviews_status ON reviews (status, created_at)`, sql`CREATE INDEX reviews_reviewer ON reviews (reviewer_thread)`),
+        ),
+      ),
+    ),
+  },
+]
+
+const envelopeMigrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-envelopes',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`CREATE TABLE envelopes (
+          id TEXT PRIMARY KEY,
+          thread_id TEXT NOT NULL,
+          run_id TEXT,
+          created_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          revoked_at INTEGER,
+          doc TEXT NOT NULL
+        )`,
+        sql`CREATE INDEX envelopes_thread ON envelopes (thread_id, created_at)`,
+      ),
+    ),
+  },
+]
+
+const ReviewJson = Schema.fromJsonString(Review)
+const decodeReview = Schema.decodeUnknownEffect(ReviewJson)
+const encodeReview = Schema.encodeEffect(ReviewJson)
+const Docs = Schema.Array(Schema.Struct({ doc: Schema.String }))
+const decodeDocs = Schema.decodeUnknownEffect(Docs)
+
+const reviewsFailure = (what: string) => (cause: unknown) =>
+  new ReviewsFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (`mao status`), then retry.' })
+
+export const makeReviewStore = Effect.gen(function* () {
+  yield* migrate({ plugin: 'reviews', migrations: reviewMigrations })
+  const sql = yield* SqlClient.SqlClient
+  const undeliveredOf = (review: Review) => review.comments.filter(comment => !comment.delivered).length
+
+  const save = (review: Review) =>
+    Effect.flatMap(
+      encodeReview(review),
+      doc => sql`INSERT INTO reviews (id, run_id, thread_id, status, created_at, undelivered, reviewer_thread, doc)
+        VALUES (${review.id}, ${review.runId}, ${review.threadId}, ${review.status}, ${review.createdAt}, ${undeliveredOf(review)}, ${review.reviewer?.threadId ?? null}, ${doc})
+        ON CONFLICT (id) DO UPDATE SET status = excluded.status, undelivered = excluded.undelivered, reviewer_thread = excluded.reviewer_thread, doc = excluded.doc`,
+    ).pipe(Effect.asVoid, Effect.mapError(reviewsFailure('write review')))
+
+  const docsOf = (rows: unknown) => Effect.flatMap(decodeDocs(rows), docs => Effect.forEach(docs, row => decodeReview(row.doc)))
+
+  const find = (id: string) =>
+    Effect.flatMap(sql`SELECT doc FROM reviews WHERE id = ${id}`, docsOf).pipe(
+      Effect.map(reviews => Option.fromUndefinedOr(reviews[0])),
+      Effect.mapError(reviewsFailure('read review')),
+    )
+
+  const list = (filter: {
+    readonly status?: string
+    readonly threadId?: string
+    readonly runId?: string
+    readonly reviewerThread?: string
+    readonly limit: number
+  }) =>
+    Effect.flatMap(
+      sql`SELECT doc FROM reviews WHERE 1 = 1
+        ${filter.status === undefined ? sql`` : sql`AND status = ${filter.status}`}
+        ${filter.threadId === undefined ? sql`` : sql`AND thread_id = ${filter.threadId}`}
+        ${filter.runId === undefined ? sql`` : sql`AND run_id = ${filter.runId}`}
+        ${filter.reviewerThread === undefined ? sql`` : sql`AND reviewer_thread = ${filter.reviewerThread}`}
+        ORDER BY created_at DESC, id DESC LIMIT ${filter.limit}`,
+      docsOf,
+    ).pipe(Effect.mapError(reviewsFailure('list reviews')))
+
+  /** Reviews of a thread that hold comments the agent has not received yet. */
+  const withUndelivered = (threadId: string) =>
+    Effect.flatMap(sql`SELECT doc FROM reviews WHERE thread_id = ${threadId} AND undelivered > 0 ORDER BY created_at`, docsOf).pipe(
+      Effect.mapError(reviewsFailure('read review comments')),
+    )
+
+  /** Read-modify-write in one transaction, so two decisions on one review never both apply. */
+  const update = <E>(id: string, change: (review: Review) => Effect.Effect<Review, E>) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const found = yield* find(id)
+          if (Option.isNone(found)) return Option.none<Review>()
+          const next = yield* change(found.value)
+          yield* save(next)
+          return Option.some(next)
+        }),
+      )
+      .pipe(Effect.catchTag('SqlError', error => Effect.fail(reviewsFailure('update review')(error))))
+
+  return { save, find, list, withUndelivered, update }
+})
+
+export type ReviewStore = Effect.Success<typeof makeReviewStore>
+
+const EnvelopeJson = Schema.fromJsonString(Envelope)
+const decodeEnvelope = Schema.decodeUnknownEffect(EnvelopeJson)
+const encodeEnvelope = Schema.encodeEffect(EnvelopeJson)
+
+const envelopesFailure = (what: string) => (cause: unknown) =>
+  new EnvelopesFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (`mao status`), then retry.' })
+
+export const makeEnvelopeStore = Effect.gen(function* () {
+  yield* migrate({ plugin: 'envelopes', migrations: envelopeMigrations })
+  const sql = yield* SqlClient.SqlClient
+  const docsOf = (rows: unknown) => Effect.flatMap(decodeDocs(rows), docs => Effect.forEach(docs, row => decodeEnvelope(row.doc)))
+
+  const save = (envelope: Envelope) =>
+    Effect.flatMap(
+      encodeEnvelope(envelope),
+      doc => sql`INSERT INTO envelopes (id, thread_id, run_id, created_at, expires_at, revoked_at, doc)
+        VALUES (${envelope.id}, ${envelope.threadId}, ${envelope.runId}, ${envelope.createdAt}, ${envelope.expiresAt}, ${envelope.revokedAt}, ${doc})
+        ON CONFLICT (id) DO UPDATE SET revoked_at = excluded.revoked_at, doc = excluded.doc`,
+    ).pipe(Effect.asVoid, Effect.mapError(envelopesFailure('write envelope')))
+
+  const find = (id: string) =>
+    Effect.flatMap(sql`SELECT doc FROM envelopes WHERE id = ${id}`, docsOf).pipe(
+      Effect.map(envelopes => Option.fromUndefinedOr(envelopes[0])),
+      Effect.mapError(envelopesFailure('read envelope')),
+    )
+
+  const list = (filter: { readonly threadId?: string; readonly activeAt?: number }) =>
+    Effect.flatMap(
+      sql`SELECT doc FROM envelopes WHERE 1 = 1
+        ${filter.threadId === undefined ? sql`` : sql`AND thread_id = ${filter.threadId}`}
+        ${filter.activeAt === undefined ? sql`` : sql`AND revoked_at IS NULL AND expires_at > ${filter.activeAt}`}
+        ORDER BY created_at DESC, id DESC LIMIT 200`,
+      docsOf,
+    ).pipe(Effect.mapError(envelopesFailure('list envelopes')))
+
+  const update = <E>(id: string, change: (envelope: Envelope) => Effect.Effect<Envelope, E>) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const found = yield* find(id)
+          if (Option.isNone(found)) return Option.none<Envelope>()
+          const next = yield* change(found.value)
+          yield* save(next)
+          return Option.some(next)
+        }),
+      )
+      .pipe(Effect.catchTag('SqlError', error => Effect.fail(envelopesFailure('update envelope')(error))))
+
+  return { save, find, list, update }
+})
+
+export type EnvelopeStore = Effect.Success<typeof makeEnvelopeStore>
