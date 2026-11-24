@@ -18,6 +18,19 @@ import { coreThreads, threadsCreate, threadsList, threadsWatch, toolsExecute } f
 const plugin = (id: string, setup: Plugin['setup']): Plugin => definePlugin({ id, version: '1.0.0', setup })
 
 describe('universal operations', () => {
+  it.live('explain without an input does not evaluate a match key (it explains the unkeyed plan)', () =>
+    Effect.gen(function* () {
+      const tools = definePlugin({
+        id: 'tools',
+        version: '1.0.0',
+        operations: [toolsExecute],
+        setup: Effect.succeed([contribute(toolsExecute).impl({ name: 'run', run: input => Effect.succeed(`ran ${input.tool}`) })]),
+      })
+      const kernel = yield* makeKernel([tools])
+      assert.strictEqual((yield* kernel.explain(toolsExecute)).impl.winner, 'tools/run')
+    }),
+  )
+
   it.live('an operation nobody extends compiles to its implementation', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([coreThreads])

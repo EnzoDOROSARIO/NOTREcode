@@ -272,7 +272,8 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
       const contributions = generation.contributions.get(operation.id) ?? emptyList
       const pinned = generation !== current
       const guards = pinned ? (current.contributions.get(operation.id) ?? emptyList).filter(item => item.spec.phase === 'admit') : undefined
-      const key = operation.matchKey ? operation.matchKey(input) : undefined
+      // `explain` without an input has nothing to key on: it explains the plan unkeyed contributions give.
+      const key = operation.matchKey === undefined || input === undefined ? undefined : operation.matchKey(input)
       const invariant = isInvariant(contributions) && (guards === undefined || isInvariant(guards))
       const cache = invariant ? generation.invariant : generation.plans
       const cacheKey = `${operation.id}#${pinned ? current.id : ''}#${invariant ? '' : invocationKey(invocation, key)}`
