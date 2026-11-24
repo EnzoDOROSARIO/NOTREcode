@@ -1,4 +1,6 @@
-// oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.make takes the node:http server factory; no factory-free variant exists in @effect/platform-node 4.1.5
+// The one node:* import in the repo. Every Node HTTP server (transport, runtime mounts, federation) binds through
+// `makeNodeHttpServer`, so code elsewhere stays on effect/http.
+// oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.make/layer/layerConfig all take a node:http server factory; @effect/platform-node 4.1.5 exports no factory-free variant
 import { createServer } from 'node:http'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { Effect } from 'effect'
@@ -12,6 +14,9 @@ export interface RunningServer {
   readonly wsUrl: string
 }
 
+/** A Node `HttpServer` listening per `options`; closing the scope stops it. */
+export const makeNodeHttpServer = (options: NodeHttpServer.Options) => NodeHttpServer.make(createServer, options)
+
 /** Binds the transport on Node. Listens on 127.0.0.1 and a free port unless told otherwise; closing the scope stops it. */
 export const serve = Effect.fn('transport serve')(function* (
   options: TransportOptions & { readonly port?: number | undefined; readonly host?: string | undefined },
@@ -19,7 +24,7 @@ export const serve = Effect.fn('transport serve')(function* (
   const app = yield* makeTransportApp(options)
   // Without client tracking the lazily created WebSocketServer closes at once; with it, its release (registered at the first
   // upgrade, so it runs before the serve finalizer that closes upgraded sockets) waits for open connections forever.
-  const server = yield* NodeHttpServer.make(createServer, { port: options.port ?? 0, host: options.host ?? '127.0.0.1', websocket: { clientTracking: false } })
+  const server = yield* makeNodeHttpServer({ port: options.port ?? 0, host: options.host ?? '127.0.0.1', websocket: { clientTracking: false } })
   yield* server.serve(app)
   const url = HttpServer.formatAddress(server.address)
   const running: RunningServer = { url, wsUrl: url.replace(/^http/, 'ws') }

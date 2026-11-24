@@ -1,82 +1,102 @@
-import { readFileSync, statSync, writeFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { gzipSync } from 'node:zlib'
+import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import { Console, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { build } from 'rolldown'
 import { keepSideEffects } from './bundle.ts'
 
-export const workerBundlePath = fileURLToPath(new URL('../dist/worker.js', import.meta.url))
-const manifestPath = fileURLToPath(new URL('../dist/worker.inputs.json', import.meta.url))
-const entryPath = fileURLToPath(new URL('./worker.ts', import.meta.url))
+const Fingerprint = Schema.Tuple([Schema.String, Schema.Number, Schema.Number])
+type Fingerprint = typeof Fingerprint.Type
+const Manifest = Schema.Struct({ minify: Schema.Boolean, bundle: Fingerprint, inputs: Schema.Array(Fingerprint) })
+const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))
+const encodeManifest = Schema.encodeSync(Schema.fromJsonString(Manifest))
 
-type Fingerprint = readonly [path: string, mtimeMs: number, size: number]
-type Manifest = { readonly minify: boolean; readonly bundle: Fingerprint; readonly inputs: ReadonlyArray<Fingerprint> }
+const paths = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const local = (relative: string) => path.fromFileUrl(new URL(relative, import.meta.url))
+  return { bundle: yield* local('../dist/worker.js'), manifest: yield* local('../dist/worker.inputs.json'), entry: yield* local('./worker.ts') }
+})
 
-const fingerprint = (path: string): Fingerprint | undefined => {
+const fingerprint = (file: string): Effect.Effect<Fingerprint | undefined, never, FileSystem.FileSystem> =>
   // Rolldown's own virtual modules (`\0rolldown/runtime.js`) have no file to stat.
-  if (path.startsWith('\0')) return undefined
-  const stat = statSync(path, { throwIfNoEntry: false })
-  return stat === undefined ? undefined : [path, stat.mtimeMs, stat.size]
-}
+  file.startsWith('\0')
+    ? Effect.succeed(undefined)
+    : Effect.gen(function* () {
+        const info = yield* (yield* FileSystem.FileSystem).stat(file)
+        const fresh: Fingerprint = [
+          file,
+          Option.getOrElse(
+            Option.map(info.mtime, date => date.getTime()),
+            () => 0,
+          ),
+          Number(info.size),
+        ]
+        return fresh
+      }).pipe(Effect.orElseSucceed(() => undefined))
 
-const sizes = (file = workerBundlePath) => ({ path: file, bytes: statSync(file).size, gzipBytes: gzipSync(readFileSync(file)).length })
+const gzipLength = (bytes: Uint8Array) =>
+  Effect.promise(
+    async () => (await new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).byteLength,
+  )
+
+const sizes = Effect.fn('worker sizes')(function* (file: string) {
+  const bytes = yield* (yield* FileSystem.FileSystem).readFile(file)
+  return { path: file, bytes: bytes.length, gzipBytes: yield* gzipLength(bytes) }
+})
 
 /**
  * Bundles the worker for workerd the way a deploy should: one ESM file, `cloudflare:` and `node:` left to the runtime.
  * `file` writes the bundle elsewhere (a test that must not race `dist/worker.js`); only the default path keeps a manifest.
  */
-export const buildWorker = async (options: { readonly minify: boolean; readonly file?: string }) => {
-  const file = options.file ?? workerBundlePath
+export const buildWorker = Effect.fn('worker build')(function* (options: { readonly minify: boolean; readonly file?: string | undefined }) {
+  const fs = yield* FileSystem.FileSystem
+  const defaults = yield* paths
+  const file = options.file ?? defaults.bundle
   const started = performance.now()
-  const output = await build({
-    input: entryPath,
-    platform: 'neutral',
-    resolve: { conditionNames: ['workerd', 'worker', 'browser', 'import', 'default'] },
-    external: [/^cloudflare:/, /^node:/],
-    treeshake: { moduleSideEffects: keepSideEffects },
-    output: { file, format: 'esm', minify: options.minify },
-    logLevel: 'warn',
-  })
+  const output = yield* Effect.promise(() =>
+    build({
+      input: defaults.entry,
+      platform: 'neutral',
+      resolve: { conditionNames: ['workerd', 'worker', 'browser', 'import', 'default'] },
+      external: [/^cloudflare:/, /^node:/],
+      treeshake: { moduleSideEffects: keepSideEffects },
+      output: { file, format: 'esm', minify: options.minify },
+      logLevel: 'warn',
+    }),
+  )
   const milliseconds = Math.round(performance.now() - started)
-  const inputs = output.output
-    .flatMap(chunk => (chunk.type === 'chunk' ? chunk.moduleIds : []))
-    .flatMap(id => {
-      const input = fingerprint(id)
-      return input === undefined ? [] : [input]
-    })
-  const bundle = fingerprint(file)
-  if (bundle === undefined) throw new Error(`rolldown reported success but wrote no ${file}`)
-  if (file !== workerBundlePath) return { ...sizes(file), milliseconds, reused: false }
-  const manifest: Manifest = { minify: options.minify, bundle, inputs }
-  writeFileSync(manifestPath, JSON.stringify(manifest))
-  return { ...sizes(), milliseconds, reused: false }
-}
+  const moduleIds = output.output.flatMap(chunk => (chunk.type === 'chunk' ? chunk.moduleIds : []))
+  const inputs = (yield* Effect.forEach(moduleIds, fingerprint, { concurrency: 'unbounded' })).filter(input => input !== undefined)
+  const bundle = yield* fingerprint(file)
+  if (bundle === undefined) return yield* Effect.die(new Error(`rolldown reported success but wrote no ${file}`))
+  if (file === defaults.bundle) yield* fs.writeFileString(defaults.manifest, encodeManifest({ minify: options.minify, bundle, inputs }))
+  return { ...(yield* sizes(file)), milliseconds, reused: false }
+})
 
-const isFresh = (minify: boolean) => {
-  try {
-    const manifest: Manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-    return (
-      manifest.minify === minify &&
-      [manifest.bundle, ...manifest.inputs].every(([path, mtimeMs, size]) => {
-        const current = fingerprint(path)
-        return current !== undefined && current[1] === mtimeMs && current[2] === size
-      })
-    )
-  } catch {
-    return false
-  }
-}
+const isFresh = Effect.fn('worker freshness')(function* (minify: boolean) {
+  const defaults = yield* paths
+  const manifest = yield* (yield* FileSystem.FileSystem).readFileString(defaults.manifest).pipe(Effect.flatMap(decodeManifest), Effect.option)
+  if (Option.isNone(manifest) || manifest.value.minify !== minify) return false
+  const unchanged = yield* Effect.forEach(
+    [manifest.value.bundle, ...manifest.value.inputs],
+    ([file, mtimeMs, size]) => Effect.map(fingerprint(file), current => current !== undefined && current[1] === mtimeMs && current[2] === size),
+    { concurrency: 'unbounded' },
+  )
+  return unchanged.every(Boolean)
+})
 
 /**
  * The bundle from the last build when none of the modules it was built from changed (path, mtime and size of every
  * module rolldown reported, and of the bundle itself), otherwise a fresh build. An edit to any input, or a new import
  * (which edits an input), rebuilds.
  */
-export const ensureWorker = async (options: { readonly minify: boolean }) =>
-  isFresh(options.minify) ? { ...sizes(), milliseconds: 0, reused: true } : buildWorker(options)
+export const ensureWorker = Effect.fn('worker ensure')(function* (options: { readonly minify: boolean }) {
+  if (!(yield* isFresh(options.minify))) return yield* buildWorker(options)
+  return { ...(yield* sizes((yield* paths).bundle)), milliseconds: 0, reused: true }
+})
 
 if (import.meta.main) {
-  const out = process.argv.indexOf('--out')
-  const file = out === -1 ? undefined : process.argv[out + 1]
-  const minify = process.argv.includes('--minify')
-  console.log(await buildWorker(file === undefined ? { minify } : { minify, file }))
+  Effect.gen(function* () {
+    const argv = yield* (yield* Stdio.Stdio).args
+    const out = argv.indexOf('--out')
+    yield* Console.log(yield* buildWorker({ minify: argv.includes('--minify'), file: out === -1 ? undefined : argv[out + 1] }))
+  }).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
 }

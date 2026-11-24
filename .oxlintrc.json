@@ -63,13 +63,5 @@
       }
     ]
   },
-  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "tooling/antislop/**"],
-  "overrides": [
-    {
-      "files": ["**/bench/**", "**/bench.ts", "**/build-*.ts", "vitest.config.ts"],
-      "rules": {
-        "no-restricted-imports": "off"
-      }
-    }
-  ]
+  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "tooling/antislop/**"]
 }

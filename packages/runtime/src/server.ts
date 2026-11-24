@@ -1,5 +1,5 @@
 import { Kernel, type KernelShape } from '@maocode/kernel'
-import { type Authenticated, layerStaticTokens, makeTransportApp, type RunningServer, serve } from '@maocode/transport'
+import { type Authenticated, layerStaticTokens, makeNodeHttpServer, makeTransportApp, type RunningServer, serve } from '@maocode/transport'
 import { Effect, Path, Redacted } from 'effect'
 import { HttpServer, HttpServerRequest, type HttpServerResponse } from 'effect/http'
 import { invalidConfig, type MaocodeConfig } from './config.ts'
@@ -74,11 +74,8 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
   if (mounts.length === 0) return yield* serve(transport).pipe(Effect.provideService(Kernel, options.kernel), Effect.provide(layerStaticTokens(tokens)))
 
   const transportApp = yield* makeTransportApp(transport).pipe(Effect.provideService(Kernel, options.kernel), Effect.provide(layerStaticTokens(tokens)))
-  // oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.make takes the node:http server factory; @effect/platform-node 4.1.5 exports no factory-free variant
-  const { createServer } = yield* Effect.promise(() => import('node:http'))
-  const NodeHttpServer = yield* Effect.promise(() => import('@effect/platform-node/NodeHttpServer'))
   // Without client tracking the lazily created WebSocketServer closes at once; the transport binds it on upgrade.
-  const server = yield* NodeHttpServer.make(createServer, { port: transport.port, host: transport.host, websocket: { clientTracking: false } })
+  const server = yield* makeNodeHttpServer({ port: transport.port, host: transport.host, websocket: { clientTracking: false } })
   yield* server.serve(routeOf(mounts, transportApp))
   const url = HttpServer.formatAddress(server.address)
   return { url, wsUrl: url.replace(/^http/, 'ws') } satisfies RunningServer

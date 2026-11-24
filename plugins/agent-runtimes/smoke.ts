@@ -3,13 +3,13 @@
  * vitest: set MAOCODE_SMOKE_CLAUDE=1 and run `node plugins/agent-runtimes/smoke.ts`. MAOCODE_SMOKE_WORKSPACE picks the
  * workspace (default: the current directory); MAOCODE_CLAUDE_BIN picks the binary (default: `claude` on PATH).
  */
-import { NodeServices } from '@effect/platform-node'
+import { NodeRuntime, NodeServices } from '@effect/platform-node'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
 import { Kernel, definePlugin, type Plugin } from '@maocode/kernel'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { ConfigProvider, Effect, FileSystem, Layer, Schema } from 'effect'
+import { Config, ConfigProvider, Console, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { claudeCodeRuntime } from './src/index.ts'
 
 const NoConfig = Schema.Struct({})
@@ -31,8 +31,8 @@ const textOf = (messages: ReadonlyArray<{ readonly parts: ReadonlyArray<{ readon
 const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-smoke-claude-' })
-  const workspace = process.env.MAOCODE_SMOKE_WORKSPACE ?? process.cwd()
-  const binary = process.env.MAOCODE_CLAUDE_BIN
+  const workspace = yield* Config.String('MAOCODE_SMOKE_WORKSPACE').pipe(Config.withDefault((yield* Path.Path).resolve('.')))
+  const binary = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_CLAUDE_BIN')))
   const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(workspace), ShellJobs.layer))
   const runtime = local({
     project: null,
@@ -54,16 +54,13 @@ const main = Effect.gen(function* () {
     })
     const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
     const page = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 100 })
-    console.log(JSON.stringify({ runId: run.runId, state: run.state, thread: thread.id, text: textOf(page.messages) }, null, 2))
-    if (run.state !== 'completed') process.exitCode = 1
+    yield* Console.log(JSON.stringify({ runId: run.runId, state: run.state, thread: thread.id, text: textOf(page.messages) }, null, 2))
+    if (run.state !== 'completed') return yield* Effect.die(new Error(`the smoke run ended ${run.state}, not completed`))
   }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 })
 
-if (process.env.MAOCODE_SMOKE_CLAUDE !== '1') {
-  console.log('Skipped: set MAOCODE_SMOKE_CLAUDE=1 to run one real Claude Code turn (it spends your subscription).')
-} else {
-  Effect.runPromise(Effect.scoped(Effect.provide(main, NodeServices.layer))).catch(error => {
-    console.error(error)
-    process.exitCode = 1
-  })
-}
+Effect.gen(function* () {
+  if ((yield* Config.String('MAOCODE_SMOKE_CLAUDE').pipe(Config.withDefault(''))) !== '1')
+    return yield* Console.log('Skipped: set MAOCODE_SMOKE_CLAUDE=1 to run one real Claude Code turn (it spends your subscription).')
+  yield* main
+}).pipe(Effect.scoped, Effect.provide(NodeServices.layer), NodeRuntime.runMain)

@@ -20,19 +20,19 @@ export interface FixtureTest {
   readonly fails?: boolean
 }
 
-const library = `import { createHash } from 'node:crypto'
-// Busy-waits so the duration is real CPU time, then returns a value that depends only on the name.
-export const work = (ms, name) => {
+const library = `// Busy-waits so the duration is real CPU time, then returns a value that depends only on the name (Web Crypto, no imports).
+export const work = async (ms, name) => {
   const end = performance.now() + ms
   let spins = 0
   while (performance.now() < end) spins++
-  return createHash('sha256').update(name).digest('hex').slice(0, 12)
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name)))
+  return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 12)
 }
 `
 
 /** The test files import a library the snapshot has to carry, so a sync is more than the test files themselves. */
 export const testSource = (test: FixtureTest) =>
-  `import { work } from '../src/lib.mjs'\nconsole.log('${test.fails ? 'not ok' : 'ok'} ${test.name} ' + work(${test.ms}, '${test.name}'))\nprocess.exit(${test.fails ? 1 : 0})\n`
+  `import { work } from '../src/lib.mjs'\nconsole.log('${test.fails ? 'not ok' : 'ok'} ${test.name} ' + (await work(${test.ms}, '${test.name}')))\nprocess.exit(${test.fails ? 1 : 0})\n`
 
 /** Provided once per test, as an entry point would. */
 export const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom, NodeSocket.layerWebSocketConstructor)

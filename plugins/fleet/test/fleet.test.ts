@@ -208,7 +208,7 @@ describe.concurrent('fleet', () => {
           assert.strictEqual(chosen.result.status, 'exited')
           assert.strictEqual(chosen.result.exitCode, 3)
           assert.strictEqual(chosen.result.cwd, 'src')
-          assert.include(chosen.result.stdout, 'node:crypto')
+          assert.include(chosen.result.stdout, '// Busy-waits')
 
           const auto = yield* cluster.kernel.invoke(fleetRun, { ...input, command: 'for file in src/*; do echo "$file"; done' })
           assert.strictEqual(auto.placement.chosen, 'remote')

@@ -54,7 +54,7 @@ describe('Cloudflare profile: Worker + Durable Object SQLite in workerd', () => 
       () =>
         Effect.gen(function* () {
           // Reuses dist/worker.js when none of its input modules changed since it was built; any edit rebuilds it.
-          const bundle = yield* Effect.promise(() => ensureWorker({ minify: true }))
+          const bundle = yield* ensureWorker({ minify: true })
           const fs = yield* FileSystem.FileSystem
           const source = yield* fs.readFileString(bundle.path)
           assert.notMatch(source, /["'](node|cloudflare):/, 'the workerd bundle imports nothing from node: or cloudflare:')

@@ -1,9 +1,7 @@
-// oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.make takes the node:http server factory; @effect/platform-node 4.1.5 exports no factory-free variant
-import { createServer } from 'node:http'
-import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { CurrentInvocation, type Invocation, type KernelShape, OperationDenied, WireError, InvalidInput } from '@maocode/kernel'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { makeNodeHttpServer } from '@maocode/transport'
 import {
   type FederatedParticipant,
   type SignedHostRecord,
@@ -192,7 +190,7 @@ export interface BindOptions {
  * once `serve` gets the kernel. Closing the scope stops the server.
  */
 export const bindFederationServer = Effect.fn('federation bind')(function* (options?: BindOptions) {
-  const server = yield* NodeHttpServer.make(() => createServer(), {
+  const server = yield* makeNodeHttpServer({
     port: options?.port ?? 0,
     host: options?.host ?? '127.0.0.1',
     gracefulShutdownTimeout: 0,
