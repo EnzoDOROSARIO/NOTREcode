@@ -1,0 +1,18 @@
+$ mao packs remove review-kit --yes
+removed pack review-kit
+  removed  prompt /review — Review the current diff
+  removed  prompt /git:summary — Summarize recent commits
+  removed  trigger pack.review-kit.review-kit-stop-hook-1
+  removed  trigger pack.review-kit.review-kit-posttooluse-hook-1-fs-write
+  removed  trigger pack.review-kit.review-kit-posttooluse-hook-1-fs-edit
+  removed  mcp docs
+  removed  mcp linter
+  removed  skill changelog
+  removed  files review-kit
+  restored plugin prompt-stash
+  removed  agent reviewer
+  removed  agent scribe
+  <tmp>/home/config.json: plugins.builtin.prompt-stash.enabled removed
+  <tmp>/home/config.json: plugins.builtin.prompt-stash.config removed
+  <tmp>/home/config.json: plugins.builtin.agent-loop.config.agents: -reviewer -scribe
+  <tmp>/home/packs/installed/review-kit.json: deleted

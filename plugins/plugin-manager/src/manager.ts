@@ -9,19 +9,20 @@ import {
   type LockEntry,
   type Lockfile,
   type OnboardingStepStatus,
-  Pack,
   type PluginSource,
-  type PackPlugin,
   PluginConfigInvalid,
   type PluginDetail,
   PluginNotFound,
+  type PluginPermissions,
+  PluginPermissionsMissing,
   PluginRequirementsMissing,
   type PluginStatus,
   type PluginSummary,
   type Requirement,
 } from './contracts.ts'
+import { Grants } from './grants.ts'
 import { CheckingOnboarding, harnessSteps, Onboarding } from './onboarding.ts'
-import { builtinPacks } from './packs.ts'
+import { makePacks } from './pack-engine.ts'
 import { Sources } from './sources.ts'
 import { type JsonObject, Store } from './store.ts'
 
@@ -30,7 +31,14 @@ export const managerId = 'plugin-manager'
 
 type Manifest = Omit<PluginManifest, 'id'>
 
-interface Known {
+/** One config file change inside a transaction: `update` maps the file's current object to the new one. */
+export interface Edit {
+  readonly file: string
+  readonly change: string
+  readonly update: (config: JsonObject) => JsonObject
+}
+
+export interface Known {
   readonly id: string
   readonly kind: 'builtin' | 'installed' | 'hot'
   readonly manifest: Manifest
@@ -332,12 +340,6 @@ export const makeManager = (options: ManagerOptions) =>
         return control.files.project
       })
 
-    interface Edit {
-      readonly file: string
-      readonly change: string
-      readonly update: (config: JsonObject) => JsonObject
-    }
-
     /**
      * Writes config edits, applies them as one generation, and puts every file back when the generation is rejected:
      * the files never describe plugins that are not serving.
@@ -394,7 +396,12 @@ export const makeManager = (options: ManagerOptions) =>
           )
         : Effect.void
 
-    const setEnabled = (input: { readonly id: string; readonly scope?: ConfigScope | undefined; readonly enabled: boolean }) =>
+    const setEnabled = (input: {
+      readonly id: string
+      readonly scope?: ConfigScope | undefined
+      readonly enabled: boolean
+      readonly grant?: ReadonlyArray<string> | undefined
+    }) =>
       Effect.gen(function* () {
         const collected = yield* collect
         const known = yield* find(collected, input.id)
@@ -439,9 +446,16 @@ export const makeManager = (options: ManagerOptions) =>
               hint: `Configure it first (mao plugins configure ${known.id} '<json>'; mao plugins info ${known.id} --json shows the Schema), then enable it.`,
             })
         }
+        // An installed plugin loads with what the user granted: enabling needs every requested permission, and `grant` adds to it.
+        const lock = known.lock
+        const granted = Grants.merge(lock?.grant, input.grant)
+        if (input.enabled && lock !== undefined) yield* checkGrant({ id: known.id, manifest: known.manifest, granted, retry: `mao plugins enable ${known.id}` })
+        const regrant = lock !== undefined && !sameTokens(lock.grant, granted)
+        const extra = regrant ? yield* place([{ id: known.id, entry: { ...lock, grant: granted } }]) : []
         const file = yield* scopeFile(input.scope)
-        const result = yield* transact({ edits: [settingEdit({ file, known, key: 'enabled', value: input.enabled })] })
-        return { id: known.id, files: result.files, generation: changeOf(result.info) }
+        const result = yield* transact({ edits: [settingEdit({ file, known, key: 'enabled', value: input.enabled })], extra })
+        const grantFiles = regrant ? [Store.describeChange(lockFile, `${known.id}: grant ${granted.join(', ') || '(none)'}`)] : []
+        return { id: known.id, files: [...grantFiles, ...result.files], generation: changeOf(result.info) }
       })
 
     /** The issues `config` has against the plugin's Schema; `undefined` when the plugin takes no configuration. */
@@ -525,8 +539,35 @@ export const makeManager = (options: ManagerOptions) =>
 
     const shimFile = (id: string) => path.join(pluginsDirectory, id, `${id}.plugin.ts`)
 
+    const dataDirectory = (id: string) => path.join(pluginsDirectory, id, 'data')
+
+    /** A trusted plugin's shim imports it in-process; any other runs isolated with exactly what `entry.grant` lists. */
     const writeShim = (id: string, entry: LockEntry) =>
-      fs.writeFileString(shimFile(id), Store.shimText({ id, entry, source: Sources.describeSource(entry.source) }))
+      Effect.gen(function* () {
+        const granted = entry.grant ?? []
+        if (Grants.usesData(granted)) yield* fs.makeDirectory(dataDirectory(id), { recursive: true })
+        const source = Sources.describeSource(entry.source)
+        const text = Grants.isTrusted(granted)
+          ? Store.shimText({ id, entry, source })
+          : Store.shimText({ id, entry, source, isolation: Grants.isolationGrantOf({ granted, dataDirectory: dataDirectory(id) }) })
+        yield* fs.writeFileString(shimFile(id), text)
+      })
+
+    /** Fails with what to grant when `granted` does not cover what the manifest requests. */
+    const checkGrant = (request: { readonly id: string; readonly manifest: Manifest; readonly granted: ReadonlyArray<string>; readonly retry: string }) => {
+      const requested = Grants.requestedOf(request.manifest)
+      const missing = Grants.missingOf(requested, request.granted)
+      if (missing.length === 0) return Effect.void
+      return Effect.fail(
+        new PluginPermissionsMissing({
+          id: request.id,
+          requested,
+          missing,
+          message: `${request.id} asks for permissions that are not granted: ${missing.join(', ')}`,
+          hint: `Review them (mao plugins permissions ${request.id}), then grant them: ${request.retry} ${missing.map(token => `--grant '${token}'`).join(' ')}; the CLI asks for them, --yes accepts them, and every channel takes "grant": [...].`,
+        }),
+      )
+    }
 
     /** Puts staged plugins in place (shim + lock) and returns what to put back on failure. */
     const place = (staged: ReadonlyArray<{ readonly id: string; readonly entry: LockEntry }>) =>
@@ -550,7 +591,12 @@ export const makeManager = (options: ManagerOptions) =>
         update: config => Store.withPluginSetting({ config, section: 'installed', id: each.id, key: 'enabled', value: enable }),
       }))
 
-    const install = (input: { readonly source: string; readonly path?: string | undefined; readonly enable?: boolean | undefined }) =>
+    const install = (input: {
+      readonly source: string
+      readonly path?: string | undefined
+      readonly enable?: boolean | undefined
+      readonly grant?: ReadonlyArray<string> | undefined
+    }) =>
       Effect.gen(function* () {
         const staged = yield* stage({ source: yield* parse(input) })
         const id = staged.manifest.id
@@ -563,6 +609,9 @@ export const makeManager = (options: ManagerOptions) =>
         const clash = collected.known.find(each => each.id === id && each.kind === 'hot')
         if (clash !== undefined) return yield* Store.failed(`a plugin file already defines ${id}`, 'Remove that *.plugin.ts file first, or rename the plugin.')
         const enable = input.enable ?? true
+        const granted = Grants.merge(input.grant)
+        if (enable) yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `mao plugins install ${input.source}` })
+        const entry: LockEntry = { ...staged.entry, grant: granted }
         if (enable) {
           const missing = missingOf(
             collected,
@@ -587,15 +636,15 @@ export const makeManager = (options: ManagerOptions) =>
               hint: `${missing.map(each => each.fix).join('; ')}; or install it disabled (enable: false) and enable it once they are there.`,
             })
         }
-        const extra = yield* place([{ id, entry: staged.entry }])
+        const extra = yield* place([{ id, entry }])
         const result = yield* transact({ edits: installEdits([{ id }], enable), extra })
         const after = yield* collect
         const onboarding = enable ? yield* evaluate(after, id, staged.manifest.onboarding ?? []) : []
         return {
           id,
-          version: staged.entry.version,
-          lock: staged.entry,
-          files: [Store.describeChange(lockFile, `${id}: ${staged.entry.integrity}`), Store.describeChange(shimFile(id), 'written'), ...result.files],
+          version: entry.version,
+          lock: entry,
+          files: [Store.describeChange(lockFile, `${id}: ${entry.integrity}`), Store.describeChange(shimFile(id), 'written'), ...result.files],
           generation: changeOf(result.info),
           onboarding,
         }
@@ -615,19 +664,27 @@ export const makeManager = (options: ManagerOptions) =>
         return [[id, entry] as const]
       })
 
-    const update = (input: { readonly id?: string | undefined }) =>
+    const update = (input: { readonly id?: string | undefined; readonly grant?: ReadonlyArray<string> | undefined }) =>
       Effect.gen(function* () {
         const entries = yield* installedEntries(input.id)
+        const collected = yield* collect
         const results = yield* Effect.forEach(
           entries,
           ([id, entry]) =>
-            Effect.map(stage({ source: entry.source }), staged => ({
-              id,
-              from: entry.integrity,
-              to: staged.entry.integrity,
-              changed: staged.entry.integrity !== entry.integrity,
-              entry: staged.entry,
-            })),
+            Effect.gen(function* () {
+              const staged = yield* stage({ source: entry.source })
+              const granted = Grants.merge(entry.grant, input.grant)
+              // A new version that asks for more is not loaded until the user grants it again.
+              if (collected.known.some(each => each.id === id && each.configured))
+                yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `mao plugins update ${id}` })
+              return {
+                id,
+                from: entry.integrity,
+                to: staged.entry.integrity,
+                changed: staged.entry.integrity !== entry.integrity || !sameTokens(entry.grant, granted),
+                entry: { ...staged.entry, grant: granted },
+              }
+            }),
           { concurrency: 4 },
         )
         const changed = results.filter(each => each.changed)
@@ -703,118 +760,6 @@ export const makeManager = (options: ManagerOptions) =>
         }
       })
 
-    const savedPacks = Effect.gen(function* () {
-      if (!(yield* fs.exists(packsDirectory))) return []
-      const names = (yield* fs.readDirectory(packsDirectory)).filter(name => name.endsWith('.json')).sort()
-      return yield* Effect.forEach(names, name =>
-        Effect.gen(function* () {
-          const file = path.join(packsDirectory, name)
-          return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Pack))(yield* fs.readFileString(file)).pipe(
-            Effect.mapError(error => Store.failed(`${file} is not a valid pack: ${error.message}`, 'Fix it (packs.export writes a valid one) or remove it.')),
-          )
-        }),
-      )
-    })
-
-    const allPacks = Effect.map(savedPacks, saved => [
-      ...builtinPacks.map(pack => ({ pack, origin: 'builtin' as const })),
-      ...saved.map(pack => ({ pack, origin: 'installation' as const })),
-    ])
-
-    const isApplied = (collected: Collected, pack: Pack) =>
-      pack.plugins.every(plugin => {
-        const known = collected.known.find(each => each.id === plugin.id)
-        if (known === undefined || known.configured !== (plugin.enabled ?? true)) return false
-        return plugin.config === undefined || JSON.stringify(effectiveConfig(collected, known)) === JSON.stringify(plugin.config)
-      })
-
-    const packsList = Effect.gen(function* () {
-      const collected = yield* collect
-      return (yield* allPacks).map(each => ({ ...each.pack, origin: each.origin, applied: isApplied(collected, each.pack) }))
-    })
-
-    const packsInstall = (input: { readonly name?: string | undefined; readonly pack?: Pack | undefined; readonly scope?: ConfigScope | undefined }) =>
-      Effect.gen(function* () {
-        const pack =
-          input.pack ??
-          (yield* Effect.map(allPacks, packs => packs.find(each => each.pack.name === input.name)?.pack)) ??
-          (yield* Store.failed(`no pack named ${input.name ?? '(none given)'}`, '`mao packs list` shows the packs; pass a name or a pack document.'))
-        const collected = yield* collect
-        const toInstall = pack.plugins.filter(plugin => collected.known.every(each => each.id !== plugin.id))
-        const unknown = toInstall.filter(plugin => plugin.source === undefined)
-        if (unknown.length > 0)
-          return yield* Store.failed(
-            `${pack.name} needs ${unknown.map(plugin => plugin.id).join(', ')}, which this runtime does not have and the pack gives no source for`,
-            'Add a "source" for them to the pack, install them first (mao plugins install), or use a runtime that ships them (the mao CLI has every capability built in).',
-          )
-        const staged = yield* Effect.forEach(
-          toInstall,
-          plugin =>
-            Effect.gen(function* () {
-              const result = yield* stage({ source: yield* parse({ source: plugin.source ?? '', path: plugin.path }) })
-              if (result.manifest.id !== plugin.id)
-                return yield* Store.failed(`${plugin.source} holds ${result.manifest.id}, not ${plugin.id}`, 'Fix the id or the source in the pack.')
-              return { id: plugin.id, entry: result.entry, manifest: result.manifest }
-            }),
-          { concurrency: 4 },
-        )
-        const extra = staged.length === 0 ? [] : yield* place(staged)
-        const file = yield* scopeFile(input.scope)
-        const kindOf = (plugin: PackPlugin): Known =>
-          collected.known.find(each => each.id === plugin.id) ?? {
-            id: plugin.id,
-            kind: 'installed',
-            manifest: {},
-            description: '',
-            source: '',
-            builtin: undefined,
-            lock: undefined,
-            configured: true,
-            members: [],
-          }
-        const edits = pack.plugins.flatMap(plugin => {
-          const known = kindOf(plugin)
-          return [
-            settingEdit({ file, known, key: 'enabled', value: plugin.enabled ?? true }),
-            ...(plugin.config === undefined ? [] : [settingEdit({ file, known, key: 'config', value: plugin.config })]),
-          ]
-        })
-        for (const plugin of pack.plugins) {
-          const known = collected.known.find(each => each.id === plugin.id)
-          if (plugin.config !== undefined && known !== undefined) yield* validateConfig(known, plugin.config)
-        }
-        const result = yield* transact({ edits, extra })
-        return {
-          pack: pack.name,
-          installed: staged.map(each => each.id),
-          enabled: pack.plugins.filter(plugin => plugin.enabled ?? true).map(plugin => plugin.id),
-          configured: pack.plugins.filter(plugin => plugin.config !== undefined).map(plugin => plugin.id),
-          files: result.files,
-          generation: changeOf(result.info),
-        }
-      })
-
-    const packsExport = (input: { readonly name: string; readonly description?: string | undefined; readonly plugins?: ReadonlyArray<string> | undefined }) =>
-      Effect.gen(function* () {
-        const collected = yield* collect
-        const chosen = collected.known.filter(
-          each => each.kind !== 'hot' && each.id !== managerId && (input.plugins === undefined ? each.configured : input.plugins.includes(each.id)),
-        )
-        const plugins = chosen.map((each): PackPlugin => {
-          const config = effectiveConfig(collected, each)
-          return {
-            id: each.id,
-            ...(each.lock === undefined ? {} : packSource(each.lock)),
-            ...(each.configured ? {} : { enabled: false }),
-            ...(config === null ? {} : { config }),
-          }
-        })
-        const pack: Pack = { name: input.name, description: input.description ?? `Exported from ${control.home}`, plugins }
-        return yield* Schema.decodeUnknownEffect(Pack)(pack).pipe(
-          Effect.mapError(error => Store.failed(`the pack is invalid: ${error.message}`, 'Use a name of lower-case letters, digits, ".", "_" or "-".')),
-        )
-      })
-
     const onboarding = (input: { readonly plugin?: string | undefined }) =>
       Effect.gen(function* () {
         const collected = yield* collect
@@ -828,6 +773,62 @@ export const makeManager = (options: ManagerOptions) =>
         return { complete: steps.every(step => step.optional || step.status === 'done'), steps }
       })
 
+    /** Each plugin's trust tier and its requested, granted and missing permissions. */
+    const permissions = (input: { readonly id?: string | undefined }) =>
+      Effect.gen(function* () {
+        const collected = yield* collect
+        const selected = input.id === undefined ? collected.known : [yield* find(collected, input.id)]
+        return selected.map((known): PluginPermissions => {
+          const requested = Grants.requestedOf(known.manifest)
+          if (known.kind !== 'installed')
+            return {
+              id: known.id,
+              kind: known.kind,
+              tier: 'in-process',
+              requested,
+              granted: [],
+              missing: [],
+              note:
+                known.kind === 'builtin'
+                  ? 'a built-in: part of maocode, runs in-process'
+                  : 'a plugin file in a trusted source: runs in-process like code you wrote; install it as a plugin to isolate it',
+            }
+          const granted = Grants.merge(known.lock?.grant)
+          const trusted = Grants.isTrusted(granted)
+          return {
+            id: known.id,
+            kind: known.kind,
+            tier: trusted ? 'in-process' : 'isolated',
+            requested,
+            granted,
+            missing: Grants.missingOf(requested, granted),
+            note: trusted
+              ? `granted trusted: runs in-process with full access; to isolate it, reinstall it without --grant trusted`
+              : `runs in its own process with only what is granted; to run it in-process: mao plugins enable ${known.id} --grant trusted`,
+          }
+        })
+      })
+
+    const packs = makePacks({
+      control,
+      cwd: options.cwd,
+      packsDirectory,
+      lockFile,
+      pluginsDirectory,
+      stagingDirectory,
+      collect,
+      effectiveConfig,
+      settingEdit,
+      transact,
+      stage,
+      place,
+      parse,
+      validateConfig,
+      scopeFile,
+      changeOf,
+      checkGrant,
+    })
+
     return {
       list,
       info,
@@ -835,28 +836,18 @@ export const makeManager = (options: ManagerOptions) =>
       update,
       sync,
       remove,
-      enable: (input: { readonly id: string; readonly scope?: ConfigScope | undefined }) => setEnabled({ ...input, enabled: true }),
+      permissions,
+      enable: (input: { readonly id: string; readonly scope?: ConfigScope | undefined; readonly grant?: ReadonlyArray<string> | undefined }) =>
+        setEnabled({ ...input, enabled: true }),
       disable: (input: { readonly id: string; readonly scope?: ConfigScope | undefined }) => setEnabled({ ...input, enabled: false }),
       configure,
-      packsList,
-      packsInstall,
-      packsExport,
+      ...packs,
       onboarding,
     }
   })
 
-/** The `source` (and `path`) a pack names so `packs.install` fetches the same plugin. */
-const packSource = (entry: LockEntry): { readonly source: string; readonly path?: string } => {
-  const source = entry.source
-  switch (source._tag) {
-    case 'Local':
-      return { source: source.path }
-    case 'Git':
-      return { source: `git+${source.url}${source.ref === undefined ? '' : `#${source.ref}`}`, ...(source.path === undefined ? {} : { path: source.path }) }
-    case 'Npm':
-      return { source: `npm:${source.spec}` }
-  }
-}
+const sameTokens = (left: ReadonlyArray<string> | undefined, right: ReadonlyArray<string> | undefined) =>
+  Grants.merge(left).join('\n') === Grants.merge(right).join('\n')
 
 const isEmptyStruct = (schema: Schema.Top) =>
   schema.ast._tag === 'Objects' && schema.ast.propertySignatures.length === 0 && schema.ast.indexSignatures.length === 0

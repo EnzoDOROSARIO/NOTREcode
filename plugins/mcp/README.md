@@ -13,19 +13,20 @@ revisions `2025-11-25` (stateful: stdio, sessions, `resources/subscribe`) and `2
 
 ## Operations
 
-| Operation             | Kind         | What                                                                                                                           |
-| --------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `tools.exposed`       | query        | The exposure marks plugins contribute (`exposeTools`, a `finalize` on this operation).                                         |
-| `tools.list`          | query        | Marked (plus `include` ids or `prefix.*`) unary operations as tools with input/output JSON Schema, and resources.              |
-| `tools.search`        | query        | `tools.list` ranked by `query` (BM25 over ids and descriptions, `/regex/`, `select:id,id`): ids and short descriptions.        |
-| `mcp.servers.add`     | mutation     | Register a stdio command or HTTP URL server; header/env values may be `secret:ALIAS`; `replace: true` to change.               |
-| `mcp.servers.list`    | query        | State (`connected` / `failed` / `disconnected`), registered operations, server info, last error with a hint.                   |
-| `mcp.servers.remove`  | mutation     | Disconnect and unregister its tools (add again to undo).                                                                       |
-| `mcp.servers.refresh` | mutation     | Reconnect (one or all) and re-list tools.                                                                                      |
-| `mcp.<server>.<tool>` | query/mut.   | One per remote tool: `query` when the tool says `readOnlyHint`; output `{ text, content, structured }`; error `McpToolFailed`. |
-| `events.watch`        | subscription | Live events filtered by `sources` (`mcp:*`) and `types`; `after: <seq>` replays retained events first (gap-free).              |
-| `events.recent`       | query        | The last retained events, filtered the same way.                                                                               |
-| `events.publish`      | mutation     | Publish an event (any plugin or user).                                                                                         |
+| Operation             | Kind         | What                                                                                                                                                                         |
+| --------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tools.exposed`       | query        | The exposure marks plugins contribute (`exposeTools`, a `finalize` on this operation).                                                                                       |
+| `tools.list`          | query        | Marked (plus `include` ids or `prefix.*`) unary operations as tools with input/output JSON Schema, and resources.                                                            |
+| `tools.search`        | query        | `tools.list` ranked by `query` (BM25 over ids and descriptions, `/regex/`, `select:id,id`): ids and short descriptions.                                                      |
+| `mcp.servers.add`     | mutation     | Register a stdio command or HTTP URL server; header/env values may be `secret:ALIAS`; `replace: true` to change.                                                             |
+| `mcp.servers.list`    | query        | State (`connected` / `failed` / `disconnected`), registered operations, server info, last error with a hint.                                                                 |
+| `mcp.servers.remove`  | mutation     | Disconnect and unregister its tools (add again to undo).                                                                                                                     |
+| `mcp.servers.config`  | query        | The stored configs (all, or `name`); credential-looking header/env values (by name or token shape) shown only as `secret:<KEY>`, listed in `redacted`. Pack export reads it. |
+| `mcp.servers.refresh` | mutation     | Reconnect (one or all) and re-list tools.                                                                                                                                    |
+| `mcp.<server>.<tool>` | query/mut.   | One per remote tool: `query` when the tool says `readOnlyHint`; output `{ text, content, structured }`; error `McpToolFailed`.                                               |
+| `events.watch`        | subscription | Live events filtered by `sources` (`mcp:*`) and `types`; `after: <seq>` replays retained events first (gap-free).                                                            |
+| `events.recent`       | query        | The last retained events, filtered the same way.                                                                                                                             |
+| `events.publish`      | mutation     | Publish an event (any plugin or user).                                                                                                                                       |
 
 Default marks (`defaultExposures`, on by default): `runtime.info`, `threads.list/get/search`, `messages.list`,
 `runs.list/get`, `inbox.list/counts`, `tools.list`, `mcp.servers.list`, `events.recent`, `threads.create`,

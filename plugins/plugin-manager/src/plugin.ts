@@ -10,12 +10,16 @@ import {
   packsExport,
   packsInstall,
   packsList,
+  packsPreview,
+  packsRemove,
+  packsUpdate,
   pluginsConfigure,
   pluginsDisable,
   pluginsEnable,
   pluginsInfo,
   pluginsInstall,
   pluginsList,
+  pluginsPermissions,
   pluginsRemove,
   pluginsSync,
   pluginsUpdate,
@@ -39,13 +43,17 @@ const normalize = (error: { readonly message: string; readonly hint?: unknown })
 const exposures = exposeTools({
   name: managerId,
   entries: [
-    ...[pluginsList, pluginsInfo, packsList, packsExport, onboardingStatus].map(operation => ({ _tag: 'Tool' as const, operation: operation.id })),
-    ...[pluginsInstall, pluginsUpdate, pluginsSync, pluginsEnable, pluginsDisable, pluginsConfigure].map(operation => ({
+    ...[pluginsList, pluginsInfo, pluginsPermissions, packsList, packsPreview, packsExport, onboardingStatus].map(operation => ({
+      _tag: 'Tool' as const,
+      operation: operation.id,
+    })),
+    ...[pluginsInstall, pluginsUpdate, pluginsSync, pluginsEnable, pluginsDisable, pluginsConfigure, packsUpdate].map(operation => ({
       _tag: 'Tool' as const,
       operation: operation.id,
     })),
     { _tag: 'Tool' as const, operation: pluginsRemove.id, destructive: true },
     { _tag: 'Tool' as const, operation: packsInstall.id, destructive: true },
+    { _tag: 'Tool' as const, operation: packsRemove.id, destructive: true },
   ],
 })
 
@@ -71,6 +79,7 @@ export const pluginManagerPlugin = definePlugin({
     const contributions: ReadonlyArray<Contribution> = [
       contribute(pluginsList).impl({ name: 'manager', run: input => run(manager.list(input)) }),
       contribute(pluginsInfo).impl({ name: 'manager', run: input => run(manager.info(input)) }),
+      contribute(pluginsPermissions).impl({ name: 'manager', run: input => run(manager.permissions(input)) }),
       contribute(pluginsInstall).impl({ name: 'manager', run: input => run(manager.install(input)) }),
       contribute(pluginsUpdate).impl({ name: 'manager', run: input => run(manager.update(input)) }),
       contribute(pluginsSync).impl({ name: 'manager', run: () => run(manager.sync) }),
@@ -79,7 +88,10 @@ export const pluginManagerPlugin = definePlugin({
       contribute(pluginsDisable).impl({ name: 'manager', run: input => run(manager.disable(input)) }),
       contribute(pluginsConfigure).impl({ name: 'manager', run: input => run(manager.configure(input)) }),
       contribute(packsList).impl({ name: 'manager', run: () => run(manager.packsList) }),
+      contribute(packsPreview).impl({ name: 'manager', run: input => run(manager.packsPreview(input)) }),
       contribute(packsInstall).impl({ name: 'manager', run: input => run(manager.packsInstall(input)) }),
+      contribute(packsRemove).impl({ name: 'manager', run: input => run(manager.packsRemove(input)) }),
+      contribute(packsUpdate).impl({ name: 'manager', run: input => run(manager.packsUpdate(input)) }),
       contribute(packsExport).impl({ name: 'manager', run: input => run(manager.packsExport(input)) }),
       contribute(onboardingStatus).impl({ name: 'manager', run: input => run(manager.onboarding(input)) }),
     ]

@@ -1,0 +1,7 @@
+{
+  "name": "review-kit",
+  "version": "1.2.0",
+  "description": "Code review helpers: a reviewer agent, a changelog skill, review commands and a lint hook.",
+  "author": { "name": "maocode tests" },
+  "userConfig": { "depth": { "type": "string", "title": "Review depth" } }
+}

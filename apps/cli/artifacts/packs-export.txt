@@ -1,0 +1,41 @@
+$ mao packs export team --include agents,skills --version 1.0.0
+{
+  "format": "maocode.pack",
+  "schema": 2,
+  "name": "team",
+  "description": "Exported from <tmp>/home",
+  "version": "1.0.0",
+  "plugins": [],
+  "agents": [
+    {
+      "id": "reviewer",
+      "description": "Reviews diffs for bugs and missing tests.",
+      "systemPrompt": "You are a careful code reviewer. Report bugs with file and line, then missing tests.",
+      "tools": [
+        "fs.read",
+        "fs.grep",
+        "fs.glob",
+        "shell.run",
+        "mcp.linter.lint"
+      ]
+    },
+    {
+      "id": "scribe",
+      "description": "Writes release notes.",
+      "model": "anthropic/claude-haiku-4-5",
+      "systemPrompt": "Write concise release notes from the diff."
+    }
+  ],
+  "skills": [
+    {
+      "name": "changelog",
+      "files": {
+        "SKILL.md": "---\nname: changelog\ndescription: Write a changelog entry in Keep a Changelog format.\n---\n# Changelog\n\nUse templates/entry.md and group changes by Added, Changed, Fixed.\n",
+        "templates/entry.md": "## [Unreleased]\n### Added\n"
+      }
+    }
+  ],
+  "triggers": [],
+  "mcpServers": [],
+  "prompts": []
+}

@@ -1,0 +1,10 @@
+$ mao packs install <repo>/plugins/plugin-manager/test/fixtures/claude-marketplace/plugins/review-kit --yes
+installed pack review-kit: 11 added, 1 changed
+  enabled prompt-stash
+  <tmp>/home/packs/files/review-kit: copied
+  <tmp>/home/config.json: plugins.builtin.prompt-stash.enabled = true
+  <tmp>/home/config.json: plugins.builtin.agent-loop.config.agents: +reviewer +scribe
+  <tmp>/home/packs/installed/review-kit.json: 12 items recorded
+  generation 3: +prompt-stash
+  10 part(s) not mapped; mao packs preview lists them
+  undo: mao packs remove review-kit

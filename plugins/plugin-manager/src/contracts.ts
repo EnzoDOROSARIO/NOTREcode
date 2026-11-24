@@ -1,4 +1,8 @@
 import { defineOperation } from '@maocode/kernel'
+import { ServerConfig } from '@maocode/mcp/contracts'
+import { PromptContent } from '@maocode/prompt-stash/contracts'
+import { SkillFiles, SkillName } from '@maocode/skills/contracts'
+import { TriggerSpec } from '@maocode/triggers/contracts'
 import { Schema } from 'effect'
 
 /** Where a plugin comes from. Recorded in `plugins.lock.json` exactly as requested, so `plugins.update` can follow it. */
@@ -18,6 +22,16 @@ export const Resolved = Schema.Struct({
 })
 export type Resolved = typeof Resolved.Type
 
+/**
+ * One permission the user accepted: `fs.read:<path>`, `fs.write:<path>`, `process`, `net`, `secret:<ALIAS>`,
+ * `operation:<id or prefix.*>`, or `trusted` (run in-process with full access; never requested by a manifest).
+ */
+export const GrantToken = Schema.String.check(
+  Schema.isPattern(/^(?:trusted|process|net|fs\.(?:read|write):.+|secret:[A-Za-z0-9_.-]+|operation:[A-Za-z0-9*][A-Za-z0-9._*-]*)$/, {
+    message: 'a grant is trusted, process, net, fs.read:<path>, fs.write:<path>, secret:<ALIAS> or operation:<id>',
+  }),
+)
+
 export const LockEntry = Schema.Struct({
   source: PluginSource,
   resolved: Resolved,
@@ -27,6 +41,8 @@ export const LockEntry = Schema.Struct({
   version: Schema.String,
   /** The entry module, relative to the content directory. */
   entry: Schema.String,
+  /** What the user granted. Without `trusted` the plugin runs isolated with exactly these; absent means nothing granted. */
+  grant: Schema.optionalKey(Schema.Array(GrantToken)),
 })
 export type LockEntry = typeof LockEntry.Type
 
@@ -170,7 +186,22 @@ export class PluginOperationFailed extends Schema.TaggedError<PluginOperationFai
   hint: Schema.String,
 }) {}
 
-export const PluginManagerError = Schema.Union([PluginNotFound, PluginRequirementsMissing, PluginConfigInvalid, PluginOperationFailed])
+/** The plugin asks for permissions the caller did not grant: re-run with `grant` listing them (the CLI asks, or `--yes`). */
+export class PluginPermissionsMissing extends Schema.TaggedError<PluginPermissionsMissing>()('PluginPermissionsMissing', {
+  id: Schema.String,
+  requested: Schema.Array(Schema.String),
+  missing: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const PluginManagerError = Schema.Union([
+  PluginNotFound,
+  PluginRequirementsMissing,
+  PluginConfigInvalid,
+  PluginOperationFailed,
+  PluginPermissionsMissing,
+])
 export type PluginManagerError = typeof PluginManagerError.Type
 
 const Scope = { scope: Schema.optionalKey(ConfigScope) }
@@ -201,6 +232,8 @@ export const InstallInput = Schema.Struct({
   path: Schema.optionalKey(Schema.String),
   /** Default true: enable it in the installation config and load it now. */
   enable: Schema.optionalKey(Schema.Boolean),
+  /** The permissions the user accepts; enabling needs every one the manifest requests. Add `trusted` to run it in-process. */
+  grant: Schema.optionalKey(Schema.Array(GrantToken)),
 })
 
 export const InstallResult = Schema.Struct({
@@ -226,8 +259,8 @@ export const pluginsUpdate = defineOperation({
   id: 'plugins.update',
   kind: 'mutation',
   description:
-    'Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load the new content. Runs only when the user asked.',
-  input: Schema.Struct({ id: Schema.optionalKey(Schema.String) }),
+    'Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load the new content. A new version that requests more permissions fails with PluginPermissionsMissing until `grant` lists them. Runs only when the user asked.',
+  input: Schema.Struct({ id: Schema.optionalKey(Schema.String), grant: Schema.optionalKey(Schema.Array(GrantToken)) }),
   output: Schema.Array(Schema.Struct({ id: Schema.String, from: Schema.String, to: Schema.String, changed: Schema.Boolean })),
   error: PluginManagerError,
 })
@@ -255,8 +288,8 @@ export const pluginsEnable = defineOperation({
   id: 'plugins.enable',
   kind: 'mutation',
   description:
-    'Enable a plugin in the installation (default) or project config and load it live. Fails with the missing requirements and how to fix them. Runs only when the user asked.',
-  input: Schema.Struct({ id: Schema.String, ...Scope }),
+    'Enable a plugin in the installation (default) or project config and load it live. Fails with the missing requirements and how to fix them, or with the permissions to grant. `grant` adds accepted permissions to an installed plugin. Runs only when the user asked.',
+  input: Schema.Struct({ id: Schema.String, ...Scope, grant: Schema.optionalKey(Schema.Array(GrantToken)) }),
   output: ChangeResult,
   error: PluginManagerError,
 })
@@ -288,47 +321,256 @@ export const PackPlugin = Schema.Struct({
   /** Default true. */
   enabled: Schema.optionalKey(Schema.Boolean),
   config: Schema.optionalKey(Schema.Json),
+  /** The lock entry it was exported with: an install fetches that exact commit or version and verifies its content hash. */
+  lock: Schema.optionalKey(LockEntry),
+  /** Permissions granted when the pack installs it (with the lock entry's own grant): every requested one, or the install fails with what to grant. */
+  grant: Schema.optionalKey(Schema.Array(GrantToken)),
 })
 export type PackPlugin = typeof PackPlugin.Type
 
-/** A named list of plugins with config presets: installs, enables and configures them in one step. */
+const PackName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]*$/))
+
+/** A named list of plugins with config presets (pack schema 1, still accepted): installs, enables and configures them in one step. */
 export const Pack = Schema.Struct({
-  name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]*$/)),
+  /** Absent: a schema 2 document with an unknown `schema` fails as a whole instead of loading as schema 1 without its contents. */
+  format: Schema.optionalKey(
+    Schema.Never.annotate({
+      message: 'a pack with "format" is a schema 2 document: this one has a schema this maocode does not know (upgrade maocode) or is invalid',
+    }),
+  ),
+  name: PackName,
   description: Schema.String,
   plugins: Schema.Array(PackPlugin),
 })
 export type Pack = typeof Pack.Type
 
+/** A named agent the pack adds to the agent loop's `agents` (validated against the agent loop's config Schema on install). */
+export const PackAgent = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/)),
+  description: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String),
+  systemPrompt: Schema.optionalKey(Schema.String),
+  tools: Schema.optionalKey(Schema.Array(Schema.String)),
+  approvalMode: Schema.optionalKey(Schema.Literals(['inherit', 'ask'])),
+  maxSteps: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  deferredTools: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type PackAgent = typeof PackAgent.Type
+
+/** A SKILL.md folder, every file inline: installed through `skills.add` under `<home>/skills/<name>`. */
+export const PackSkill = Schema.Struct({ name: SkillName, files: SkillFiles })
+export type PackSkill = typeof PackSkill.Type
+
+const credentialKey = /token|key|secret|password|passwd|auth|credential|cookie|session/i
+
+/** An MCP server whose credential-looking header and environment values are `secret:ALIAS` references, never literals. */
+export const PackMcpServer = ServerConfig.check(
+  Schema.makeFilter(server => {
+    const values = server.transport._tag === 'Stdio' ? (server.transport.env ?? {}) : (server.transport.headers ?? {})
+    const literal = Object.entries(values).find(([key, value]) => credentialKey.test(key) && !value.startsWith('secret:'))
+    return literal === undefined ? true : `${server.name}: ${literal[0]} must be a secret:ALIAS reference, not a literal value`
+  }),
+)
+export type PackMcpServer = typeof PackMcpServer.Type
+
+export const packFormat = 'maocode.pack'
+export const packSchema = 2
+
+/** Where a pack came from, recorded with its installation so `packs.update` can read it again. */
+export const PackOrigin = Schema.Literals(['maocode', 'claude-code'])
+export type PackOrigin = typeof PackOrigin.Type
+
+/**
+ * Pack schema 2: plugins (with lock entries) and config presets, named agents, skills, triggers, MCP servers (secret
+ * references only), prompts and a README. Every part installs through the operation that owns it, so each one is
+ * reversible: `packs.remove` undoes exactly what the pack added or changed.
+ */
+export const PackDocument = Schema.Struct({
+  format: Schema.Literal(packFormat),
+  schema: Schema.Literal(packSchema),
+  name: PackName,
+  description: Schema.String,
+  /** The pack's own version (semver by convention); shown by `packs.list` and compared by `packs.update`. */
+  version: Schema.optionalKey(Schema.String),
+  readme: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64 * 1024))),
+  plugins: Schema.optionalKey(Schema.Array(PackPlugin)),
+  agents: Schema.optionalKey(Schema.Array(PackAgent)),
+  skills: Schema.optionalKey(Schema.Array(PackSkill)),
+  triggers: Schema.optionalKey(Schema.Array(TriggerSpec)),
+  mcpServers: Schema.optionalKey(Schema.Array(PackMcpServer)),
+  prompts: Schema.optionalKey(Schema.Array(PromptContent)),
+  /** Set when the pack was converted from another format (a Claude Code plugin). */
+  origin: Schema.optionalKey(Schema.Struct({ kind: PackOrigin, name: Schema.String, version: Schema.optionalKey(Schema.String) })),
+})
+export type PackDocument = typeof PackDocument.Type
+
+/** A pack document of either schema. */
+export const AnyPack = Schema.Union([PackDocument, Pack])
+export type AnyPack = typeof AnyPack.Type
+
+export const packItemKinds = ['files', 'plugin', 'agent', 'skill', 'mcp', 'trigger', 'prompt'] as const
+export const PackItemKind = Schema.Literals(packItemKinds)
+export type PackItemKind = typeof PackItemKind.Type
+
+/** `skip`: the part cannot be installed here (`reason` says why and how to fix it); `remove`: `packs.update` drops it. */
+export const PlanAction = Schema.Literals(['add', 'change', 'unchanged', 'remove', 'skip'])
+export type PlanAction = typeof PlanAction.Type
+
+export const PlanItem = Schema.Struct({
+  kind: PackItemKind,
+  id: Schema.String,
+  action: PlanAction,
+  /** What it is: `agent reviewer (anthropic/claude-sonnet-4-5, 3 tools)`, `trigger on run agent.turn → shell.run`. */
+  detail: Schema.String,
+  /** The operation that applies it (`triggers.create`, `mcp.servers.add`, `plugins.configure`…). */
+  operation: Schema.NullOr(Schema.String),
+  reason: Schema.NullOr(Schema.String),
+})
+export type PlanItem = typeof PlanItem.Type
+
+/** A part of a foreign plugin with no maocode equivalent: reported, never silently dropped. */
+export const Unmapped = Schema.Struct({ part: Schema.String, reason: Schema.String, hint: Schema.String })
+export type Unmapped = typeof Unmapped.Type
+
+export const PackPlan = Schema.Struct({
+  pack: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  description: Schema.String,
+  origin: PackOrigin,
+  /** Where it was read from (a directory, a marketplace entry, a git URL), or null for a name or a document. */
+  source: Schema.NullOr(Schema.String),
+  /** An installation of this pack is recorded: the items are a diff against it. */
+  installed: Schema.Boolean,
+  items: Schema.Array(PlanItem),
+  unmapped: Schema.Array(Unmapped),
+  warnings: Schema.Array(Schema.String),
+  readme: Schema.NullOr(Schema.String),
+})
+export type PackPlan = typeof PackPlan.Type
+
+export const PackContents = Schema.Struct({
+  plugins: Schema.Array(Schema.String),
+  agents: Schema.Array(Schema.String),
+  skills: Schema.Array(Schema.String),
+  triggers: Schema.Array(Schema.String),
+  mcpServers: Schema.Array(Schema.String),
+  prompts: Schema.Array(Schema.String),
+})
+export type PackContents = typeof PackContents.Type
+
 export const PackSummary = Schema.Struct({
-  ...Pack.fields,
-  origin: Schema.Literals(['builtin', 'installation']),
+  name: Schema.String,
+  description: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  plugins: Schema.Array(PackPlugin),
+  contents: PackContents,
+  /** `installed`: known only from its installation record (a Claude Code plugin, a document, a directory). */
+  origin: Schema.Literals(['builtin', 'installation', 'installed']),
   /** Every plugin of the pack is enabled with the pack's config. */
   applied: Schema.Boolean,
+  /** When the pack was installed (epoch ms) and from where, if an installation is recorded. */
+  installed: Schema.NullOr(Schema.Struct({ at: Schema.Number, source: Schema.NullOr(Schema.String), items: Schema.Number })),
+  readme: Schema.NullOr(Schema.String),
 })
+export type PackSummary = typeof PackSummary.Type
 
 export const packsList = defineOperation({
   id: 'packs.list',
   kind: 'query',
-  description: 'Plugin packs: the built-in ones and those saved under <home>/packs, and whether each is applied.',
+  description:
+    'Packs: the built-in ones, those saved under <home>/packs and those installed from elsewhere, with their contents (plugins, agents, skills, triggers, MCP servers, prompts), whether each is applied and when it was installed.',
   input: Schema.Struct({}),
   output: Schema.Array(PackSummary),
   error: PluginManagerError,
 })
 
+/** Which pack: a known name, a document, or a source (a pack directory or file, a Claude Code plugin folder, a marketplace, a git URL). */
+const PackSelector = {
+  name: Schema.optionalKey(Schema.String),
+  pack: Schema.optionalKey(AnyPack),
+  /** A directory holding maocode.pack.json, a Claude Code plugin (.claude-plugin/plugin.json) or marketplace (.claude-plugin/marketplace.json), a pack .json file, or a git URL (github:owner/repo#ref). */
+  source: Schema.optionalKey(Schema.String),
+  /** The plugin to take from a marketplace `source`. */
+  plugin: Schema.optionalKey(Schema.String),
+  /** A subdirectory of a git `source`. */
+  path: Schema.optionalKey(Schema.String),
+}
+
+export const packsPreview = defineOperation({
+  id: 'packs.preview',
+  kind: 'query',
+  description:
+    'What installing (or updating) a pack would add, change, leave unchanged, remove or skip, item by item, with the operation applying each; a Claude Code plugin also lists the parts that have no maocode equivalent. Changes nothing.',
+  input: Schema.Struct({ ...PackSelector, ...Scope }),
+  output: PackPlan,
+  error: PluginManagerError,
+})
+
+export const PackApplyResult = Schema.Struct({
+  pack: Schema.String,
+  installed: Schema.Array(Schema.String),
+  enabled: Schema.Array(Schema.String),
+  configured: Schema.Array(Schema.String),
+  /** Every item with what was done to it (`skip` items were not applied). */
+  items: Schema.Array(PlanItem),
+  unmapped: Schema.Array(Unmapped),
+  files: Schema.Array(FileChange),
+  /** `null` when no plugin or config changed. */
+  generation: Schema.NullOr(GenerationChange),
+  /** The installation record `packs.remove` reads. */
+  record: Schema.String,
+})
+export type PackApplyResult = typeof PackApplyResult.Type
+
 export const packsInstall = defineOperation({
   id: 'packs.install',
   kind: 'mutation',
   description:
-    'Install a pack by name (or a pack document): install missing plugins, enable them and apply the config presets, in one reload. Overwrites the config of the plugins it lists: requires confirm: true. Runs only when the user asked.',
-  input: Schema.Struct({ name: Schema.optionalKey(Schema.String), pack: Schema.optionalKey(Pack), ...Scope, confirm: Schema.Literal(true) }),
+    'Install a pack by name, document or source (a pack directory, a Claude Code plugin folder or marketplace entry, a git URL): plugins and config presets in one reload, then agents, skills, MCP servers, triggers and prompts through their own operations, recording each item so packs.remove can undo it. packs.preview shows the same items first. Overwrites what it lists: requires confirm: true. Runs only when the user asked.',
+  input: Schema.Struct({ ...PackSelector, ...Scope, grant: Schema.optionalKey(Schema.Array(GrantToken)), confirm: Schema.Literal(true) }),
+  output: PackApplyResult,
+  error: PluginManagerError,
+})
+
+export const RevertedItem = Schema.Struct({
+  kind: PackItemKind,
+  id: Schema.String,
+  /** `removed`: the pack added it; `restored`: the pack changed it and the previous value is back; `kept`: it changed since, or failed (see `reason`). */
+  outcome: Schema.Literals(['removed', 'restored', 'kept']),
+  reason: Schema.NullOr(Schema.String),
+})
+export type RevertedItem = typeof RevertedItem.Type
+
+export const packsRemove = defineOperation({
+  id: 'packs.remove',
+  kind: 'mutation',
+  description:
+    'Undo an installed pack: remove each item it added and restore each item it changed (plugins, config, agents, skills, MCP servers, triggers, prompts), newest first, then delete its installation record. Destructive: requires confirm: true. Runs only when the user asked.',
+  input: Schema.Struct({ name: Schema.String, confirm: Schema.Literal(true) }),
   output: Schema.Struct({
     pack: Schema.String,
-    installed: Schema.Array(Schema.String),
-    enabled: Schema.Array(Schema.String),
-    configured: Schema.Array(Schema.String),
+    items: Schema.Array(RevertedItem),
     files: Schema.Array(FileChange),
-    generation: GenerationChange,
+    generation: Schema.NullOr(GenerationChange),
   }),
+  error: PluginManagerError,
+})
+
+export const packsUpdate = defineOperation({
+  id: 'packs.update',
+  kind: 'mutation',
+  description:
+    'Bring an installed pack to a new version: read it again from where it was installed (or from `pack`/`source`), then add, change and remove items so the installation matches it; the result lists the diff (packs.preview shows it first). Requires confirm: true. Runs only when the user asked.',
+  input: Schema.Struct({
+    name: Schema.String,
+    pack: Schema.optionalKey(AnyPack),
+    source: Schema.optionalKey(Schema.String),
+    plugin: Schema.optionalKey(Schema.String),
+    path: Schema.optionalKey(Schema.String),
+    grant: Schema.optionalKey(Schema.Array(GrantToken)),
+    confirm: Schema.Literal(true),
+  }),
+  output: PackApplyResult,
   error: PluginManagerError,
 })
 
@@ -336,9 +578,16 @@ export const packsExport = defineOperation({
   id: 'packs.export',
   kind: 'query',
   description:
-    'The current setup as a pack document: enabled plugins (all, or `plugins`), installed ones with their source, and every non-default config. Share it, or save it under <home>/packs/<name>.json.',
-  input: Schema.Struct({ name: Schema.String, description: Schema.optionalKey(Schema.String), plugins: Schema.optionalKey(Schema.Array(Schema.String)) }),
-  output: Pack,
+    "The current setup as a pack document (schema 2): enabled plugins (all, or `plugins`) with their source and lock entry and every non-default config, the agent loop's named agents, installed skills, triggers, MCP servers (secret references only) and saved prompts; `include` limits the parts. Share it, or save it under <home>/packs/<name>.json.",
+  input: Schema.Struct({
+    name: Schema.String,
+    description: Schema.optionalKey(Schema.String),
+    version: Schema.optionalKey(Schema.String),
+    readme: Schema.optionalKey(Schema.String),
+    plugins: Schema.optionalKey(Schema.Array(Schema.String)),
+    include: Schema.optionalKey(Schema.Array(Schema.Literals(['plugins', 'agents', 'skills', 'triggers', 'mcpServers', 'prompts']))),
+  }),
+  output: PackDocument,
   error: PluginManagerError,
 })
 
@@ -352,8 +601,33 @@ export const onboardingStatus = defineOperation({
   error: PluginManagerError,
 })
 
+export const PluginPermissions = Schema.Struct({
+  id: Schema.String,
+  kind: PluginKind,
+  /** `in-process`: built-ins, plugin files in trusted sources and installed plugins granted `trusted`; everything else is `isolated`. */
+  tier: Schema.Literals(['in-process', 'isolated']),
+  requested: Schema.Array(Schema.String),
+  granted: Schema.Array(Schema.String),
+  /** Requested but not granted: the plugin is not enabled until they are. */
+  missing: Schema.Array(Schema.String),
+  /** Why it runs in this tier, and how to change it. */
+  note: Schema.String,
+})
+export type PluginPermissions = typeof PluginPermissions.Type
+
+export const pluginsPermissions = defineOperation({
+  id: 'plugins.permissions',
+  kind: 'query',
+  description:
+    'What each plugin may do: its trust tier (in-process or isolated), the permissions its manifest requests, those the user granted (recorded in plugins.lock.json) and those still missing. `id` limits it to one plugin.',
+  input: Schema.Struct({ id: Schema.optionalKey(Schema.String) }),
+  output: Schema.Array(PluginPermissions),
+  error: PluginManagerError,
+})
+
 export const operations = [
   pluginsList,
+  pluginsPermissions,
   pluginsInfo,
   pluginsInstall,
   pluginsUpdate,
@@ -363,7 +637,10 @@ export const operations = [
   pluginsDisable,
   pluginsConfigure,
   packsList,
+  packsPreview,
   packsInstall,
+  packsRemove,
+  packsUpdate,
   packsExport,
   onboardingStatus,
 ] as const

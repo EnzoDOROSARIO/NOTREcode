@@ -215,6 +215,24 @@ export const mcpServersRemove = defineOperation({
   error: ServersError,
 })
 
+export const ServerConfigReport = Schema.Struct({
+  /** The stored configuration with every credential-looking literal (by name or shape) replaced by a `secret:<KEY>` reference. */
+  server: ServerConfig,
+  /** `<header or env name>` values that were literals and are shown as references instead. */
+  redacted: Schema.Array(Schema.String),
+})
+export type ServerConfigReport = typeof ServerConfigReport.Type
+
+export const mcpServersConfig = defineOperation({
+  id: 'mcp.servers.config',
+  kind: 'query',
+  description:
+    'The stored configuration of MCP servers (all, or `name`): transport, command or URL, arguments, tool filter. A header or environment value that looks like a credential (its name, or a token shape) is only ever shown as a `secret:ALIAS` reference: a literal one becomes `secret:<KEY>` and is listed in `redacted`, so the result is safe to export or share.',
+  input: Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
+  output: Schema.Array(ServerConfigReport),
+  error: ServersError,
+})
+
 export const mcpServersRefresh = defineOperation({
   id: 'mcp.servers.refresh',
   kind: 'mutation',
@@ -288,6 +306,7 @@ export const operations = [
   mcpServersList,
   mcpServersRemove,
   mcpServersRefresh,
+  mcpServersConfig,
   eventsWatch,
   eventsRecent,
   eventsPublish,

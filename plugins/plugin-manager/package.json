@@ -13,7 +13,13 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/plugin-host": "workspace:*",
+    "@maocode/prompt-stash": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/skills": "workspace:*",
+    "@maocode/triggers": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/agent-loop": "workspace:*"
   }
 }

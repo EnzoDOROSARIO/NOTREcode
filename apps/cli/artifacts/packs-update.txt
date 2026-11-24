@@ -1,0 +1,6 @@
+$ mao packs update review-kit --yes
+updated pack review-kit: nothing to change
+  enabled prompt-stash
+  <tmp>/home/packs/installed/review-kit.json: 12 items recorded
+  10 part(s) not mapped; mao packs preview lists them
+  undo: mao packs remove review-kit

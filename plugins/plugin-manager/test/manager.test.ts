@@ -289,11 +289,15 @@ describe('plugin manager', () => {
             assert.deepStrictEqual(result.installed, ['greeter'])
             assert.deepStrictEqual(result.enabled, ['greeter', 'tracing'])
             assert.deepStrictEqual(result.configured, ['greeter'])
-            assert.includeMembers([...result.generation.added], ['greeter', 'tracing'])
+            assert.includeMembers([...(result.generation?.added ?? [])], ['greeter', 'tracing'])
             assert.strictEqual(yield* greet('ada'), 'yo ada')
 
             const exported = yield* kernel.invoke(packsExport, { name: 'mine', plugins: ['greeter', 'tracing'] })
-            assert.deepStrictEqual(exported.plugins, [{ id: 'tracing' }, { id: 'greeter', source, config: { greeting: 'yo' } }])
+            assert.deepStrictEqual(
+              exported.plugins?.map(({ lock: _lock, ...plugin }) => plugin),
+              [{ id: 'tracing' }, { id: 'greeter', source, config: { greeting: 'yo' } }],
+            )
+            assert.match(exported.plugins?.[1]?.lock?.integrity ?? '', /^sha256-/, 'an installed plugin travels with its lock entry')
             const fs = yield* FileSystem.FileSystem
             yield* fs.makeDirectory(path.join(dirs.home, 'packs'), { recursive: true })
             yield* fs.writeFileString(path.join(dirs.home, 'packs', 'mine.json'), JSON.stringify(exported))

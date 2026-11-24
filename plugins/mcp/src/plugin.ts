@@ -13,6 +13,7 @@ import {
   eventsRecent,
   eventsWatch,
   mcpServersAdd,
+  mcpServersConfig,
   mcpServersList,
   mcpServersRefresh,
   mcpServersRemove,
@@ -117,6 +118,36 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     ),
 })
 
+const credentialKey = /token|key|secret|password|passwd|auth|credential|cookie|session|dsn/i
+const credentialValue = /^(?:sk-|ghp_|gho_|github_pat_|xox[abp]-|glpat-|AKIA)|^[A-Za-z0-9_+/=-]{32,}$/
+
+/** A value is reported as a reference when its name or its shape says credential (`API_KEY`, `Bearer …`, `sk-…`, a long random string). */
+const looksSecret = (key: string, value: string) => credentialKey.test(key) || credentialValue.test(value) || /^(?:bearer|basic|token)\s/i.test(value)
+
+/** A credential-looking header or environment value becomes `secret:<KEY>`: a stored config is reported, never its credentials. */
+const redactConfig = (server: ServerConfig) => {
+  const redacted: Array<string> = []
+  const redact = (values: Readonly<Record<string, string>> | undefined) =>
+    values === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(values).map(([key, value]) => {
+            if (value.startsWith('secret:') || !looksSecret(key, value)) return [key, value]
+            redacted.push(key)
+            return [key, `secret:${key.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}`]
+          }),
+        )
+  const transport = server.transport
+  const env = transport._tag === 'Stdio' ? redact(transport.env) : undefined
+  const headers = transport._tag === 'Http' ? redact(transport.headers) : undefined
+  const safe: ServerConfig = {
+    ...server,
+    transport:
+      transport._tag === 'Stdio' ? { ...transport, ...(env === undefined ? {} : { env }) } : { ...transport, ...(headers === undefined ? {} : { headers }) },
+  }
+  return { server: safe, redacted }
+}
+
 const refreshKernel = Effect.flatMap(Effect.service(Kernel), kernel =>
   kernel.refresh().pipe(
     Effect.mapError(
@@ -179,6 +210,20 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
         contribute(toolsList).impl({ name: 'registry', run: listTools }),
         contribute(toolsSearch).impl({ name: 'bm25', run: searchCatalog }),
         contribute(mcpServersList).impl({ name: 'pool', run: () => statuses }),
+        contribute(mcpServersConfig).impl({
+          name: 'store',
+          run: input =>
+            Effect.gen(function* () {
+              const stored = yield* store.all
+              const selected = input.name === undefined ? stored : stored.filter(server => server.name === input.name)
+              if (input.name !== undefined && selected.length === 0)
+                return yield* new McpServerNotFound({
+                  name: input.name,
+                  message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
+                })
+              return selected.map(redactConfig)
+            }),
+        }),
         contribute(mcpServersAdd).impl({
           name: 'pool',
           run: input =>
