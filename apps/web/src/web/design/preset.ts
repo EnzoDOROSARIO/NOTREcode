@@ -136,7 +136,10 @@ const themed = tokens.defineSemanticTokens(
  * instead of an opaque hash. Runtime-installed plugins build against these names, so renaming one is a breaking
  * change; the documented list lives in apps/web/README.md ("Styling a plugin view").
  */
-const authoredNames = (prefix: string, group: Readonly<Record<string, unknown>>): Record<string, string> =>
+/** One token group: plain values, or condition-aware value maps (the semantic layer). */
+type TokenGroup = Readonly<Record<string, string | Readonly<Record<string, string>>>>
+
+const authoredNames = (prefix: string, group: TokenGroup): Record<string, string> =>
   Object.fromEntries(
     Object.keys(group).map(name => [
       name,

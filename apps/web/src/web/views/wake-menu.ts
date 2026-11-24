@@ -127,7 +127,17 @@ const styles = {
     color: 'fg',
     fontSize: 'sm',
   }),
-  wakes: css.class({ display: 'grid', gap: 0.25, margin: 0, padding: 0, listStyle: 'none', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', paddingTop: 0.5 }),
+  wakes: css.class({
+    display: 'grid',
+    gap: 0.25,
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    paddingTop: 0.5,
+  }),
   wake: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, paddingInline: 1, fontSize: 'sm' }),
   summary: css.class({ flex: 1, minWidth: 0 }),
 }
