@@ -218,6 +218,20 @@ const serveDevice = (
       yield* answer({ _tag: 'Refused', reason: 'this device was revoked; pair it again with mao pair' })
       return yield* new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' })
     }
+    // Ends the session when the device is revoked here (at once) or by another process (at the next check).
+    const revokedHere = Stream.fromPubSub(options.revoked).pipe(
+      Stream.filter(id => id === device.id),
+      Stream.runHead,
+    )
+    const revokedElsewhere = options.store.byId(device.id).pipe(
+      Effect.map(current => current === undefined || current.revokedAt !== null),
+      Effect.orElseSucceed(() => false),
+      Effect.repeat({ until: revoked => revoked, schedule: Schedule.spaced(options.revocationCheck ?? Duration.seconds(30)) }),
+    )
+    const revocation = revokedHere.pipe(
+      Effect.raceFirst(revokedElsewhere),
+      Effect.andThen(Effect.fail(new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' }))),
+    )
     if (auth.channel === 'http') {
       const app = options.peerApp ?? Option.none()
       if (Option.isNone(app)) {
@@ -226,8 +240,9 @@ const serveDevice = (
       }
       yield* answer({ _tag: 'Resumed', deviceId: device.id })
       yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
-      yield* serveHttpTunnel({ session, next, sealed, app: app.value })
-      return yield* new DeviceClosed({ code: 1000, reason: 'exchange done' })
+      // Exchanges follow one another on this channel until the peer closes it or is revoked.
+      yield* serveHttpTunnel({ session, next, sealed, app: app.value }).pipe(Effect.forever, Effect.raceFirst(revocation))
+      return yield* new DeviceClosed({ code: 1000, reason: 'channel closed' })
     }
     yield* answer({ _tag: 'Resumed', deviceId: device.id })
     yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
@@ -274,19 +289,6 @@ const serveDevice = (
       Effect.flatMap(session.open),
       Effect.flatMap(plaintext => Queue.offer(inbound, Bytes.toText(plaintext))),
       Effect.forever,
-    )
-    const revokedHere = Stream.fromPubSub(options.revoked).pipe(
-      Stream.filter(id => id === device.id),
-      Stream.runHead,
-    )
-    const revokedElsewhere = options.store.byId(device.id).pipe(
-      Effect.map(current => current === undefined || current.revokedAt !== null),
-      Effect.orElseSucceed(() => false),
-      Effect.repeat({ until: revoked => revoked, schedule: Schedule.spaced(options.revocationCheck ?? Duration.seconds(30)) }),
-    )
-    const revocation = revokedHere.pipe(
-      Effect.raceFirst(revokedElsewhere),
-      Effect.andThen(Effect.fail(new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' }))),
     )
     yield* pump.pipe(Effect.raceFirst(transport), Effect.raceFirst(revocation))
     return yield* new DeviceClosed({ code: 1000, reason: 'session ended' })

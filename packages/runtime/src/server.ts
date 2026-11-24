@@ -96,10 +96,12 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     },
   })
   const served = (id: string) => live.expose.has(id) || (live.tools && live.exposedTools.has(id) && !admin.has(id))
-  const transportApp = yield* makeTransportApp({ expose: operation => served(operation.id), health: true }).pipe(
-    Effect.provideService(Kernel, options.kernel),
-    Effect.provide(authenticate),
-  )
+  const transportApp = yield* makeTransportApp({
+    expose: operation => served(operation.id),
+    health: true,
+    maxFrameBytes: options.config.server.maxFrameBytes,
+    maxInFlight: options.config.server.maxInFlight,
+  }).pipe(Effect.provideService(Kernel, options.kernel), Effect.provide(authenticate))
   const app: MountedApp = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const path = request.url.split('?')[0] ?? ''

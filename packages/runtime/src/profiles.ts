@@ -121,7 +121,7 @@ const hostedFederation = (
     setup: Effect.gen(function* () {
       // Peer calls to a `relays://` host go through its relay, signed in as this installation (VT8); others stay plain HTTP.
       const services = yield* Layer.build(
-        node.layerFederatedInstallation({ url, peerHttpClient: peer => relay.relayHttpClient({ underlying: peer.client, identity: peer.identity }) }),
+        node.layerFederatedInstallation({ url, peerHttpClient: peer => relay.makeRelayHttpClient({ underlying: peer.client, identity: peer.identity }) }),
       )
       const contributions = yield* Effect.provideContext(federation.makeFederationPlugin({ redaction: settings.redaction }).setup, services)
       const installation = Context.get(services, federation.LocalInstallation)

@@ -6,6 +6,7 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { Context, Effect, type FileSystem, Layer, type Path, PubSub, type Scope } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'
+import type { ProtocolRange } from '@maocode/transport'
 import type { ChildProcessSpawner } from 'effect/process'
 import { FetchHttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
@@ -23,6 +24,8 @@ export interface InstallationOptions {
   readonly host?: string | undefined
   /** How far a signed request's `issuedAt` may drift. Defaults to 60 seconds. */
   readonly requestWindowMs?: number | undefined
+  /** The federation envelope versions this installation serves (default all); a test narrows it to play an older one. */
+  readonly protocol?: ProtocolRange | undefined
   /** Federation's own options (redaction). */
   readonly federation?: FederationOptions | undefined
   /** More plugins in the installation kernel (runs, a fleet coordinator, a plugin sharing its own peer operations). */
@@ -32,8 +35,13 @@ export interface InstallationOptions {
    * `relays://…` URL (`@maocode/relay` `PeerUrls`) when peers reach this installation through a relay.
    */
   readonly publicUrl?: ((identity: KeyIdentity) => Effect.Effect<string>) | undefined
-  /** Wraps the HTTP client peer calls use, with the installation key: `@maocode/relay` `relayHttpClient` dials `relays://` peers. */
-  readonly peerHttpClient?: ((options: { readonly client: HttpClient.HttpClient; readonly identity: KeyIdentity }) => HttpClient.HttpClient) | undefined
+  /**
+   * Wraps the HTTP client peer calls use, with the installation key: `@maocode/relay/peer` `makeRelayHttpClient` dials
+   * `relays://` peers. Scoped: what it holds open (pooled relay channels) closes with the installation.
+   */
+  readonly peerHttpClient?:
+    | ((options: { readonly client: HttpClient.HttpClient; readonly identity: KeyIdentity }) => Effect.Effect<HttpClient.HttpClient, never, Scope.Scope>)
+    | undefined
 }
 
 /** What an extra plugin's setup may require from `startInstallation`. */
@@ -70,13 +78,13 @@ export const startInstallation = Effect.fn('federation installation')(function* 
     const moved = yield* PubSub.unbounded<SignedHostRecord>()
     const events = { moved }
     const client = yield* HttpClient.HttpClient
-    const peerClient = options.peerHttpClient === undefined ? client : options.peerHttpClient({ client, identity: installation })
+    const peerClient = options.peerHttpClient === undefined ? client : yield* options.peerHttpClient({ client, identity: installation })
     const kernel = yield* makeKernel([threadsPlugin, makeFederationPlugin(options.federation), ...(options.plugins ?? [])]).pipe(
       Effect.provideService(LocalInstallation, { identity: installation, url }),
       Effect.provideService(FederationEvents, events),
       Effect.provideService(HttpClient.HttpClient, peerClient),
     )
-    yield* server.serve({ kernel, identities, installation, events, requestWindowMs: options.requestWindowMs })
+    yield* server.serve({ kernel, identities, installation, events, requestWindowMs: options.requestWindowMs, protocol: options.protocol })
 
     /** A participant whose key lives here. Its did is portable: it does not name this installation. */
     const participant = (name: string, kind: ParticipantKind = 'human') =>
@@ -88,6 +96,8 @@ export const startInstallation = Effect.fn('federation installation')(function* 
     return {
       did: installation.did,
       url,
+      /** The loopback address the peer app is bound to; `url` differs when `publicUrl` names a relay. */
+      boundUrl: server.url,
       kernel,
       identity: installation,
       databasePath: options.databasePath,
@@ -126,7 +136,7 @@ export const layerFederatedInstallation = (options: FederatedInstallationOptions
       const store = makeFederationStore({ sql, identities })
       const identity = yield* installationIdentity(store)
       const client = yield* HttpClient.HttpClient
-      const peerClient = options.peerHttpClient === undefined ? client : options.peerHttpClient({ client, identity })
+      const peerClient = options.peerHttpClient === undefined ? client : yield* options.peerHttpClient({ client, identity })
       // Provided over the fetch client below: the merge keeps this layer's own services.
       return Layer.mergeAll(
         Layer.succeed(LocalInstallation, { identity, url: options.url }),

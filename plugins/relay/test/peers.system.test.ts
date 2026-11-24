@@ -6,12 +6,13 @@ import { withInvocation } from '@maocode/kernel'
 import { messagesList, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, FileSystem, Path, Stream } from 'effect'
 import { Base64Url } from 'effect/encoding'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { relayCryptoLayer } from '../src/channel.ts'
 import { devicesList, devicesPair, devicesRevoke, relayPair, relayServe } from '../src/contracts.ts'
 import { installationAddress } from '../src/host.ts'
 import { serveRelay } from '../src/node.ts'
-import { PeerUrls, relayHttpClient } from '../src/peer.ts'
+import { makeRelayHttpClient, PeerUrls } from '../src/peer.ts'
 import { relayPlugin } from '../src/plugin.ts'
 
 const text = (value: string) => ({ _tag: 'Text' as const, text: value })
@@ -51,12 +52,21 @@ const twoInstallationsBehindNat = Effect.gen(function* () {
   )
   yield* Deferred.await(connected)
   const webSocket = yield* Socket.WebSocketConstructor
+  /** Every signed body A sent to B through the relay, as B's peer app received it. */
+  const sentBodies: Array<{ readonly path: string; readonly body: Uint8Array }> = []
   const a = yield* startInstallation({
     databasePath: path.join(directory, 'a.sqlite'),
     plugins: [relayPlugin({})],
-    peerHttpClient: options => relayHttpClient({ underlying: options.client, identity: options.identity, webSocket }),
+    peerHttpClient: options =>
+      Effect.map(makeRelayHttpClient({ underlying: options.client, identity: options.identity, webSocket }), viaRelay =>
+        HttpClient.make(request => {
+          const target = PeerUrls.parse(request.url)
+          if (target !== undefined && request.body._tag === 'Uint8Array') sentBodies.push({ path: target.path, body: request.body.body })
+          return viaRelay.execute(request)
+        }),
+      ),
   })
-  return { relay, frames, a, b }
+  return { relay, frames, a, b, sentBodies }
 })
 
 describe('installations federate through the relay (VT8)', () => {
@@ -66,7 +76,7 @@ describe('installations federate through the relay (VT8)', () => {
     'A pairs with B through the relay, then posts, lists and watches B`s thread with no public URL; the relay sees only ciphertext',
     () =>
       Effect.gen(function* () {
-        const { relay, frames, a, b } = yield* twoInstallationsBehindNat
+        const { relay, frames, a, b, sentBodies } = yield* twoInstallationsBehindNat
         assert.match(b.url, /^relay:\/\/127\.0\.0\.1:\d+\/v1\/rendezvous\/[A-Za-z0-9_-]+\/did:key:z/)
         assert.deepStrictEqual(yield* b.kernel.invoke(installationInfo, {}), { did: b.did, url: b.url })
 
@@ -110,11 +120,30 @@ describe('installations federate through the relay (VT8)', () => {
         )
         assert.strictEqual(yield* Deferred.await(watched), JSON.stringify([text('ack from B')]), "B's message reached A's watch through the relay")
 
+        // Exchanges reuse an idle channel: five more calls open no relay channel (and run no handshake).
+        const opensBefore = (yield* relay.connections).client
+        for (let index = 0; index < 5; index += 1) yield* a.kernel.invoke(messagesList, { thread: resource }).pipe(asAlice)
+        assert.strictEqual((yield* relay.connections).client - opensBefore, 0, 'sequential exchanges reuse one pooled channel')
+
         const seen = relayView(frames).join('\n')
         for (const plaintext of ['secret plan from A', 'ack from B', 'messages.send', 'federation/call', alice.id, 'signature'])
           assert.notInclude(seen, plaintext, `the relay never sees ${plaintext}`)
         assert.isAbove(frames.length, 0)
         assert.isAbove(yield* relay.rooms, 0)
+
+        // The HTTPS route and the relay share one replay cache: a signed call accepted through the relay is refused on B's
+        // loopback route (an attacker who captured it there), and the reverse.
+        const accepted = sentBodies.find(sent => sent.path === '/federation/call')
+        if (accepted === undefined) return assert.fail('A sent a signed call through the relay')
+        const replayed = yield* HttpClient.HttpClient.pipe(
+          Effect.flatMap(client =>
+            client.execute(HttpClientRequest.post(`${b.boundUrl}/federation/call`).pipe(HttpClientRequest.bodyUint8Array(accepted.body, 'application/json'))),
+          ),
+          Effect.flatMap(response => Effect.map(response.json, body => ({ status: response.status, body: JSON.stringify(body) }))),
+          Effect.provide(FetchHttpClient.layer),
+        )
+        assert.strictEqual(replayed.status, 403)
+        assert.include(replayed.body, 'nonce was already used')
 
         // B revokes A: the next exchange is refused at the handshake.
         const revoked = devices.devices[0]

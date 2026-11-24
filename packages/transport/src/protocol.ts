@@ -58,6 +58,15 @@ export type ContractFingerprints = typeof ContractFingerprints.Type
 
 const credits = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
+/** What one connection may send (version 2, in `Welcome`): the client refuses locally what the server would refuse. */
+export const ConnectionLimits = Schema.Struct({
+  /** Largest client frame, in UTF-8 bytes. */
+  maxFrameBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  /** Invocations and streams one connection may have running at once. */
+  maxInFlight: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+})
+export type ConnectionLimits = typeof ConnectionLimits.Type
+
 export const ClientFrame = Schema.Union([
   /** `protocol` is the range of versions this client speaks; absent means version 1 only. */
   Schema.TaggedStruct('Hello', { token: Schema.String, protocol: Schema.optional(ProtocolRange) }),
@@ -81,6 +90,7 @@ export const ServerFrame = Schema.Union([
     generation: GenerationInfo,
     protocol: Schema.optional(Schema.Int),
     contracts: Schema.optional(ContractFingerprints),
+    limits: Schema.optional(ConnectionLimits),
   }),
   /** Sent instead of `Welcome`; the server closes the connection right after. */
   Schema.TaggedStruct('Rejected', { reason: Schema.String }),

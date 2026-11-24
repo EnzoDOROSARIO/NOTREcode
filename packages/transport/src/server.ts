@@ -1,4 +1,4 @@
-import { type AnyOperation, CurrentInvocation, InvalidInput, type Invocation, Kernel, type KernelShape, WireError } from '@maocode/kernel'
+import { type AnyOperation, CurrentInvocation, InvalidInput, type Invocation, Kernel, type KernelShape, OperationDenied, WireError } from '@maocode/kernel'
 import { Cause, Deferred, Duration, Effect, FiberMap, Latch, Option, Queue, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -8,6 +8,7 @@ import { ensureExposed, type Exposure } from './exposure.ts'
 import { contractFingerprint } from './contracts.ts'
 import {
   type ClientFrame,
+  type ConnectionLimits,
   type ContractFingerprints,
   Cursor,
   decodeClientFrame,
@@ -34,9 +35,49 @@ export interface TransportOptions {
    * has a resume cursor, the server ends it with `Lagged` instead of holding more. Default 256.
    */
   readonly streamBuffer?: number | undefined
+  /** Largest client frame in UTF-8 bytes; a larger one is refused with a hint, the connection stays open. Default 1 MiB. */
+  readonly maxFrameBytes?: number | undefined
+  /** Invocations and streams one connection may run at once; one more is refused until one ends. Default 256. */
+  readonly maxInFlight?: number | undefined
 }
 
 const defaultStreamBuffer = 256
+
+export const defaultLimits: ConnectionLimits = { maxFrameBytes: 1024 * 1024, maxInFlight: 256 }
+
+const limitsOf = (options: { readonly maxFrameBytes?: number | undefined; readonly maxInFlight?: number | undefined }): ConnectionLimits => ({
+  maxFrameBytes: options.maxFrameBytes ?? defaultLimits.maxFrameBytes,
+  maxInFlight: options.maxInFlight ?? defaultLimits.maxInFlight,
+})
+
+const utf8 = new TextEncoder()
+
+/** UTF-8 size of a frame; a string is never more than three bytes per UTF-16 unit, so most frames skip encoding. */
+const frameBytes = (raw: string, limit: number) => (raw.length * 3 <= limit ? raw.length : utf8.encode(raw).byteLength)
+
+// The encoder writes `_tag`, `id` and `operation` first, so an oversized request names itself without decoding its input.
+const requestHead = /^\{"_tag":"(?:Invoke|Stream)","id":"((?:[^"\\]|\\.)*)","operation":"((?:[^"\\]|\\.)*)"/u
+
+const decodeJsonString = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String))
+
+/** A JSON string literal's body (as `requestHead` captured it), unescaped. */
+const unescaped = (body: string) => Option.getOrElse(decodeJsonString(`"${body}"`), () => body)
+
+const frameTooLarge = (options: { readonly operation: string; readonly bytes: number; readonly limit: number }) =>
+  new InvalidInput({
+    operationId: options.operation,
+    by: 'transport',
+    message: `the request frame is ${options.bytes} bytes, over this server's ${options.limit}-byte limit`,
+    hint: 'Send a smaller input (pass large content as an artifact or a file reference), or raise server.maxFrameBytes on the server.',
+  })
+
+const tooManyInFlight = (operation: string, limit: number) =>
+  new OperationDenied({
+    operationId: operation,
+    by: 'transport',
+    reason: `this connection already runs ${limit} requests, its limit`,
+    hint: 'Wait for a running call or stream to finish (or cancel one), then retry; or raise server.maxInFlight on the server.',
+  })
 
 /** Close code sent after `Rejected`, in the application range (4000–4999). */
 const rejectedCloseCode = 4401
@@ -249,6 +290,7 @@ const serveConnection = (options: {
   readonly helloTimeout: Duration.Input
   readonly protocol: ProtocolRange
   readonly streamBuffer: number
+  readonly limits: ConnectionLimits
 }) =>
   Effect.gen(function* () {
     const pull = yield* Socket.readerString(options.socket)
@@ -297,7 +339,14 @@ const serveConnection = (options: {
 
     const contracts = flow ? exposedContracts(dispatch) : Effect.succeed(undefined)
     const welcome = yield* options.kernel.generation
-    yield* send({ _tag: 'Welcome', participant: authenticated.participant, generation: welcome, protocol: version, contracts: yield* contracts })
+    yield* send({
+      _tag: 'Welcome',
+      participant: authenticated.participant,
+      generation: welcome,
+      protocol: version,
+      contracts: yield* contracts,
+      limits: flow ? options.limits : undefined,
+    })
     yield* options.kernel.generations.pipe(
       Stream.filter(generation => generation.id > welcome.id),
       Stream.runForEach(generation => Effect.flatMap(contracts, current => send({ _tag: 'Generation', generation, contracts: current }))),
@@ -339,6 +388,15 @@ const serveConnection = (options: {
         case 'Cancel':
           return FiberMap.remove(running, frame.id)
         case 'Invoke':
+        case 'Stream':
+          return Effect.flatMap(FiberMap.size(running), size =>
+            size >= options.limits.maxInFlight ? fail(frame.id)(tooManyInFlight(frame.operation, options.limits.maxInFlight)) : start(frame),
+          )
+      }
+    }
+    const start = (frame: Extract<ClientFrame, { readonly operation: string }>) => {
+      switch (frame._tag) {
+        case 'Invoke':
           return FiberMap.run(
             running,
             frame.id,
@@ -350,7 +408,18 @@ const serveConnection = (options: {
           return FiberMap.run(running, frame.id, streamed(frame).pipe(Effect.matchEffect({ onSuccess: send, onFailure: fail(frame.id) })))
       }
     }
-    const receive = (raw: string) => decodeClientFrame(raw).pipe(Effect.matchEffect({ onSuccess: handle, onFailure: error => send(protocolError(error)) }))
+    const oversized = (raw: string, bytes: number) => {
+      const head = requestHead.exec(raw.slice(0, 1024))
+      const limit = options.limits.maxFrameBytes
+      if (head === null) return send({ _tag: 'ProtocolError', message: `a ${bytes}-byte frame exceeds this server's ${limit}-byte limit and was dropped` })
+      const [, id = '', operation = ''] = head
+      return fail(unescaped(id))(frameTooLarge({ operation: unescaped(operation), bytes, limit }))
+    }
+    const receive = (raw: string) => {
+      const bytes = frameBytes(raw, options.limits.maxFrameBytes)
+      if (bytes > options.limits.maxFrameBytes) return oversized(raw, bytes)
+      return decodeClientFrame(raw).pipe(Effect.matchEffect({ onSuccess: handle, onFailure: error => send(protocolError(error)) }))
+    }
     yield* Effect.forEach(opening.rest, receive, { discard: true })
     yield* pull.pipe(
       Effect.flatMap(frames => Effect.forEach(frames, receive, { discard: true })),
@@ -374,6 +443,8 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
   readonly helloTimeout?: Duration.Input | undefined
   readonly protocol?: ProtocolRange | undefined
   readonly streamBuffer?: number | undefined
+  readonly maxFrameBytes?: number | undefined
+  readonly maxInFlight?: number | undefined
 }) {
   const kernel = yield* Kernel
   const authenticate = yield* Authenticate
@@ -386,6 +457,7 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
     helloTimeout: options.helloTimeout ?? Duration.seconds(10),
     protocol: options.protocol ?? supportedProtocol,
     streamBuffer: options.streamBuffer ?? defaultStreamBuffer,
+    limits: limitsOf(options),
   })
 })
 
@@ -421,6 +493,7 @@ const serveHttp = (options: {
   readonly kernel: KernelShape
   readonly authenticate: Authenticate['Service']
   readonly exposure: Exposure
+  readonly maxBodyBytes: number
 }) =>
   Effect.gen(function* () {
     const request = options.request
@@ -434,7 +507,10 @@ const serveHttp = (options: {
       ? Effect.fail(new Unauthenticated({ reason: 'send Authorization: Bearer <token>' }))
       : options.authenticate.authenticate(token)
     const correlationId = request.headers['x-correlation-id'] ?? `http:${crypto.randomUUID()}`
-    const input = yield* Effect.flatMap(request.text, Schema.decodeUnknownEffect(RequestBody)).pipe(
+    const text = yield* request.text.pipe(Effect.orElseSucceed(() => ''))
+    const bytes = frameBytes(text, options.maxBodyBytes)
+    if (bytes > options.maxBodyBytes) return yield* frameTooLarge({ operation, bytes, limit: options.maxBodyBytes })
+    const input = yield* Schema.decodeUnknownEffect(RequestBody)(text).pipe(
       Effect.mapError(
         error =>
           new InvalidInput({
@@ -469,7 +545,8 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
     if (options.health === true && request.method === 'GET' && path === '/health') {
       return respond(200, { status: 'ok' })
     }
-    if (request.headers.upgrade?.toLowerCase() !== 'websocket') return yield* serveHttp({ request, kernel, authenticate, exposure: options.expose })
+    if (request.headers.upgrade?.toLowerCase() !== 'websocket')
+      return yield* serveHttp({ request, kernel, authenticate, exposure: options.expose, maxBodyBytes: limitsOf(options).maxFrameBytes })
     const socket = yield* request.upgrade
     yield* serveConnection({
       socket,
@@ -480,6 +557,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
       helloTimeout,
       protocol: options.protocol ?? supportedProtocol,
       streamBuffer: options.streamBuffer ?? defaultStreamBuffer,
+      limits: limitsOf(options),
     })
     return HttpServerResponse.empty()
   })

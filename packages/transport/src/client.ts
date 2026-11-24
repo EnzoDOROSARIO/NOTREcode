@@ -93,8 +93,12 @@ export interface ConnectOptions {
   readonly streamWindow?: number
 }
 
+type RequestFrame = Extract<ClientFrame, { readonly operation: string }>
+
 interface Connection {
   readonly send: (frame: ClientFrame) => Effect.Effect<void, Disconnected>
+  /** Sends an `Invoke` or `Stream`, refusing it here when it is larger than the server accepts (protocol 2 limits). */
+  readonly request: (frame: RequestFrame) => Effect.Effect<void, Disconnected | InvalidInput>
   /** Unary calls sent on this connection; they fail when it drops. */
   readonly pending: Map<string, Deferred.Deferred<unknown, WireError | Disconnected>>
   readonly version: number
@@ -151,6 +155,16 @@ const contractDrift = (options: { readonly operation: string; readonly local: st
     hint: `Run the same version of the plugin that defines ${options.operation} on both sides (compare with operations.contracts { ids: ["${options.operation}"] } on each), or upgrade the older side.`,
   })
 
+const utf8 = new TextEncoder()
+
+const frameTooLarge = (options: { readonly operation: string; readonly bytes: number; readonly limit: number }) =>
+  new InvalidInput({
+    operationId: options.operation,
+    by: 'client',
+    message: `the request frame would be ${options.bytes} bytes, over the server's ${options.limit}-byte limit; it was not sent`,
+    hint: 'Send a smaller input (pass large content as an artifact or a file reference), or raise server.maxFrameBytes on the server.',
+  })
+
 const versionMismatch = (message: string, hint: string) => new ProtocolError({ kind: 'version', message, hint })
 
 /**
@@ -204,9 +218,9 @@ export const connect = Effect.fn('client connect')(function* (
       subscription.consumed = 0
       return checkContract(connection, subscription.operation).pipe(
         Effect.matchEffect({
-          onFailure: drift => Effect.sync(() => finish(subscription.id, queue => Queue.failCauseUnsafe(queue, Cause.fail(drift)))),
+          onFailure: refused => Effect.sync(() => finish(subscription.id, queue => Queue.failCauseUnsafe(queue, Cause.fail(refused)))),
           onSuccess: () =>
-            connection.send({
+            connection.request({
               _tag: 'Stream',
               id: subscription.id,
               operation: subscription.operation.id,
@@ -216,6 +230,7 @@ export const connect = Effect.fn('client connect')(function* (
               credit: connection.version >= flowControlVersion ? Math.max(0, window - subscription.queued) : undefined,
             }),
         }),
+        Effect.catchTag('InvalidInput', refused => Effect.sync(() => finish(subscription.id, queue => Queue.failCauseUnsafe(queue, Cause.fail(refused))))),
       )
     })
 
@@ -317,7 +332,8 @@ export const connect = Effect.fn('client connect')(function* (
     const socket = yield* Socket.fromWebSocket(acquireWebSocket, { disableReconnects: true, openTimeout: options.openTimeout })
     const pull = yield* Socket.readerString(socket).pipe(Effect.mapError(error => dropped(`could not reach ${url}: ${error.message}`)))
     const writer = yield* socket.writer
-    const send = (frame: ClientFrame) => writer.write(encodeClientFrame(frame)).pipe(Effect.mapError(error => dropped(error.message)))
+    const write = (text: string) => writer.write(text).pipe(Effect.mapError(error => dropped(error.message)))
+    const send = (frame: ClientFrame) => write(encodeClientFrame(frame))
     const pending: Connection['pending'] = new Map()
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
@@ -349,7 +365,14 @@ export const connect = Effect.fn('client connect')(function* (
           : 'Upgrade the client (mao upgrade, or @maocode/sdk to the server version).',
       )
     negotiated = version
-    const connection: Connection = { send, pending, version, contracts: first.contracts }
+    const limits = first.limits
+    const request = (frame: RequestFrame): Effect.Effect<void, Disconnected | InvalidInput> => {
+      const text = encodeClientFrame(frame)
+      if (limits === undefined || text.length <= limits.maxFrameBytes / 3) return write(text)
+      const bytes = utf8.encode(text).byteLength
+      return bytes <= limits.maxFrameBytes ? write(text) : Effect.fail(frameTooLarge({ operation: frame.operation, bytes, limit: limits.maxFrameBytes }))
+    }
+    const connection: Connection = { send, request, pending, version, contracts: first.contracts }
     yield* setGeneration(first.generation)
     yield* Effect.forEach(Array.from(subscriptions.values()), subscription => subscribeOn(connection, subscription), { discard: true })
     current = connection
@@ -414,16 +437,18 @@ export const connect = Effect.fn('client connect')(function* (
       yield* checkContract(connection, operation)
       const reply = Deferred.makeUnsafe<unknown, WireError | Disconnected>()
       connection.pending.set(id, reply)
-      const output = yield* connection.send({ _tag: 'Invoke', id, operation: operation.id, input: encoded, correlationId: requestOptions?.correlationId }).pipe(
-        Effect.andThen(Deferred.await(reply)),
-        Effect.onInterrupt(() =>
-          connection.send({ _tag: 'Cancel', id }).pipe(
-            // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a dropped connection already cancelled the call
-            Effect.catchTag('Disconnected', () => Effect.void),
+      const output = yield* connection
+        .request({ _tag: 'Invoke', id, operation: operation.id, input: encoded, correlationId: requestOptions?.correlationId })
+        .pipe(
+          Effect.andThen(Deferred.await(reply)),
+          Effect.onInterrupt(() =>
+            connection.send({ _tag: 'Cancel', id }).pipe(
+              // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a dropped connection already cancelled the call
+              Effect.catchTag('Disconnected', () => Effect.void),
+            ),
           ),
-        ),
-        Effect.ensuring(Effect.sync(() => connection.pending.delete(id))),
-      )
+          Effect.ensuring(Effect.sync(() => connection.pending.delete(id))),
+        )
       return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
     }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure)))
 
@@ -433,7 +458,7 @@ export const connect = Effect.fn('client connect')(function* (
       const connection = yield* awaitConnection
       const reply = Deferred.makeUnsafe<unknown, WireError | Disconnected>()
       connection.pending.set(id, reply)
-      return yield* connection.send({ _tag: 'Invoke', id, operation, input, correlationId: requestOptions?.correlationId }).pipe(
+      return yield* connection.request({ _tag: 'Invoke', id, operation, input, correlationId: requestOptions?.correlationId }).pipe(
         Effect.andThen(Deferred.await(reply)),
         Effect.onInterrupt(() =>
           connection.send({ _tag: 'Cancel', id }).pipe(

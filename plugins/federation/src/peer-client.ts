@@ -1,4 +1,5 @@
 import { Kernel, OperationDenied, type Participant, WireError } from '@maocode/kernel'
+import type { ProtocolRange } from '@maocode/transport'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { HttpClientRequest } from 'effect/http'
 import { type FederatedParticipant, type SignedCapability, type SignedHostRecord, resourcesAnnounce } from './contracts.ts'
@@ -8,7 +9,7 @@ import { participantToWire } from './participant.ts'
 import type { PeerError } from './peer-contracts.ts'
 import type { Json } from './redaction.ts'
 import type { FederationDeps } from './remote.ts'
-import { Redirect, StreamLine, encodeRequestPayload } from './wire.ts'
+import { Redirect, StreamLine, encodeRequestPayload, FederationProtocol } from './wire.ts'
 
 const maxMoveHops = 3
 
@@ -66,7 +67,7 @@ export interface SignOptions {
 const signEnvelope = (
   deps: FederationDeps,
   options: SignOptions,
-): Effect.Effect<{ readonly payload: unknown; readonly signature: string }, OperationDenied | FederationStorageFailure> =>
+): Effect.Effect<{ readonly payload: unknown; readonly signature: string; readonly protocol: ProtocolRange }, OperationDenied | FederationStorageFailure> =>
   Effect.gen(function* () {
     const signer = yield* resolveSigner(deps, options.participant)
     if (signer === undefined) return yield* noKey(options.operation, options.participant)
@@ -80,7 +81,7 @@ const signEnvelope = (
       issuedAt: Date.now(),
     }
     const payload = encodeRequestPayload(options.capability === undefined ? base : { ...base, capability: options.capability })
-    return { payload, signature: yield* signer.key.sign(payload) }
+    return { payload, signature: yield* signer.key.sign(payload), protocol: FederationProtocol.supported }
   })
 
 const post = (deps: FederationDeps, url: string, body: unknown) =>

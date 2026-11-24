@@ -15,15 +15,15 @@ phone (browser)                    relay (Node or Durable Object)              i
 
 ## Entries
 
-| Entry                      | Exports                                                                                                                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/relay`           | `relayPlugin(options)`, `RelayOptions`, `runRelayHost`, `installationAddress`, `makeRelayHub`, `makeRelayApp`, `rendezvousOf`, `PairingLinks`, `terminalQr`, `relayCryptoLayer` |
-| `@maocode/relay/contracts` | The operations below, `Device`, `Pairing`, `RelayStatus`, `RelayEvent`, `RelayFailure`                                                                                          |
-| `@maocode/relay/client`    | Browser-safe: `pairDevice`, `relayWebSocketConstructor`, `layerRelayWebSocket`, `transportUrlOf`, `DeviceCredentials`, `PairingLinks`, `relayCryptoLayer`                       |
-| `@maocode/relay/hub`       | Platform-neutral relay core (`makeRelayHub`, `parseRelayPath`, limits, close codes); the Durable Object (`deploy/src/relay-object.ts`) drives it                                |
-| `@maocode/relay/node`      | `serveRelay({ port?, host?, limits?, tap? })`; `node plugins/relay/src/node.ts` runs a standalone relay (`MAOCODE_RELAY_HOST`, `MAOCODE_RELAY_PORT`)                            |
-| `@maocode/relay/config`    | `RelayOptions` alone, so the runtime declares the built-in without loading the plugin; `RelayPeerApp` (where a composition root hands its federation app to the relay)          |
-| `@maocode/relay/peer`      | Installation peers (VT8): `PeerUrls` (`relays://…/v1/rendezvous/<id>/<did>`), `relayHttpClient` (federation's HTTP client over the relay), `serveHttpTunnel`                    |
+| Entry                      | Exports                                                                                                                                                                                   |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@maocode/relay`           | `relayPlugin(options)`, `RelayOptions`, `runRelayHost`, `installationAddress`, `makeRelayHub`, `makeRelayApp`, `rendezvousOf`, `PairingLinks`, `terminalQr`, `relayCryptoLayer`           |
+| `@maocode/relay/contracts` | The operations below, `Device`, `Pairing`, `RelayStatus`, `RelayEvent`, `RelayFailure`                                                                                                    |
+| `@maocode/relay/client`    | Browser-safe: `pairDevice`, `relayWebSocketConstructor`, `layerRelayWebSocket`, `transportUrlOf`, `DeviceCredentials`, `PairingLinks`, `relayCryptoLayer`                                 |
+| `@maocode/relay/hub`       | Platform-neutral relay core (`makeRelayHub`, `parseRelayPath`, limits, close codes); the Durable Object (`deploy/src/relay-object.ts`) drives it                                          |
+| `@maocode/relay/node`      | `serveRelay({ port?, host?, limits?, tap? })`; `node plugins/relay/src/node.ts` runs a standalone relay (`MAOCODE_RELAY_HOST`, `MAOCODE_RELAY_PORT`)                                      |
+| `@maocode/relay/config`    | `RelayOptions` alone, so the runtime declares the built-in without loading the plugin; `RelayPeerApp` (where a composition root hands its federation app to the relay)                    |
+| `@maocode/relay/peer`      | Installation peers (VT8): `PeerUrls` (`relays://…/v1/rendezvous/<id>/<did>`), `makeRelayHttpClient` (scoped: federation's HTTP client over the relay, pooled channels), `serveHttpTunnel` |
 
 | Operation        | Kind     | Channels                                                | Notes                                                                                                                                                                                                                                      |
 | ---------------- | -------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -77,13 +77,18 @@ mao relay pair --link 'mao-relay-pair:#…' --name laptop-a
    `relay.appUrl`, and the device gets no transport operations unless `expose` lists some). `relay.pair` on A runs the
    pair-mode handshake with **A's installation key** as the device key, so B lists A by A's own did and `devices.revoke`
    cuts it off; A stores nothing new (its key is already in its database).
-2. **One HTTP exchange per channel.** A peer channel is a resume-mode channel whose `Resume` says `channel: 'http'`.
+2. **HTTP exchanges on a reused channel.** A peer channel is a resume-mode channel whose `Resume` says `channel: 'http'`.
    After `Resumed`, the records carry `Request { method, path, headers, body }` one way and `Head { status, headers }`,
-   `Chunk { data }`…, `End` the other, 64 KiB per chunk. B runs the request through its federation app (the same
+   `Chunk { data }`…, `End` the other, 64 KiB per chunk; then the next `Request`. The client keeps a channel whose
+   response it read to `End` in a per-installation pool (4 idle at most, closed after 30 s unused or when its scope
+   closes) and sends the next request on it, so only the first exchange pays the relay round trip and the X25519
+   handshake; a channel whose consumer stopped early closes. A pooled channel the host closed meanwhile fails before its
+   response head, so the request goes out once more on a fresh channel, whose handshake re-checks the pairing (a
+   revocation closes open peer channels at once, like device sessions). B runs the request through its federation app (the same
    `/federation/call|watch|…` routes, signatures and capability checks as over HTTPS), so the relay adds reachability,
    not authority. A watch streams its NDJSON lines as they come.
-3. **`relayHttpClient`** is an `HttpClient` that sends `relay://` / `relays://` URLs through the relay and everything else
-   to the client it wraps. Federation takes it through `startInstallation({ peerHttpClient })` /
+3. **`makeRelayHttpClient`** builds an `HttpClient` that sends `relay://` / `relays://` URLs through the relay and everything else
+   to the client it wraps; `reuse: false` opens a channel per exchange. Federation takes it (scoped) through `startInstallation({ peerHttpClient })` /
    `layerFederatedInstallation({ peerHttpClient })`; the runtime always wraps federation's client with it, so a host
    record with a `relays://` URL just works. B finds its peer app from federation's services in the same kernel
    (`startInstallation`), or from `RelayPeerApp` (the runtime provides it from the federation mount). Without a peer app
@@ -149,12 +154,27 @@ direct path fails. Deferred, not adopted:
 
 ## Tests
 
+Channel reuse, `node plugins/relay/bench/peer-exchange.ts` (50 sequential `messages.list` from A to B through a
+loopback relay; Apple M4, load average ~30 from other agents, so wide spread), three runs on 2026-11-25:
+
+| Mode                              | ms / exchange    | relay channels opened |
+| --------------------------------- | ---------------- | --------------------- |
+| one channel per exchange (before) | 19.4, 55.5, 15.3 | 50                    |
+| pooled channel (after)            | 16.5, 17.1, 7.8  | 0                     |
+
+An earlier quieter run: 9.0 before, 3.7 after.
+
 Peers: `plugins/relay/test/peers.system.test.ts` (two `startInstallation`s, one loopback relay: B publishes a `relay://`
 URL, A pairs with `relay.pair`, then posts to, lists and watches B's thread through the relay; the relay's frames hold no
-message text, operation name, route, participant did or signature; a revoked peer is refused at the next exchange) and
+message text, operation name, route, participant did or signature; five more calls open no relay channel; a signed call
+accepted through the relay is refused as a replay on B's loopback route, because both peer apps of one installation
+share one nonce cache; a revoked peer is refused at the next exchange); `acceptance/test/13-installations-federate-through-relay.test.ts`
+(TR1: a standalone relay process, B on `mao serve` publishing its `relay://` URL, A — which never serves — pairs with
+`mao relay pair`, accepts B's invitation, then sends to and lists B's thread) and
 `apps/cli/test/relay-peers.system.test.ts` (`mao relay status` peer url, `mao devices pair --peer`, `mao relay pair`,
 `mao devices list` on B shows A's did; recorded in `apps/cli/artifacts/relay-peers-pair.txt`). Mutation-checked: a
-client that does not route `relay://` URLs through the relay fails the peers test.
+client that does not route `relay://` URLs through the relay, a client that does not reuse channels, or one nonce cache
+per peer app fail the peers test; a runtime that does not wrap federation's client fails the acceptance test.
 
 `pnpm exec vitest run plugins/relay` (unit) and `--project system plugins/relay apps/cli/test/relay.system.test.ts
 apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
@@ -182,10 +202,5 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
    storage from copying it.
 4. Rate limits are per connection; there is no per-IP limit on new connections (the Worker platform has its own).
 5. The transport's denial hint names `server.expose`; for a device, the fix is pairing it with a wider `--expose`.
-6. A peer exchange opens one channel (one X25519 handshake and relay round trip) per HTTP request; keeping a channel
-   open for several requests would save the handshake if federation traffic grows.
-7. The peer app used over the relay keeps its own replay cache (nonces), separate from the one behind the HTTPS route;
-   a signed request captured on one path could be replayed once on the other within the freshness window. Both paths
-   need the same capability, and the relay path a paired key.
-8. `mao serve` peering over the relay is wired (runtime `RelayPeerApp`, federation `peerHttpClient`) but proven only at the
-   `startInstallation` level and for pairing from the CLI (plans/17).
+6. A channel carries one exchange at a time: concurrent requests to one installation open more channels. Multiplexing
+   would save them, at the cost of request ids and per-request flow control inside the tunnel.

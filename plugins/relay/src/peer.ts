@@ -1,5 +1,5 @@
 import type { KeyIdentity } from '@maocode/federation/identity'
-import { Effect, Exit, Schema, Scope, Stream } from 'effect'
+import { Clock, Duration, Effect, Exit, Layer, Schedule, Schema, Scope, Stream } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { HttpClient, HttpClientError, type HttpClientRequest, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -89,61 +89,145 @@ const openPeerChannel = Effect.fn('relay peer channel open')(function* (target: 
   return channel
 })
 
-/**
- * An `HttpClient` that sends requests to `relay://` / `relays://` peer URLs through the relay, as the paired
- * installation `identity`, and everything else through `underlying`. The response body streams as the peer answers,
- * so a federation watch (NDJSON) works too; the channel closes when the body ends or its consumer stops.
- */
-export const relayHttpClient = (options: {
+type PeerChannel = Effect.Success<ReturnType<typeof openPeerChannel>>
+
+/** One open `http` channel and the scope that closes it. */
+interface Pooled {
+  readonly channel: PeerChannel
+  readonly scope: Scope.Closeable
+  idleSince: number
+}
+
+export interface RelayHttpClientOptions {
   readonly underlying: HttpClient.HttpClient
   readonly identity: KeyIdentity
   /** Default: the runtime's global `WebSocket` (Node 22+, browsers, workerd). */
   readonly webSocket?: Socket.WebSocketConstructor['Service'] | undefined
-}): HttpClient.HttpClient =>
-  HttpClient.make(request => {
+  /**
+   * Keep a channel open after an exchange and send the next request to the same installation on it, skipping the relay
+   * round trip and the X25519 handshake. Default true; `false` opens one channel per exchange.
+   */
+  readonly reuse?: boolean | undefined
+  /** How long an unused channel stays open. Default 30 seconds. */
+  readonly idle?: Duration.Input | undefined
+  /** Idle channels kept per installation. Default 4. */
+  readonly maxIdle?: number | undefined
+}
+
+/**
+ * An `HttpClient` that sends requests to `relay://` / `relays://` peer URLs through the relay, as the paired
+ * installation `identity`, and everything else through `underlying`. The response body streams as the peer answers,
+ * so a federation watch (NDJSON) works too. A channel whose response was read to its end goes back to a per-installation
+ * pool for the next request; one whose consumer stopped early closes. Closing the scope closes every pooled channel.
+ */
+export const makeRelayHttpClient = Effect.fn('relay peer client')(function* (options: RelayHttpClientOptions) {
+  const reuse = options.reuse ?? true
+  const idleMillis = Duration.toMillis(Duration.fromInputUnsafe(options.idle ?? Duration.seconds(30)))
+  const maxIdle = options.maxIdle ?? 4
+  const pools = new Map<string, Array<Pooled>>()
+  const environment = Layer.mergeAll(relayCryptoLayer, Layer.succeed(Socket.WebSocketConstructor, options.webSocket ?? (url => new globalThis.WebSocket(url))))
+
+  const close = (pooled: Pooled) => Scope.close(pooled.scope, Exit.void)
+  const sweep = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    for (const [key, pool] of pools) {
+      const stale = pool.filter(pooled => now - pooled.idleSince >= idleMillis)
+      pools.set(
+        key,
+        pool.filter(pooled => !stale.includes(pooled)),
+      )
+      yield* Effect.forEach(stale, close, { discard: true })
+    }
+  })
+  yield* sweep.pipe(Effect.repeat(Schedule.spaced(Duration.millis(Math.max(1_000, idleMillis / 2)))), Effect.forkScoped)
+  yield* Effect.addFinalizer(() =>
+    Effect.suspend(() => {
+      const all = [...pools.values()].flat()
+      pools.clear()
+      return Effect.forEach(all, close, { discard: true })
+    }),
+  )
+
+  const open = (target: PeerTarget) =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make()
+      const channel = yield* openPeerChannel(target, options.identity).pipe(
+        Scope.provide(scope),
+        Effect.onError(cause => Scope.close(scope, Exit.failCause(cause))),
+      )
+      return { channel, scope, idleSince: 0 } satisfies Pooled
+    })
+
+  const release = (key: string, pooled: Pooled) =>
+    Effect.gen(function* () {
+      const pool = pools.get(key) ?? []
+      if (!reuse || pool.length >= maxIdle) return yield* close(pooled)
+      pooled.idleSince = yield* Clock.currentTimeMillis
+      pools.set(key, [...pool, pooled])
+    })
+
+  /** Sends the request and reads the response head; a closed pooled channel fails here, before any reply arrived. */
+  const exchange = (pooled: Pooled, request: HttpClientRequest.HttpClientRequest, target: PeerTarget, body: Uint8Array) =>
+    Effect.gen(function* () {
+      yield* pooled.channel.send(
+        ChannelMessages.encode(TunnelRequest, {
+          _tag: 'Request',
+          method: request.method,
+          path: target.path,
+          headers: { ...request.headers },
+          body: Base64Url.encode(body),
+        }),
+      )
+      const reply = Effect.flatMap(pooled.channel.next, ChannelMessages.decode(TunnelReply))
+      const head = yield* reply
+      if (head._tag !== 'Head') return yield* channelError('handshake', `expected the response head, got ${head._tag}`)
+      return { head, reply }
+    }).pipe(Effect.onError(() => close(pooled)))
+
+  return HttpClient.make(request => {
     const target = PeerUrls.parse(request.url)
     if (target === undefined) return options.underlying.execute(request)
     const body = bodyBytes(request)
     if (body === undefined) return Effect.fail(transportError(request, 'a streamed request body cannot cross the relay; send it as bytes'))
+    const key = `${target.socketUrl} ${target.installation}`
     return Effect.gen(function* () {
-      const scope = yield* Scope.make()
-      const opened = yield* Effect.gen(function* () {
-        const channel = yield* openPeerChannel(target, options.identity).pipe(Scope.provide(scope))
-        yield* channel.send(
-          ChannelMessages.encode(TunnelRequest, {
-            _tag: 'Request',
-            method: request.method,
-            path: target.path,
-            headers: { ...request.headers },
-            body: Base64Url.encode(body),
-          }),
-        )
-        const reply = Effect.flatMap(channel.next, ChannelMessages.decode(TunnelReply))
-        const head = yield* reply
-        if (head._tag !== 'Head') return yield* channelError('handshake', `expected the response head, got ${head._tag}`)
-        return { head, reply }
-      }).pipe(Effect.onError(cause => Scope.close(scope, Exit.failCause(cause))))
-      const chunks = Stream.fromEffectRepeat(opened.reply).pipe(
-        Stream.takeWhile((message): message is Extract<TunnelReply, { readonly _tag: 'Chunk' }> => message._tag === 'Chunk'),
+      const idle = pools.get(key)?.pop()
+      // A pooled channel the installation closed meanwhile (revocation, restart) fails before its head: the request never
+      // reached the peer app, so it goes out once more on a fresh channel, whose handshake also re-checks the pairing.
+      const started =
+        idle === undefined
+          ? yield* Effect.flatMap(open(target), fresh => Effect.map(exchange(fresh, request, target, body), result => ({ pooled: fresh, ...result })))
+          : yield* exchange(idle, request, target, body).pipe(
+              Effect.map(result => ({ pooled: idle, ...result })),
+              Effect.catch(() =>
+                Effect.flatMap(open(target), fresh => Effect.map(exchange(fresh, request, target, body), result => ({ pooled: fresh, ...result }))),
+              ),
+            )
+      let ended = false
+      const chunks = Stream.fromEffectRepeat(started.reply).pipe(
+        Stream.takeWhile((message): message is Extract<TunnelReply, { readonly _tag: 'Chunk' }> => {
+          if (message._tag === 'End') ended = true
+          return message._tag === 'Chunk'
+        }),
         Stream.mapEffect(message => {
           const bytes = Bytes.fromBase64Url(message.data)
           return bytes === undefined ? Effect.fail(channelError('tampered', 'a response chunk is not base64url')) : Effect.succeed(bytes)
         }),
-        Stream.ensuring(Scope.close(scope, Exit.void)),
+        Stream.ensuring(Effect.suspend(() => (ended ? release(key, started.pooled) : close(started.pooled)))),
       )
-      const response = HttpServerResponse.stream(chunks, { status: opened.head.status, headers: opened.head.headers })
+      const response = HttpServerResponse.stream(chunks, { status: started.head.status, headers: started.head.headers })
       return HttpServerResponse.toClientResponse(response, { request })
     }).pipe(
-      Effect.provide(relayCryptoLayer),
-      Effect.provideService(Socket.WebSocketConstructor, options.webSocket ?? (url => new globalThis.WebSocket(url))),
+      Effect.provide(environment),
       Effect.mapError(error => transportError(request, `the relay channel to ${target.installation} failed: ${error.message}`, error)),
-      Effect.withSpan('relay peer request', { attributes: { installation: target.installation } }),
+      Effect.withSpan('relay peer request', { attributes: { installation: target.installation, reused: reuse } }),
     )
   })
+})
 
 /**
- * The host side of one `http` channel: decrypts the request, runs it through the peer app (federation's), and seals the
- * response back in chunks. Ends after one exchange.
+ * One exchange on the host side of an `http` channel: decrypts the request, runs it through the peer app (federation's),
+ * and seals the response back in chunks. The host repeats it until the channel closes, so a peer reuses its channel.
  */
 export const serveHttpTunnel = Effect.fn('relay peer serve')(function* <ReadError, WriteError>(options: {
   readonly session: SecureSession
