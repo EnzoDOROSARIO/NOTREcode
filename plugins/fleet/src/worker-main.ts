@@ -96,4 +96,5 @@ export const workerMain = (argv: ReadonlyArray<string>) => Command.runWith(join,
 /** Node's layers, provided once. A CLI that embeds `workerMain` provides its own instead. */
 export const workerPlatformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeSocket.layerWebSocketConstructor)
 
-if (import.meta.main) workerMain(globalThis.process.argv.slice(2)).pipe(Effect.provide(workerPlatformLayer), NodeRuntime.runMain)
+// `Command.run` reads the arguments from `Stdio`, which `NodeServices.layer` provides.
+if (import.meta.main) Command.run(join, { version: '0.0.0' }).pipe(Effect.provide(workerPlatformLayer), NodeRuntime.runMain)

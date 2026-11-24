@@ -1,7 +1,8 @@
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import { Host } from '@maocode/host'
 import { migrate } from '@maocode/storage-sqlite'
 import { node } from '@maocode/storage-sqlite/node'
-import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Scope, Semaphore } from 'effect'
+import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Scope, Semaphore, Stdio } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
@@ -14,7 +15,6 @@ import {
   ProcessStorageFailure,
   ProcessStartFailed,
 } from '../contracts.ts'
-import { Host } from '../host.ts'
 import { type PingInfo, type ProcessPaths, processPaths, type StartRequest, startRequest, supervisorProtocol } from '../protocol.ts'
 import { supervisorControl } from '../control.ts'
 import { makeRegistry, migrations, type Registry } from './registry.ts'
@@ -57,9 +57,12 @@ const decodeInput = <A>(schema: Schema.Codec<A, unknown, never, never>, input: s
 
 const encodeError = (error: DaemonError): string => JSON.stringify(Schema.encodeSync(ProcessesError)(error))
 
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
 const waitGone = (pid: number, deadline: number): Effect.Effect<boolean> =>
   Effect.gen(function* () {
-    if (!Host.isGroupAlive(pid)) return true
+    const host = yield* Host
+    if (!(yield* host.isGroupAlive(pid))) return true
     if ((yield* Clock.currentTimeMillis) >= deadline) return false
     yield* Effect.sleep(Duration.millis(25))
     return yield* waitGone(pid, deadline)
@@ -68,24 +71,26 @@ const waitGone = (pid: number, deadline: number): Effect.Effect<boolean> =>
 /** SIGTERM the group, wait for it, then SIGKILL what is left. A group that is already gone counts as stopped. */
 const terminateGroup = (name: string, pid: number, timeoutMs: number): Effect.Effect<void, ProcessSignalFailed> =>
   Effect.gen(function* () {
-    const signal = (kind: 'SIGTERM' | 'SIGKILL'): Effect.Effect<boolean, ProcessSignalFailed> =>
-      Effect.try(() => Host.signalGroup(pid, kind)).pipe(
-        Effect.as(true),
-        Effect.catchIf(
-          () => !Host.isGroupAlive(pid),
-          () => Effect.succeed(true),
-        ),
-        Effect.mapError(
-          error =>
-            new ProcessSignalFailed({
-              name,
-              pid,
-              message: Host.messageOf(error),
-              hint: 'The process group may belong to another user, or it exited while being signalled. `processes.list` shows the record; a process whose group is gone is cleaned up when the supervisor next starts.',
-            }),
+    const host = yield* Host
+    const signal = (kind: 'SIGTERM' | 'SIGKILL'): Effect.Effect<void, ProcessSignalFailed> =>
+      host.signalGroup({ pid, signal: kind }).pipe(
+        // A group that exited while being signalled is stopped, not a failure.
+        Effect.catch(error =>
+          Effect.flatMap(host.isGroupAlive(pid), alive =>
+            alive
+              ? Effect.fail(
+                  new ProcessSignalFailed({
+                    name,
+                    pid,
+                    message: error.message,
+                    hint: 'The process group may belong to another user, or it exited while being signalled. `processes.list` shows the record; a process whose group is gone is cleaned up when the supervisor next starts.',
+                  }),
+                )
+              : Effect.void,
+          ),
         ),
       )
-    if (!Host.isGroupAlive(pid)) return
+    if (!(yield* host.isGroupAlive(pid))) return
     yield* signal('SIGTERM')
     const gone = yield* waitGone(pid, (yield* Clock.currentTimeMillis) + timeoutMs)
     if (!gone) yield* signal('SIGKILL')
@@ -95,35 +100,40 @@ const terminateGroup = (name: string, pid: number, timeoutMs: number): Effect.Ef
 /** Marks records a previous supervisor left behind: the children may still run, but their output is not captured. */
 const reconcile = (registry: Registry) =>
   Effect.gen(function* () {
+    const host = yield* Host
     const records = yield* registry.list()
     const at = yield* Clock.currentTimeMillis
     yield* Effect.forEach(
       records.filter(record => record.status === 'running'),
       record =>
-        record.pid !== null && Host.isGroupAlive(record.pid)
-          ? registry.markFinished(
-              record.name,
-              'orphaned',
-              record.exitCode,
-              'The supervisor restarted while this process ran: it is still alive, but its output is not captured anymore. `processes.stop` can end it.',
-              at,
-            )
-          : registry.markFinished(record.name, 'exited', null, 'The supervisor restarted and this process was already gone.', at),
+        Effect.gen(function* () {
+          const orphaned = record.pid !== null && (yield* host.isGroupAlive(record.pid))
+          return yield* orphaned
+            ? registry.markFinished(
+                record.name,
+                'orphaned',
+                record.exitCode,
+                'The supervisor restarted while this process ran: it is still alive, but its output is not captured anymore. `processes.stop` can end it.',
+                at,
+              )
+            : registry.markFinished(record.name, 'exited', null, 'The supervisor restarted and this process was already gone.', at)
+        }),
       { concurrency: 1, discard: true },
     )
   })
 
 const claimLock = (fs: FileSystem.FileSystem, paths: ProcessPaths, control: ReturnType<typeof supervisorControl>): Effect.Effect<'owned' | 'busy', Error> =>
   Effect.gen(function* () {
+    const host = yield* Host
     const at = yield* Clock.currentTimeMillis
-    const body = JSON.stringify({ pid: Host.pid(), startedAt: at })
+    const body = JSON.stringify({ pid: host.pid, startedAt: at })
     const create = fs.writeFileString(paths.lock, body, { flag: 'wx' }).pipe(
       Effect.as(true),
       Effect.catch(() => Effect.succeed(false)),
     )
     if (yield* create) return 'owned'
     const existing = yield* control.lockedPid
-    if (existing !== undefined && existing !== Host.pid() && Host.isAlive(existing)) {
+    if (existing !== undefined && existing !== host.pid && (yield* host.isAlive(existing))) {
       // Another supervisor holds the slot; it may still be publishing its registration, so ask before failing.
       const answered = yield* control.ping(3_000)
       if (answered !== undefined) return 'busy'
@@ -139,8 +149,9 @@ const claimLock = (fs: FileSystem.FileSystem, paths: ProcessPaths, control: Retu
 
 const releaseLock = (fs: FileSystem.FileSystem, paths: ProcessPaths, control: ReturnType<typeof supervisorControl>) =>
   Effect.gen(function* () {
+    const host = yield* Host
     const owner = yield* control.lockedPid
-    if (owner === Host.pid()) yield* fs.remove(paths.lock, { force: true }).pipe(Effect.ignore)
+    if (owner === host.pid) yield* fs.remove(paths.lock, { force: true }).pipe(Effect.ignore)
   })
 
 const makeDirs = (fs: FileSystem.FileSystem, paths: ProcessPaths) =>
@@ -172,6 +183,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+    const host = yield* Host
     const sessions = new Map<string, Fiber.Fiber<void>>()
     const mutations = yield* Semaphore.make(1)
     const shutdown = yield* Deferred.make<void>()
@@ -205,7 +217,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
           )
           if (Exit.isFailure(exit)) {
             if (Cause.hasInterruptsOnly(exit.cause)) return
-            const message = Option.match(Cause.findErrorOption(exit.cause), { onNone: () => 'the process could not be started', onSome: Host.messageOf })
+            const message = Option.match(Cause.findErrorOption(exit.cause), { onNone: () => 'the process could not be started', onSome: messageOf })
             const at = yield* Clock.currentTimeMillis
             yield* registry.markFinished(request.name, 'failed', null, `Could not run: ${message}`, at).pipe(Effect.ignore)
             yield* Deferred.succeed(gate, { _tag: 'Failed', message }).pipe(Effect.ignore)
@@ -294,7 +306,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
             Effect.all([registry.count(), registry.countRunning()], { concurrency: 'unbounded' }),
             ([total, running]) =>
               ({
-                pid: Host.pid(),
+                pid: host.pid,
                 protocol: supervisorProtocol,
                 startedAt,
                 home: paths.home,
@@ -407,7 +419,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
     const cleanup = Effect.gen(function* () {
       yield* Effect.forEach([...sessions.values()], fiber => Fiber.interrupt(fiber), { concurrency: 'unbounded', discard: true })
       const registered = yield* control.registration
-      if (registered === undefined || registered.pid === Host.pid()) yield* fs.remove(paths.registration, { force: true }).pipe(Effect.ignore)
+      if (registered === undefined || registered.pid === host.pid) yield* fs.remove(paths.registration, { force: true }).pipe(Effect.ignore)
       yield* log('supervisor stopped')
     })
     yield* Effect.addFinalizer(() => cleanup)
@@ -415,16 +427,22 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
     yield* control.writeAtomic(
       `${paths.registration}.tmp`,
       paths.registration,
-      JSON.stringify({ pid: Host.pid(), protocol: supervisorProtocol, startedAt, home: paths.home }),
+      JSON.stringify({ pid: host.pid, protocol: supervisorProtocol, startedAt, home: paths.home }),
     )
-    yield* log(`supervisor started pid=${Host.pid()} protocol=${supervisorProtocol} home=${paths.home}`)
+    yield* log(`supervisor started pid=${host.pid} protocol=${supervisorProtocol} home=${paths.home}`)
     yield* Effect.raceFirst(Effect.forever(poll), Deferred.await(shutdown))
   }).pipe(Effect.withSpan('processes supervise'))
 
+/** The supervisor's only flag: `--home <MAOCODE_HOME>`. */
+const homeFlag = (argv: ReadonlyArray<string>): string | undefined => {
+  const index = argv.indexOf('--home')
+  return index === -1 ? undefined : argv[index + 1]
+}
+
 const program = Effect.gen(function* () {
-  const home = Host.arguments().home
-  if (home === undefined) return yield* Effect.fail(new Error('usage: processes supervisor --home <MAOCODE_HOME>'))
   const base = yield* Layer.build(NodeServices.layer)
+  const home = homeFlag(yield* Context.get(base, Stdio.Stdio).args)
+  if (home === undefined) return yield* Effect.fail(new Error('usage: processes supervisor --home <MAOCODE_HOME>'))
   const fs = Context.get(base, FileSystem.FileSystem)
   const path = Context.get(base, Path.Path)
   const paths = processPaths(path, home)

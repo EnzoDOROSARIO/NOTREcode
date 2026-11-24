@@ -1,3 +1,4 @@
+import { Host } from '@maocode/host'
 import { contribute } from '@maocode/kernel'
 import { Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -76,9 +77,6 @@ const withoutSecrets = (environment: Readonly<Record<string, string | undefined>
     Object.entries(environment).flatMap(([name, value]) => (value === undefined || (secretName.test(name) && !keptNames.has(name)) ? [] : [[name, value]])),
   )
 
-/** The host environment, read in this one adapter: Effect has no service that lists variables. */
-const hostEnvironment = (): Readonly<Record<string, string | undefined>> => globalThis.process?.env ?? {}
-
 interface Outcome {
   readonly status: ShellStatus
   readonly exitCode: number | null
@@ -96,7 +94,7 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const registry = yield* ShellJobs
     const { resolve, limits } = options
-    const env = withoutSecrets(options.shell?.environment ?? hostEnvironment())
+    const env = withoutSecrets(options.shell?.environment ?? (yield* (yield* Host).env))
     const shell = options.shell?.shell ?? true
 
     const run = (params: {

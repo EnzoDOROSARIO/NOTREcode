@@ -27,9 +27,6 @@ const capture = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>)
     (chunks, chunk) => [...chunks, chunk],
   ).pipe(Effect.map(decode))
 
-/** Host environment, read in this one adapter: Effect has no service that lists variables. */
-const hostEnvironment = (): Readonly<Record<string, string | undefined>> => globalThis.process?.env ?? {}
-
 interface JjResult {
   readonly stdout: string
   readonly stderr: string
@@ -74,7 +71,8 @@ export const makeJj = (options: JjOptions = {}) =>
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const command = options.command ?? 'jj'
     const timeoutMs = options.timeoutMs ?? 60_000
-    const env = { ...hostEnvironment(), ...options.environment }
+    // The host environment plus these overrides; an `undefined` value removes a host variable.
+    const env = options.environment ?? {}
     const commandLine = (args: ReadonlyArray<string>) => [command, ...args].join(' ')
 
     const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, hint: string) =>
@@ -83,7 +81,7 @@ export const makeJj = (options: JjOptions = {}) =>
     const run = (args: ReadonlyArray<string>, cwd: string): Effect.Effect<JjResult, CheckpointRepoFailed> =>
       Effect.scoped(
         Effect.gen(function* () {
-          const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: false, stdin: 'ignore', forceKillAfter: '1 second' }))
+          const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }))
           return yield* Effect.all([handle.exitCode, capture(handle.stdout), capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
             Effect.map(([exitCode, stdout, stderr]): JjResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
           )

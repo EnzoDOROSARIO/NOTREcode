@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/tools-core": "workspace:*",

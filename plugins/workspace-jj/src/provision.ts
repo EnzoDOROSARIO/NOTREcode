@@ -5,9 +5,6 @@ import { WorkspaceSetupFailed } from './contracts.ts'
 /** The tail of a setup command's output is what the error carries: the end says why it failed. */
 const maxOutputBytes = 8 * 1024
 
-/** Host environment, read in this one adapter: Effect has no service that lists variables. */
-const hostEnvironment = (): Readonly<Record<string, string | undefined>> => globalThis.process?.env ?? {}
-
 interface Output {
   chunks: Array<Uint8Array>
   kept: number
@@ -70,8 +67,8 @@ export const runSetupCommands = (options: SetupOptions): Effect.Effect<void, Wor
             const handle = yield* spawner.spawn(
               ChildProcess.make(command, {
                 cwd: options.cwd,
-                env: { ...hostEnvironment(), ...options.environment },
-                extendEnv: false,
+                env: options.environment,
+                extendEnv: true,
                 shell: true,
                 stdin: 'ignore',
                 forceKillAfter: '2 seconds',

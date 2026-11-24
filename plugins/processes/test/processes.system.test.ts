@@ -4,7 +4,7 @@ import type { InvokeError } from '@maocode/kernel'
 import { Clock, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import type { ProcessLogEvent, ProcessesError as ProcessesFailure } from '../src/contracts.ts'
 import { processesFollow, processesList, processesLogs, processesRestart, processesShutdown, processesStart, processesStop } from '../src/contracts.ts'
-import { Host } from '../src/host.ts'
+import { Host } from '@maocode/host'
 import { Registration } from '../src/protocol.ts'
 import { installation, kernelWith, nodeCommand, script, shutdown, waitForLog } from './harness.ts'
 
@@ -56,7 +56,7 @@ describe('processes supervisor', () => {
 
             const stopped = yield* kernel.invoke(processesStop, { name: 'printer' })
             assert.strictEqual(stopped.status, 'stopped')
-            if (started.pid !== null) assert.isFalse(Host.isGroupAlive(started.pid))
+            if (started.pid !== null) assert.isFalse(yield* (yield* Host).isGroupAlive(started.pid))
             // The record and the log outlive the process.
             const after = yield* kernel.invoke(processesLogs, { name: 'printer', tail: 20 })
             assert.strictEqual(after.process.status, 'stopped')
@@ -112,7 +112,7 @@ describe('processes supervisor', () => {
                 assert.isUndefined(gone)
                 const path = yield* Path.Path
                 assert.isFalse(yield* fs.exists(path.join(home, 'processes', 'supervisor.lock')))
-                if (before !== undefined) assert.isFalse(Host.isAlive(before.pid))
+                if (before !== undefined) assert.isFalse(yield* (yield* Host).isAlive(before.pid))
               }),
               shutdown(second),
             )

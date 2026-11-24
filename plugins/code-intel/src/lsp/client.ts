@@ -1,3 +1,4 @@
+import { Host } from '@maocode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Deferred, Duration, Effect, Option, Queue, Ref, Schema, Scope, Stream } from 'effect'
 import { CodeIntelFailure } from '../contracts.ts'
@@ -316,7 +317,11 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
 
     yield* request({
       method: 'initialize',
-      params: LspProtocol.initializeParams({ rootUri: options.rootUri, initializationOptions: options.initializationOptions ?? null }),
+      params: LspProtocol.initializeParams({
+        processId: (yield* Host).pid,
+        rootUri: options.rootUri,
+        initializationOptions: options.initializationOptions ?? null,
+      }),
       timeoutMs: options.startTimeoutMs,
     }).pipe(
       Effect.mapError(

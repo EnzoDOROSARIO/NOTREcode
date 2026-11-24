@@ -1,3 +1,4 @@
+import { Host } from '@maocode/host'
 import { Duration, Effect, Option, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { TestResult } from './contracts.ts'
@@ -22,9 +23,6 @@ export interface ProcessOutcome {
   readonly stderr: string
   readonly durationMs: number
 }
-
-/** `node` is this process's executable by default, which is the same Node the caller runs. */
-export const defaultExecPath = globalThis.process?.execPath ?? 'node'
 
 export const testOutputLimit = 2_000
 
@@ -90,21 +88,24 @@ export const runTestFile = (input: {
   readonly path: string
   readonly ranOn: string
   readonly timeoutMs?: number | undefined
+  /** This process's executable by default, which is the same Node the caller runs. */
   readonly execPath?: string | undefined
 }) =>
-  Effect.map(
-    runProcess({
-      command: input.execPath ?? defaultExecPath,
+  Effect.gen(function* () {
+    const host = yield* Host
+    const outcome = yield* runProcess({
+      command: input.execPath ?? host.execPath,
       args: [input.path],
       directory: input.directory,
       timeoutMs: input.timeoutMs,
       outputLimit: testOutputLimit,
-    }),
-    (outcome): TestResult => ({
+    })
+    const result: TestResult = {
       path: input.path,
       exitCode: outcome.exitCode ?? 1,
       output: `${outcome.stdout}\n${outcome.stderr}`.trim().slice(0, testOutputLimit),
       durationMs: outcome.durationMs,
       ranOn: input.ranOn,
-    }),
-  )
+    }
+    return result
+  })

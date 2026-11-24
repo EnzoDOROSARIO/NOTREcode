@@ -1,10 +1,11 @@
+import { Host } from '@maocode/host'
 import { Effect, Exit, FileSystem, Path, Queue, Schedule, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 import { ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
 import type { CommandResult } from './contracts.ts'
 import { type CoordinatorMessage, CoordinatorMessageJson, type FileEntry, type WorkerMessage, WorkerMessageJson } from './protocol.ts'
-import { commandOutputLimit, defaultExecPath, runProcess, runTestFile } from './run-process.ts'
+import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 
 export class WorkerError extends Schema.TaggedError<WorkerError>()('WorkerError', { message: Schema.String }) {}
 
@@ -75,7 +76,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       cpus: navigator.hardwareConcurrency,
       slots: options.slots ?? 1,
       tools: [...(options.tools ?? ['node'])],
-      platform: globalThis.process?.platform ?? 'unknown',
+      platform: (yield* Host).platform,
     },
     cachedBlobs: [...cached],
   })
@@ -140,7 +141,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
           const directory = path.join(runDirectory, message.snapshotId)
           const results = yield* Effect.forEach(
             message.files,
-            file => runTestFile({ directory, path: file, ranOn: options.workerId, execPath: options.execPath ?? defaultExecPath }),
+            file => runTestFile({ directory, path: file, ranOn: options.workerId, execPath: options.execPath }),
             { concurrency: options.slots ?? 1 },
           )
           yield* send({ _tag: 'ShardDone', requestId: message.requestId, results })

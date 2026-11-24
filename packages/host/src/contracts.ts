@@ -1,0 +1,36 @@
+import { Schema, type Effect, type Stream } from 'effect'
+
+/** The signals maocode sends or listens to. */
+export type HostSignal = 'SIGINT' | 'SIGTERM' | 'SIGKILL' | 'SIGHUP'
+
+export class HostSignalFailed extends Schema.TaggedError<HostSignalFailed>()('HostSignalFailed', {
+  pid: Schema.Number,
+  signal: Schema.String,
+  message: Schema.String,
+}) {}
+
+/**
+ * What the running host offers that Effect has no service for. Command-line arguments and terminal checks are
+ * `Stdio`, single variables are `Config`, spawning is `effect/process`: this covers only the rest.
+ */
+export interface HostShape {
+  /** A snapshot of every environment variable, for a child that must inherit the whole environment. */
+  readonly env: Effect.Effect<Readonly<Record<string, string | undefined>>>
+  readonly pid: number
+  /** The executable running this module, so a child can be started on the same runtime. */
+  readonly execPath: string
+  /** The script the runtime was started with (`argv[1]`), absent for a compiled binary or off Node. `Stdio.args` holds the arguments after it. */
+  readonly script: string | undefined
+  /** `darwin`, `linux`, `win32`, … or `unknown` off Node. */
+  readonly platform: string
+  /** `true` when the pid exists and this user may signal it. */
+  readonly isAlive: (pid: number) => Effect.Effect<boolean>
+  /** `true` while any member of the process group `pid` exists. */
+  readonly isGroupAlive: (pid: number) => Effect.Effect<boolean>
+  /** Signals the whole process group led by `pid`: a detached child's pid is its group id. */
+  readonly signalGroup: (input: { readonly pid: number; readonly signal: HostSignal }) => Effect.Effect<void, HostSignalFailed>
+  /** Emits each time this process receives `signal`; the handler is registered while the stream runs, and removed after. */
+  readonly onSignal: (signal: HostSignal) => Stream.Stream<HostSignal>
+  /** The code this process exits with once its work drains, without cutting pending output short. */
+  readonly setExitCode: (code: number) => Effect.Effect<void>
+}

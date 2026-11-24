@@ -120,8 +120,9 @@ const severityOf = (severity: number | undefined): SeverityName => {
   return 'error'
 }
 
-const initializeParams = (input: { readonly rootUri: string; readonly initializationOptions: Json }) => ({
-  processId: globalThis.process?.pid ?? null,
+/** `processId` is this client's pid: a server that watches its parent exits once the client is gone. */
+const initializeParams = (input: { readonly processId: number; readonly rootUri: string; readonly initializationOptions: Json }) => ({
+  processId: input.processId,
   clientInfo: { name: 'maocode' },
   rootUri: input.rootUri,
   workspaceFolders: [{ uri: input.rootUri, name: 'workspace' }],
@@ -195,7 +196,7 @@ export class LspProtocol {
     return severityOf(severity)
   }
 
-  static initializeParams(input: { readonly rootUri: string; readonly initializationOptions: Json }) {
+  static initializeParams(input: { readonly processId: number; readonly rootUri: string; readonly initializationOptions: Json }) {
     return initializeParams(input)
   }
 }

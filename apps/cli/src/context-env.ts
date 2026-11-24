@@ -1,3 +1,4 @@
+import { Host, type HostShape } from '@maocode/host'
 import { contribute, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
 import { RunScope } from '@maocode/runs'
 import { RuntimeConfig } from '@maocode/runtime'
@@ -9,15 +10,11 @@ export const contextVariables = ['MAO_THREAD_ID', 'MAO_RUN_ID', 'MAO_PROJECT', '
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
-/**
- * How a nested call reaches this CLI: the compiled binary itself, or `node <entry>` when running from a script
- * (sources or the bundle). Read once at the adapter: Effect has no service for the process's own argv.
- */
-const cliCommand = (): string => {
-  const entry = globalThis.process.argv[1]
-  const runtime = globalThis.process.execPath
-  if (entry === undefined || !/\.(?:[cm]?[jt]s)$/u.test(entry)) return runtime
-  return `${runtime} ${entry}`
+/** How a nested call reaches this CLI: the compiled binary itself, or `node <entry>` when running from a script (sources or the bundle). */
+const cliCommand = (host: HostShape): string => {
+  const entry = host.script
+  if (entry === undefined || !/\.(?:[cm]?[jt]s)$/u.test(entry)) return host.execPath
+  return `${host.execPath} ${entry}`
 }
 
 /**
@@ -32,7 +29,7 @@ export const contextEnvPlugin = (options: { readonly project: string }) =>
     version: '0.1.0',
     setup: Effect.gen(function* () {
       const config = yield* RuntimeConfig
-      const cli = cliCommand()
+      const cli = cliCommand(yield* Host)
       return [
         contribute(shellRun).around({
           name: 'context-env',

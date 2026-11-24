@@ -1,13 +1,13 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { foldkit } from '@foldkit/vite-plugin'
 import { Runtime, server, withLocalParticipant } from '@maocode/runtime'
-import { Console, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { ConfigProvider, Console, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { Command, Flag } from 'effect/cli'
 import { createServer } from 'vite'
 import { demoToolsPlugin } from './server/demo-tool.ts'
 import { webBuiltins } from './server/profile.ts'
 import { loadScriptedTurns } from './server/scripted.ts'
+import { webViteConfig } from './vite-config.ts'
 
 const packageDirectory = `${import.meta.dirname}/..`
 
@@ -82,9 +82,8 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
       hint: 'Pass a dev --home (for example apps/web/.runtime/home), or remove that config.json if it is disposable.',
     })
   yield* fs.writeFileString(configFile, `${JSON.stringify(devConfig({ serverPort: options.serverPort }), null, 2)}\n`)
-  // `loadConfig` and `layerEnvSecrets` read the Effect ConfigProvider, which reads the process environment by default.
-  process.env.MAOCODE_HOME = home
-  process.env.MAOCODE_SECRET_WEB_DEV_TOKEN = token
+  // `loadConfig` and `layerEnvSecrets` read the Effect ConfigProvider: these two values take precedence over the environment.
+  const devEnvironment = ConfigProvider.layerAdd(ConfigProvider.fromEnvRecord({ MAOCODE_HOME: home, MAOCODE_SECRET_WEB_DEV_TOKEN: token }), { asPrimary: true })
   const scriptedTurns = yield* loadScriptedTurns
 
   // Built on the dev session's scope: the kernel, its storage and the transport live until the session ends.
@@ -93,7 +92,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
       project,
       builtins: webBuiltins({ scriptedTurns }),
       plugins: [demoToolsPlugin],
-    }),
+    }).pipe(Layer.provide(devEnvironment)),
   )
   const runtime = Context.get(runtimeContext, Runtime)
   const wsUrl = Option.getOrThrow(runtime.server).wsUrl
@@ -106,14 +105,13 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
     scripted: scriptedTurns !== undefined,
   })
 
+  const shared = webViteConfig({ root })
   const startVite = Effect.acquireRelease(
     Effect.promise(() =>
       createServer({
-        root,
-        configFile: false,
-        logLevel: 'warn',
+        ...shared,
         plugins: [
-          foldkit({ devToolsMcpPort: false }),
+          ...(shared.plugins ?? []),
           {
             name: 'maocode-dev-boot',
             transformIndexHtml: async () => [
@@ -123,9 +121,6 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
             ],
           },
         ],
-        // @foldkit/vite-plugin force-includes its own Effect entries but not the ones the transport client uses.
-        // Without these the page fetches hundreds of raw Effect modules on every load instead of prebundled chunks.
-        optimizeDeps: { include: ['effect/http', 'effect/socket'] },
         server: {
           host: '127.0.0.1',
           port: options.port,

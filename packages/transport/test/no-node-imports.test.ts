@@ -14,29 +14,97 @@ const adapters = [
   "plugins/codemode/src/sandbox-runner.ts: from 'node:vm",
 ]
 
+/**
+ * Every source file that reads the Node `process` global. `@maocode/host` (`Host`) covers what Effect has no service
+ * for; everything else is `Stdio`, `Config` or `effect/process`. Tests and the child scripts they spawn may use it.
+ */
+const processReaders = [
+  // The Host adapter itself.
+  'packages/host/src/node.ts',
+  // The codemode sandbox child talks to its parent over the raw process channel, before any Effect runtime exists.
+  'plugins/codemode/src/sandbox-runner.ts',
+  // Not migrated yet: these files are being changed elsewhere; move them onto `Host`, `Stdio` or `Config` and drop the line.
+  'apps/cli/src/commands/tests.ts',
+  'apps/cli/src/profile.ts',
+  'apps/cli/src/project.ts',
+  'plugins/codemode/src/sandbox.ts',
+  'plugins/watchtower/scripts/generate-comparison.ts',
+  'plugins/watchtower/src/git.ts',
+]
+
 const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u
 // Static imports and re-exports, dynamic `import()` and `require()`, also inside template strings that become child scripts.
 const nodeSpecifier = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`]node:[\w/]+/gu
+// `globalThis.process`, or a bare `process.` member only the Node global has (a child-process handle also has `pid`, `kill`, `stdout`, `exitCode`…).
+const processGlobal =
+  /\bglobalThis\s*\.\s*process\b|(?<![\w$.])process\s*\.\s*(?:env|argv|execPath|execArgv|platform|arch|versions?|cwd|chdir|exit\b|ppid|on|once|off|addListener|removeListener|listeners|emitWarning|nextTick|hrtime|memoryUsage|uptime|umask|title)\b/u
+// Test files, test helpers and the fixture scripts tests spawn.
+const testFile = /(?:^|\/)(?:test|tests|__tests__|fixtures)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/u
+
+const workspaceSources = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
+  const files = (yield* fs.glob('**/*', { root, exclude: ['**/node_modules', '**/dist', 'tooling/antislop', 'poc/*/.venv'] })).filter(file =>
+    sourceFile.test(file),
+  )
+  assert.isAbove(files.length, 100, 'the scan reached the workspace sources')
+  const read = (file: string) => fs.readFileString(path.join(root, file))
+  return { files, read }
+})
 
 describe('node:* imports', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect('appear only at the listed adapters', () =>
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
-        const files = (yield* fs.glob('**/*', { root, exclude: ['**/node_modules', '**/dist', 'tooling/antislop', 'poc/*/.venv'] })).filter(file =>
-          sourceFile.test(file),
-        )
+        const sources = yield* workspaceSources
         const found = yield* Effect.forEach(
           // This file names the allowed imports itself.
-          files.filter(file => file !== 'packages/transport/test/no-node-imports.test.ts'),
-          file => Effect.map(fs.readFileString(path.join(root, file)), text => Array.from(text.matchAll(nodeSpecifier), match => `${file}: ${match[0]}`)),
+          sources.files.filter(file => file !== 'packages/transport/test/no-node-imports.test.ts'),
+          file => Effect.map(sources.read(file), text => Array.from(text.matchAll(nodeSpecifier), match => `${file}: ${match[0]}`)),
           { concurrency: 32 },
         )
-        assert.isAbove(files.length, 100, 'the scan reached the workspace sources')
         assert.deepStrictEqual(found.flat(), adapters)
       }),
     )
+
+    it.effect('the process global is read only at the listed files', () =>
+      Effect.gen(function* () {
+        const sources = yield* workspaceSources
+        const found = yield* Effect.forEach(
+          sources.files.filter(file => !testFile.test(file)),
+          file => Effect.map(sources.read(file), text => (processGlobal.test(text) ? [file] : [])),
+          { concurrency: 32 },
+        )
+        assert.deepStrictEqual(found.flat().sort(), [...processReaders].sort())
+      }),
+    )
+
+    it('the process pattern tells the global from a child-process handle', () => {
+      const flagged = [
+        'globalThis.process.env',
+        'process.argv.slice(2)',
+        'process.exit(1)',
+        'globalThis.process.exitCode = 1',
+        "process.on('SIGINT', f)",
+        'process.cwd()',
+      ]
+      const allowed = [
+        'handle.process.kill()',
+        'process.kill({ killSignal })',
+        'process.stdin',
+        'process.pid ?? null',
+        'record.process.status',
+        'process.exitCode.pipe(f)',
+      ]
+      assert.deepStrictEqual(
+        flagged.filter(text => !processGlobal.test(text)),
+        [],
+      )
+      assert.deepStrictEqual(
+        allowed.filter(text => processGlobal.test(text)),
+        [],
+      )
+    })
   })
 })

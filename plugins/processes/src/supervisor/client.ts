@@ -1,8 +1,8 @@
+import { Host } from '@maocode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Clock, Duration, Effect, Exit, FileSystem, Path, Schema, Semaphore } from 'effect'
 import { ProcessControlFailure, ProcessesError, SupervisorUnavailable } from '../contracts.ts'
 import { supervisorControl } from '../control.ts'
-import { Host } from '../host.ts'
 import { readLogTail } from '../log.ts'
 import { type ProcessPaths, processPaths, ShutdownResult, supervisorProtocol, type WireRequest } from '../protocol.ts'
 
@@ -51,6 +51,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const host = yield* Host
     const paths = processPaths(path, options.home)
     const control = supervisorControl(fs, paths)
     const gate = yield* Semaphore.make(1)
@@ -74,7 +75,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
       const daemonFile = yield* path
         .fromFileUrl(new URL('./daemon.ts', import.meta.url))
         .pipe(Effect.mapError(error => unresponsive(paths, `could not locate the supervisor entry: ${error.message}`)))
-      const program = options.command === undefined ? { command: Host.executable(), args: [daemonFile] } : options.command
+      const program = options.command === undefined ? { command: host.execPath, args: [daemonFile] } : options.command
       const started = yield* Effect.exit(
         Effect.scoped(
           Effect.gen(function* () {
@@ -185,7 +186,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         return (
           (registration === undefined || registration.pid !== supervisorPid) &&
           (locked === undefined || locked !== supervisorPid) &&
-          !Host.isAlive(supervisorPid)
+          !(yield* host.isAlive(supervisorPid))
         )
       })
 
@@ -207,7 +208,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
       Effect.gen(function* () {
         const registered = yield* control.registration
         // Nothing to stop when no supervisor is registered, or the one that is has already exited: never start one to stop it.
-        if (registered === undefined || !Host.isAlive(registered.pid)) return { stopped: [] }
+        if (registered === undefined || !(yield* host.isAlive(registered.pid))) return { stopped: [] }
         const result = yield* call({ op: 'shutdown', input: {}, output: ShutdownResult, timeoutMs })
         const deadline = (yield* Clock.currentTimeMillis) + requestTimeoutMs
         if (yield* awaitSupervisorGone(registered.pid, deadline)) return result
