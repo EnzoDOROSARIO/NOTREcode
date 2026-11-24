@@ -13,6 +13,7 @@
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
 import { Cause, Clock, Console, Duration, Effect, FileSystem, Option, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Host } from '../../packages/host/src/index.ts'
 
 interface Variant {
   readonly name: string
@@ -68,7 +69,7 @@ const program = Effect.gen(function* () {
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
   const repo = path.resolve(here, '../..')
   const dist = path.join(here, 'dist')
-  const node = process.execPath
+  const node = (yield* Host).execPath
   const work = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-build-bench-' })
   const home = path.join(work, 'home')
   const project = path.join(work, 'project')

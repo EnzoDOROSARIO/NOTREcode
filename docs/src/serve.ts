@@ -111,7 +111,7 @@ export const browserCommand = (options: { readonly platform: string; readonly ur
 const openBrowser = Effect.fn('docs browser open')(function* (url: string) {
   const wanted = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_OPEN')))
   const ci = yield* Config.option(Config.String('CI'))
-  const open = wanted === undefined ? globalThis.process?.stdout?.isTTY === true && Option.isNone(ci) : wanted !== '0' && wanted !== 'false'
+  const open = wanted === undefined ? (yield* (yield* Stdio.Stdio).stdoutIsTerminal) && Option.isNone(ci) : wanted !== '0' && wanted !== 'false'
   const browser = Option.getOrUndefined(yield* Config.option(Config.String('BROWSER')))
   const command = browserCommand({ platform: (yield* Host).platform, url, browser })
   if (!open)

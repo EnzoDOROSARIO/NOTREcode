@@ -22,6 +22,8 @@ const browserSafe = new Set([
   'effect/socket',
   // `SqlClient` interfaces only; the drivers (`@effect/sql-sqlite-node`, …) are separate packages and never imported here.
   'effect/sql',
+  // Contract fingerprints hash with `Digest.layerWebCrypto`: the global WebCrypto every supported runtime has.
+  'effect/crypto',
   '@maocode/kernel',
   '@maocode/transport/client',
 ])

@@ -27,6 +27,8 @@ const processReaders = [
   'plugins/codemode/src/sandbox-runner.ts',
   // The DSH compatibility child: reads its spec path from argv and exits after `--describe`, before any Effect runtime exists.
   'plugins/dsh-compat/src/runner.ts',
+  // Astro loads its config itself, outside any Effect runtime: the site URL and output directory come from the build's environment.
+  'docs/site/astro.config.mjs',
 ]
 
 const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u

@@ -68,7 +68,7 @@ const gitClone = (options: PrepareOptions, input: { readonly source: string; rea
       ],
       { concurrency: 'unbounded' },
     )
-    yield* Effect.annotateCurrentSpan({ 'process.exit.code': Number(exitCode) })
+    yield* Effect.annotateCurrentSpan({ 'exit.code': Number(exitCode) })
     if (Number(exitCode) !== 0) return yield* cloneFailed(stderr.trim().slice(0, maxStderrCharacters) || `exit ${String(exitCode)}`)
   }).pipe(
     Effect.scoped,

@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Runtime, server, withLocalParticipant } from '@maocode/runtime'
-import { Config, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { Config, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { Command, Flag } from 'effect/cli'
 import { createServer } from 'vite'
 import { demoToolsPlugin } from './server/demo-tool.ts'
@@ -71,12 +71,12 @@ const devPlugins = Effect.gen(function* () {
  * Whether `listen` opens the app in the default browser: yes when a person started the server in a terminal, never from
  * a script or test (stdout is a pipe there). `MAOCODE_OPEN=0` keeps it closed, `MAOCODE_OPEN=1` opens it anyway.
  */
-export const opensBrowser = Effect.map(Config.option(Config.String('MAOCODE_OPEN')), wanted =>
-  Option.match(wanted, {
-    onNone: () => globalThis.process?.stdout?.isTTY === true && globalThis.process.env['CI'] === undefined,
-    onSome: value => value !== '0' && value !== 'false',
-  }),
-)
+export const opensBrowser = Effect.gen(function* () {
+  const wanted = yield* Config.option(Config.String('MAOCODE_OPEN'))
+  if (Option.isSome(wanted)) return wanted.value !== '0' && wanted.value !== 'false'
+  const ci = yield* Config.option(Config.String('CI'))
+  return (yield* (yield* Stdio.Stdio).stdoutIsTerminal) && Option.isNone(ci)
+})
 
 /** The installation's local identity: boot recovery and any in-process call stamp this participant. */
 const devParticipant = { id: 'web-dev', kind: 'human' } as const

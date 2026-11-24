@@ -15,6 +15,7 @@
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
 import { Clock, Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Host } from '../../packages/host/src/index.ts'
 // bench/ is not a workspace package: borrow the CLI's pinned rolldown.
 import { build, type BuildOptions, type Plugin } from '../../apps/cli/node_modules/rolldown/dist/index.mjs'
 
@@ -60,7 +61,7 @@ const program = Effect.gen(function* () {
 
   if (wanted('cli')) {
     const out = yield* fresh('cli')
-    const node = process.execPath
+    const node = (yield* Host).execPath
     const built = yield* timed(
       'cli (rolldown bundle + bun bytecode)',
       spawner.exitCode(ChildProcess.make(node, [path.join(repo, 'apps/cli/build.ts'), '--out-dir', out], { cwd: repo, stdout: 'inherit', stderr: 'inherit' })),
@@ -69,7 +70,7 @@ const program = Effect.gen(function* () {
   }
   if (wanted('cli-bundle-only')) {
     const out = yield* fresh('cli-bundle-only')
-    const node = process.execPath
+    const node = (yield* Host).execPath
     results.push(
       yield* timed(
         'cli (rolldown bundle only)',
