@@ -1,0 +1,125 @@
+import { ModelId } from '@maocode/models/contracts'
+import { Schema } from 'effect'
+import { AgentApprovalMode, AgentMode } from './contracts.ts'
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
+
+/** The plugin's configuration schemas: kept out of `./contracts` so clients that import the operations do not carry them. */
+/**
+ * How the agent's tool catalog reaches the model. `auto`: in full while it is small (`deferThreshold`), else deferred.
+ * `always`: deferred: the model gets `tools_search`, and the full schemas of what a search found from the next step on.
+ * `off`: every catalog tool is in every model call.
+ */
+export const DeferredMode = Schema.Literals(['auto', 'always', 'off'])
+export type DeferredMode = typeof DeferredMode.Type
+
+/**
+ * Which file-edit tool a model gets: `patch` (`fs.applyPatch` only, what Codex/GPT models are trained on), `edit`
+ * (`fs.edit` only, string replacement as Claude models use), `both`.
+ */
+export const EditFormat = Schema.Literals(['patch', 'edit', 'both'])
+export type EditFormat = typeof EditFormat.Type
+
+/** Prompt caching: the frozen per-thread prefix and the provider breakpoints (`models.invoke { cache }`). */
+export const PromptCacheSettings = Schema.Struct({
+  /** Default on: in a loop every step re-reads the same prefix, and a cache read costs a tenth of an input token. */
+  enabled: Schema.optionalKey(Schema.Boolean),
+  /** Anthropic breakpoint lifetime; default `5m`. `1h` pays off only when steps are minutes apart. */
+  ttl: Schema.optionalKey(Schema.Literals(['5m', '1h'])),
+})
+export type PromptCacheSettings = typeof PromptCacheSettings.Type
+
+export const DeferThreshold = Schema.Struct({
+  /** `auto` defers once the catalog has more tools than this. Default 8. */
+  tools: Schema.optionalKey(Count),
+  /** `auto` defers once the catalog's schemas would cost more estimated tokens than this. Default 2000. */
+  tokens: Schema.optionalKey(Count),
+})
+export type DeferThreshold = typeof DeferThreshold.Type
+
+/** A named agent as configured. Omitted fields take the plugin defaults. */
+export const AgentDefinition = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/)),
+  description: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(ModelId),
+  systemPrompt: Schema.optionalKey(Schema.String),
+  /** Operation ids the agent may call as tools. Streaming operations are never offered. */
+  tools: Schema.optionalKey(Schema.Array(Schema.String)),
+  approvalMode: Schema.optionalKey(AgentApprovalMode),
+  maxSteps: Schema.optionalKey(PositiveCount),
+  /**
+   * The catalog beyond `tools`: `@exposed` (what plugins mark, `tools.list`), operation ids, `prefix.*`, and `!pattern`
+   * to leave some out. Default for an agent without `tools`: `['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list']`
+   * (the exposed tools and every MCP server's tools); for an agent with `tools`: none.
+   */
+  deferredTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  deferred: Schema.optionalKey(DeferredMode),
+  deferThreshold: Schema.optionalKey(DeferThreshold),
+  /** Wins over `editFormats` for this agent. */
+  editFormat: Schema.optionalKey(EditFormat),
+})
+export type AgentDefinition = typeof AgentDefinition.Type
+
+export const CompactionSettings = Schema.Struct({
+  /** Compact automatically before a model call whose prompt passes the threshold. On by default: without it a long thread fails once it outgrows the window. */
+  enabled: Schema.optionalKey(Schema.Boolean),
+  /** Context window in tokens for models not listed in `contextWindows`. */
+  contextWindow: Schema.optionalKey(PositiveCount),
+  contextWindows: Schema.optionalKey(Schema.Record(Schema.String, PositiveCount)),
+  /** Fraction of the window the estimated prompt may fill before compaction runs. */
+  threshold: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0.05, maximum: 1 }))),
+  /** User turns kept verbatim at the end of the prompt. */
+  keepRecentTurns: Schema.optionalKey(PositiveCount),
+  /** Older tool results longer than this (JSON characters) are pruned before anything is summarized. */
+  pruneMinChars: Schema.optionalKey(PositiveCount),
+  /** Model that writes summaries; defaults to the turn's model. */
+  model: Schema.optionalKey(ModelId),
+})
+export type CompactionSettings = typeof CompactionSettings.Type
+
+/**
+ * The memory digest included in every system prompt. On when the memory plugin is loaded: it is bounded, and without it
+ * the agent cannot see notes that a future thread would otherwise have to rediscover.
+ */
+export const MemorySettings = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  /** Byte budget for the digest block. */
+  maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 128, maximum: 8_000 }))),
+})
+export type MemorySettings = typeof MemorySettings.Type
+
+/** How `agent.steer { mode: 'now' }` treats a tool call in flight. */
+export const SteeringSettings = Schema.Struct({
+  /**
+   * Operations a `now` steer may cancel while they run, besides every query (reads are always safe to cut). A mutation
+   * not listed here finishes first; tool calls the step had not started yet are skipped either way.
+   */
+  interruptibleTools: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type SteeringSettings = typeof SteeringSettings.Type
+
+/** Plugin configuration (`plugins.builtin.agent-loop.config` once the runtime lists it). */
+export const AgentLoopSettings = Schema.Struct({
+  steering: Schema.optionalKey(SteeringSettings),
+  agents: Schema.optionalKey(Schema.Array(AgentDefinition)),
+  /** The agent `agent.run` uses without `agent`. Defaults to `default`, which exists even when `agents` does not list it. */
+  defaultAgent: Schema.optionalKey(Schema.String),
+  /** Model for agents that name none. */
+  defaultModel: Schema.optionalKey(ModelId),
+  /** Model calls per run before the loop stops; agents may set their own. */
+  maxSteps: Schema.optionalKey(PositiveCount),
+  /** How the tool catalog reaches the model for agents that set no `deferred` of their own. Default `auto`. */
+  deferred: Schema.optionalKey(DeferredMode),
+  compaction: Schema.optionalKey(CompactionSettings),
+  memory: Schema.optionalKey(MemorySettings),
+  /** `build` (default) or `plan` (read-only); usually set per thread (`agent.mode`, `/plan`). */
+  mode: Schema.optionalKey(AgentMode),
+  /**
+   * Model id pattern (`*` matches anything: `openai/*`, `*codex*`) → edit format, first match wins. Replaces the default
+   * `{ 'openai/*': 'patch' }`; models that match nothing get `both`.
+   */
+  editFormats: Schema.optionalKey(Schema.Record(Schema.String, EditFormat)),
+  promptCache: Schema.optionalKey(PromptCacheSettings),
+})
+export type AgentLoopSettings = typeof AgentLoopSettings.Type

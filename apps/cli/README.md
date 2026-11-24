@@ -41,7 +41,7 @@ Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--n
 | `mao threads steer <id> <text\|-> [--now]` / `interrupt [<id>] [--reason]`                                                                                               | `runs.list` → `agent.steer` / `agent.interrupt`                                   | `{runId, messageSeq, messageId, mode, delivered}` / `{runId, state}`                             |
 | `mao threads digest [<id>]`                                                                                                                                              | `threads.get` + `messages.list` + `runs.list`                                     | `ThreadDigest` (Markdown without `--json`)                                                       |
 | `mao identity`                                                                                                                                                           | `runtime.info` (+ `installation.info`)                                            | `{participant, federation, project, trust}`                                                      |
-| `mao chat <threadId\|new> "<text>" [--agent --model --yes --workspace]`                                                                                                  | the turn operations                                                               | the settled `RunSummary`                                                                         |
+| `mao chat <threadId\|new> "<text>" [--agent --model --yes --workspace --attach <file>…]`                                                                                 | the turn operations                                                               | the settled `RunSummary`                                                                         |
 | `mao runs list [--state --kind --thread --limit]` / `show [<id>]` / `watch [<id>] [--after]`                                                                             | `runs.list` / `runs.get` / `runs.watch`                                           | `RunSummary[]` / `RunDetail` / JSONL                                                             |
 | `mao runs approve [<id>]` / `reject [<id>] [--reason]` / `cancel [<id>]`                                                                                                 | `runs.approve/reject/cancel`                                                      | `{recorded, run}`                                                                                |
 | `mao runs pause [<id>]` / `resume [<id>] [--re-pin]` / `retry [<id>] [--re-pin]` / `kinds`                                                                               | `runs.pause/resume/retry/kinds`                                                   | `{recorded, run}` / `RunSummary` / `RunKindInfo[]`                                               |
@@ -317,7 +317,7 @@ Claude-shaped where the fields mean the same thing:
 parked. **`--json-schema '<schema>'`** (inline JSON or a file path) appends an instruction to the message, then decodes
 the final answer (the last step's text, a ` ```json ` fence stripped) with
 `SchemaRepresentation.fromJsonSchemaDocument`; the value is `structured_output`, a mismatch exits 1 with the raw text
-still in `result`. **`@path`** mentions attach the file's content as an extra text part (files up to 256 KiB).
+still in `result`. **`@path`** mentions attach the file's content as an extra text part (text files up to 256 KiB); an image or PDF (`.png`, `.jpg`, `.gif`, `.webp`, `.pdf`, up to 20 MiB) is read here, sent as a base64 `attachments` entry of `messages.send` and kept by the artifacts plugin, so vision models see it. `mao chat --attach <file>` (repeatable) sends any file that way; a missing or oversized one fails before anything is posted (`test/attachments.test.ts`, recorded in `artifacts/chat-attach*.txt`, `artifacts/print-mention-image.txt`, `artifacts/artifacts-list.txt`).
 
 **Ctrl-C** interrupts the main fiber. The turn's finalizer calls `agent.interrupt` and waits (bounded, 10 s) for the run
 to reach a terminal state; the driver of the run (`runs.approve` drives a resumed run in this process) is forked
@@ -330,22 +330,24 @@ Bare `mao` on a terminal (or `mao repl`). Type a message to run a turn; text str
 prints a card (`⏸ approval needed: … /approve to run it, /reject [reason] to refuse`) and the run waits — answer it here
 or from any shell.
 
-| Input                                  | Does                                                                                                                   |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `/new [title]`                         | a new thread now (with a title) or with the next message                                                               |
-| `/threads`, `/switch <id>`             | `threads.list` for this project; open another thread and show its last messages                                        |
-| `/model [id]`, `/agent [id]`           | `models.list` / `agents.list`, or use one for the next turns                                                           |
-| `/approve`, `/reject [reason]`         | answer the current run's approval and follow the resumed run in the foreground                                         |
-| `/interrupt`                           | `agent.interrupt` on the current run (Ctrl-C during a turn does the same)                                              |
-| `/steer [--now] <text>`, `/now <text>` | `agent.steer` on the current run: at its next step, or now (the step in flight stops and the next starts with it)      |
-| typing during a turn                   | Enter steers the running turn (`next-step`); `/now <text>` steers it now. Prints `[steer queued\|delivered\|applied]`  |
-| `/compact`                             | `context.compact { force: true }`                                                                                      |
-| `/rewind [checkpointId]`               | the thread's checkpoints; with an id, `checkpoints.rewind` of files + conversation, and the session moves to the fork  |
-| `/status`, `/help`                     | session state and `runtime.info`; every command                                                                        |
-| `/exit`, `/quit`, Ctrl-D               | leave; a parked run is named with the `mao runs approve` line                                                          |
-| `/<command …>`                         | any table command not marked `repl: false` (`/runs list`, `/ops describe threads.list`), run in the REPL's own runtime |
-| `!<cmd>`                               | `shell.run` in the project as the human participant (humans are exempt from approval asks)                             |
-| `@path` in a message                   | attaches the file's content                                                                                            |
+| Input                                  | Does                                                                                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `/new [title]`                         | a new thread now (with a title) or with the next message                                                                              |
+| `/threads`, `/switch <id>`             | `threads.list` for this project; open another thread and show its last messages                                                       |
+| `/model [id]`, `/agent [id]`           | `models.list` / `agents.list`, or use one for the next turns                                                                          |
+| `/approve`, `/reject [reason]`         | answer the current run's approval and follow the resumed run in the foreground                                                        |
+| `/interrupt`                           | `agent.interrupt` on the current run (Ctrl-C during a turn does the same)                                                             |
+| `/steer [--now] <text>`, `/now <text>` | `agent.steer` on the current run: at its next step, or now (the step in flight stops and the next starts with it)                     |
+| typing during a turn                   | Enter steers the running turn (`next-step`); `/now <text>` steers it now. Prints `[steer queued\|delivered\|applied]`                 |
+| `/compact`                             | `context.compact { force: true }`                                                                                                     |
+| `/plan [off\|approve]`                 | `agent.mode` (plan mode: queries only, the agent answers with a plan); `approve` runs `agent.plan.approve` and follows the build turn |
+| `/context`                             | `mao context <thread>` for the current thread: tokens per section, window, cache hit rate, compaction preview                         |
+| `/rewind [checkpointId]`               | the thread's checkpoints; with an id, `checkpoints.rewind` of files + conversation, and the session moves to the fork                 |
+| `/status`, `/help`                     | session state and `runtime.info`; every command                                                                                       |
+| `/exit`, `/quit`, Ctrl-D               | leave; a parked run is named with the `mao runs approve` line                                                                         |
+| `/<command …>`                         | any table command not marked `repl: false` (`/runs list`, `/ops describe threads.list`), run in the REPL's own runtime                |
+| `!<cmd>`                               | `shell.run` in the project as the human participant (humans are exempt from approval asks)                                            |
+| `@path` in a message                   | attaches the file's content (images and PDFs as attachments)                                                                          |
 
 Table commands run through `runMain` with a `SharedRuntime` reference set, so `withCliRuntime` reuses the REPL's kernel:
 a second boot in the same process would run `runs.recover` and could resume the REPL's own in-flight run.
@@ -725,6 +727,7 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
 19. `test/sessions.test.ts`: on a fixture home, `sessions sources` lists every source disabled but maocode, `enable` four, `index` reads four sessions and reports one compressed rollout unsupported, a second `index` reads nothing, `search` ranks the session holding both words first, `show` redacts a key, `import` creates a thread, `--json` is the bare output; samples in `artifacts/sessions-*.txt`.
 20. `test/repl.test.ts` (steering): `/steer --now` on a parked turn prints `[steer sent now]`, then `[steer delivered (now)]` before `[steer applied (now)]` once `/approve` resumes it (`artifacts/repl-steer.txt`); typed-line parsing (`ReplInput.steerLine`).
 21. `test/generated.test.ts`: the schema-to-flags mapping (scalars, enums, `$ref`, nullable, repeated arrays, dotted objects, JSON fallback, the confirm opt-in), the plan (one command per exposed operation, overrides by path and `replaces`, reserved flag names, positional ids and their list operation), the merged parse tree, which invocations need a current manifest; then a third-party `notes` plugin installed (isolated) into a temp home: a hand-written command writes no manifest, `--help` lists `notes`, `notes add --help` shows the flags from its Schema, a call with repeated, choice and dotted flags (`--json` deep-equal), `--input -` merged with flags, a positional id, a missing flag (2, `missing_required` naming `--text`), `notes remove` refused without `--yes` and called with it (`confirm: true`), completion of verbs, choices and ids from `notes.list`, `ops exposed` (every other exposed operation overridden by a command that names it), and `notes` gone from `--help` after `plugins disable`. Without the plugin-host change the help showed only `--input` (the isolated plugin's schema was empty).
+22. `test/agent-modes.test.ts`: REPL `/plan`, a planning turn offered queries only, `/context`, `/plan approve` posting the plan and running the build turn (`artifacts/repl-plan.txt`); `mao context <thread>` (generated from the `agent.context` exposure render spec, `artifacts/context.txt`), `mao mode <thread> plan` (`artifacts/mode.txt`) and `mao usage --by thread` with the cache hit %.
 
 Recorded output (golden rule 9) lives in [`artifacts/`](artifacts): `threads-digest.txt`, `threads-messages.txt`, `identity.txt`, `watchtower-scan.txt`, `lkg.txt` (`test/lkg.system.test.ts`), with ids, paths and times replaced by placeholders. Refresh them with `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/cli/test/w2-threads.test.ts apps/cli/test/identity.test.ts apps/cli/test/watchtower.test.ts`; a normal run never rewrites them. Sample:
 

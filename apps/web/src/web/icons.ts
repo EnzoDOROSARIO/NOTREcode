@@ -16,6 +16,9 @@ const outlines = {
   chevron: ['M9 6l6 6-6 6'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
   clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'],
+  attach: ['M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.6a2 2 0 0 1-2.8-2.8l7.9-7.9'],
+  pause: ['M9 6v12', 'M15 6v12'],
+  play: ['M8 5l11 7-11 7z'],
 } as const
 
 type IconName = keyof typeof outlines

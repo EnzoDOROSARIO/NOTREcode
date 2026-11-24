@@ -2,9 +2,10 @@ import { CurrentInvocation, type Invocation } from '@maocode/kernel'
 import type { ModelMessage } from '@maocode/models/contracts'
 import { Effect } from 'effect'
 import { assemblePrompt, threadMessages } from './context.ts'
-import type { CompactResult } from './contracts.ts'
+import type { AgentMode, CompactResult } from './contracts.ts'
 import { callModel, postOnce } from './engine.ts'
 import { type CompactionMarker, Conversation, partKinds } from './history.ts'
+import type { FrozenPrefixes } from './prompt-prefix.ts'
 import type { ResolvedAgent, ResolvedCompaction, ResolvedMemory } from './settings.ts'
 
 const summarizerSystem = [
@@ -21,6 +22,10 @@ export interface CompactInput {
   readonly memory: ResolvedMemory
   readonly force: boolean
   readonly idempotencyKey: string | undefined
+  /** The prompt the turn sends, so the estimate the threshold compares is the same one. */
+  readonly mode: AgentMode
+  readonly dropTools: ReadonlyArray<string>
+  readonly frozen: FrozenPrefixes | undefined
 }
 
 /** The invocation the marker and the summary call run as: the agent, for whoever asked. */
@@ -55,7 +60,16 @@ export const compactThread = (input: CompactInput) =>
           markerSeq: earlier.seq,
         } satisfies CompactResult
     }
-    const { prompt } = yield* assemblePrompt({ threadId: input.threadId, agent: input.agent, model: input.model, messages, memory: input.memory })
+    const { prompt } = yield* assemblePrompt({
+      threadId: input.threadId,
+      agent: input.agent,
+      model: input.model,
+      messages,
+      memory: input.memory,
+      mode: input.mode,
+      dropTools: input.dropTools,
+      frozen: input.frozen,
+    })
     const limit = Math.floor(input.settings.windowOf(input.model) * input.settings.threshold)
     const tokensBefore = prompt.estimatedTokens
     const unchanged: CompactResult = { compacted: false, pruned: [], summarizedThrough: null, tokensBefore, tokensAfter: tokensBefore, markerSeq: null }

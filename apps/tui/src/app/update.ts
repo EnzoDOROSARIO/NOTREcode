@@ -92,6 +92,8 @@ const openThread = (model: Model, id: string | null): Next => {
     overlay: { _tag: 'None' },
     focus: 'composer',
     budget: null,
+    goal: null,
+    context: null,
   }
   if (id === null) return run(base, { _tag: 'LoadBudget', thread: null })
   const index = Lists.sidebarThreads(base).findIndex(thread => thread.id === id)
@@ -99,6 +101,8 @@ const openThread = (model: Model, id: string | null): Next => {
     { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } },
     { _tag: 'FindRun', thread: id },
     { _tag: 'LoadBudget', thread: id },
+    ...(model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: id } as const]),
+    ...(model.unavailable.includes('goals') ? [] : [{ _tag: 'LoadGoal', thread: id } as const]),
     ...(model.unavailable.includes('reviews') ? [] : [{ _tag: 'LoadReview', thread: id } as const]),
   )
 }
@@ -540,11 +544,20 @@ const update = (model: Model, msg: Msg): Next => {
         return run(
           ended,
           { _tag: 'LoadBudget', thread },
+          ...(thread === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread } as const]),
+          ...(thread === null || model.unavailable.includes('goals') ? [] : [{ _tag: 'LoadGoal', thread } as const]),
           ...(thread === null || model.unavailable.includes('reviews') ? [] : [{ _tag: 'LoadReview', thread } as const]),
         )
       }
       const next: Model = { ...model, run: { ...model.run, state: msg.state } }
-      return msg.state === 'waitingApproval' ? run(next, { _tag: 'ReadRun', runId: msg.runId }) : stay(next)
+      if (msg.state !== 'waitingApproval') return stay(next)
+      // A parked turn's prompt grew by the step it parked on: the status line's context follows it.
+      const parkedOn = model.selected
+      return run(
+        next,
+        { _tag: 'ReadRun', runId: msg.runId },
+        ...(parkedOn === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: parkedOn } as const]),
+      )
     }
     case 'RunRead': {
       if (model.run === null || model.run.runId !== msg.run.runId) return stay(model)
@@ -578,6 +591,13 @@ const update = (model: Model, msg: Msg): Next => {
       return stay({ ...model, inboxItems: msg.items })
     case 'BudgetLoaded':
       return stay({ ...model, budget: msg.budget })
+    case 'ContextLoaded':
+      // Two loads can cross (thread opened, run ended): an older prompt never replaces a newer one.
+      return stay(
+        msg.thread === model.selected && (model.context === null || msg.context.through >= model.context.through) ? { ...model, context: msg.context } : model,
+      )
+    case 'GoalLoaded':
+      return msg.thread === model.selected ? stay({ ...model, goal: msg.goal }) : stay(model)
     case 'ReviewLoaded':
       if (msg.thread !== model.selected) return stay(model)
       return stay({ ...model, review: msg.review, focus: msg.review !== null && model.pending === null ? 'card' : model.focus })

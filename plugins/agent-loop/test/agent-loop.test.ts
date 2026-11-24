@@ -4,13 +4,13 @@ import { contribute, definePlugin, errorHints, Kernel, Verdict, withInvocation }
 import { fsRead } from '@maocode/tools-core/contracts'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { usageReport } from '@maocode/observability'
-import { type RunEventBody, runsApprove, runsGet, runsReject, runsWatch, type RunState } from '@maocode/runs'
+import { runsApprove, runsGet, runsReject } from '@maocode/runs'
 import { Runtime } from '@maocode/runtime'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { memoryNote } from '@maocode/memory/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, type Scope, Stream } from 'effect'
 import { agentContext, agentEvents, agentInterrupt, agentRun, agentsGet, agentsList, agentSteer } from '../src/index.ts'
-import { countEdits, fixtureApproval, fixtureTools, modelHold, type RecordedCall, scratch, session } from './harness.ts'
+import { countEdits, fixtureApproval, fixtureTools, modelHold, type RecordedCall, scratch, session, settled } from './harness.ts'
 
 const model = 'scripted/default'
 
@@ -37,20 +37,6 @@ const denyReads = definePlugin({
   ]),
 })
 
-const settledStates: ReadonlyArray<RunState> = ['completed', 'failed', 'cancelled', 'waitingApproval', 'paused']
-
-/** Waits on the run journal (not on time) until the run completes, fails, is cancelled or parks. */
-const settled = (runId: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const event = yield* kernel.stream(runsWatch, { runId }).pipe(
-      Stream.map(entry => entry.event),
-      Stream.filter((event): event is Extract<RunEventBody, { _tag: 'Lifecycle' }> => event._tag === 'Lifecycle' && settledStates.includes(event.state)),
-      Stream.runHead,
-    )
-    return Option.getOrThrow(event)
-  })
-
 const lastText = (request: ModelRequest) => {
   const last = request.messages.at(-1)
   return last === undefined ? '' : JSON.stringify(last)
@@ -60,122 +46,127 @@ const kinds = (messages: ReadonlyArray<Message>) =>
   messages.map(message => `${message.author.id}:${message.parts.map(part => (part._tag === 'Extension' ? part.kind : part._tag)).join('+')}`)
 
 /** Every test runs on the real platform (temp directories, SQLite files). */
-const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
-  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)))
+const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
 
 describe.concurrent('agent loop', () => {
-  live('runs a multi-step turn that reads and edits a file, streaming events, with instructions and usage per thread', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      yield* dirs.write('notes.txt', 'hello world\n')
-      yield* dirs.write('AGENTS.md', 'Always answer in English.')
-      const requests: Array<ModelRequest> = []
-      const record = (request: ModelRequest) => requests.push(request)
-      yield* session(
-        {
-          home: dirs.home,
-          workspace: dirs.workspace,
-          agentLoop: { defaultModel: model },
-          turns: [
-            request => {
-              record(request)
-              return {
-                reasoning: ['look first'],
-                text: ['Reading.'],
-                toolCalls: [{ name: 'fs_read', params: { path: 'notes.txt' } }],
-                usage: { inputTokens: 50, outputTokens: 5 },
-              }
-            },
-            request => {
-              record(request)
-              return {
-                toolCalls: [{ name: 'fs_edit', params: { path: 'notes.txt', edits: [{ old: 'hello', new: 'goodbye' }] } }],
-                usage: { inputTokens: 80, outputTokens: 9 },
-              }
-            },
-            request => {
-              record(request)
-              return { text: ['Done: ', 'renamed.'], usage: { inputTokens: 90, outputTokens: 4 } }
-            },
-          ],
-        },
-        Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const threadId = yield* startThread('Say goodbye instead of hello in notes.txt')
-          const events = yield* Effect.forkChild(
-            kernel.stream(agentEvents, { threadId }).pipe(
-              Stream.takeUntil(event => event._tag === 'TurnFinished'),
-              Stream.runCollect,
-            ),
-            { startImmediately: true },
-          )
-          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
-          assert.deepInclude(run, { started: true, state: 'completed' })
-          assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
-
-          assert.include(requests[0]?.system ?? '', 'Always answer in English.', 'instructions for the workspace are in the system prompt')
-          assert.notInclude(requests[0]?.system ?? '', 'Memory: durable notes', 'no memory plugin means no digest')
-          assert.deepStrictEqual(
-            requests[0]?.tools?.map(tool => tool.name),
-            [
-              'fs_read',
-              'fs_write',
-              'fs_edit',
-              'fs_applyPatch',
-              'fs_glob',
-              'fs_grep',
-              'shell_run',
-              'shell_output',
-              'shell_kill',
-              // The runtime loads delegation and triggers by default, so the default agent can delegate and schedule wakes.
-              'agent_delegate',
-              'agent_children',
-              'wake_me',
-              'tools_search',
+  live(
+    'runs a multi-step turn that reads and edits a file, streaming events, with instructions and usage per thread',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('notes.txt', 'hello world\n')
+        yield* dirs.write('AGENTS.md', 'Always answer in English.')
+        const requests: Array<ModelRequest> = []
+        const record = (request: ModelRequest) => requests.push(request)
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model },
+            turns: [
+              request => {
+                record(request)
+                return {
+                  reasoning: ['look first'],
+                  text: ['Reading.'],
+                  toolCalls: [{ name: 'fs_read', params: { path: 'notes.txt' } }],
+                  usage: { inputTokens: 50, outputTokens: 5 },
+                }
+              },
+              request => {
+                record(request)
+                return {
+                  toolCalls: [{ name: 'fs_edit', params: { path: 'notes.txt', edits: [{ old: 'hello', new: 'goodbye' }] } }],
+                  usage: { inputTokens: 80, outputTokens: 9 },
+                }
+              },
+              request => {
+                record(request)
+                return { text: ['Done: ', 'renamed.'], usage: { inputTokens: 90, outputTokens: 4 } }
+              },
             ],
-            'the exposed tools are deferred behind tools_search',
-          )
-          assert.include(lastText(requests[1] ?? { model, messages: [] }), 'hello world', 'the read result reaches the next model call')
-          assert.include(lastText(requests[2] ?? { model, messages: [] }), '"exact":1')
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('Say goodbye instead of hello in notes.txt')
+            const events = yield* Effect.forkChild(
+              kernel.stream(agentEvents, { threadId }).pipe(
+                Stream.takeUntil(event => event._tag === 'TurnFinished'),
+                Stream.runCollect,
+              ),
+              { startImmediately: true },
+            )
+            const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            assert.deepInclude(run, { started: true, state: 'completed' })
+            assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
 
-          const messages = yield* messagesOf(threadId)
-          assert.deepStrictEqual(kinds(messages), [
-            'local:Text',
-            'agent:default:agent.step+agent.reasoning+Text+ToolCall',
-            'agent:default:agent.step+ToolResult',
-            'agent:default:agent.step+ToolCall',
-            'agent:default:agent.step+ToolResult',
-            'agent:default:agent.step+Text',
-          ])
-          assert.deepStrictEqual(
-            messages[1]?.onBehalfOf,
-            { id: 'local', kind: 'human', installation: null },
-            'the agent acts for the user who started the turn',
-          )
-          assert.deepInclude(
-            messages[1]?.parts.find(part => part._tag === 'ToolCall'),
-            { tool: 'fs.read', input: { path: 'notes.txt' } },
-          )
+            assert.include(requests[0]?.system ?? '', 'Always answer in English.', 'instructions for the workspace are in the system prompt')
+            assert.notInclude(requests[0]?.system ?? '', 'Memory: durable notes', 'no memory plugin means no digest')
+            assert.deepStrictEqual(
+              requests[0]?.tools?.map(tool => tool.name),
+              [
+                'fs_read',
+                'fs_write',
+                'fs_edit',
+                'fs_applyPatch',
+                'fs_glob',
+                'fs_grep',
+                'shell_run',
+                'shell_output',
+                'shell_kill',
+                // The runtime loads delegation and triggers by default, so the default agent can delegate and schedule wakes.
+                'agent_delegate',
+                'agent_children',
+                'wake_me',
+                'tools_search',
+              ],
+              'the exposed tools are deferred behind tools_search',
+            )
+            assert.include(lastText(requests[1] ?? { model, messages: [] }), 'hello world', 'the read result reaches the next model call')
+            assert.include(lastText(requests[2] ?? { model, messages: [] }), '"exact":1')
 
-          const streamed = Array.from(yield* Fiber.join(events))
-          assert.deepStrictEqual(
-            streamed.flatMap(event => (event._tag === 'TextDelta' ? [event.delta] : [])),
-            ['Reading.', 'Done: ', 'renamed.'],
-          )
-          assert.deepStrictEqual(
-            streamed.flatMap(event => (event._tag === 'ToolCalled' ? [event.operationId] : [])),
-            ['fs.read', 'fs.edit'],
-          )
-          assert.deepInclude(streamed.at(-1), { _tag: 'TurnFinished', stopReason: 'stop', step: 3 })
+            const messages = yield* messagesOf(threadId)
+            assert.deepStrictEqual(kinds(messages), [
+              'local:Text',
+              'agent:default:agent.step+agent.reasoning+Text+ToolCall',
+              'agent:default:agent.step+ToolResult',
+              'agent:default:agent.step+ToolCall',
+              'agent:default:agent.step+ToolResult',
+              'agent:default:agent.step+Text',
+            ])
+            assert.deepStrictEqual(
+              messages[1]?.onBehalfOf,
+              { id: 'local', kind: 'human', installation: null },
+              'the agent acts for the user who started the turn',
+            )
+            assert.deepInclude(
+              messages[1]?.parts.find(part => part._tag === 'ToolCall'),
+              { tool: 'fs.read', input: { path: 'notes.txt' } },
+            )
 
-          const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread', thread: threadId })
-          assert.deepInclude(usage.groups[0], { key: threadId, calls: 3, inputTokens: 220, outputTokens: 18 })
+            const streamed = Array.from(yield* Fiber.join(events))
+            assert.deepStrictEqual(
+              streamed.flatMap(event => (event._tag === 'TextDelta' ? [event.delta] : [])),
+              ['Reading.', 'Done: ', 'renamed.'],
+            )
+            assert.deepStrictEqual(
+              streamed.flatMap(event => (event._tag === 'ToolCalled' ? [event.operationId] : [])),
+              ['fs.read', 'fs.edit'],
+            )
+            assert.deepInclude(streamed.at(-1), { _tag: 'TurnFinished', stopReason: 'stop', step: 3 })
 
-          const again = yield* Effect.flip(kernel.invoke(agentRun, { threadId }))
-          assert.strictEqual(again._tag, 'NothingToRun', 'nothing pending once the agent answered')
-        }),
-      )
-    }),
+            const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread', thread: threadId })
+            assert.deepInclude(usage.groups[0], { key: threadId, calls: 3, inputTokens: 220, outputTokens: 18 })
+
+            const again = yield* Effect.flip(kernel.invoke(agentRun, { threadId }))
+            assert.strictEqual(again._tag, 'NothingToRun', 'nothing pending once the agent answered')
+          }),
+        )
+      }),
+    // A runtime boot plus a five-step turn, while describe.concurrent boots the file's eleven other runtimes in the same
+    // worker: ~0.5 s alone, 2.1 s under the full suite.
+    10_000,
   )
 
   live('memory in prompts: the bounded digest follows the instructions and memory tools join the default allowlist', () =>

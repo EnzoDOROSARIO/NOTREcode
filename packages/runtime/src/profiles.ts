@@ -12,6 +12,7 @@ import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServic
 import { mcpEndpoint } from './mcp-endpoint.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { webhookRoute } from './webhook-mount.ts'
+import { artifactsRoute } from './artifacts-mount.ts'
 import {
   type InstallationDocument,
   type InvalidConfig,
@@ -569,7 +570,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                     .update({
                       config: next,
                       extraExpose: hosted.expose,
-                      mounts: [...(yield* federationRoutes), ...webhookRoutes(next)],
+                      mounts: [...(yield* federationRoutes), ...webhookRoutes(next), artifactsRoute({ kernel: shape })],
                       mcpPath: mcpEndpoint(next),
                     })
                     .pipe(
@@ -624,7 +625,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             config,
             kernel: shape,
             extraExpose: hosted.expose,
-            mounts: [...(yield* federationRoutes), ...webhookRoutes(config)],
+            mounts: [...(yield* federationRoutes), ...webhookRoutes(config), artifactsRoute({ kernel: shape })],
             mcpPath: mcpEndpoint(config),
           })
           yield* Ref.set(serverRef, Option.some(control))

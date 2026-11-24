@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { AgentLoopSettings } from '@maocode/agent-loop/contracts'
+import { AgentLoopSettings } from '@maocode/agent-loop'
 import { Kernel } from '@maocode/kernel'
 import { mcpServersAdd, mcpServersConfig } from '@maocode/mcp/contracts'
 import { promptsList, promptsSave } from '@maocode/prompt-stash/contracts'

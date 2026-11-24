@@ -22,6 +22,10 @@ import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { markdownView, prose } from '../markdown.ts'
 import { type Item, type SteerStatus, timelineItems, type ToolRow } from '../timeline.ts'
+import { Attachments, maxPending, Pending, PickedFile } from './attachments.ts'
+
+/** File reading, the picker and thumbnails load with their own chunk on first use. */
+const attachmentIo = Effect.promise(() => import('./attachment-io.ts'))
 
 const LiveToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
 
@@ -58,6 +62,10 @@ const Model = Schema.Struct({
   defaultAgent: Schema.Struct({ id: Schema.String, model: Schema.String }),
   /** Delivery of the steering messages sent from this page, by message id. */
   steers: Schema.Record(Schema.String, SteerEntry),
+  /** Files picked, dropped or pasted, sent with the next message. */
+  pending: Schema.Array(Pending),
+  /** Image thumbnails of sent attachments by `artifact:` URI; `''` while loading or when unavailable. */
+  thumbs: Schema.Record(Schema.String, Schema.String),
 })
 type Model = typeof Model.Type
 
@@ -77,6 +85,11 @@ const Message = defineMessageUnion({
   Interrupted: {},
   SteerFailed: { message: Schema.String },
   Failed: { message: Schema.String },
+  PickFiles: {},
+  GotFiles: { files: Schema.Array(PickedFile) },
+  AddedFiles: { items: Schema.Array(Pending), tooLarge: Schema.Array(Schema.String) },
+  RemovedFile: { index: Schema.Number },
+  LoadedThumb: { uri: Schema.String, dataUrl: Schema.String },
 })
 type Message = typeof Message.Type
 
@@ -98,24 +111,88 @@ const LoadContext = Command.define('LoadContext', {
   }),
 })
 
+const PickFiles = Command.define('PickFiles', {
+  messages: [Message.GotFiles],
+  execute: attachmentIo.pipe(
+    Effect.flatMap(io => io.pickFiles),
+    Effect.map(files => Message.GotFiles({ files })),
+  ),
+})
+
+const ReadFiles = Command.define('ReadFiles', {
+  args: { files: Schema.Array(PickedFile) },
+  messages: [Message.AddedFiles, Message.Failed],
+  execute: ({ files }: { readonly files: ReadonlyArray<globalThis.File> }) =>
+    attachmentIo.pipe(
+      Effect.flatMap(io => io.readFiles(files)),
+      Effect.map(read => Message.AddedFiles(read)),
+      Effect.catch(error => Effect.succeed(Message.Failed({ message: `could not read the file: ${error.reason}` }))),
+    ),
+})
+
+const LoadThumb = Command.define('LoadThumb', {
+  args: { uri: Schema.String },
+  messages: [Message.LoadedThumb],
+  execute: ({ uri }: { readonly uri: string }) =>
+    attachmentIo.pipe(
+      Effect.flatMap(io => io.loadThumb(uri)),
+      Effect.orElseSucceed(() => ''),
+      Effect.map(dataUrl => Message.LoadedThumb({ uri, dataUrl })),
+    ),
+})
+
+/** Thumbnails to fetch: image attachments of `messages` not loaded or requested yet. */
+const missingThumbs = (thumbs: Model['thumbs'], messages: ReadonlyArray<ThreadMessage>) => [
+  ...new Set(
+    messages.flatMap(message =>
+      message.parts.flatMap(part => (part._tag === 'AttachmentRef' && Attachments.isImage(part.mediaType) && !(part.uri in thumbs) ? [part.uri] : [])),
+    ),
+  ),
+]
+
+const withThumbs = (model: Model, messages: ReadonlyArray<ThreadMessage>) => {
+  const uris = missingThumbs(model.thumbs, messages)
+  return {
+    model: { ...model, thumbs: { ...model.thumbs, ...Object.fromEntries(uris.map(uri => [uri, ''])) } },
+    commands: uris.map(uri => LoadThumb({ uri })),
+  }
+}
+
 /** The first message of a new thread names it; the thread is created before the message is sent. */
 const CreateThread = Command.define('CreateThread', {
-  args: { text: Schema.String },
+  args: { text: Schema.String, title: Schema.String },
   messages: [Message.CreatedThread, Message.Failed],
-  execute: ({ text }: { readonly text: string }) =>
-    KernelClient.use(client => client.invoke(threadsCreate, { title: Format.titleFrom(text) })).pipe(
+  execute: ({ text, title }: { readonly text: string; readonly title: string }) =>
+    KernelClient.use(client => client.invoke(threadsCreate, { title: Format.titleFrom(title) })).pipe(
       Effect.map(thread => Message.CreatedThread({ threadId: thread.id, title: thread.title, text })),
       Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
     ),
 })
 
 const SendMessage = Command.define('SendMessage', {
-  args: { threadId: Schema.String, text: Schema.String, agentId: Schema.String, model: Schema.String },
+  args: { threadId: Schema.String, text: Schema.String, agentId: Schema.String, model: Schema.String, files: Schema.Array(Pending) },
   messages: [Message.StartedRun, Message.Failed],
-  execute: ({ threadId, text, agentId, model }: { readonly threadId: string; readonly text: string; readonly agentId: string; readonly model: string }) =>
+  execute: ({
+    threadId,
+    text,
+    agentId,
+    model,
+    files,
+  }: {
+    readonly threadId: string
+    readonly text: string
+    readonly agentId: string
+    readonly model: string
+    readonly files: ReadonlyArray<Pending>
+  }) =>
     Effect.gen(function* () {
       const client = yield* KernelClient
-      yield* client.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] })
+      const attachments = files.map(file => ({ base64: file.dataUrl, name: file.name }))
+      yield* client.invoke(messagesSend, {
+        thread: threadId,
+        parts: text === '' ? [] : [{ _tag: 'Text', text }],
+        ...(attachments.length === 0 ? {} : { attachments }),
+      })
       const input =
         agentId === '' ? (model === '' ? { threadId } : { threadId, model }) : model === '' ? { threadId, agent: agentId } : { threadId, agent: agentId, model }
       const run = yield* client.invoke(agentRun, input)
@@ -207,21 +284,36 @@ const update = (model: Model, message: Message) =>
     },
     Submitted: () => {
       const text = model.draft.trim()
-      if (text === '' || (model.busy && model.runId === '')) return { model }
+      if ((text === '' && (model.busy || model.pending.length === 0)) || (model.busy && model.runId === '')) return { model }
       if (model.busy) return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text, mode: 'next-step' })] }
-      const next = { ...model, draft: '', busy: true, error: '' }
-      return model.threadId === ''
-        ? { model: next, commands: [CreateThread({ text })] }
-        : {
-            model: next,
-            commands: [SendMessage({ threadId: model.threadId, text, agentId: model.agent.id, model: model.agent.model })],
-          }
+      // A new thread keeps its files pending until it exists; `CreatedThread` sends them.
+      if (model.threadId === '')
+        return {
+          model: { ...model, draft: '', busy: true, error: '' },
+          commands: [CreateThread({ text, title: text === '' ? (model.pending[0]?.name ?? 'Files') : text })],
+        }
+      return {
+        model: { ...model, draft: '', busy: true, error: '', pending: [] },
+        commands: [SendMessage({ threadId: model.threadId, text, agentId: model.agent.id, model: model.agent.model, files: model.pending })],
+      }
     },
     CreatedThread: ({ threadId, title, text }) => ({
-      model: { ...model, threadId, title },
-      commands: [SendMessage({ threadId, text, agentId: model.agent.id, model: model.agent.model })],
+      model: { ...model, threadId, title, pending: [] },
+      commands: [SendMessage({ threadId, text, agentId: model.agent.id, model: model.agent.model, files: model.pending })],
       outMessage: ThreadCreated.make({ threadId }),
     }),
+    PickFiles: () => ({ model, commands: [PickFiles()] }),
+    GotFiles: ({ files }) =>
+      files.length === 0 || model.busy ? { model } : { model, commands: [ReadFiles({ files: files.slice(0, maxPending - model.pending.length) })] },
+    AddedFiles: ({ items, tooLarge }) => ({
+      model: {
+        ...model,
+        pending: [...model.pending, ...items].slice(0, maxPending),
+        error: tooLarge.length === 0 ? model.error : `Too large to attach (over 20 MB): ${tooLarge.join(', ')}. Attach a smaller file.`,
+      },
+    }),
+    RemovedFile: ({ index }) => ({ model: { ...model, pending: model.pending.filter((_, at) => at !== index) } }),
+    LoadedThumb: ({ uri, dataUrl }) => ({ model: { ...model, thumbs: { ...model.thumbs, [uri]: dataUrl } } }),
     StartedRun: ({ runId }) => ({ model: { ...model, runId, busy: true, error: '' }, outMessage: StartedRun.make({ runId }) }),
     Steered: ({ runId, delivered, messageId, mode }) => {
       const steers = advanceSteer(model.steers, messageId, { state: 'queued', mode })
@@ -230,11 +322,11 @@ const update = (model: Model, message: Message) =>
         : { model: { ...model, error: '', steers } }
     },
     SteerFailed: ({ message: error }) => ({ model: { ...model, error } }),
-    ReceivedMessages: ({ event }) =>
-      event._tag === 'Snapshot'
-        ? // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
-          { model: { ...model, messages: event.messages.reduce(upsert, model.messages), error: '' } }
-        : { model: { ...model, messages: upsert(model.messages, event.message), error: '' } },
+    ReceivedMessages: ({ event }) => {
+      const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
+      // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
+      return withThumbs({ ...model, messages: arrived.reduce(upsert, model.messages), error: '' }, arrived)
+    },
     ReceivedAgentEvent: ({ event }) => ({ model: onAgentEvent(model, event) }),
     ReceivedContext: ({ me, agentId, model: agentModel }) => ({
       model: {
@@ -282,6 +374,13 @@ const subscriptions = () =>
                 Stream.map(event => Message.ReceivedAgentEvent({ event })),
                 Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
               ),
+      },
+    ),
+    paste: entry(
+      { busy: Schema.Boolean },
+      {
+        modelToDependencies: model => ({ busy: model.busy }),
+        dependenciesToStream: ({ busy }) => (busy ? Stream.empty : Attachments.pasted().pipe(Stream.map(files => Message.GotFiles({ files })))),
       },
     ),
   }))
@@ -503,7 +602,8 @@ const itemView = (model: Model, item: Item, h: HtmlBuilder<Message>): Html => {
         [h.Class(styles.turnUser), h.DataAttribute('turn', 'user')],
         [
           ...(item.author === undefined ? [] : [h.p([h.Class(styles.author)], [item.author])]),
-          h.div([h.Class(styles.bubble)], [item.text]),
+          ...(item.files.length === 0 ? [] : [Attachments.files(item.files, model.thumbs, h)]),
+          ...(item.text === '' ? [] : [h.div([h.Class(styles.bubble)], [item.text])]),
           ...(item.steer === undefined ? [] : [steerStatusView(item.steer, h)]),
         ],
       )
@@ -537,9 +637,21 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
     [],
     [
       model.error === '' ? h.p([h.Id('thread-error')], []) : h.p([h.Id('thread-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
+      Attachments.tray(model.pending, index => Message.RemovedFile({ index }), h),
       h.form(
-        [h.Id('composer'), h.Class(styles.composer), h.OnSubmit(Message.Submitted())],
+        [h.Id('composer'), h.Class(styles.composer), h.OnSubmit(Message.Submitted()), h.AllowDrop(), h.OnDropFiles(files => Message.GotFiles({ files }))],
         [
+          Button.view(
+            {
+              label: 'Attach files',
+              icon: icon('attach', h, '2xs'),
+              style: StopStyle,
+              disabled: model.busy || model.pending.length >= maxPending,
+              onClick: Message.PickFiles(),
+              attributes: { button: [h.Id('attach'), h.Class(classes(styles.interrupt, phoneTargets))] },
+            },
+            h,
+          ),
           h.textarea([
             h.Id('message-draft'),
             h.Class(styles.composerInput),
@@ -598,7 +710,7 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
                       icon: icon('send', h),
                       type: 'submit',
                       style: SendStyle,
-                      disabled: model.draft.trim() === '',
+                      disabled: model.draft.trim() === '' && model.pending.length === 0,
                       attributes: { button: [h.Id('send'), h.Class(styles.send)] },
                     },
                     h,
@@ -633,6 +745,8 @@ const emptyModel: Model = {
   agent: { id: '', model: '' },
   defaultAgent: { id: '', model: '' },
   steers: {},
+  pending: [],
+  thumbs: {},
 }
 
 /** The thread view as a UI contribution: `messages.watch` (resumed by the transport) plus live `agent.events`. */

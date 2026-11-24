@@ -1,6 +1,7 @@
 import type { RenderSpec } from '@maocode/mcp/render'
 import type { AgentEvent, AgentInfo } from '@maocode/agent-loop/contracts'
 import type { BudgetStatus } from '@maocode/budgets/contracts'
+import type { Goal } from '@maocode/goals/contracts'
 import type { AttentionItem, InboxCounts } from '@maocode/inbox/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import type { ModelInfo } from '@maocode/models/contracts'
@@ -40,7 +41,7 @@ export interface ActiveRun {
 }
 
 /** Features whose plugin the connection does not offer; the UI hides them instead of failing (degrade gracefully). */
-export type Feature = 'inbox' | 'budgets' | 'reviews' | 'models' | 'agents' | 'tools' | 'search'
+export type Feature = 'inbox' | 'budgets' | 'goals' | 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context'
 
 export interface Model {
   readonly width: number
@@ -76,6 +77,10 @@ export interface Model {
   readonly inbox: InboxCounts | null
   readonly inboxItems: ReadonlyArray<AttentionItem>
   readonly budget: BudgetStatus | null
+  /** The selected thread's window use and mode (`agent.context`), for the status line. */
+  readonly context: { readonly through: number; readonly percent: number; readonly mode: 'build' | 'plan'; readonly hitPercent: number | null } | null
+  /** The open thread's goal (`goals.get`), shown in the status bar while it has one. */
+  readonly goal: Goal | null
   readonly overlay: Overlay
   readonly unavailable: ReadonlyArray<Feature>
   readonly quit: boolean
@@ -111,6 +116,8 @@ const initialModel = (options: { readonly width: number; readonly height: number
   inbox: null,
   inboxItems: [],
   budget: null,
+  context: null,
+  goal: null,
   overlay: { _tag: 'None' },
   unavailable: [],
   quit: false,
@@ -143,6 +150,8 @@ export type Msg =
   | { readonly _tag: 'InboxLoaded'; readonly counts: InboxCounts }
   | { readonly _tag: 'InboxItems'; readonly items: ReadonlyArray<AttentionItem> }
   | { readonly _tag: 'BudgetLoaded'; readonly budget: BudgetStatus | null }
+  | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
+  | { readonly _tag: 'GoalLoaded'; readonly thread: string; readonly goal: Goal | null }
   | { readonly _tag: 'ReviewLoaded'; readonly thread: string; readonly review: ReviewSummary | null }
   | { readonly _tag: 'Invoked'; readonly operation: string; readonly text: string; readonly isError: boolean }
   | { readonly _tag: 'Notice'; readonly text: string }
@@ -166,6 +175,8 @@ export type Command =
   | { readonly _tag: 'LoadInboxItems' }
   | { readonly _tag: 'MarkRead'; readonly id: string }
   | { readonly _tag: 'LoadBudget'; readonly thread: string | null }
+  | { readonly _tag: 'LoadContext'; readonly thread: string }
+  | { readonly _tag: 'LoadGoal'; readonly thread: string }
   | { readonly _tag: 'LoadReview'; readonly thread: string }
   | { readonly _tag: 'DecideReview'; readonly reviewId: string; readonly decision: 'accept' | 'changes' | 'reject' }
   | { readonly _tag: 'Invoke'; readonly operation: string; readonly input: string; readonly render?: RenderSpec | undefined }

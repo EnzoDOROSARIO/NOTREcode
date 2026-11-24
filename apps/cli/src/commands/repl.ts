@@ -1,4 +1,5 @@
-import { agentInterrupt, agentMode, agentPlanApprove, agentSteer, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
+import { agentInterrupt, agentSteer, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
+import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
 import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contracts'
 import { type Kernel } from '@maocode/kernel'
 import { modelsList } from '@maocode/models/contracts'

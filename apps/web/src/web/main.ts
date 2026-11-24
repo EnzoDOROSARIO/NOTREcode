@@ -33,6 +33,8 @@ import { openThread, pendingCall, ThreadView } from './views/thread-view.ts'
 import { Usage } from './views/usage.ts'
 import { budgetIndicator, Budgets } from './views/budgets.ts'
 import { Backlog, boardLauncher, Message as BacklogMessage } from './views/backlog.ts'
+import { GoalChip, goalChipFor, goalChipInitial } from './views/goal-chip.ts'
+import { ThreadContext, threadContextFor, threadContextInitial } from './views/thread-context.ts'
 
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
@@ -87,10 +89,23 @@ const Shell = Bundle.compose({
   Bundle.withChild('runControl', RunControl),
   Bundle.withChild('reviewCard', ReviewCard),
   Bundle.withChild('wakeMenu', WakeMenu),
+  Bundle.withChild('goalChip', GoalChip),
+  Bundle.withChild('threadContext', ThreadContext, {
+    // Approving a plan starts the build turn: the header follows it like a turn the composer started.
+    onOut: out => model => ({ model: { ...model, runControl: runControlInitial(out.runId) } }),
+  }),
   Bundle.withChild('threadView', ThreadView, {
     onOut: out => model => {
       if (out._tag === 'StartedRun')
-        return { model: { ...model, runControl: runControlInitial(out.runId), reviewCard: reviewCardFor(model.reviewCard, model.threadView.threadId) } }
+        return {
+          model: {
+            ...model,
+            runControl: runControlInitial(out.runId),
+            reviewCard: reviewCardFor(model.reviewCard, model.threadView.threadId),
+            goalChip: goalChipFor(model.goalChip, model.threadView.threadId),
+            threadContext: threadContextFor(model.threadContext, model.threadView.threadId),
+          },
+        }
       const choice = model.agentChoices[newThreadChoiceKey]
       if (choice === undefined) return { model }
       const { [newThreadChoiceKey]: _draft, ...rest } = model.agentChoices
@@ -111,6 +126,8 @@ const Shell = Bundle.compose({
           runControl: runControlInitial(''),
           reviewCard: reviewCardInitial(threadId),
           wakeMenu: wakeMenuInitial,
+          goalChip: goalChipInitial(threadId),
+          threadContext: threadContextInitial(threadId),
         },
       }
     },
@@ -186,6 +203,14 @@ const WakeMenuSurface = App.surface('WakeMenu', {
   model: ({ model }) => ({ wakeMenu: model.wakeMenu }),
   messages: [Shell.Message.GotWakeMenuMessage],
 })
+const ThreadContextSurface = App.surface('ThreadContext', {
+  model: ({ model }) => ({ threadContext: model.threadContext }),
+  messages: [Shell.Message.GotThreadContextMessage],
+})
+const GoalChipSurface = App.surface('GoalChip', {
+  model: ({ model }) => ({ goalChip: model.goalChip }),
+  messages: [Shell.Message.GotGoalChipMessage],
+})
 const ThreadViewSurface = App.surface('ThreadView', {
   model: ({ model }) => ({ threadView: model.threadView }),
   messages: [Shell.Message.GotThreadViewMessage],
@@ -233,6 +258,8 @@ export const uiModule = Module.make(App, [
   RunControlSurface,
   ReviewCardSurface,
   WakeMenuSurface,
+  GoalChipSurface,
+  ThreadContextSurface,
   ThreadViewSurface,
   ThreadListSurface,
   ConfigSurface,
@@ -643,6 +670,8 @@ const headerView = (model: Model, h: HtmlBuilder<Message>): Html => {
             [chipLabel],
           ),
           budgetIndicator(Surface.read(BudgetsSurface, model).budgets, threadView.threadId, h),
+          children.goalChip.view(model, h),
+          contextMeterPart(model, h, { part: 'header' }),
           children.wakeMenu.view(model, h, {
             threadId: threadView.threadId,
             runId: runControl.runId,
@@ -732,6 +761,8 @@ const settingsView = (model: Model, h: HtmlBuilder<Message>): Html => {
 
 const threadPart = children.threadView.viewIn('thread-timeline')
 const composerPart = children.threadView.viewIn('thread-composer')
+const contextMeterPart = children.threadContext.viewIn('context-meter')
+const planModePart = children.threadContext.viewIn('plan-mode')
 
 const view = (model: Model, h: HtmlBuilder<Message>): Document => {
   const empty = model.threadView.threadId === ''
@@ -772,7 +803,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
                 ),
               ],
             ),
-            h.div([h.Class(styles.composerColumn)], [composerPart(model, h, { part: 'composer' })]),
+            h.div([h.Class(styles.composerColumn)], [planModePart(model, h, { part: 'composer' }), composerPart(model, h, { part: 'composer' })]),
           ],
         ),
         settingsView(model, h),
@@ -821,6 +852,8 @@ const openThreadFrom = (model: Model, threadId: string, title: string): Model =>
     runControl: runControlInitial(''),
     reviewCard: reviewCardInitial(threadId),
     wakeMenu: wakeMenuInitial,
+    goalChip: goalChipInitial(threadId),
+    threadContext: threadContextInitial(threadId),
     agentChoices: choices,
   }
 }

@@ -1,4 +1,4 @@
-import type { ModelMessage, ToolSpec } from '@maocode/models/contracts'
+import type { ModelMessage, ToolSpec, UserAttachment } from '@maocode/models/contracts'
 import type { Message, MessagePart } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import { toolNameOf } from './tools.ts'
@@ -45,7 +45,7 @@ const missingResult = { error: 'No result: the turn stopped before this tool ran
 
 export type Entry =
   | { readonly _tag: 'Self'; readonly seq: number; readonly message: Message }
-  | { readonly _tag: 'User'; readonly seq: number; readonly text: string }
+  | { readonly _tag: 'User'; readonly seq: number; readonly text: string; readonly attachments: ReadonlyArray<UserAttachment> }
 
 export interface ThreadHistory {
   /** Conversation entries after the latest summary, in prompt order. */
@@ -56,10 +56,26 @@ export interface ThreadHistory {
   readonly through: number
 }
 
+/** Attachments travel as references; the plugin owning the URI scheme (artifacts) resolves them before the model call. */
+const userAttachments = (message: Message): ReadonlyArray<UserAttachment> =>
+  message.parts.flatMap(part =>
+    part._tag === 'AttachmentRef'
+      ? [
+          {
+            _tag: 'Ref' as const,
+            uri: part.uri,
+            mediaType: part.mediaType,
+            ...(part.name === undefined ? {} : { name: part.name }),
+            ...(part.size === undefined ? {} : { size: part.size }),
+          },
+        ]
+      : [],
+  )
+
 const userText = (message: Message): string | undefined => {
   const pieces = message.parts.flatMap(part => {
     if (part._tag === 'Text') return [part.text]
-    if (part._tag === 'AttachmentRef') return [`[attachment ${part.name ?? part.uri} (${part.mediaType}): ${part.uri}]`]
+    if (part._tag === 'AttachmentRef') return [`[attached ${part.name ?? part.uri} (${part.mediaType})]`]
     return []
   })
   if (pieces.length === 0) return undefined
@@ -98,7 +114,7 @@ const historyOf = (messages: ReadonlyArray<Message>, selfId: string): ThreadHist
       continue
     }
     const text = userText(message)
-    if (text !== undefined) raw.push({ _tag: 'User', seq: message.seq, text })
+    if (text !== undefined) raw.push({ _tag: 'User', seq: message.seq, text, attachments: userAttachments(message) })
   }
   const keyOf = (entry: Entry) => {
     if (entry._tag === 'Self') return entry.seq
@@ -125,16 +141,19 @@ const toModelMessages = (history: Pick<ThreadHistory, 'entries' | 'summary' | 'p
     if (last?.role === 'tool') out[out.length - 1] = { role: 'tool', content: [...last.content, ...content] }
     else out.push({ role: 'tool', content })
   }
-  const pushUser = (text: string) => {
+  const pushUser = (text: string, attachments: ReadonlyArray<UserAttachment> = []) => {
     closeOpen()
     const last = out.at(-1)
-    if (last?.role === 'user') out[out.length - 1] = { role: 'user', content: `${last.content}\n\n${text}` }
-    else out.push({ role: 'user', content: text })
+    const merged = last?.role === 'user' ? [...(last.attachments ?? []), ...attachments] : attachments
+    const content = last?.role === 'user' ? `${last.content}\n\n${text}` : text
+    const message: ModelMessage = merged.length === 0 ? { role: 'user', content } : { role: 'user', content, attachments: merged }
+    if (last?.role === 'user') out[out.length - 1] = message
+    else out.push(message)
   }
   if (history.summary) pushUser(summaryPreface(history.summary.text))
   for (const entry of history.entries) {
     if (entry._tag === 'User') {
-      pushUser(entry.text)
+      pushUser(entry.text, entry.attachments)
       continue
     }
     const assistant: Array<Extract<ModelMessage, { role: 'assistant' }>['content'][number]> = []
@@ -221,8 +240,19 @@ const transcriptOf = (messages: ReadonlyArray<ModelMessage>) =>
     })
     .join('\n\n')
 
+/** The agent's latest answer in text (a plan, a summary): its newest own message with text, markers aside. */
+const latestText = (messages: ReadonlyArray<Message>, selfId: string) => {
+  for (const message of messages.toReversed()) {
+    if (message.author.kind !== 'agent' || message.author.id !== selfId || markerOf(message) !== undefined) continue
+    const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n\n')
+    if (text.trim().length > 0) return { seq: message.seq, text }
+  }
+  return undefined
+}
+
 /** How the loop reads a thread: its own turns, user input, compaction markers, and the prompt they become. */
 export class Conversation {
+  static readonly latestText = latestText
   static readonly of = historyOf
   static readonly markerOf = markerOf
   static readonly toModelMessages = toModelMessages

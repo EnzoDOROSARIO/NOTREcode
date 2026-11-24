@@ -3,10 +3,12 @@ import { instructionsResolve } from '@maocode/instructions/contracts'
 import { type Message, messagesList } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Effect } from 'effect'
-import type { AgentContext } from './contracts.ts'
+import type { AgentContext } from './context-contracts.ts'
+import type { AgentMode } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { Conversation, type ThreadHistory } from './history.ts'
 import { memoryForPrompt } from './memory.ts'
+import { type FrozenPrefixes, PromptPrefix } from './prompt-prefix.ts'
 import { registered } from './registry.ts'
 import type { ResolvedAgent, ResolvedMemory } from './settings.ts'
 
@@ -40,26 +42,40 @@ const instructionsFor = (threadId: string) =>
     return resolved.documents.map(document => ({ path: document.path, content: document.content }))
   })
 
+/** The system prompt's pieces, in order: what `agent.context` breaks down and what the frozen prefix is made of. */
+export interface SystemParts {
+  readonly agent: string
+  readonly instructions: ReadonlyArray<string>
+  readonly memory: string | undefined
+  readonly mode: string | undefined
+}
+
+const separator = '\n\n---\n\n'
+
 /**
- * The system message: the agent's own prompt, then the instruction files, then the bounded memory digest. Memory sits
- * last so a note can never push the rules out of the prompt prefix.
+ * The system message: the agent's own prompt, the instruction files, the bounded memory digest, then the mode block.
+ * Memory sits after the rules so a note can never push them out of the prompt prefix; the mode block is last because it
+ * is the only part a user toggles.
  */
-const systemPromptOf = (
-  agent: ResolvedAgent,
-  instructions: ReadonlyArray<{ readonly path: string; readonly content: string }>,
-  memory: { readonly text: string } | undefined,
-) =>
-  [
-    agent.systemPrompt,
-    ...instructions.map(document => `Instructions from ${document.path}:\n\n${document.content.trim()}`),
-    ...(memory === undefined ? [] : [memory.text]),
-  ].join('\n\n---\n\n')
+const systemPromptOf = (parts: SystemParts) =>
+  [parts.agent, ...parts.instructions, ...(parts.memory === undefined ? [] : [parts.memory]), ...(parts.mode === undefined ? [] : [parts.mode])].join(separator)
 
 export interface Prompt extends AgentContext {
   readonly history: ThreadHistory
+  readonly systemParts: SystemParts
 }
 
-/** What a model call on this thread would send, built fresh from the thread each step. */
+/** Seq of the agent's latest compaction marker: the frozen prefix is read again after each compaction. */
+const compactionEpoch = (messages: ReadonlyArray<Message>, participantId: string) =>
+  messages.reduce(
+    (latest, message) =>
+      message.author.kind === 'agent' && message.author.id === participantId && Conversation.markerOf(message) !== undefined
+        ? Math.max(latest, message.seq)
+        : latest,
+    0,
+  )
+
+/** What a model call on this thread would send, built fresh from the thread each step around the frozen prefix. */
 export const assemblePrompt = (input: {
   readonly threadId: string
   readonly agent: ResolvedAgent
@@ -68,16 +84,42 @@ export const assemblePrompt = (input: {
   readonly memory: ResolvedMemory
   /** The thread's project; `undefined` lets `memory.digest` default it from the invocation scope. */
   readonly project?: string | undefined
+  /** Default `build`. `plan` offers queries only and adds the plan-mode block. */
+  readonly mode?: AgentMode
+  /** Operation ids the model's edit format leaves out. */
+  readonly dropTools?: ReadonlyArray<string>
+  /** Reuses the thread's memory digest across steps; omitted reads it each time. */
+  readonly frozen?: FrozenPrefixes | undefined
 }) =>
   Effect.gen(function* () {
     const messages = input.messages ?? (yield* threadMessages(input.threadId))
     const instructions = yield* instructionsFor(input.threadId)
-    const memory = input.memory.enabled
-      ? yield* memoryForPrompt({ threadId: input.threadId, project: input.project, maxBytes: input.memory.maxBytes })
-      : undefined
-    const { toolset } = yield* DeferredTools.resolve(input.agent, messages)
+    const readMemory = memoryForPrompt({ threadId: input.threadId, project: input.project, maxBytes: input.memory.maxBytes })
+    const memory = !input.memory.enabled
+      ? undefined
+      : input.frozen === undefined
+        ? yield* readMemory
+        : yield* input.frozen.memory({
+            threadId: input.threadId,
+            agentId: input.agent.id,
+            epoch: compactionEpoch(messages, input.agent.participantId),
+            read: readMemory,
+          })
+    const mode = input.mode ?? 'build'
+    const dropped = new Set(input.dropTools ?? [])
+    const { toolset } = yield* DeferredTools.resolve(
+      input.agent,
+      messages,
+      operation => !dropped.has(operation.id) && (mode === 'build' || operation.kind === 'query'),
+    )
     const history = Conversation.of(messages, input.agent.participantId)
-    const system = systemPromptOf(input.agent, instructions, memory)
+    const systemParts: SystemParts = {
+      agent: input.agent.systemPrompt,
+      instructions: instructions.map(document => `Instructions from ${document.path}:\n\n${document.content.trim()}`),
+      memory: memory?.text,
+      mode: PromptPrefix.modeBlock(mode),
+    }
+    const system = systemPromptOf(systemParts)
     const modelMessages = Conversation.toModelMessages(history)
     const prompt: Prompt = {
       agent: input.agent.id,
@@ -89,7 +131,9 @@ export const assemblePrompt = (input: {
       through: history.through,
       instructions: instructions.map(document => document.path),
       memory: memory === undefined ? null : { notes: memory.notes, bytes: memory.bytes, truncated: memory.truncated },
+      mode,
       history,
+      systemParts,
     }
-    return { prompt, toolset }
+    return { prompt, toolset, messages }
   })

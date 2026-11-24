@@ -69,6 +69,12 @@ const capLines = (text: string, width: number, max: number, style: Style, theme:
   return rows.length > max ? [...shown, { spans: [{ text: `    … ${rows.length - max} more lines`, style: theme.faint }] }] : shown
 }
 
+/** One attached file as a chip: ` ▤ shot.png · image/png · 7 KB `. Images are not drawn in a terminal. */
+const fileChip = (file: { readonly name: string; readonly mediaType: string; readonly size: number | undefined }) => {
+  const size = file.size === undefined ? '' : file.size < 1024 ? ` · ${file.size} B` : ` · ${Math.round(file.size / 1024)} KB`
+  return ` ▤ ${file.name} · ${file.mediaType}${size} `
+}
+
 /** Every row the timeline would draw at `width`, each tagged with the item it belongs to. */
 const timelineLines = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineLine> => {
   const items = Update.items(model)
@@ -88,7 +94,16 @@ const timelineLines = (model: Model, width: number, theme: Theme): ReadonlyArray
           ],
           item: index,
         })
-        for (const row of Text.wrap(item.text, Math.max(1, width - 3))) lines.push({ spans: [{ text: `  ${row}`, style: theme.text }], item: index })
+        for (const file of item.files)
+          lines.push({
+            spans: [
+              { text: '  ', style: theme.text },
+              { text: fileChip(file), style: theme.codeLabel },
+            ],
+            item: index,
+          })
+        if (item.text !== '')
+          for (const row of Text.wrap(item.text, Math.max(1, width - 3))) lines.push({ spans: [{ text: `  ${row}`, style: theme.text }], item: index })
         previousSpeaker = 'user'
         return
       }
@@ -275,6 +290,16 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme) => {
   const choice = `${model.choice.agent ?? 'default'}${model.choice.model === null ? '' : ` · ${model.choice.model}`}`
   parts.push({ text: ` ${choice} `, style: theme.statusBar })
   if (model.budget !== null) parts.push({ text: ` budget ${model.budget.percent}% `, style: bar(model.budget.state === 'ok' ? theme.muted : theme.warn) })
+  if (model.context !== null) {
+    if (model.context.mode === 'plan') parts.push({ text: ' plan ', style: bar(theme.warn) })
+    const cache = model.context.hitPercent === null ? '' : ` · cache ${model.context.hitPercent}%`
+    parts.push({ text: ` ctx ${model.context.percent}%${cache} `, style: bar(theme.muted) })
+  }
+  if (model.goal !== null)
+    parts.push({
+      text: ` goal ${model.goal.rounds}/${model.goal.maxRounds}${model.goal.phase === 'active' ? '' : ` ${model.goal.phase}`} `,
+      style: bar(model.goal.phase === 'active' || model.goal.phase === 'complete' ? theme.muted : theme.warn),
+    })
   if (model.inbox !== null && model.inbox.unread > 0)
     parts.push({ text: ` ✉ ${model.inbox.unread}${model.inbox.needsYou > 0 ? ` !${model.inbox.needsYou}` : ''} `, style: theme.badge })
   if (model.notice !== '') parts.push({ text: ` ${model.notice} `, style: bar(theme.accent) })

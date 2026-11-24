@@ -35,7 +35,10 @@ const snapshot = (name: string, seen: Seen) =>
     Effect.promise(() => expect(seen.text).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`)),
   )
 
-const settled = (seen: Seen) => seen.model.run === null && seen.text.includes('✓ done')
+/** The status line's `ctx` reads the prompt through the newest message, so a frame never depends on a load still in flight. */
+const contextCurrent = (seen: Seen) => seen.model.context !== null && seen.model.messages.every(message => message.seq <= (seen.model.context?.through ?? 0))
+
+const settled = (seen: Seen) => seen.model.run === null && seen.text.includes('✓ done') && contextCurrent(seen)
 
 describe('flows', () => {
   it.layer(NodeServices.layer)(it => {
@@ -87,7 +90,7 @@ describe('flows', () => {
           // Approve: the agent calls a mutation, the run parks, the inline card takes focus, `a` approves.
           yield* term.type('Touch notes.txt')
           yield* term.press('return')
-          const parked = yield* frames.until(seen => seen.model.pending !== null && seen.text.includes('Approval needed'))
+          const parked = yield* frames.until(seen => seen.model.pending !== null && seen.text.includes('Approval needed') && contextCurrent(seen))
           assert.strictEqual(parked.model.focus, 'card')
           assert.include(parked.text, '⏸ approval')
           yield* snapshot('approval', parked)

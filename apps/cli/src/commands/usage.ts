@@ -73,7 +73,7 @@ const report = (options: UsageReportOptions) =>
               report.groups,
               group =>
                 out.line(
-                  `${group.key ?? '(no thread)'}\t${group.calls} calls\t${group.inputTokens} in\t${group.outputTokens} out\t${group.cachedTokens} cached\t${dollars(group.costMicros)}${group.estimatedCalls > 0 ? `\t${group.estimatedCalls} estimated` : ''}`,
+                  `${group.key ?? '(no thread)'}\t${group.calls} calls\t${group.inputTokens} in\t${group.outputTokens} out\t${group.cachedTokens} cached (${group.inputTokens === 0 ? 0 : Math.round((group.cachedTokens / group.inputTokens) * 100)}% hit)\t${dollars(group.costMicros)}${group.estimatedCalls > 0 ? `\t${group.estimatedCalls} estimated` : ''}`,
                 ),
               { discard: true },
             ),

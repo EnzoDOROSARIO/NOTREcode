@@ -14,6 +14,14 @@ export interface ToolRow {
   readonly status: ToolStatus
 }
 
+/** An attached file as the timeline draws it: a thumbnail for images, a chip for the rest. */
+export interface FileRef {
+  readonly uri: string
+  readonly name: string
+  readonly mediaType: string
+  readonly size: number | undefined
+}
+
 /** A steering message's delivery, from `agent.events` `SteerDelivery`: queued → delivered → applied. */
 export interface SteerStatus {
   readonly state: 'queued' | 'delivered' | 'applied'
@@ -21,7 +29,14 @@ export interface SteerStatus {
 }
 
 export type Item =
-  | { readonly _tag: 'User'; readonly key: string; readonly author: string | undefined; readonly text: string; readonly steer: SteerStatus | undefined }
+  | {
+      readonly _tag: 'User'
+      readonly key: string
+      readonly author: string | undefined
+      readonly text: string
+      readonly steer: SteerStatus | undefined
+      readonly files: ReadonlyArray<FileRef>
+    }
   | { readonly _tag: 'Prose'; readonly key: string; readonly author: string | undefined; readonly text: string; readonly live: boolean }
   | (ToolRow & { readonly key: string })
   | { readonly _tag: 'Notice'; readonly key: string; readonly text: string }
@@ -87,8 +102,11 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     const named = isHuman ? message.author.id !== input.me : message.author.id !== input.defaultAuthor
     let author: string | undefined = named ? nameOf(message.author.id) : undefined
     if (isHuman) {
-      const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : part._tag === 'AttachmentRef' ? [part.name ?? part.uri] : [])).join('\n')
-      if (text.trim() !== '') items.push({ _tag: 'User', key: message.id, author, text, steer: input.steers?.[message.id] })
+      const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+      const files = message.parts.flatMap(part =>
+        part._tag === 'AttachmentRef' ? [{ uri: part.uri, name: part.name ?? part.uri, mediaType: part.mediaType, size: part.size }] : [],
+      )
+      if (text.trim() !== '' || files.length > 0) items.push({ _tag: 'User', key: message.id, author, text, steer: input.steers?.[message.id], files })
       continue
     }
     message.parts.forEach((part, index) => {

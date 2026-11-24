@@ -1,5 +1,7 @@
 import { definePlugin } from '@maocode/kernel'
 import { operations as agentLoopOperations } from '@maocode/agent-loop/contracts'
+import { agentContext } from '@maocode/agent-loop/context'
+import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
 import { operations as budgetsOperations } from '@maocode/budgets/contracts'
 import { checkpointOperations } from '@maocode/checkpoints/contracts'
 import { codeIntelOperations } from '@maocode/code-intel/contracts'
@@ -90,6 +92,9 @@ const cliContracts = [
   ...pluginManagerOperations,
   ...codeIntelOperations,
   ...agentLoopOperations,
+  agentContext,
+  agentMode,
+  agentPlanApprove,
   ...federationOperations,
   fleetEnroll,
   fleetWorkers,

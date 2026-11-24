@@ -1,6 +1,7 @@
 import { resolveSetting } from '@maocode/runtime/config-resolve'
 import { Effect, Option, Schema } from 'effect'
-import { CompactionSettings, DeferredMode } from './contracts.ts'
+import { AgentMode } from './contracts.ts'
+import { CompactionSettings, DeferredMode } from './settings-contracts.ts'
 import type { ResolvedAgent, ResolvedCompaction, Settings } from './settings.ts'
 
 /**
@@ -8,13 +9,14 @@ import type { ResolvedAgent, ResolvedCompaction, Settings } from './settings.ts'
  * turn through `config.resolve`. Only the thread's own value counts: the plugin's generation already holds the project
  * and installation values, and a kernel without `config.resolve` keeps them.
  */
-const fields = ['defaultAgent', 'defaultModel', 'deferred', 'compaction'] as const
+const fields = ['defaultAgent', 'defaultModel', 'deferred', 'compaction', 'mode'] as const
 
 export interface ThreadOverrides {
   readonly agent: Option.Option<string>
   readonly model: Option.Option<string>
   readonly deferred: Option.Option<DeferredMode>
   readonly compaction: Option.Option<CompactionSettings>
+  readonly mode: Option.Option<AgentMode>
 }
 
 const overridesOf = (threadId: string) =>
@@ -24,6 +26,7 @@ const overridesOf = (threadId: string) =>
       model: resolveSetting({ key: 'agent-loop.defaultModel', threadId, schema: Schema.String, threadOnly: true }),
       deferred: resolveSetting({ key: 'agent-loop.deferred', threadId, schema: DeferredMode, threadOnly: true }),
       compaction: resolveSetting({ key: 'agent-loop.compaction', threadId, schema: CompactionSettings, threadOnly: true }),
+      mode: resolveSetting({ key: 'agent-loop.mode', threadId, schema: AgentMode, threadOnly: true }),
     },
     { concurrency: 'unbounded' },
   ).pipe(Effect.withSpan('agent thread settings', { attributes: { threadId } }))
@@ -36,7 +39,11 @@ const agentFor = (agent: ResolvedAgent, overrides: ThreadOverrides): ResolvedAge
 const compactionFor = (settings: Settings, overrides: ThreadOverrides): ResolvedCompaction =>
   Option.match(overrides.compaction, { onNone: () => settings.compaction, onSome: settings.compactionOf })
 
+/** The thread's mode: its own `agent-loop.mode`, else the plugin's. */
+const modeFor = (settings: Settings, overrides: ThreadOverrides): AgentMode => Option.getOrElse(overrides.mode, () => settings.mode)
+
 export class ThreadSettings {
+  static readonly modeFor = modeFor
   /** Top-level agent-loop fields a thread may set: the built-in entry's `threadSettings`. */
   static readonly fields = fields
   static readonly overrides = overridesOf

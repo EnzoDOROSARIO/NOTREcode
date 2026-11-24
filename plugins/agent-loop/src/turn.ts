@@ -13,10 +13,11 @@ import { type MessagePart, messagesList, participantKinds } from '@maocode/threa
 import { Deferred, Effect, Schema } from 'effect'
 import { toolsSearch } from '@maocode/mcp/contracts'
 import { assemblePrompt } from './context.ts'
-import { type AgentEvent, contextCompact } from './contracts.ts'
+import { type AgentEvent, type AgentMode, contextCompact } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
 import { partKinds, type StepMeta } from './history.ts'
+import type { FrozenPrefixes } from './prompt-prefix.ts'
 import type { ResolvedAgent, Settings } from './settings.ts'
 import { ThreadSettings } from './thread-settings.ts'
 import type { Steering } from './steering.ts'
@@ -110,6 +111,8 @@ export interface TurnDeps {
   readonly steering: Steering
   /** Mints the grant an approved tool call re-runs with; `undefined` when the kernel does not trust this plugin to approve. */
   readonly approvals: ApprovalIssuerShape | undefined
+  /** The per-thread frozen prompt prefix, shared with `agent.context` and `context.compact`. */
+  readonly prefixes: FrozenPrefixes
 }
 
 /** What a tool call becomes when a `now` steer cancels or skips it: an error result the model reads before the message. */
@@ -158,7 +161,16 @@ const viaEnvelope = (call: ToolCallRecord, as: Invocation) =>
     return { _tag: 'Done', output: admission.value.outcome.output, isError: admission.value.outcome.isError } satisfies ToolOutcome
   }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('the approval envelope check failed; the call asks as usual', cause), undefined)))
 
-const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent) =>
+/** Plan mode is read-only: a mutation the model calls anyway (by name, from an older step) is refused with what to do instead. */
+const planRefusal = (operationId: string): ToolOutcome => ({
+  _tag: 'Done',
+  output: {
+    error: `plan mode is read-only, so ${operationId} was not run. Describe this change in your plan instead; the user approves the plan (agent.plan.approve, or /plan off) to switch to build mode and carry it out.`,
+  },
+  isError: true,
+})
+
+const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent, mode: AgentMode) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     if (call.operationId === null)
@@ -167,6 +179,10 @@ const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent) =>
         output: { error: `unknown tool ${call.toolName}; call one of the offered tools, or find it with tools_search when offered` },
         isError: true,
       } satisfies ToolOutcome
+    if (mode === 'plan') {
+      const operation = yield* Effect.option(kernel.operation(call.operationId))
+      if (operation._tag === 'None' || operation.value.kind !== 'query') return planRefusal(call.operationId)
+    }
     const input = call.operationId === toolsSearch.id ? yield* DeferredTools.scopeSearch(agent, call.input) : call.input
     return yield* kernel.invokeEncoded(call.operationId, input).pipe(
       withInvocation(as),
@@ -196,6 +212,18 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const project = input.project ?? undefined
     const as = agentInvocation({ agent, user, threadId: input.threadId, project, correlationId: runId })
     const compaction = ThreadSettings.compactionFor(deps.settings, overrides)
+    const mode = ThreadSettings.modeFor(deps.settings, overrides)
+    const cache = deps.settings.promptCache
+    const promptOptions = {
+      threadId: input.threadId,
+      agent,
+      model: input.model,
+      memory: deps.settings.memory,
+      project,
+      mode,
+      dropTools: deps.settings.droppedTools(agent, input.model),
+      frozen: cache.enabled ? deps.prefixes : undefined,
+    }
     const abort = yield* deps.registerAbort(runId)
     yield* Effect.addFinalizer(() => deps.unregisterAbort(runId))
     const base = { runId, threadId: input.threadId }
@@ -203,13 +231,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const modelStep = (step: number, key: string) =>
       Effect.gen(function* () {
         yield* deps.publish({ _tag: 'StepStarted', ...base, step })
-        let assembled = yield* assemblePrompt({
-          threadId: input.threadId,
-          agent,
-          model: input.model,
-          memory: deps.settings.memory,
-          project,
-        })
+        let assembled = yield* assemblePrompt(promptOptions)
         const limit = Math.floor(compaction.windowOf(input.model) * compaction.threshold)
         if (compaction.enabled && assembled.prompt.estimatedTokens > limit) {
           const result = yield* kernel
@@ -217,20 +239,20 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             .pipe(withInvocation(as))
           if (result.compacted) {
             yield* deps.publish({ _tag: 'Compacted', ...base, step, pruned: result.pruned.length, summarizedThrough: result.summarizedThrough })
-            assembled = yield* assemblePrompt({
-              threadId: input.threadId,
-              agent,
-              model: input.model,
-              memory: deps.settings.memory,
-              project,
-            })
+            assembled = yield* assemblePrompt(promptOptions)
           }
         }
         const { prompt, toolset } = assembled
         yield* deps.steering.delivered({ ...base, step, through: prompt.through })
         const cut = yield* deps.steering.arm({ threadId: input.threadId, step, through: prompt.through })
         const answer = yield* callModel({
-          request: { model: input.model, system: prompt.system, messages: prompt.messages, tools: prompt.tools },
+          request: {
+            model: input.model,
+            system: prompt.system,
+            messages: prompt.messages,
+            tools: prompt.tools,
+            ...(cache.enabled ? { cache: cache.ttl === undefined ? { key: input.threadId } : { key: input.threadId, ttl: cache.ttl } } : {}),
+          },
           as,
           onText: delta => deps.publish({ _tag: 'TextDelta', ...base, step, delta }),
           onReasoning: delta => deps.publish({ _tag: 'ReasoningDelta', ...base, step, delta }),
@@ -279,9 +301,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const steerableTool = (call: ToolCallRecord, operation: AnyOperation | undefined, at: { readonly step: number; readonly through: number }) =>
       Effect.gen(function* () {
         if (yield* deps.steering.nowPending({ threadId: input.threadId, through: at.through })) return steeredAway(false)
-        if (operation === undefined || !deps.settings.steering.interruptible(operation)) return yield* runTool(call, as, agent)
+        if (operation === undefined || !deps.settings.steering.interruptible(operation)) return yield* runTool(call, as, agent, mode)
         const cut = yield* deps.steering.arm({ threadId: input.threadId, step: at.step, through: at.through })
-        return yield* Effect.raceFirst(runTool(call, as, agent), Effect.as(Deferred.await(cut), steeredAway(true))).pipe(
+        return yield* Effect.raceFirst(runTool(call, as, agent, mode), Effect.as(Deferred.await(cut), steeredAway(true))).pipe(
           Effect.ensuring(deps.steering.disarm(input.threadId)),
         )
       })
@@ -290,7 +312,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       Effect.gen(function* () {
         const name = `step:${step}:tool:${index}`
         const operation = call.operationId === null ? undefined : yield* kernel.operation(call.operationId)
-        const asksFirst = agent.approvalMode === 'ask' && operation !== undefined && operation.kind === 'mutation'
+        // Plan mode refuses mutations outright, so asking for approval first would only make the user answer for nothing.
+        const asksFirst = mode === 'build' && agent.approvalMode === 'ask' && operation !== undefined && operation.kind === 'mutation'
         const first = yield* activity(
           name,
           Effect.gen(function* () {
@@ -327,7 +350,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           } satisfies ToolOutcome
         // The grant admits the guard's Ask for this exact call only, so the call keeps the agent as its participant.
         const grant = deps.approvals.issue({ operationId: operation.id, input: yield* grantInputOf(operation, call.input), by: approval.by })
-        const second = yield* activity(`${name}:approved`, runTool(call, as, agent).pipe(withApproval(grant)), { output: ToolOutcome })
+        const second = yield* activity(`${name}:approved`, runTool(call, as, agent, mode).pipe(withApproval(grant)), { output: ToolOutcome })
         return second._tag === 'Done'
           ? second
           : { _tag: 'Done' as const, output: { error: `still not allowed after approval: ${second.reason}` }, isError: true }

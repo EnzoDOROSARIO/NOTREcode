@@ -1,0 +1,73 @@
+import { defineOperation } from '@maocode/kernel'
+import { ModelId, ModelMessage, ToolSpec } from '@maocode/models/contracts'
+import { Schema } from 'effect'
+import { AgentLoopFailure, AgentMode, AgentModelMissing, AgentNotFound, ThreadErrors } from './contracts.ts'
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
+
+export const AgentContext = Schema.Struct({
+  agent: Schema.String,
+  model: Schema.String,
+  system: Schema.String,
+  messages: Schema.Array(ModelMessage),
+  tools: Schema.Array(ToolSpec),
+  estimatedTokens: Count,
+  /** Highest message seq the prompt includes. */
+  through: Count,
+  /** Instruction files that were included, in order. */
+  instructions: Schema.Array(Schema.String),
+  /** The bounded memory digest appended after the instructions, or null when the memory plugin is not loaded. */
+  memory: Schema.NullOr(Schema.Struct({ notes: Count, bytes: Count, truncated: Schema.Boolean })),
+  mode: AgentMode,
+})
+export type AgentContext = typeof AgentContext.Type
+
+export const ContextSection = Schema.Literals(['system', 'instructions', 'memory', 'mode', 'tools', 'history', 'attachments'])
+export type ContextSection = typeof ContextSection.Type
+
+export const ContextPart = Schema.Struct({
+  section: ContextSection,
+  /** Estimated tokens (4 characters per token). */
+  tokens: Count,
+  /** Share of the context window, in percent. */
+  percent: Schema.Number,
+  /** Part of the frozen prefix (system + tools): byte-stable across steps, so a provider cache serves it. */
+  prefix: Schema.Boolean,
+})
+export type ContextPart = typeof ContextPart.Type
+
+/** What `agent.context` adds to the prompt: where the tokens go, how full the window is, what caching and compaction do. */
+export const ContextReport = Schema.Struct({
+  ...AgentContext.fields,
+  breakdown: Schema.Array(ContextPart),
+  window: Schema.Struct({
+    size: PositiveCount,
+    used: Count,
+    percent: Schema.Number,
+    /** Estimated prompt size at which compaction runs before a model call. */
+    compactAt: Count,
+  }),
+  /** The frozen prefix: its estimated tokens and a hash of its bytes (equal hash, cache-served prefix). */
+  prefix: Schema.Struct({ tokens: Count, hash: Schema.String }),
+  /** The thread's recorded model calls: how many prompt tokens the provider served from its cache. Null without usage records. */
+  cache: Schema.NullOr(Schema.Struct({ calls: Count, inputTokens: Count, cachedTokens: Count, hitPercent: Schema.Number })),
+  /** What `context.compact` would do now: prune old large tool results, then summarize everything before the kept turns. */
+  compaction: Schema.Struct({
+    enabled: Schema.Boolean,
+    wouldRun: Schema.Boolean,
+    prune: Schema.Struct({ results: Count, tokens: Count }),
+    summarize: Schema.Struct({ messages: Count, throughSeq: Schema.NullOr(Count), tokens: Count }),
+  }),
+})
+export type ContextReport = typeof ContextReport.Type
+
+export const agentContext = defineOperation({
+  id: 'agent.context',
+  kind: 'query',
+  description:
+    "The exact prompt the agent's next model call on a thread would send (system prompt with instructions and memory, messages after compaction, tools), with a breakdown of its estimated tokens by section, the share of the context window, the frozen prefix the provider cache serves, the thread's cache hit rate and what compaction would drop. Read-only.",
+  input: Schema.Struct({ threadId: Schema.String, agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(ModelId) }),
+  output: ContextReport,
+  error: Schema.Union([AgentNotFound, AgentModelMissing, AgentLoopFailure, ...ThreadErrors]),
+})

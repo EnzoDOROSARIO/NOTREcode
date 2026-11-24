@@ -1,15 +1,11 @@
 export {
   AgentApprovalMode,
-  AgentContext,
-  agentContext,
-  AgentDefinition,
   AgentEvent,
   agentEvents,
   AgentEventsOutput,
   AgentInfo,
   agentInterrupt,
   AgentLoopFailure,
-  AgentLoopSettings,
   AgentModelMissing,
   AgentNotFound,
   AgentRunNotFound,
@@ -19,20 +15,29 @@ export {
   agentsList,
   agentTools,
   AgentToolset,
-  CompactionSettings,
   CompactResult,
   contextCompact,
-  DeferredMode,
-  DeferThreshold,
   isAgentProgress,
-  MemorySettings,
   NothingToRun,
-  SteeringSettings,
   SteerMode,
   SteerState,
   SteerUnsupported,
   turnRunKind,
 } from './contracts.ts'
+export { AgentMode } from './contracts.ts'
+export {
+  AgentDefinition,
+  AgentLoopSettings,
+  CompactionSettings,
+  DeferredMode,
+  DeferThreshold,
+  EditFormat,
+  MemorySettings,
+  PromptCacheSettings,
+  SteeringSettings,
+} from './settings-contracts.ts'
+export { AgentContext, agentContext, ContextPart, ContextReport, ContextSection } from './context-contracts.ts'
+export { agentMode, agentPlanApprove, PlanNotFound, TurnActive } from './mode-contracts.ts'
 export { agentEventsTopic, agentLoopPlugin } from './plugin.ts'
 export { ThreadSettings } from './thread-settings.ts'
 export { toolNameOf } from './tools.ts'

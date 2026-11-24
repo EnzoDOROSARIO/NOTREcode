@@ -149,6 +149,36 @@ describe('screens', () => {
       }),
     ))
 
+  it('a goal-bearing thread shows its rounds and why it stopped in the status line', () =>
+    snapshot(
+      'thread-goal',
+      inThread(100, 30, {
+        pending: null,
+        toolStatus: {},
+        focus: 'composer',
+        run: null,
+        goal: {
+          id: 'g1',
+          threadId: 't1',
+          objective: 'Ship the release notes.',
+          phase: 'paused',
+          revision: 7,
+          rounds: 4,
+          maxRounds: 20,
+          idleRounds: 3,
+          blockReports: 0,
+          reason: { code: 'stalled', message: '3 rounds in a row produced no new messages, evidence or diff' },
+          evidence: null,
+          triggerId: 'goal-g1',
+          budgetId: null,
+          owner: 'local',
+          createdBy: 'local',
+          createdAt: 0,
+          updatedAt: 0,
+        },
+      }),
+    ))
+
   it('the palette lists actions and exposed operations', () =>
     snapshot('palette', inThread(80, 24, { tools, overlay: { _tag: 'Palette', query: { text: '', caret: 0 }, index: 1 } })))
 
@@ -181,6 +211,22 @@ describe('screens', () => {
 
   it('sidebar search', () =>
     snapshot('search', ready(80, 24, { focus: 'sidebar', sidebar: { index: 0, searching: true, query: { text: 'inb', caret: 3 }, hits: [] } })))
+
+  it('an attached file shows as a chip under the message', () =>
+    snapshot(
+      'attachment-chip',
+      ready(80, 16, {
+        selected: 't1',
+        messages: [
+          message('human', [
+            { _tag: 'Text', text: 'What does this chart show?' },
+            { _tag: 'AttachmentRef', uri: 'artifact:sha256:abc', mediaType: 'image/png', name: 'build-times.png', size: 7_230 },
+            { _tag: 'AttachmentRef', uri: 'artifact:sha256:def', mediaType: 'text/markdown', name: 'notes.md', size: 22 },
+          ]),
+          message('agent', [{ _tag: 'Text', text: 'Build times are trending down.' }]),
+        ],
+      }),
+    ))
 
   it('the keys overlay', () => snapshot('help', ready(80, 24, { overlay: { _tag: 'Help' } })))
 

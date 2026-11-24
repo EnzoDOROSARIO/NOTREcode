@@ -1,5 +1,7 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@maocode/agent-loop/contracts'
+import { agentContext } from '@maocode/agent-loop/context'
 import { budgetsStatus } from '@maocode/budgets/contracts'
+import { goalsGet } from '@maocode/goals/contracts'
 import { inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
 import { toolsList } from '@maocode/mcp/contracts'
 import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/mcp/render'
@@ -33,6 +35,10 @@ const featureOf = (command: Command): Feature | undefined => {
       return 'inbox'
     case 'LoadBudget':
       return 'budgets'
+    case 'LoadContext':
+      return 'context'
+    case 'LoadGoal':
+      return 'goals'
     case 'LoadReview':
     case 'DecideReview':
       return 'reviews'
@@ -115,6 +121,18 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
     case 'LoadBudget':
       return Effect.flatMap(connection.invoke(budgetsStatus, command.thread === null ? {} : { thread: command.thread }), statuses =>
         emit({ _tag: 'BudgetLoaded', budget: statuses[0] ?? null }),
+      )
+    case 'LoadGoal':
+      return Effect.flatMap(connection.invoke(goalsGet, { threadId: command.thread }), result =>
+        emit({ _tag: 'GoalLoaded', thread: command.thread, goal: result.goal }),
+      )
+    case 'LoadContext':
+      return Effect.flatMap(connection.invoke(agentContext, { threadId: command.thread }), context =>
+        emit({
+          _tag: 'ContextLoaded',
+          thread: command.thread,
+          context: { through: context.through, percent: context.window.percent, mode: context.mode, hitPercent: context.cache?.hitPercent ?? null },
+        }),
       )
     case 'LoadReview':
       return Effect.flatMap(connection.invoke(reviewsList, { threadId: command.thread, status: 'pending', limit: 1 }), reviews =>

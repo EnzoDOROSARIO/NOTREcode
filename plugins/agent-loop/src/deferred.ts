@@ -1,4 +1,4 @@
-import { Kernel } from '@maocode/kernel'
+import { type AnyOperation, Kernel } from '@maocode/kernel'
 import { toolsList, toolsSearch } from '@maocode/mcp/contracts'
 import type { ToolSpec } from '@maocode/models/contracts'
 import type { Message } from '@maocode/threads/contracts'
@@ -71,7 +71,12 @@ const toolRefsOf = (ids: ReadonlyArray<string>) => ids.map(operationId => ({ ope
  * full when eager; when deferred the model gets `tools_search` instead, plus the full schema of every catalog tool a
  * search in this thread found (Anthropic's tool-search semantics: a search result loads its matches).
  */
-const resolveToolset = (agent: ResolvedAgent, messages: ReadonlyArray<Message>) =>
+const resolveToolset = (
+  agent: ResolvedAgent,
+  messages: ReadonlyArray<Message>,
+  /** Which loaded operations the call may offer (plan mode keeps queries, an edit format drops one edit tool). */
+  keep: (operation: AnyOperation) => boolean = () => true,
+) =>
   Effect.gen(function* () {
     const always = yield* toolsFor(agent)
     const catalog = yield* catalogOf(agent, always)
@@ -84,7 +89,11 @@ const resolveToolset = (agent: ResolvedAgent, messages: ReadonlyArray<Message>) 
         const spec = specOf.get(toolNameOf(id))
         return spec === undefined ? [] : [spec]
       })
-    const available = (operationIds: ReadonlyArray<string>) => operationIds.filter(id => specOf.has(toolNameOf(id)))
+    const available = (operationIds: ReadonlyArray<string>) =>
+      operationIds.filter(id => {
+        const operation = all.operationOf.get(toolNameOf(id))
+        return specOf.has(toolNameOf(id)) && operation !== undefined && keep(operation)
+      })
     const alwaysIds = available(always)
     const catalogIds = available(catalog)
     const catalogTokens = estimateSpecTokens(specsFor(catalogIds))

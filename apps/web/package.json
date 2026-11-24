@@ -20,6 +20,7 @@
     "@maocode/agent-loop": "workspace:*",
     "@maocode/backlog": "workspace:*",
     "@maocode/budgets": "workspace:*",
+    "@maocode/goals": "workspace:*",
     "@maocode/config": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",

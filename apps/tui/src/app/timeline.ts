@@ -12,7 +12,15 @@ export interface SteerStatus {
 }
 
 export type Item =
-  | { readonly _tag: 'User'; readonly key: string; readonly author: string | undefined; readonly text: string; readonly steer: SteerStatus | undefined }
+  | {
+      readonly _tag: 'User'
+      readonly key: string
+      readonly author: string | undefined
+      readonly text: string
+      readonly steer: SteerStatus | undefined
+      /** Attached files, drawn as chips: name, type and size. */
+      readonly files: ReadonlyArray<{ readonly name: string; readonly mediaType: string; readonly size: number | undefined }>
+    }
   | { readonly _tag: 'Prose'; readonly key: string; readonly author: string | undefined; readonly text: string; readonly live: boolean }
   | {
       readonly _tag: 'Tool'
@@ -81,9 +89,12 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   const items: Array<Item> = []
   for (const message of input.messages) {
     if (message.author.kind === 'human') {
-      const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : part._tag === 'AttachmentRef' ? [part.name ?? part.uri] : [])).join('\n')
+      const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+      const files = message.parts.flatMap(part =>
+        part._tag === 'AttachmentRef' ? [{ name: part.name ?? part.uri, mediaType: part.mediaType, size: part.size }] : [],
+      )
       const author = message.author.id === input.me ? undefined : message.author.id
-      if (text.trim() !== '') items.push({ _tag: 'User', key: message.id, author, text, steer: input.steers[message.id] })
+      if (text.trim() !== '' || files.length > 0) items.push({ _tag: 'User', key: message.id, author, text, steer: input.steers[message.id], files })
       continue
     }
     const author = nameOf(message.author.id)

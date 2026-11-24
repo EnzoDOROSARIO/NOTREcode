@@ -6,7 +6,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./context": "./src/context-contracts.ts",
+    "./modes": "./src/mode-contracts.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -26,6 +28,7 @@
     "xstate": "catalog:"
   },
   "devDependencies": {
+    "@maocode/config": "workspace:*",
     "@maocode/inbox": "workspace:*"
   }
 }

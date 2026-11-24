@@ -250,6 +250,10 @@ const chat = Command.make(
     model: modelFlag,
     yes: yesFlag,
     workspace: workspaceFlag,
+    attach: Flag.String('attach').pipe(
+      Flag.atLeast(0),
+      Flag.withDescription('Send a file with the message (repeatable): images and PDFs reach vision models, any file is kept as an artifact.'),
+    ),
   },
   config =>
     run(
@@ -262,6 +266,7 @@ const chat = Command.make(
           model: Option.getOrUndefined(config.model),
           yes: config.yes,
           workspace: config.workspace,
+          attach: config.attach,
         }),
     ),
 ).pipe(described('chat'))
@@ -1403,6 +1408,10 @@ const configCommand = (generated: Generated) =>
             Flag.withDefault(false),
             Flag.withDescription('Leave out the built-in switches and installed plugin list.'),
           ),
+          full: Flag.Boolean('full').pipe(
+            Flag.withDefault(false),
+            Flag.withDescription('List every built-in switch and plugin row, not only what differs from the defaults.'),
+          ),
         },
         config =>
           run(
@@ -1414,6 +1423,7 @@ const configCommand = (generated: Generated) =>
                 out: Option.getOrUndefined(config.out),
                 share: config.share,
                 includePlugins: !config.noPlugins,
+                full: config.full,
               }),
           ),
       ).pipe(described('config export')),

@@ -820,7 +820,12 @@ export const replCommands: ReadonlyArray<{ readonly name: string; readonly usage
     summary: 'Plan mode: the agent only reads and answers with a plan; /plan approve switches back to build and runs it, /plan off just switches back.',
     target: ops('agent.mode', 'agent.plan.approve'),
   },
-  { name: 'context', usage: '/context', summary: "Where this thread's prompt tokens go: sections, window, cache hit rate, what compaction would drop.", target: ops('agent.context') },
+  {
+    name: 'context',
+    usage: '/context',
+    summary: "Where this thread's prompt tokens go: sections, window, cache hit rate, what compaction would drop.",
+    target: ops('agent.context'),
+  },
   { name: 'status', usage: '/status', summary: 'Runtime, thread, run, model and agent of this session.', target: ops('runtime.info') },
   { name: 'help', usage: '/help', summary: 'This list, then every command you can run as /<command>.', target: local('command table') },
   {
