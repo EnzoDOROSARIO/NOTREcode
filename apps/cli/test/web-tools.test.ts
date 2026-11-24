@@ -1,6 +1,6 @@
 import { NodeHttpServer, NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Layer, Path, type Scope } from 'effect'
+import { Effect, FileSystem, Layer, Path, type Schema, type Scope } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { recordOutput, runCliIn, runMainIn, scratch } from './harness.ts'
 
@@ -25,7 +25,11 @@ const fixture = Effect.gen(function* () {
           return HttpServerResponse.text(
             JSON.stringify({
               results: [
-                { title: 'The Rust Book: ownership', url: 'https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html', content: 'Ownership is a set of rules…' },
+                {
+                  title: 'The Rust Book: ownership',
+                  url: 'https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html',
+                  content: 'Ownership is a set of rules…',
+                },
                 { title: 'Rust by Example', url: 'https://doc.rust-lang.org/rust-by-example/scope/move.html', content: '' },
               ],
             }),
@@ -38,7 +42,7 @@ const fixture = Effect.gen(function* () {
   }).pipe(Effect.provideContext(context))
 })
 
-const withConfig = (config: unknown) =>
+const withConfig = (config: Schema.Json) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -61,7 +65,12 @@ describe.concurrent('mao web', () => {
         assert.strictEqual(fetched.stdout.trim(), `# maocode 0.1\n\nAdds **web.fetch** and [web.search](${base}/search).\n\n- SSRF guard\n- ETag cache`)
         assert.include(fetched.stderr, 'untrusted web content')
         assert.include(fetched.stderr, 'title: Release notes')
-        yield* recordOutput({ name: 'web-fetch', command: 'mao web fetch http://127.0.0.1:<port>/notes', text: fetched.output, replace: [[base, 'http://127.0.0.1:<port>']] })
+        yield* recordOutput({
+          name: 'web-fetch',
+          command: 'mao web fetch http://127.0.0.1:<port>/notes',
+          text: fetched.output,
+          replace: [[base, 'http://127.0.0.1:<port>']],
+        })
 
         const json = yield* run(['web', 'fetch', `${base}/notes`, '--format', 'text', '--json'])
         assert.isTrue(json.success, json.output)
@@ -71,9 +80,17 @@ describe.concurrent('mao web', () => {
 
         const searched = yield* run(['web', 'search', 'rust ownership', '--limit', '2'])
         assert.isTrue(searched.success, searched.output)
-        assert.include(searched.stdout, '1. The Rust Book: ownership\n   https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html\n   Ownership is a set of rules…')
+        assert.include(
+          searched.stdout,
+          '1. The Rust Book: ownership\n   https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html\n   Ownership is a set of rules…',
+        )
         assert.include(searched.stderr, 'searxng: 2 result(s) for "rust ownership"')
-        yield* recordOutput({ name: 'web-search', command: 'mao web search "rust ownership" --limit 2', text: searched.output, replace: [[base, 'http://127.0.0.1:<port>']] })
+        yield* recordOutput({
+          name: 'web-search',
+          command: 'mao web search "rust ownership" --limit 2',
+          text: searched.output,
+          replace: [[base, 'http://127.0.0.1:<port>']],
+        })
 
         const providers = yield* run(['web', 'providers'])
         assert.isTrue(providers.success, providers.output)
@@ -86,7 +103,12 @@ describe.concurrent('mao web', () => {
         assert.strictEqual(blocked.exitCode, 1)
         assert.include(blocked.stderr, 'is a loopback address')
         assert.include(blocked.stderr, 'allowHosts')
-        yield* recordOutput({ name: 'web-fetch-blocked', command: 'mao web fetch http://127.0.0.1:<port>/notes', text: blocked.output, replace: [[base, 'http://127.0.0.1:<port>']] })
+        yield* recordOutput({
+          name: 'web-fetch-blocked',
+          command: 'mao web fetch http://127.0.0.1:<port>/notes',
+          text: blocked.output,
+          replace: [[base, 'http://127.0.0.1:<port>']],
+        })
 
         const unconfigured = yield* runMainIn({ home: guarded.home, project: guarded.project, args: ['web', 'search', 'rust'] })
         assert.strictEqual(unconfigured.exitCode, 1)

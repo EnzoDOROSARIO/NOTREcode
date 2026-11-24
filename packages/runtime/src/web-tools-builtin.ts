@@ -2,7 +2,6 @@ import { definePlugin } from '@maocode/kernel'
 import { WebToolsConfig } from '@maocode/web-tools/config'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { PluginControl } from './plugin-control.ts'
 import { Secrets } from './secrets.ts'
 
 /**
@@ -32,14 +31,7 @@ export const webToolsBuiltin = (): BuiltinPlugin =>
           operations: declared.operations ?? [],
           setup: Effect.gen(function* () {
             const secrets = yield* Secrets
-            const active = yield* (yield* PluginControl).active
-            return yield* webToolsPlugin({
-              config,
-              dns: NodeDns.layer,
-              resolveSecret: ref => secrets.resolve(ref),
-              // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
-              expose: active.builtin.includes('mcp'),
-            }).setup
+            return yield* webToolsPlugin({ config, dns: NodeDns.layer, resolveSecret: ref => secrets.resolve(ref) }).setup
           }),
         }),
       ]
