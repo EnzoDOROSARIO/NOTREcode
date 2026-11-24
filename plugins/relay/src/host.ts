@@ -8,6 +8,7 @@ import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
 import { acceptClient, Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type SecureSession } from './channel.ts'
 import type { Device, RelayEvent } from './contracts.ts'
+import { type PeerApp, serveHttpTunnel } from './peer.ts'
 import { decodeRelayFrame, encodeHostFrame, type HostToRelay, Rendezvous, rendezvousOf } from './hub.ts'
 import type { DeviceStore } from './store.ts'
 
@@ -50,6 +51,8 @@ export interface RelayHostOptions {
   /** How often an open session re-reads its device row, to see a revocation made by another process. Default 30 s. */
   readonly revocationCheck?: Duration.Input | undefined
   readonly helloTimeout?: Duration.Input | undefined
+  /** The peer-facing app (federation's) a paired installation reaches over an `http` channel; none refuses such channels. */
+  readonly peerApp?: Option.Option<PeerApp> | undefined
 }
 
 class LinkDropped extends Data.TaggedError('LinkDropped')<{ readonly message: string }> {}
@@ -214,6 +217,17 @@ const serveDevice = (
     if (device.revokedAt !== null) {
       yield* answer({ _tag: 'Refused', reason: 'this device was revoked; pair it again with mao pair' })
       return yield* new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' })
+    }
+    if (auth.channel === 'http') {
+      const app = options.peerApp ?? Option.none()
+      if (Option.isNone(app)) {
+        yield* answer({ _tag: 'Refused', reason: 'this installation serves no peer app over the relay; enable federation on it' })
+        return yield* new DeviceClosed({ code: HostCloseCodes.refused, reason: 'no peer app' })
+      }
+      yield* answer({ _tag: 'Resumed', deviceId: device.id })
+      yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
+      yield* serveHttpTunnel({ session, next, sealed, app: app.value })
+      return yield* new DeviceClosed({ code: 1000, reason: 'exchange done' })
     }
     yield* answer({ _tag: 'Resumed', deviceId: device.id })
     yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))

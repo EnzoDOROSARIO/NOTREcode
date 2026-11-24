@@ -18,5 +18,11 @@ export class Disconnected extends Schema.TaggedError<Disconnected>()('Disconnect
 /** A frame or value did not match the protocol or the operation's Schema: client and server disagree on a contract. */
 export class ProtocolError extends Schema.TaggedError<ProtocolError>()('ProtocolError', {
   message: Schema.String,
+  /**
+   * `version`: no protocol version in common (terminal, reconnecting cannot help). `contract`: this operation's contract
+   * fingerprint differs from the server's, so the call was refused before it ran. `overflow`: a version-1 server sent a
+   * stream faster than it was consumed and the stream has no cursor to resume from. Absent: an undecodable frame or value.
+   */
+  kind: Schema.optional(Schema.Literals(['version', 'contract', 'overflow'])),
   hint: hint("Run the same maocode version on client and server (upgrade @maocode/sdk to the server's version)."),
 }) {}

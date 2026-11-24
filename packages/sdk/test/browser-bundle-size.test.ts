@@ -7,7 +7,12 @@ import { rolldown } from 'rolldown'
  * 2026-11-24: 188 522 B minified, 60 424 B gzip; it was 91 092 B gzip while the contracts reached the runs machine and
  * XState. The headroom is for ordinary growth: a jump means a server module or a state machine got into a contract.
  */
-const budgetGzipBytes = 70_000
+const budgetGzipBytes = 72_000
+
+// Raised from 70 000 on 2026-11-25 (VT12): transport protocol 2 refuses a call whose operation contract drifted from the
+// server's, which needs the operation's contract fingerprint (Schema.toJsonSchemaDocument + SHA-256) in the client.
+// Measured: 64 033 B gzip without the fingerprints, 70 557 B with them. Lazy-loading them was tried: rolldown moves the
+// shared Schema modules into a second initial chunk, 71 862 B in total, so the import stays static.
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

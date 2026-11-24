@@ -1,12 +1,13 @@
-import { loadInstallationIdentity } from '@maocode/federation'
-import { contribute, CurrentInvocation, definePlugin, whenLoaded } from '@maocode/kernel'
+import { FederationEvents, KeyIdentities, loadInstallationIdentity, LocalInstallation, makeFederationApp } from '@maocode/federation'
+import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
-import { Duration, Effect, PubSub, Queue, Ref, Stream } from 'effect'
+import { Duration, Effect, Option, PubSub, Queue, Ref, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
 import { relayCryptoLayer } from './channel.ts'
-import type { RelayOptions } from './config.ts'
+import { pairDevice } from './client.ts'
+import { RelayPeerApp, type RelayOptions } from './config.ts'
 import {
   type Device,
   devicesList,
@@ -16,12 +17,14 @@ import {
   operations,
   type RelayEvent,
   RelayFailure,
+  relayPair,
   type RelayStatus,
   relayServe,
   relayStatus,
 } from './contracts.ts'
 import { installationAddress, runRelayHost } from './host.ts'
 import { PairingLinks } from './link.ts'
+import { type PeerApp, PeerUrls } from './peer.ts'
 import { terminalQr } from './qr.ts'
 import { makeDeviceStore, migrations } from './store.ts'
 
@@ -40,6 +43,7 @@ const exposures = exposeTools({
     { _tag: 'Tool', operation: relayStatus.id },
     { _tag: 'Tool', operation: devicesPair.id },
     { _tag: 'Tool', operation: devicesSelf.id },
+    { _tag: 'Tool', operation: relayPair.id },
     { _tag: 'Tool', operation: devicesRevoke.id, destructive: true },
   ],
 })
@@ -52,6 +56,9 @@ const notConfigured = (key: 'url' | 'appUrl') =>
         ? 'Set plugins.builtin.relay.config.url to the relay WebSocket URL (mao config set relay.url wss://relay.example.com).'
         : 'Set plugins.builtin.relay.config.appUrl to the web app a phone opens (mao config set relay.appUrl https://app.example.com/).',
   })
+
+/** The base of a peer pairing link: `relay.pair` reads its fragment; no page opens it. */
+const peerLinkBase = 'mao-relay-pair:'
 
 /**
  * Phone access through an end-to-end encrypted relay, keyed by the installation's did:key (the same key federation
@@ -75,15 +82,39 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       const expand = options.expandExposure ?? (entries => entries)
       const exposureOf = (device: Device) => new Set(expand(device.expose))
       const withCrypto = Effect.provide(relayCryptoLayer)
+      // With federation in this kernel's services, paired installations reach its peer app over `http` channels.
+      const federation = Option.all({
+        local: yield* Effect.serviceOption(LocalInstallation),
+        events: yield* Effect.serviceOption(FederationEvents),
+        identities: yield* Effect.serviceOption(KeyIdentities),
+      })
+      const hosted = yield* Effect.serviceOption(RelayPeerApp)
+      const peerApp: Effect.Effect<Option.Option<PeerApp>, never, Kernel> = Effect.flatMap(Effect.service(Kernel), kernel =>
+        Option.match(federation, {
+          onSome: services =>
+            Effect.succeed(
+              Option.some<PeerApp>(
+                makeFederationApp({ kernel, identities: services.identities, installation: services.local.identity, events: services.events }),
+              ),
+            ),
+          onNone: () => Option.match(hosted, { onNone: () => Effect.succeed(Option.none()), onSome: service => service.app(kernel) }),
+        }),
+      )
 
-      const pair = (input: { readonly expose?: ReadonlyArray<string> | undefined; readonly ttlSeconds?: number | undefined }) =>
+      const pair = (input: {
+        readonly expose?: ReadonlyArray<string> | undefined
+        readonly ttlSeconds?: number | undefined
+        readonly peer?: boolean | undefined
+      }) =>
         Effect.gen(function* () {
           if (options.url === undefined) return yield* notConfigured('url')
-          if (options.appUrl === undefined) return yield* notConfigured('appUrl')
-          const expose = input.expose ?? ['@default']
+          const peer = input.peer === true
+          const appUrl = peer ? peerLinkBase : options.appUrl
+          if (appUrl === undefined) return yield* notConfigured('appUrl')
+          const expose = input.expose ?? (peer ? [] : ['@default'])
           const ttlSeconds = input.ttlSeconds ?? options.pairingTtlSeconds ?? 600
           const pending = yield* store.createPairing({ expose, ttlMs: ttlSeconds * 1_000 }).pipe(withCrypto)
-          const link = PairingLinks.format(options.appUrl, {
+          const link = PairingLinks.format(appUrl, {
             relay: options.url,
             rendezvous: address.rendezvous,
             installation: identity.did,
@@ -99,6 +130,35 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             rendezvous: address.rendezvous,
             installation: identity.did,
             expose,
+          }
+        })
+
+      const pairPeer = (input: { readonly link: string; readonly name?: string | undefined }) =>
+        Effect.gen(function* () {
+          const link = PairingLinks.parse(input.link)
+          if (Option.isNone(link))
+            return yield* new RelayFailure({
+              message: 'this is not a relay pairing link',
+              hint: 'Run mao devices pair --peer on the other installation and pass the whole link it prints.',
+            })
+          const paired = yield* pairDevice({ link: link.value, name: input.name ?? `installation ${identity.did.slice(-8)}`, device: identity }).pipe(
+            withCrypto,
+            Effect.provide(Socket.layerWebSocketConstructorGlobal),
+            Effect.mapError(
+              error =>
+                new RelayFailure({
+                  message: `pairing through ${link.value.relay} failed: ${error.message}`,
+                  hint:
+                    error._tag === 'ChannelError'
+                      ? error.hint
+                      : 'Check that the relay in the link is reachable from here, then mint a fresh link with mao devices pair --peer on the other installation.',
+                }),
+            ),
+          )
+          return {
+            installation: paired.installation,
+            url: PeerUrls.format({ relay: link.value.relay, rendezvous: link.value.rendezvous, installation: paired.installation }),
+            deviceId: paired.deviceId,
           }
         })
 
@@ -124,6 +184,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 sessions,
                 rekeyEvery: options.rekeyEvery,
                 revocationCheck: Duration.seconds(options.revocationCheckSeconds ?? 30),
+                peerApp: yield* peerApp,
               },
               emit,
             ).pipe(
@@ -190,6 +251,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 relay: options.url ?? null,
                 rendezvous: address.rendezvous,
                 installation: identity.did,
+                peerUrl: options.url === undefined ? null : PeerUrls.format({ relay: options.url, rendezvous: address.rendezvous, installation: identity.did }),
                 connection: yield* Ref.get(connection),
                 sessions: yield* Ref.get(sessions),
                 devices: counts.devices,
@@ -199,6 +261,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             }),
         }),
         contribute(relayServe).impl({ name: 'host', strength: 'default', run: serve }),
+        contribute(relayPair).impl({ name: 'channel', strength: 'default', run: pairPeer }),
         whenLoaded(exposures),
       ]
     }),

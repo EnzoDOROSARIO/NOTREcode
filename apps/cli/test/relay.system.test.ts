@@ -69,6 +69,7 @@ describe('mao pair, mao devices, mao relay', () => {
           text: transcript.join('\n'),
           replace: [
             [dirs.root, '<tmp>'],
+            [relay.wsUrl.replace(/^ws:/, 'relay:'), 'relays://relay.example.com'],
             [relay.wsUrl, 'wss://relay.example.com'],
             [encodeURIComponent(relay.wsUrl), encodeURIComponent('wss://relay.example.com')],
             [id, 'dev_<id>'],

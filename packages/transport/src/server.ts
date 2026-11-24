@@ -1,11 +1,24 @@
 import { type AnyOperation, CurrentInvocation, InvalidInput, type Invocation, Kernel, type KernelShape, WireError } from '@maocode/kernel'
-import { Cause, Duration, Effect, FiberMap, Option, Schema, Stream } from 'effect'
+import { Cause, Deferred, Duration, Effect, FiberMap, Latch, Option, Queue, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { Authenticate, type Authenticated } from './authenticate.ts'
 import { Unauthenticated } from './errors.ts'
 import { ensureExposed, type Exposure } from './exposure.ts'
-import { type ClientFrame, Cursor, decodeClientFrame, encodeServerFrame, type ServerFrame } from './protocol.ts'
+import { contractFingerprint } from './contracts.ts'
+import {
+  type ClientFrame,
+  type ContractFingerprints,
+  Cursor,
+  decodeClientFrame,
+  encodeServerFrame,
+  flowControlVersion,
+  legacyProtocol,
+  negotiate,
+  type ProtocolRange,
+  type ServerFrame,
+  supportedProtocol,
+} from './protocol.ts'
 
 export interface TransportOptions {
   /** Required: the operations this server serves. Everything else is denied. */
@@ -14,10 +27,22 @@ export interface TransportOptions {
   readonly helloTimeout?: Duration.Input | undefined
   /** Answer `GET /health` with `{ status: 'ok' }` (no auth, no data). Off by default; the runtime's server profile turns it on. */
   readonly health?: boolean | undefined
+  /** Protocol versions this server speaks. Default: every version this package implements (`supportedProtocol`). */
+  readonly protocol?: ProtocolRange | undefined
+  /**
+   * Elements a flow-controlled stream reads ahead of its consumer's credit. When they are all waiting and the stream
+   * has a resume cursor, the server ends it with `Lagged` instead of holding more. Default 256.
+   */
+  readonly streamBuffer?: number | undefined
 }
+
+const defaultStreamBuffer = 256
 
 /** Close code sent after `Rejected`, in the application range (4000–4999). */
 const rejectedCloseCode = 4401
+
+/** Close code sent after `Incompatible`: no protocol version in common. */
+const incompatibleCloseCode = 4426
 
 interface Dispatch {
   readonly kernel: KernelShape
@@ -107,10 +132,113 @@ const cursorRejected = (operationId: string) =>
 
 const helloTimedOut = new Unauthenticated({ reason: 'no Hello frame in time; send Hello { token } as the first frame' })
 
-const readHello = (frame: ClientFrame | undefined): Effect.Effect<string, Unauthenticated> =>
+const readHello = (frame: ClientFrame | undefined): Effect.Effect<{ readonly token: string; readonly protocol: ProtocolRange }, Unauthenticated> =>
   frame?._tag === 'Hello'
-    ? Effect.succeed(frame.token)
+    ? Effect.succeed({ token: frame.token, protocol: frame.protocol ?? legacyProtocol })
     : Effect.fail(new Unauthenticated({ reason: 'the first frame must be Hello { token }; nothing runs before it' }))
+
+const incompatibleHint = (server: ProtocolRange, client: ProtocolRange) =>
+  client.max < server.min
+    ? `This server speaks transport protocol ${server.min}–${server.max} and the client at most ${client.max}: upgrade the client (mao upgrade, or @maocode/sdk to the server's version).`
+    : `This server speaks transport protocol ${server.min}–${server.max} and the client at least ${client.min}: upgrade the server (mao upgrade on that installation), or connect with an older client.`
+
+/** The contract fingerprints of every operation this participant may call: what the client compares its own against. */
+const exposedContracts = (dispatch: Dispatch): Effect.Effect<ContractFingerprints> =>
+  Effect.gen(function* () {
+    const exposure = dispatch.exposure
+    const participant = dispatch.authenticated.participant
+    const operations = (yield* dispatch.kernel.operations).filter(operation =>
+      typeof exposure === 'function' ? exposure(operation, participant) : exposure.includes(operation.id),
+    )
+    const entries = yield* Effect.forEach(operations, operation =>
+      Effect.map(contractFingerprint(operation), fingerprint => [operation.id, fingerprint] as const),
+    )
+    return Object.fromEntries(entries)
+  })
+
+/** Elements the client still accepts on one stream: the sender takes one per element and waits at zero. */
+interface CreditGate {
+  readonly grant: (n: number) => void
+  readonly take: Effect.Effect<void>
+  readonly available: () => number
+}
+
+const makeCreditGate = (initial: number): CreditGate => {
+  let available = initial
+  const positive = Latch.makeUnsafe(initial > 0)
+  const take: Effect.Effect<void> = Effect.suspend(() => {
+    if (available === 0) return Effect.andThen(positive.await, take)
+    available -= 1
+    if (available === 0) positive.closeUnsafe()
+    return Effect.void
+  })
+  return {
+    grant: n => {
+      available += n
+      if (available > 0) positive.openUnsafe()
+    },
+    take,
+    available: () => available,
+  }
+}
+
+interface Outgoing {
+  readonly output: unknown
+  readonly cursor: string | undefined
+}
+
+/**
+ * Version-2 stream delivery. A pump reads the operation into a bounded buffer; the sender sends one buffered element
+ * per credit. A full buffer while the client still has credit only means the socket is slower than the source: the pump
+ * waits. A full buffer with no credit left means the consumer is behind: if the last element sent carries a cursor, the
+ * stream ends with `Lagged { cursor }` (the client resubscribes from it once it caught up, so a lag costs a re-read,
+ * never memory); without a cursor the pump keeps waiting, so the operation's own source is backpressured.
+ */
+const flowControlled = (options: {
+  readonly source: Stream.Stream<Outgoing, WireError>
+  readonly gate: CreditGate
+  readonly buffer: number
+  readonly element: (outgoing: Outgoing) => Effect.Effect<void>
+}): Effect.Effect<{ readonly _tag: 'Completed' } | { readonly _tag: 'Lagged'; readonly cursor: string }, WireError> =>
+  Effect.gen(function* () {
+    const buffered = yield* Queue.bounded<Outgoing, WireError | Cause.Done>(options.buffer)
+    const lagged = yield* Deferred.make<string>()
+    let lastSent: string | undefined
+    /** The cursor to resume from when the consumer is behind and the stream can resume; `undefined` keeps waiting. */
+    const behind = () => (options.gate.available() === 0 && Queue.isFullUnsafe(buffered) ? lastSent : undefined)
+    const lag = (cursor: string) => Effect.andThen(Deferred.succeed(lagged, cursor), Effect.never)
+    const enqueue = (outgoing: Outgoing): Effect.Effect<void> => {
+      if (Queue.offerUnsafe(buffered, outgoing)) return Effect.void
+      const resumeAt = behind()
+      return resumeAt === undefined ? Queue.offer(buffered, outgoing) : lag(resumeAt)
+    }
+    yield* options.source.pipe(
+      Stream.runForEach(enqueue),
+      Effect.matchCause({
+        onSuccess: () => Queue.endUnsafe(buffered),
+        onFailure: cause => Queue.failCauseUnsafe(buffered, cause),
+      }),
+      Effect.forkScoped,
+    )
+    // Credit first: an element stays buffered (and the buffer full) until the consumer can take it.
+    const sender = Effect.suspend(() => {
+      const resumeAt = behind()
+      return resumeAt === undefined ? options.gate.take : lag(resumeAt)
+    }).pipe(
+      Effect.andThen(Queue.take(buffered)),
+      Effect.flatMap(outgoing =>
+        Effect.map(options.element(outgoing), () => {
+          if (outgoing.cursor !== undefined) lastSent = outgoing.cursor
+        }),
+      ),
+      Effect.forever,
+      Effect.catchTag('Done', () => Effect.succeed({ _tag: 'Completed' as const })),
+    )
+    return yield* Effect.raceFirst(
+      sender,
+      Effect.map(Deferred.await(lagged), cursor => ({ _tag: 'Lagged' as const, cursor })),
+    )
+  }).pipe(Effect.scoped)
 
 const serveConnection = (options: {
   readonly socket: Socket.Socket
@@ -119,6 +247,8 @@ const serveConnection = (options: {
   readonly authenticate: Authenticate['Service']
   readonly exposure: Exposure
   readonly helloTimeout: Duration.Input
+  readonly protocol: ProtocolRange
+  readonly streamBuffer: number
 }) =>
   Effect.gen(function* () {
     const pull = yield* Socket.readerString(options.socket)
@@ -135,8 +265,14 @@ const serveConnection = (options: {
         decodeClientFrame(first).pipe(
           Effect.mapError(error => new Unauthenticated({ reason: `undecodable first frame: ${error.message}` })),
           Effect.flatMap(readHello),
-          Effect.flatMap(options.authenticate.authenticate),
-          Effect.map(authenticated => ({ authenticated, rest })),
+          Effect.flatMap(hello =>
+            Effect.map(options.authenticate.authenticate(hello.token), authenticated => ({
+              authenticated,
+              rest,
+              client: hello.protocol,
+              version: negotiate(options.protocol, hello.protocol),
+            })),
+          ),
         ),
       ),
       Effect.catchTag('Unauthenticated', error =>
@@ -147,15 +283,24 @@ const serveConnection = (options: {
       ),
     )
     if (!opening) return
+    const version = opening.version
+    if (version === undefined) {
+      yield* send({ _tag: 'Incompatible', supported: options.protocol, hint: incompatibleHint(options.protocol, opening.client) })
+      yield* writer.write(new Socket.CloseEvent(incompatibleCloseCode, 'no common protocol version'))
+      return
+    }
     const authenticated = opening.authenticated
     const dispatch: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated }
+    const flow = version >= flowControlVersion
     yield* Effect.annotateCurrentSpan('participant', authenticated.participant.id)
+    yield* Effect.annotateCurrentSpan('protocol', version)
 
+    const contracts = flow ? exposedContracts(dispatch) : Effect.succeed(undefined)
     const welcome = yield* options.kernel.generation
-    yield* send({ _tag: 'Welcome', participant: authenticated.participant, generation: welcome })
+    yield* send({ _tag: 'Welcome', participant: authenticated.participant, generation: welcome, protocol: version, contracts: yield* contracts })
     yield* options.kernel.generations.pipe(
       Stream.filter(generation => generation.id > welcome.id),
-      Stream.runForEach(generation => send({ _tag: 'Generation', generation })),
+      Stream.runForEach(generation => Effect.flatMap(contracts, current => send({ _tag: 'Generation', generation, contracts: current }))),
       Effect.forkScoped,
     )
 
@@ -171,10 +316,26 @@ const serveConnection = (options: {
       (id: string) =>
       ({ output, cursor }: { readonly output: unknown; readonly cursor: string | undefined }) =>
         send({ _tag: 'Element', id, output, cursor })
+    const gates = new Map<string, CreditGate>()
+    const streamed = (frame: Extract<ClientFrame, { readonly _tag: 'Stream' }>) => {
+      const source = stream(dispatch, requestOf(frame), frame.cursor)
+      const credit = frame.credit
+      if (!flow || credit === undefined) return source.pipe(Stream.runForEach(element(frame.id)), Effect.as<ServerFrame>({ _tag: 'Complete', id: frame.id }))
+      const gate = makeCreditGate(credit)
+      gates.set(frame.id, gate)
+      return flowControlled({ source, gate, buffer: options.streamBuffer, element: element(frame.id) }).pipe(
+        Effect.map((ended): ServerFrame =>
+          ended._tag === 'Lagged' ? { _tag: 'Lagged', id: frame.id, cursor: ended.cursor } : { _tag: 'Complete', id: frame.id },
+        ),
+        Effect.ensuring(Effect.sync(() => gates.get(frame.id) === gate && gates.delete(frame.id))),
+      )
+    }
     const handle = (frame: ClientFrame) => {
       switch (frame._tag) {
         case 'Hello':
           return send({ _tag: 'ProtocolError', message: 'already authenticated; Hello is only valid as the first frame' })
+        case 'Credit':
+          return Effect.sync(() => gates.get(frame.id)?.grant(frame.n))
         case 'Cancel':
           return FiberMap.remove(running, frame.id)
         case 'Invoke':
@@ -186,14 +347,7 @@ const serveConnection = (options: {
             ),
           )
         case 'Stream':
-          return FiberMap.run(
-            running,
-            frame.id,
-            stream(dispatch, requestOf(frame), frame.cursor).pipe(
-              Stream.runForEach(element(frame.id)),
-              Effect.matchEffect({ onSuccess: () => send({ _tag: 'Complete', id: frame.id }), onFailure: fail(frame.id) }),
-            ),
-          )
+          return FiberMap.run(running, frame.id, streamed(frame).pipe(Effect.matchEffect({ onSuccess: send, onFailure: fail(frame.id) })))
       }
     }
     const receive = (raw: string) => decodeClientFrame(raw).pipe(Effect.matchEffect({ onSuccess: handle, onFailure: error => send(protocolError(error)) }))
@@ -218,6 +372,8 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
   readonly connectionId: string
   readonly expose: Exposure
   readonly helloTimeout?: Duration.Input | undefined
+  readonly protocol?: ProtocolRange | undefined
+  readonly streamBuffer?: number | undefined
 }) {
   const kernel = yield* Kernel
   const authenticate = yield* Authenticate
@@ -228,6 +384,8 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
     authenticate,
     exposure: options.expose,
     helloTimeout: options.helloTimeout ?? Duration.seconds(10),
+    protocol: options.protocol ?? supportedProtocol,
+    streamBuffer: options.streamBuffer ?? defaultStreamBuffer,
   })
 })
 
@@ -313,7 +471,16 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
     }
     if (request.headers.upgrade?.toLowerCase() !== 'websocket') return yield* serveHttp({ request, kernel, authenticate, exposure: options.expose })
     const socket = yield* request.upgrade
-    yield* serveConnection({ socket, connectionId: `c${++nextConnection}`, kernel, authenticate, exposure: options.expose, helloTimeout })
+    yield* serveConnection({
+      socket,
+      connectionId: `c${++nextConnection}`,
+      kernel,
+      authenticate,
+      exposure: options.expose,
+      helloTimeout,
+      protocol: options.protocol ?? supportedProtocol,
+      streamBuffer: options.streamBuffer ?? defaultStreamBuffer,
+    })
     return HttpServerResponse.empty()
   })
 })

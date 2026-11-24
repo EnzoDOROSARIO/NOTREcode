@@ -10,7 +10,8 @@
     "./client": "./src/client.ts",
     "./hub": "./src/hub.ts",
     "./node": "./src/node.ts",
-    "./config": "./src/config.ts"
+    "./config": "./src/config.ts",
+    "./peer": "./src/peer.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

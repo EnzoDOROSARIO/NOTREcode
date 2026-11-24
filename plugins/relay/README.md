@@ -1,6 +1,6 @@
 # @maocode/relay
 
-Reach an installation behind NAT from a phone, without opening a port: the installation dials out to a relay, the phone
+Reach an installation behind NAT from a phone or from another installation ([peers](#installation-peers-vt8)), without opening a port: the installation dials out to a relay, the phone
 dials the same relay, and everything between them is end-to-end encrypted. The relay forwards opaque strings and never
 sees a key, a token or a plaintext frame. Pairing is a QR code (`mao pair`); each paired phone is a device with its own
 did:key, its own scoped token and its own exposure, listed and revocable. Inspired by Paseo's relay (PS2) and Happier's
@@ -22,16 +22,18 @@ phone (browser)                    relay (Node or Durable Object)              i
 | `@maocode/relay/client`    | Browser-safe: `pairDevice`, `relayWebSocketConstructor`, `layerRelayWebSocket`, `transportUrlOf`, `DeviceCredentials`, `PairingLinks`, `relayCryptoLayer`                       |
 | `@maocode/relay/hub`       | Platform-neutral relay core (`makeRelayHub`, `parseRelayPath`, limits, close codes); the Durable Object (`deploy/src/relay-object.ts`) drives it                                |
 | `@maocode/relay/node`      | `serveRelay({ port?, host?, limits?, tap? })`; `node plugins/relay/src/node.ts` runs a standalone relay (`MAOCODE_RELAY_HOST`, `MAOCODE_RELAY_PORT`)                            |
-| `@maocode/relay/config`    | `RelayOptions` alone, so the runtime declares the built-in without loading the plugin                                                                                           |
+| `@maocode/relay/config`    | `RelayOptions` alone, so the runtime declares the built-in without loading the plugin; `RelayPeerApp` (where a composition root hands its federation app to the relay)          |
+| `@maocode/relay/peer`      | Installation peers (VT8): `PeerUrls` (`relays://…/v1/rendezvous/<id>/<did>`), `relayHttpClient` (federation's HTTP client over the relay), `serveHttpTunnel`                    |
 
-| Operation        | Kind     | Channels                                                | Notes                                                                                                                                                                                                   |
-| ---------------- | -------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `devices.pair`   | mutation | tool, MCP, `mao pair`, `@admin`                         | Single-use link + terminal QR. `expose` defaults to `["@default"]`; `@admin` only when listed. `ttlSeconds` default 600.                                                                                |
-| `devices.list`   | query    | tool, MCP, `mao devices list`, `@admin`                 | Newest first; `includeRevoked` adds revoked ones.                                                                                                                                                       |
-| `devices.revoke` | mutation | tool (destructive), MCP, `mao devices revoke`, `@admin` | `confirm: true` required. Open sessions of that device close at once in this process, within `revocationCheckSeconds` elsewhere.                                                                        |
-| `devices.self`   | mutation | tool, MCP, `mao devices self`, `@default`               | The calling device (its did is the participant): name, exposure, last use. `revoke: true` revokes itself; its session closes 200 ms later so the answer arrives. A caller that is no device is refused. |
-| `relay.status`   | query    | tool, MCP, `mao relay status`, `@admin`                 | Relay URL, rendezvous, installation did, connection (`null` outside `mao serve`), sessions, devices, open links.                                                                                        |
-| `relay.serve`    | stream   | internal                                                | The outbound connection; the server profile runs it while it serves. Emits `Connecting`, `Connected`, `Disconnected`.                                                                                   |
+| Operation        | Kind     | Channels                                                | Notes                                                                                                                                                                                                                                      |
+| ---------------- | -------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `devices.pair`   | mutation | tool, MCP, `mao pair`, `@admin`                         | Single-use link + terminal QR. `expose` defaults to `["@default"]`; `@admin` only when listed. `ttlSeconds` default 600.                                                                                                                   |
+| `devices.list`   | query    | tool, MCP, `mao devices list`, `@admin`                 | Newest first; `includeRevoked` adds revoked ones.                                                                                                                                                                                          |
+| `devices.revoke` | mutation | tool (destructive), MCP, `mao devices revoke`, `@admin` | `confirm: true` required. Open sessions of that device close at once in this process, within `revocationCheckSeconds` elsewhere.                                                                                                           |
+| `devices.self`   | mutation | tool, MCP, `mao devices self`, `@default`               | The calling device (its did is the participant): name, exposure, last use. `revoke: true` revokes itself; its session closes 200 ms later so the answer arrives. A caller that is no device is refused.                                    |
+| `relay.status`   | query    | tool, MCP, `mao relay status`, `@admin`                 | Relay URL, rendezvous, installation did, connection (`null` outside `mao serve`), sessions, devices, open links.                                                                                                                           |
+| `relay.pair`     | mutation | tool, MCP, `mao relay pair --link …`, palette           | Pairs **this installation** with another one from its `devices.pair { peer: true }` link, proving this installation's own did:key (no new key). Returns `{ installation, url, deviceId }`; `url` is the peer's `relays://` federation URL. |
+| `relay.serve`    | stream   | internal                                                | The outbound connection; the server profile runs it while it serves. Emits `Connecting`, `Connected`, `Disconnected`.                                                                                                                      |
 
 ## Use
 
@@ -55,6 +57,55 @@ const threads = yield * client.invoke(threadsList, {})
 
 A standalone relay: `MAOCODE_RELAY_PORT=8787 node plugins/relay/src/node.ts` (put TLS in front), or the Cloudflare Worker in
 `deploy/` (one `RelayRoom` Durable Object per rendezvous, routed from `/v1/rendezvous/<id>`).
+
+## Installation peers (VT8)
+
+Two installations federate without a public URL on either side. The installation that is called (B) keeps its relay
+connection (`mao serve`); the caller (A) only dials out.
+
+```sh
+# On B (federation and the relay built-in on, `mao serve` running)
+mao relay status                      # peer url  relays://relay.example.com/v1/rendezvous/<id>/did:key:z…
+mao config set federation.publicUrl relays://relay.example.com/v1/rendezvous/<id>/did:key:z…
+mao devices pair --peer               # a single-use link: mao-relay-pair:#relay=…&sk=…
+# On A (relay built-in on; no relay.url needed)
+mao relay pair --link 'mao-relay-pair:#…' --name laptop-a
+# Then share and accept as usual (mao share / mao accept); B's invitations carry its relays:// URL.
+```
+
+1. **Pairing reuses device pairing.** `devices.pair { peer: true }` mints the same single-use link (it needs no
+   `relay.appUrl`, and the device gets no transport operations unless `expose` lists some). `relay.pair` on A runs the
+   pair-mode handshake with **A's installation key** as the device key, so B lists A by A's own did and `devices.revoke`
+   cuts it off; A stores nothing new (its key is already in its database).
+2. **One HTTP exchange per channel.** A peer channel is a resume-mode channel whose `Resume` says `channel: 'http'`.
+   After `Resumed`, the records carry `Request { method, path, headers, body }` one way and `Head { status, headers }`,
+   `Chunk { data }`…, `End` the other, 64 KiB per chunk. B runs the request through its federation app (the same
+   `/federation/call|watch|…` routes, signatures and capability checks as over HTTPS), so the relay adds reachability,
+   not authority. A watch streams its NDJSON lines as they come.
+3. **`relayHttpClient`** is an `HttpClient` that sends `relay://` / `relays://` URLs through the relay and everything else
+   to the client it wraps. Federation takes it through `startInstallation({ peerHttpClient })` /
+   `layerFederatedInstallation({ peerHttpClient })`; the runtime always wraps federation's client with it, so a host
+   record with a `relays://` URL just works. B finds its peer app from federation's services in the same kernel
+   (`startInstallation`), or from `RelayPeerApp` (the runtime provides it from the federation mount). Without a peer app
+   B refuses `http` channels with a hint to enable federation.
+4. **URL form.** Peer URLs put the did in the path (`…/rendezvous/<id>/<did>`), not in the query like device URLs, so
+   federation can append `/federation/call`. Federation's `HostUrl` and `federation.publicUrl` accept `relay(s)://`.
+
+### Iroh: deferred
+
+[Iroh](https://www.iroh.computer/) dials peers by public key with QUIC hole punching and falls back to its relays when a
+direct path fails. Deferred, not adopted:
+
+1. **It adds no reachability we lack.** The relay already reaches an installation behind NAT with end-to-end encryption
+   and per-peer revocation; Iroh's gain is a direct path (lower latency, no relay bandwidth), which federation's
+   request/response and NDJSON traffic does not need yet.
+2. **It does not run where our relay runs.** Iroh is Rust over UDP. Node needs a native addon or a sidecar process; a
+   browser (the phone client) and Cloudflare Durable Objects cannot open UDP sockets, so the WebSocket relay would stay
+   for them anyway, and Golden rule 6 (runs anywhere) would hold only for half the peers.
+3. **Two key systems.** Iroh node ids are Ed25519 keys of its own; mapping them to our did:key and to device
+   revocation is new identity surface.
+4. **Revisit when** peers move large data (workspace sync, artifacts), so relay bandwidth or latency is measured as a
+   problem, or Iroh ships a WebTransport/WASM client that works in browsers and workerd.
 
 ## Protocol
 
@@ -98,6 +149,13 @@ A standalone relay: `MAOCODE_RELAY_PORT=8787 node plugins/relay/src/node.ts` (pu
 
 ## Tests
 
+Peers: `plugins/relay/test/peers.system.test.ts` (two `startInstallation`s, one loopback relay: B publishes a `relay://`
+URL, A pairs with `relay.pair`, then posts to, lists and watches B's thread through the relay; the relay's frames hold no
+message text, operation name, route, participant did or signature; a revoked peer is refused at the next exchange) and
+`apps/cli/test/relay-peers.system.test.ts` (`mao relay status` peer url, `mao devices pair --peer`, `mao relay pair`,
+`mao devices list` on B shows A's did; recorded in `apps/cli/artifacts/relay-peers-pair.txt`). Mutation-checked: a
+client that does not route `relay://` URLs through the relay fails the peers test.
+
 `pnpm exec vitest run plugins/relay` (unit) and `--project system plugins/relay apps/cli/test/relay.system.test.ts
 apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
 
@@ -124,3 +182,10 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
    storage from copying it.
 4. Rate limits are per connection; there is no per-IP limit on new connections (the Worker platform has its own).
 5. The transport's denial hint names `server.expose`; for a device, the fix is pairing it with a wider `--expose`.
+6. A peer exchange opens one channel (one X25519 handshake and relay round trip) per HTTP request; keeping a channel
+   open for several requests would save the handshake if federation traffic grows.
+7. The peer app used over the relay keeps its own replay cache (nonces), separate from the one behind the HTTPS route;
+   a signed request captured on one path could be replayed once on the other within the freshness window. Both paths
+   need the same capability, and the relay path a paired key.
+8. `mao serve` peering over the relay is wired (runtime `RelayPeerApp`, federation `peerHttpClient`) but proven only at the
+   `startInstallation` level and for pairing from the CLI (plans/17).

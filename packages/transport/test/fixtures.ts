@@ -1,5 +1,5 @@
 import { contribute, CurrentInvocation, defineOperation, definePlugin } from '@maocode/kernel'
-import { Deferred, Effect, PubSub, Ref, Schema, Stream } from 'effect'
+import { Deferred, Effect, PubSub, Queue, Ref, Schema, Stream } from 'effect'
 
 export class NotFound extends Schema.TaggedError<NotFound>()('NotFound', { id: Schema.String }) {}
 
@@ -55,6 +55,21 @@ export const seqWatch = defineOperation({
   },
 })
 
+/** As fast as the server pulls: an endless numbered feed that resumes after a `seq` cursor (a fast producer). */
+export const flood = defineOperation({
+  id: 'test.flood',
+  kind: 'subscription',
+  input: SeqInput,
+  output: SeqItem,
+  resume: {
+    cursor: output => String(output.seq),
+    from: (input, cursor) => ({ ...input, cursor: Number(cursor) }),
+  },
+})
+
+/** A finite fast stream with no cursor at all: it cannot resume, so a slow consumer must backpressure it. */
+export const burst = defineOperation({ id: 'test.burst', kind: 'stream', input: Schema.Struct({ count: Schema.Int }), output: Schema.Number })
+
 /** Signals the transport tests wait on instead of sleeping. */
 export const makeFixtures = Effect.gen(function* () {
   const hangStarted = yield* Deferred.make<void>()
@@ -65,6 +80,11 @@ export const makeFixtures = Effect.gen(function* () {
   const items: Array<typeof LogItem.Type> = []
   const seqLog = yield* PubSub.unbounded<typeof SeqItem.Type>()
   const seqItems: Array<typeof SeqItem.Type> = []
+  /** Elements the flood and burst sources produced: what the server pulled, whatever reached the client. */
+  const pulled = yield* Ref.make(0)
+  /** One entry each time a flood source ends (a lag or a cancel interrupts it). */
+  // audit-justified unbounded-queue: test signal, one entry per ended subscription
+  const floodEnded = yield* Queue.unbounded<void>()
 
   const watch = (cursor: string | undefined) =>
     Stream.unwrap(
@@ -92,7 +112,7 @@ export const makeFixtures = Effect.gen(function* () {
   const plugin = definePlugin({
     id: 'transport-fixtures',
     version: '1.0.0',
-    operations: [whoami, itemsGet, secretRead, hang, ticks, logAppend, logWatch, seqAppend, seqWatch],
+    operations: [whoami, itemsGet, secretRead, hang, ticks, logAppend, logWatch, seqAppend, seqWatch, flood, burst],
     setup: Effect.succeed([
       contribute(whoami).impl({
         name: 'impl',
@@ -151,9 +171,26 @@ export const makeFixtures = Effect.gen(function* () {
           }),
       }),
       contribute(seqWatch).impl({ name: 'impl', run: input => watchSeq(input.cursor) }),
+      contribute(flood).impl({
+        name: 'impl',
+        run: input =>
+          Stream.iterate((input.cursor ?? 0) + 1, seq => seq + 1).pipe(
+            Stream.map(seq => ({ seq, text: `f${seq}` })),
+            Stream.tap(() => Ref.update(pulled, count => count + 1)),
+            Stream.ensuring(Queue.offer(floodEnded, undefined)),
+          ),
+      }),
+      contribute(burst).impl({
+        name: 'impl',
+        run: input =>
+          Stream.range(1, input.count).pipe(
+            Stream.rechunk(1),
+            Stream.tap(() => Ref.update(pulled, count => count + 1)),
+          ),
+      }),
     ]),
   })
-  return { plugin, hangStarted, invokeCancelled, streamCancelled, secretReads }
+  return { plugin, hangStarted, invokeCancelled, streamCancelled, secretReads, pulled, floodEnded }
 })
 
 export const extraPlugin = definePlugin({ id: 'extra', version: '1.0.0', setup: Effect.succeed([]) })

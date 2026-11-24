@@ -5,12 +5,12 @@ import { threadsPlugin } from '@maocode/threads'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { Context, Effect, type FileSystem, Layer, type Path, PubSub, type Scope } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
-import type { HttpClient } from 'effect/http'
+import { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import { FetchHttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
 import { identitiesEnsure, type SignedHostRecord } from './contracts.ts'
-import { KeyIdentities } from './identity.ts'
+import { KeyIdentities, type KeyIdentity } from './identity.ts'
 import { nodeFederationLayer } from './platform.ts'
 import { type FederationOptions, makeFederationPlugin } from './plugin.ts'
 import { bindFederationServer } from './server.ts'
@@ -27,6 +27,13 @@ export interface InstallationOptions {
   readonly federation?: FederationOptions | undefined
   /** More plugins in the installation kernel (runs, a fleet coordinator, a plugin sharing its own peer operations). */
   readonly plugins?: ReadonlyArray<Plugin<InstallationServices>> | undefined
+  /**
+   * The URL host records and invitations publish instead of the bound loopback one, from the installation key: a
+   * `relays://…` URL (`@maocode/relay` `PeerUrls`) when peers reach this installation through a relay.
+   */
+  readonly publicUrl?: ((identity: KeyIdentity) => Effect.Effect<string>) | undefined
+  /** Wraps the HTTP client peer calls use, with the installation key: `@maocode/relay` `relayHttpClient` dials `relays://` peers. */
+  readonly peerHttpClient?: ((options: { readonly client: HttpClient.HttpClient; readonly identity: KeyIdentity }) => HttpClient.HttpClient) | undefined
 }
 
 /** What an extra plugin's setup may require from `startInstallation`. */
@@ -58,12 +65,16 @@ export const startInstallation = Effect.fn('federation installation')(function* 
     const store = makeFederationStore({ sql, identities })
     const installation = yield* installationIdentity(store)
     const server = yield* bindFederationServer({ port: options.port, host: options.host })
+    const url = options.publicUrl === undefined ? server.url : yield* options.publicUrl(installation)
     // audit-justified unbounded-queue: one record per owner-signed thread move; rare by construction
     const moved = yield* PubSub.unbounded<SignedHostRecord>()
     const events = { moved }
+    const client = yield* HttpClient.HttpClient
+    const peerClient = options.peerHttpClient === undefined ? client : options.peerHttpClient({ client, identity: installation })
     const kernel = yield* makeKernel([threadsPlugin, makeFederationPlugin(options.federation), ...(options.plugins ?? [])]).pipe(
-      Effect.provideService(LocalInstallation, { identity: installation, url: server.url }),
+      Effect.provideService(LocalInstallation, { identity: installation, url }),
       Effect.provideService(FederationEvents, events),
+      Effect.provideService(HttpClient.HttpClient, peerClient),
     )
     yield* server.serve({ kernel, identities, installation, events, requestWindowMs: options.requestWindowMs })
 
@@ -76,7 +87,7 @@ export const startInstallation = Effect.fn('federation installation')(function* 
 
     return {
       did: installation.did,
-      url: server.url,
+      url,
       kernel,
       identity: installation,
       databasePath: options.databasePath,
@@ -96,6 +107,8 @@ export type InstallationScope = Scope.Scope
 export interface FederatedInstallationOptions {
   /** The URL peers reach this installation at, as host records and invitations carry it. */
   readonly url: string
+  /** Wraps the HTTP client peer calls use, with the installation key (see `InstallationOptions.peerHttpClient`). */
+  readonly peerHttpClient?: InstallationOptions['peerHttpClient']
 }
 
 /**
@@ -112,6 +125,13 @@ export const layerFederatedInstallation = (options: FederatedInstallationOptions
       yield* migrate({ plugin: 'federation', migrations })
       const store = makeFederationStore({ sql, identities })
       const identity = yield* installationIdentity(store)
-      return Layer.mergeAll(Layer.succeed(LocalInstallation, { identity, url: options.url }), layerFederationEvents)
+      const client = yield* HttpClient.HttpClient
+      const peerClient = options.peerHttpClient === undefined ? client : options.peerHttpClient({ client, identity })
+      // Provided over the fetch client below: the merge keeps this layer's own services.
+      return Layer.mergeAll(
+        Layer.succeed(LocalInstallation, { identity, url: options.url }),
+        layerFederationEvents,
+        Layer.succeed(HttpClient.HttpClient, peerClient),
+      )
     }),
   ).pipe(Layer.provideMerge(Layer.mergeAll(KeyIdentities.layer.pipe(Layer.provide(NodeCrypto.layer)), FetchHttpClient.layer, NodeCrypto.layerSecureRandom)))

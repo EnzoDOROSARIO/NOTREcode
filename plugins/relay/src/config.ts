@@ -1,4 +1,18 @@
-import { Schema } from 'effect'
+import type { KernelShape } from '@maocode/kernel'
+import { Context, type Effect, type Option, Schema, type Scope } from 'effect'
+import type { HttpServerRequest, HttpServerResponse } from 'effect/http'
+
+/** A peer-facing HTTP app (federation's): what a paired installation reaches over an `http` relay channel. */
+export type PeerApp = Effect.Effect<HttpServerResponse.HttpServerResponse, unknown, HttpServerRequest.HttpServerRequest | Scope.Scope>
+
+/**
+ * Where a composition root that hosts federation itself (the runtime) hands its peer app to the relay. Read when the
+ * relay connection starts; `None` refuses peer channels with a hint. Kernels whose plugins get federation's services
+ * directly (`startInstallation`) need no such service: the relay builds the app from them.
+ */
+export class RelayPeerApp extends Context.Service<RelayPeerApp, { readonly app: (kernel: KernelShape) => Effect.Effect<Option.Option<PeerApp>> }>()(
+  'maocode/relay/RelayPeerApp',
+) {}
 
 /** `plugins.builtin.relay.config`. Off until `url` names a relay; `appUrl` is the page a pairing link opens. */
 export const RelayOptions = Schema.Struct({

@@ -1,7 +1,9 @@
 import { type EventBusSettings, layerFromSettings } from '@maocode/events-bus'
-import { definePlugin, Kernel, type KernelShape, layer as kernelLayer, type Plugin } from '@maocode/kernel'
-import { sqlDecisionRing, sqlUsageStore } from '@maocode/observability'
-import { recoverRuns, type RecoveryReport, runsRecover } from '@maocode/runs'
+import { definePlugin, Kernel, type KernelShape, layer as kernelLayer, type ObserverFailureHandler, type Plugin } from '@maocode/kernel'
+import { reportHealth, sqlDecisionRing, sqlUsageStore } from '@maocode/observability'
+import { RelayPeerApp } from '@maocode/relay/config'
+// Contracts only: the runs plugin itself (and XState) loads with its built-in, not with every module that boots a runtime.
+import { type RecoveryReport, runsRecover } from '@maocode/runs/contracts'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugin-host'
 import type { RunningServer } from '@maocode/transport'
 import { Clock, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Stream } from 'effect'
@@ -32,7 +34,23 @@ import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.
 import { layerEnvSecrets, Secrets } from './secrets.ts'
 import type { MountedRoute, ServerControl } from './server.ts'
 import { makeProjectTrust, type TrustChange, type TrustInfo, type TrustReport, TrustStore } from './trust.ts'
-import { approvalIssuers, coreScopeModel } from './vocabulary.ts'
+import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
+import { applyStagedRestore } from './backup-staged.ts'
+import { loadComputePlugins } from './compute-hosted.ts'
+
+/**
+ * A detached observer that failed shows in `health.list` instead of only in a log. A failure while observing
+ * `health.report` itself is only logged, so a broken health observer cannot report itself forever.
+ */
+const reportObserverFailure: ObserverFailureHandler = failure =>
+  failure.operationId === 'health.report'
+    ? Effect.logWarning(`observer ${failure.contribution} on health.report failed`, failure.cause)
+    : reportHealth({
+        source: `observer:${failure.contribution}`,
+        problem: `the observer ${failure.contribution} on ${failure.operationId} failed; the call it watched was not affected`,
+        hint: `Check or disable the plugin ${failure.pluginId} (mao plugins disable ${failure.pluginId}); mao ops explain ${failure.operationId} lists its observers.`,
+        cause: failure.cause,
+      })
 
 interface HostedExtras {
   /** Built-in ids to list in `runtime.info`, in load order. */
@@ -81,6 +99,7 @@ const installedIdsOf = (sources: ReadonlyArray<PluginSource>) => sources.filter(
 
 type FederationModule = typeof import('@maocode/federation')
 type FederationNodeModule = typeof import('@maocode/federation/node')
+type RelayPeerModule = typeof import('@maocode/relay/peer')
 type FleetModule = typeof import('@maocode/fleet')
 
 /**
@@ -88,14 +107,23 @@ type FleetModule = typeof import('@maocode/fleet')
  * register the peer-facing app so the server profile mounts it beside the transport. The identity lives exactly as long
  * as the runtime's generation, like every other plugin resource.
  */
-const hostedFederation = (federation: FederationModule, node: FederationNodeModule, url: string) =>
+const hostedFederation = (
+  federation: FederationModule,
+  node: FederationNodeModule,
+  url: string,
+  settings: MaocodeConfig['federation'],
+  relay: RelayPeerModule,
+) =>
   definePlugin({
     id: federation.federationPlugin.id,
     version: federation.federationPlugin.version,
     operations: federation.federationPlugin.operations ?? [],
     setup: Effect.gen(function* () {
-      const services = yield* Layer.build(node.layerFederatedInstallation({ url }))
-      const contributions = yield* Effect.provideContext(federation.federationPlugin.setup, services)
+      // Peer calls to a `relays://` host go through its relay, signed in as this installation (VT8); others stay plain HTTP.
+      const services = yield* Layer.build(
+        node.layerFederatedInstallation({ url, peerHttpClient: peer => relay.relayHttpClient({ underlying: peer.client, identity: peer.identity }) }),
+      )
+      const contributions = yield* Effect.provideContext(federation.makeFederationPlugin({ redaction: settings.redaction }).setup, services)
       const installation = Context.get(services, federation.LocalInstallation)
       const identities = Context.get(services, federation.KeyIdentities)
       const events = Context.get(services, federation.FederationEvents)
@@ -123,12 +151,20 @@ const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: 
     plugins.push(fleet.hostedFleetPlugin({ listen: settings.listen, leaseTtlMs: settings.leaseTtlMs, heartbeatMs: settings.heartbeatMs }))
     ids.push('fleet')
     expose.push(...fleet.fleetOperationIds)
+    // On-demand workers ride on the coordinator: `fleet.compute.enabled` adds compute and its enabled adapters.
+    if (settings.compute?.enabled === true) {
+      const hosted = yield* loadComputePlugins(settings.compute)
+      plugins.push(...hosted.plugins)
+      ids.push(...hosted.ids)
+      expose.push(...hosted.expose)
+    }
   }
 
   if (options.config.federation.enabled) {
     const federation: FederationModule = yield* Effect.promise(() => import('@maocode/federation'))
     const node: FederationNodeModule = yield* Effect.promise(() => import('@maocode/federation/node'))
-    plugins.push(hostedFederation(federation, node, federationUrl(options.config)))
+    const relay: RelayPeerModule = yield* Effect.promise(() => import('@maocode/relay/peer'))
+    plugins.push(hostedFederation(federation, node, federationUrl(options.config), options.config.federation, relay))
     ids.push('federation')
   }
 
@@ -275,6 +311,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const hostedRef = yield* Ref.make(yield* loadHostedExtras({ profile, config }))
       const federationMount = yield* makeFederationMount
       yield* fs.makeDirectory(config.dataDir, { recursive: true })
+      // A restore into this home's open database staged it; it replaces the old file before SQLite opens.
+      yield* applyStagedRestore(config.sqlite)
       const info = yield* Ref.make<RuntimeInfo>({
         profile,
         home: config.home,
@@ -382,6 +420,14 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         sqlDecisionRing(),
         sqlUsageStore,
         Layer.succeed(FederationMount, federationMount),
+        // Paired installations reach the same peer app through the relay (`relay.pair`); empty until federation registers it.
+        Layer.succeed(RelayPeerApp, {
+          app: kernel =>
+            Effect.map(
+              Ref.get(federationMount),
+              Option.map(make => make(kernel)),
+            ),
+        }),
         Layer.succeed(PluginControl, pluginControl),
         Layer.succeed(ConfigStore, store),
         Layer.succeed(LiveConfig, liveConfig),
@@ -389,9 +435,13 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         // every process on this home (a CLI sees what `mao serve` publishes).
         layerFromSettings(eventSettings(config, options.eventsBackend ?? 'sqlite')),
       ).pipe(Layer.provideMerge(storage))
-      const kernel = kernelLayer(base, { planCacheCapacity: config.planCacheCapacity, scopes: coreScopeModel, approvalIssuers }).pipe(
-        Layer.provideMerge(services),
-      )
+      const kernel = kernelLayer(base, {
+        planCacheCapacity: config.planCacheCapacity,
+        scopes: coreScopeModel,
+        approvalIssuers,
+        arrangers: contributionArrangers,
+        onObserverFailure: reportObserverFailure,
+      }).pipe(Layer.provideMerge(services))
 
       const boot = Effect.gen(function* () {
         const shape = yield* Kernel
@@ -405,6 +455,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               return Option.exists(yield* Ref.get(trustReport), report => report.status === 'trusted')
             })
           const secrets = yield* Secrets
+          // Plugins written in other languages (stdio, WASM, Lua): their files hold data only, this loader runs them confined.
+          const { makeLanguageHost } = yield* Effect.promise(() => import('@maocode/language-host'))
+          const languages = yield* makeLanguageHost({ allowUnenforced: config.plugins.isolationNetwork.allowUnenforced })
           const hostOptions: PluginHostOptions = {
             kernel: shape,
             base,
@@ -418,6 +471,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
               network: config.plugins.isolationNetwork,
             },
+            loaders: [languages.loader],
           }
           const probation = config.plugins.probation
           const host = yield* makePluginHost(
@@ -613,9 +667,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         const recover = profile !== 'worker' && operations.some(operation => operation.id === runsRecover.id)
         const recovery = recover
           ? yield* Effect.forkScoped(
-              recoverRuns().pipe(
-                Effect.tapCause(cause => Effect.logWarning('boot recovery of runs failed; call runs.recover again or inspect runs.list', cause)),
-              ),
+              shape
+                .invoke(runsRecover, {})
+                .pipe(Effect.tapCause(cause => Effect.logWarning('boot recovery of runs failed; call runs.recover again or inspect runs.list', cause))),
             )
           : undefined
         if (profile === 'server') {

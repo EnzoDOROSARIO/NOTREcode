@@ -346,7 +346,8 @@ export const acceptClient = Effect.fn('relay host handshake')(function* (
 /** The first record a client sends: who the device is, proven by a signature over this session's transcript. */
 export const ClientAuth = Schema.Union([
   Schema.TaggedStruct('Pair', { device: Schema.String, name: Schema.String.check(Schema.isMaxLength(80)), sig: Schema.String }),
-  Schema.TaggedStruct('Resume', { device: Schema.String, sig: Schema.String }),
+  /** `channel: 'http'` asks for one HTTP exchange with the peer app (an installation peer) instead of transport frames. */
+  Schema.TaggedStruct('Resume', { device: Schema.String, sig: Schema.String, channel: Schema.optional(Schema.Literal('http')) }),
 ])
 export type ClientAuth = typeof ClientAuth.Type
 
