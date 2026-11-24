@@ -1,8 +1,8 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, withInvocation } from '@maocode/kernel'
-import { builtinPlugins, ConfigLayers, local, runtimeInfo, UserProfileFile, UserProfiles } from '@maocode/runtime'
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
+import { builtinPlugins, configResolve, ConfigLayers, LiveConfig, local, runtimeInfo, UserProfileFile, UserProfiles } from '@maocode/runtime'
+import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope, Schedule, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
 import { makeProfileService } from '../src/profiles.ts'
@@ -52,8 +52,8 @@ const setup = (fixture: Fixture = {}) =>
     const config = yield* makeConfigService({ ...options, secretExists: () => Effect.succeed(false), installedPlugins: Effect.succeed(null) })
     const profiles = makeProfileService({ ...options, config, packs: Effect.succeed(null) })
     /** The runtime's own boot merge for this home and project (what `local` loads). */
-    const boot = (env: Readonly<Record<string, string>> = {}) =>
-      ConfigLayers.load({ project, includeProject: fixture.trusted ?? true, store }).pipe(
+    const boot = (env: Readonly<Record<string, string>> = {}, options: { readonly safe?: boolean } = {}) =>
+      ConfigLayers.load({ project, includeProject: fixture.trusted ?? true, store, ...(options.safe === true ? { safe: true } : {}) }).pipe(
         Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home, ...fixture.env, ...env } })),
       )
     return { config, profiles, boot, home, project, store }
@@ -140,6 +140,113 @@ describe('user profiles: layering', () => {
   )
 })
 
+describe('user profiles: file store', () => {
+  live(
+    'the file store reports a profile file edited outside it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profiles-store-' })
+        const home = path.join(root, 'home')
+        const file = path.join(home, 'profiles', 'alex.json')
+        yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
+        yield* fs.writeFileString(file, JSON.stringify(profile('alex')))
+        const store = yield* ConfigStores.file({ home, dataDir: path.join(home, 'data') })
+        const waiting = yield* Effect.forkScoped(Stream.runHead(store.changes), { startImmediately: true })
+        const target = yield* Effect.gen(function* () {
+          yield* fs.writeFileString(file, JSON.stringify(profile('alex', { config: { approvals: { mode: 'ask' } } })))
+          return Option.getOrThrow(yield* Fiber.join(waiting).pipe(Effect.timeout('3 seconds')))
+        }).pipe(Effect.retry({ times: 3, schedule: Schedule.spaced('200 millis') }))
+        assert.deepStrictEqual(target, { scope: 'profile', name: 'alex', project: null })
+      }),
+    // Waits on a real file-system event: over 2 s when the whole suite saturates the CPU.
+    20_000,
+  )
+})
+
+describe('user profiles: decisions', () => {
+  live('a committed profile never carries accounts; the same-named home profile does, and lays over it', () =>
+    Effect.gen(function* () {
+      const accounts = [{ provider: 'claude', name: 'claude-work' }]
+      const committed = yield* setup({ projectProfiles: [profile('alex', { accounts })] })
+      const refused = yield* Effect.flip(committed.boot({ MAOCODE_PROFILE: 'alex' }))
+      assert.include(refused.message, 'carries accounts')
+      assert.include(hintOf(refused), '<home>/profiles/alex.json')
+      assert.include(hintOf(refused), 'layers over this one')
+
+      const split = yield* setup({
+        projectProfiles: [profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
+        homeProfiles: [profile('alex', { accounts })],
+      })
+      const booted = (yield* split.boot({ MAOCODE_PROFILE: 'alex' })).config
+      assert.strictEqual(booted.profile?.source, 'home')
+      assert.isTrue(booted.plugins.builtin['backlog']?.enabled)
+      const detail = yield* split.profiles.get({ name: 'alex' })
+      assert.deepStrictEqual(detail.document.accounts, accounts)
+      assert.deepStrictEqual(
+        detail.layers.map(layer => layer.source),
+        ['project', 'home'],
+      )
+
+      // Importing one into the project is refused with the same rule, before anything is written.
+      const imported = yield* Effect.flip(split.profiles.import({ document: profile('shared', { accounts }), place: 'project', apply: true, confirm: true }))
+      assert.strictEqual(imported._tag, 'ProfileRefused')
+      assert.include(imported.message, 'cannot carry accounts')
+    }),
+  )
+
+  it('full leaves out the plugins that act on remote services on their own', () => {
+    const full = UserProfiles.builtin.find(profile => profile.name === 'full') ?? assert.fail('no full profile')
+    const enabled = full.config?.plugins?.builtin ?? {}
+    assert.isUndefined(enabled['pr-steward'])
+    assert.isUndefined(enabled['watchtower'])
+    assert.isTrue(enabled['backlog']?.enabled)
+    assert.isTrue(registry.builtins.some(entry => entry.id === 'pr-steward'))
+    // watchtower is a CLI capability built-in, not part of this package's catalog: it must simply stay out of `full`.
+  })
+
+  live("a person's own choice beats the repository suggestion at boot and per invocation", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({
+        installation: { profile: { default: 'mine' } },
+        project: { profile: { default: 'suggested' } },
+        homeProfiles: [
+          profile('mine', { config: { plugins: { builtin: { budgets: { enabled: true } } } } }),
+          profile('suggested', { config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
+          profile('flag', { config: { plugins: { builtin: { tracing: { enabled: true } } } } }),
+        ],
+      })
+      const booted = (yield* fixture.boot()).config
+      assert.deepInclude(booted.profile, { name: 'mine', selectedBy: 'installation' })
+      assert.isTrue(booted.plugins.builtin['budgets']?.enabled)
+      assert.isUndefined(booted.plugins.builtin['backlog'])
+      const flag = (yield* fixture.boot({ MAOCODE_PROFILE: 'flag' })).config
+      assert.deepInclude(flag.profile, { name: 'flag', selectedBy: 'invocation' })
+      assert.isTrue(flag.plugins.builtin['tracing']?.enabled)
+      assert.isUndefined(flag.plugins.builtin['backlog'])
+    }),
+  )
+
+  live('safe boot ignores the profile and the project document', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({
+        installation: { profile: { default: 'alex' } },
+        project: { plugins: { builtin: { budgets: { enabled: true } } }, profile: { default: 'alex' } },
+        homeProfiles: [profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
+      })
+      const normal = (yield* fixture.boot()).config
+      assert.strictEqual(normal.profile?.name, 'alex')
+      assert.isTrue(normal.plugins.builtin['backlog']?.enabled)
+      assert.isTrue(normal.plugins.builtin['budgets']?.enabled)
+      const safe = (yield* fixture.boot({}, { safe: true })).config
+      assert.isUndefined(safe.profile)
+      assert.isUndefined(safe.plugins.builtin['backlog'])
+      assert.isUndefined(safe.plugins.builtin['budgets'])
+    }),
+  )
+})
+
 describe('user profiles: selection per invocation', () => {
   live('MAOCODE_PROFILE wins over the installation default; a name nobody has fails with the list, a stale default does not', () =>
     Effect.gen(function* () {
@@ -173,7 +280,7 @@ describe('user profiles: selection per invocation', () => {
 })
 
 describe('user profiles: collaborators', () => {
-  live("one collaborator's profile never leaks into another's; a home copy hides the project one of the same name", () =>
+  live("one collaborator's profile never leaks into another's; a same-named home profile layers over the project one", () =>
     Effect.gen(function* () {
       const fixture = yield* setup({
         projectProfiles: [
@@ -189,20 +296,34 @@ describe('user profiles: collaborators', () => {
       const alex = (yield* fixture.boot({ MAOCODE_PROFILE: 'alex' })).config
       assert.isUndefined(alex.plugins.builtin['prompt-stash'])
 
-      // Bob keeps a personal `bob` in his home: it wins, and the list shows the project copy as hidden.
+      // Bob keeps a personal `bob` in his home: it lays over the project's copy, never hides it, so the committed
+      // settings still apply where his home profile is silent.
       yield* fixture.profiles.create({ name: 'bob', place: 'home', enable: ['budgets'] })
       const personal = (yield* fixture.boot({ MAOCODE_PROFILE: 'bob' })).config
       assert.strictEqual(personal.profile?.source, 'home')
       assert.isTrue(personal.plugins.builtin['budgets']?.enabled)
-      assert.isUndefined(personal.plugins.builtin['prompt-stash'])
+      assert.isTrue(personal.plugins.builtin['prompt-stash']?.enabled)
+      const detail = yield* fixture.profiles.get({ name: 'bob' })
+      assert.deepStrictEqual(
+        detail.layers.map(layer => layer.source),
+        ['project', 'home'],
+      )
+      assert.strictEqual(detail.document.name, 'bob')
       const listed = (yield* fixture.profiles.list({})).profiles.filter(row => row.name === 'bob')
       assert.deepStrictEqual(
-        listed.map(row => [row.source, row.shadowed]),
+        listed.map(row => [row.source, row.shadowed, row.enables]),
         [
-          ['home', false],
-          ['project', true],
+          ['home', false, ['prompt-stash', 'budgets']],
+          ['project', true, ['prompt-stash']],
         ],
       )
+
+      // Removing the personal copy leaves the committed base, without the home-only switch.
+      yield* fixture.profiles.remove({ name: 'bob', place: 'home' })
+      const baseOnly = (yield* fixture.boot({ MAOCODE_PROFILE: 'bob' })).config
+      assert.strictEqual(baseOnly.profile?.source, 'project')
+      assert.isTrue(baseOnly.plugins.builtin['prompt-stash']?.enabled)
+      assert.isUndefined(baseOnly.plugins.builtin['budgets'])
     }),
   )
 
@@ -305,26 +426,87 @@ describe('user profiles: operations', () => {
 })
 
 describe('user profiles in a runtime', () => {
-  live('a profile switches built-ins at boot; ids this entry point does not ship are skipped, not fatal', () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profiles-runtime-' })
-      const home = path.join(root, 'home')
-      yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
-      yield* fs.writeFileString(
-        path.join(home, 'profiles', 'alex.json'),
-        JSON.stringify(profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true }, 'not-shipped-here': { enabled: true } } } } })),
-      )
-      const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home, MAOCODE_PROFILE: 'alex' } }))
-      yield* Effect.gen(function* () {
-        const kernel = yield* Kernel
-        const info = yield* kernel.invoke(runtimeInfo, {})
-        assert.include(info.plugins.builtin, 'backlog')
-        const listed = yield* kernel.invokeEncoded('profiles.list', {})
-        assert.include(JSON.stringify(listed), '"selectedBy":"invocation"')
-      }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
-    }),
+  live(
+    'config.resolve names the profile as the source of a value it set',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profiles-resolve-' })
+        const home = path.join(root, 'home')
+        yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(home, 'profiles', 'alex.json'),
+          JSON.stringify(profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } }, approvals: { mode: 'full-access' } } })),
+        )
+        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home, MAOCODE_PROFILE: 'alex' } }))
+        yield* Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const backlog = yield* kernel.invoke(configResolve, { key: 'backlog.enabled' })
+          assert.deepInclude(backlog, { value: true, source: 'profile' })
+          const approvals = yield* kernel.invoke(configResolve, { key: 'approvals.mode' })
+          assert.deepInclude(approvals, { value: 'full-access', source: 'profile' })
+          const tracing = yield* kernel.invoke(configResolve, { key: 'tracing.enabled' })
+          assert.strictEqual(tracing.source, 'default')
+        }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+      }),
+    // Boots a whole local runtime (SQLite, every built-in): about 2 s alone on a loaded machine.
+    10_000,
+  )
+
+  live(
+    'a profile file edited in an editor applies to the running runtime through the watcher',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profiles-watch-' })
+        const home = path.join(root, 'home')
+        const profileFile = path.join(home, 'profiles', 'alex.json')
+        yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
+        yield* fs.writeFileString(profileFile, JSON.stringify(profile('alex')))
+        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home, MAOCODE_PROFILE: 'alex' } }))
+        yield* Effect.gen(function* () {
+          const live = yield* LiveConfig
+          const kernel = yield* Kernel
+          assert.notInclude((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, 'backlog')
+          // A real file-system watcher: retry the edit a few times in case the OS watcher is not registered yet, and
+          // wait on the applied generation itself rather than on a sleep.
+          const waiting = yield* Effect.forkScoped(Stream.runHead(live.applied), { startImmediately: true })
+          const applied = yield* Effect.gen(function* () {
+            yield* fs.writeFileString(profileFile, JSON.stringify(profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })))
+            return Option.getOrThrow(yield* Fiber.join(waiting).pipe(Effect.timeout('3 seconds')))
+          }).pipe(Effect.retry({ times: 3, schedule: Schedule.spaced('200 millis') }))
+          assert.include(applied.changed, 'plugins.builtin.backlog')
+          assert.include((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, 'backlog')
+        }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment))))
+      }),
+    // Boots a whole local runtime and waits on a real file-system event: over 2 s when the suite saturates the CPU.
+    25_000,
+  )
+
+  live(
+    'a profile switches built-ins at boot; ids this entry point does not ship are skipped, not fatal',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profiles-runtime-' })
+        const home = path.join(root, 'home')
+        yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(home, 'profiles', 'alex.json'),
+          JSON.stringify(profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true }, 'not-shipped-here': { enabled: true } } } } })),
+        )
+        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home, MAOCODE_PROFILE: 'alex' } }))
+        yield* Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const info = yield* kernel.invoke(runtimeInfo, {})
+          assert.include(info.plugins.builtin, 'backlog')
+          const listed = yield* kernel.invokeEncoded('profiles.list', {})
+          assert.include(JSON.stringify(listed), '"selectedBy":"invocation"')
+        }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+      }),
     // Boots a whole local runtime (SQLite, every built-in): about 2 s alone on a loaded machine.
     10_000,
   )

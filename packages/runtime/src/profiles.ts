@@ -6,7 +6,7 @@ import { RelayPeerApp } from '@maocode/relay/config'
 import { type RecoveryReport, runsRecover } from '@maocode/runs/contracts'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugin-host'
 import type { RunningServer } from '@maocode/transport'
-import { Clock, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Stream } from 'effect'
+import { Clock, Config, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -22,6 +22,7 @@ import {
   loadInstallation,
   type MaocodeConfig,
   type PluginLoad,
+  type ProfileConfig,
   RuntimeConfig,
   runtimePaths,
 } from './config.ts'
@@ -233,6 +234,10 @@ const nodeSqlite = (filename: string) =>
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
+/** A profile's resolved settings as the JSON document `config.resolve` reads a path from. */
+const profileJson = (config: ProfileConfig): JsonObject =>
+  Option.getOrElse(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(config), () => ({}))
+
 /**
  * Gives a plugin's setup the configuration of the generation it is built for, so a rebuilt built-in reads the new
  * `RuntimeConfig` (the kernel captured the boot one). Getters keep plugins whose operations change at run time working.
@@ -278,6 +283,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const store: ConfigStoreShape =
         options.configStore === undefined ? yield* defaultConfigStore(paths) : Context.get(yield* Layer.build(options.configStore), ConfigStore)
       const installation = yield* loadInstallation({ home: paths.home, store })
+      /** `mao --safe` / `MAOCODE_SAFE=1`: no profile and no project config, and no plugin files; the recovery boot. */
+      const safe = Option.getOrElse(yield* Config.option(Config.String('MAOCODE_SAFE')), () => '') !== ''
       // Trust is decided before the project document is read: an untrusted repository cannot even make boot fail through it.
       const trust = yield* makeProjectTrust({
         home: paths.home,
@@ -285,16 +292,16 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       }).pipe(Effect.provide(Digest.layerWebCrypto))
       const bootTrust = paths.project === null ? null : yield* trust.status(paths.project)
       const includeProject = bootTrust === null || bootTrust.status === 'trusted'
-      const layers = yield* ConfigLayers.load({ project: options.project, installation, includeProject, store })
+      const layers = yield* ConfigLayers.load({ project: options.project, installation, includeProject, store, safe })
       const loaded = layers.config
       // Project sources are installation sources plus what a (trusted) project contributes; the plugin host gates the latter.
-      const installationConfig = (yield* ConfigLayers.load({ project: null, installation, store })).config
+      const installationConfig = (yield* ConfigLayers.load({ project: null, installation, store, safe })).config
       const projectSources = bootTrust === null ? [] : projectSourcesOf(bootTrust)
       const candidates = candidateSources({ merged: loaded, installation: installationConfig, projectSources })
       const trustedNow = bootTrust === null || bootTrust.status === 'trusted'
       const activeSources = trustedNow ? candidates : installationConfig.plugins.sources
-      // A worker serves what its coordinator pins; it never picks up plugin files on its own.
-      const load: PluginLoad = profile === 'worker' ? 'off' : (options.pluginLoad ?? loaded.plugins.load)
+      // A worker serves what its coordinator pins; it never picks up plugin files on its own. Safe mode loads none.
+      const load: PluginLoad = profile === 'worker' || safe ? 'off' : (options.pluginLoad ?? loaded.plugins.load)
       const withOverrides = (file: MaocodeConfig, sources: MaocodeConfig['plugins']['sources']): MaocodeConfig => ({
         ...file,
         project: paths.project,
@@ -334,6 +341,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         file: loaded,
         installation: installation.raw,
         project: layers.project?.raw ?? null,
+        profile: layers.profile === null ? null : profileJson(layers.profile.config),
       }
       const live = yield* Ref.make(bootState)
       const currentConfig = Effect.map(Ref.get(live), state => state.config)
@@ -388,8 +396,14 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Effect.gen(function* () {
           const trusted = yield* projectTrusted
           const freshInstallation = preloaded ?? (yield* loadInstallation({ home: paths.home, store }))
-          const fresh = yield* ConfigLayers.load({ project: options.project, installation: freshInstallation, includeProject: trusted, store })
-          const freshInstallationOnly = (yield* ConfigLayers.load({ project: null, installation: freshInstallation, store })).config
+          const fresh = yield* ConfigLayers.load({
+            project: options.project,
+            installation: freshInstallation,
+            includeProject: trusted && !safe,
+            store,
+            safe,
+          })
+          const freshInstallationOnly = (yield* ConfigLayers.load({ project: null, installation: freshInstallation, store, safe })).config
           return { fresh, freshInstallation, freshInstallationOnly }
         }).pipe(Effect.provideContext(platform), Effect.mapError(applyFailed))
       const pluginControl: PluginControlShape = {
@@ -539,7 +553,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             }
             const read = yield* readDocuments(freshInstallation)
             const nextProject: JsonObject | null = read.fresh.project?.raw ?? null
-            const unchanged = sameJson(previous.installation, freshInstallation.raw) && sameJson(previous.project, nextProject)
+            const nextProfile = read.fresh.profile === null ? null : profileJson(read.fresh.profile.config)
+            const unchanged =
+              sameJson(previous.installation, freshInstallation.raw) && sameJson(previous.project, nextProject) && sameJson(previous.profile, nextProfile)
             if (unchanged && !force) return { generation: null, changed: [], pendingRestart: (yield* Ref.get(info)).pendingRestart } satisfies ConfigApplied
             const held = LiveConfigRules.holdRestartKeys({ running: previous.config, previous: bootState.file, next: read.fresh.config })
             const report = Option.getOrNull(yield* Ref.get(trustReport))
@@ -568,7 +584,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               base: [...ownIds(), ...hosted.plugins.map(plugin => plugin.id)],
             }))
             const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)
-            yield* Ref.set(live, { config: next, file: read.fresh.config, installation: freshInstallation.raw, project: nextProject })
+            yield* Ref.set(live, { config: next, file: read.fresh.config, installation: freshInstallation.raw, project: nextProject, profile: nextProfile })
             const pendingRestart: ReadonlyArray<PendingRestart> = held.held
             // Published with the swap, so a client that sees the new generation reads the new info.
             const previousInfo = yield* Ref.getAndUpdate(info, current => ({

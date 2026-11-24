@@ -72,8 +72,12 @@ const readProfileLayer = (options: {
   readonly installation: JsonObject
   readonly project: { readonly path: string; readonly document: JsonObject; readonly active: boolean } | null
   readonly requested: string | undefined
+  /** `mao --safe` / `MAOCODE_SAFE=1`: the boot applied no profile, so reads show none either. */
+  readonly safe?: boolean
 }) =>
   Effect.gen(function* () {
+    // The recovery boot layers no profile: a read must not claim a value from one the process ignored.
+    if (options.safe === true) return { resolved: null, layer: null }
     const installation = Option.getOrElse(Schema.decodeUnknownOption(InstallationConfigFile)(options.installation), () => ({}))
     const loaded = options.project !== null && options.project.active ? options.project : null
     const projectFile = Option.getOrElse(Schema.decodeUnknownOption(ProjectConfigFile)(loaded?.document ?? {}), () => ({}))
@@ -151,13 +155,14 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
 
     const readLayers = Effect.fn('config read layers')(function* (where: Where) {
       const project = projectOf(where)
+      const safe = (options.env('MAOCODE_SAFE') ?? '') !== ''
       const installation: FileLayer = {
         document: yield* readTarget({ scope: 'installation' }),
         location: store.location({ scope: 'installation' }),
         active: true,
       }
       const projectLayer: FileLayer | null =
-        project === null
+        project === null || safe
           ? null
           : {
               document: yield* readTarget({ scope: 'project', project }),
@@ -174,6 +179,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         installation: installation.document,
         project: project === null || projectLayer === null ? null : { path: project, document: projectLayer.document, active: projectLayer.active },
         requested: options.env('MAOCODE_PROFILE'),
+        safe,
       })
       const layers: Layers = { installation, profile: profile.layer, project: projectLayer, thread: threadLayer, env: options.env }
       return layers

@@ -24,7 +24,7 @@ export const profileExposures: ReadonlyArray<Exposure> = [
         {
           each: 'profiles',
           lines: [
-            '{active|map:true=*,*= } {name}\t{source}[[\t+{enables|join:,}]][[\t-{disables|join:,}]][[\tapprovals {approvals}]][[\t{shadowed|yes:(hidden by the home copy)}]]\t{description|head:80}',
+            '{active|map:true=*,*= } {name}\t{source}[[\t+{enables|join:,}]][[\t-{disables|join:,}]][[\tapprovals {approvals}]][[\t{shadowed|yes:(base under the home profile)}]]\t{description|head:80}',
           ],
         },
       ],

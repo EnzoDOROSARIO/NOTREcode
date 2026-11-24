@@ -16,7 +16,7 @@ import {
   type RuntimeServices,
   type RuntimeShape,
 } from '@maocode/runtime'
-import { Context, Effect, FileSystem, type Stdio, type Layer, type Terminal } from 'effect'
+import { Context, Config, Effect, FileSystem, Option, type Stdio, type Layer, type Terminal } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { SqlClient } from 'effect/sql'
 import { cliErrors } from './errors.ts'
@@ -85,6 +85,8 @@ export interface CoreRuntimeOptions {
  */
 const oneShotPluginLoad = (project: string, options: { readonly withPluginHost: boolean }) =>
   Effect.gen(function* () {
+    // `mao --safe` / `MAOCODE_SAFE=1`: no plugin files at all, so a broken one cannot stop the recovery command.
+    if (Option.getOrElse(yield* Config.option(Config.String('MAOCODE_SAFE')), () => '') !== '') return 'off' as const
     const fs = yield* FileSystem.FileSystem
     const paths = yield* runtimePaths({ project })
     const installation = yield* loadInstallation({ home: paths.home })

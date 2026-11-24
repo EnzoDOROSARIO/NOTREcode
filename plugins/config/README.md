@@ -67,12 +67,19 @@ the CLI means a user profile.
 ### Layering
 
 `defaults → installation → profile → project → thread`, by the same rules a project applies over an installation: a
-built-in's `enabled` wins per layer and its `config` replaces the weaker layer's whole, plugin directories add up, and the
-environment still overrides every file. Approval mode: a profile a person chose (flag, environment, installation)
+built-in's `enabled` wins per layer and its `config` replaces the weaker layer's whole, plugin directories add up, and
+the environment still overrides every file. Approval mode: a profile a person chose (flag, environment, installation)
 replaces the installation's mode; one a repository suggested may only tighten it; a project may tighten either. The
 runtime applies this at boot and on every live reload (`ConfigLayers.load` overlays the profile on the installation
 document before `mergeConfig`), and `config.get` names `profile` as the source with the profile file (and its `extends`
-chain) as the location.
+chain) as the location; `config.resolve` (runtime) reports the same `profile` source.
+
+A home profile and a project profile of the same name **stack** instead of one hiding the other: the committed one is
+the shared base, the home one is the person's layer over it. A collaborator clones a repository and gets its `alex`;
+their `~/.maocode/profiles/alex.json` adds their accounts, theme and overrides, and every setting the home file is
+silent about still comes from the committed one. `profiles.get` reports the layers base-first (`layers`, one `{ source, file }`
+per document), and `profiles.list` shows the project row as `(base under the home profile)`. An account never lives in the
+committed copy: the runtime refuses a project profile that carries `accounts`, with the home path as the fix.
 
 ### Selecting one
 
@@ -91,11 +98,11 @@ reported as `source: missing` and nothing is layered, so one deleted file never 
 
 ### Where profiles live
 
-| Place    | File                                      | Who                                                                             |
-| -------- | ----------------------------------------- | ------------------------------------------------------------------------------- |
-| built-in | —                                         | `minimal` (the defaults) and `full` (below); reserved names                     |
-| project  | `<project>/.maocode/profiles/<name>.json` | committed: each collaborator adds theirs; read only once the project is trusted |
-| home     | `<home>/profiles/<name>.json`             | personal; a home profile hides a project one of the same name                   |
+| Place    | File                                      | Who                                                                                    |
+| -------- | ----------------------------------------- | -------------------------------------------------------------------------------------- |
+| built-in | —                                         | `minimal` (the defaults) and `full` (below); reserved names                            |
+| project  | `<project>/.maocode/profiles/<name>.json` | committed: shared settings only, never accounts; read only once the project is trusted |
+| home     | `<home>/profiles/<name>.json`             | personal; layers over the project profile of the same name (accounts belong here)      |
 
 They go through the `ConfigStore` (target `{ scope: 'profile', name, project }`), so the SQLite and memory stores keep
 them too (`listProfiles`, `remove`). The document (`UserProfileFile` in `@maocode/runtime`):
@@ -118,8 +125,13 @@ them too (`listProfiles`, `remove`). The document (`UserProfileFile` in `@maocod
 
 `config` takes what a project may set (plugin switches, plugin configs, plugin directories, `load`, the approval mode);
 installation-only keys (server, secrets, trust, fleet…) are refused. Accounts are references only (an account id and the
-provider's official CLI; an API key only as `secret:ALIAS`). A built-in id the running entry point does not ship is
-skipped at boot, so one profile serves the CLI, the web app and a worker.
+provider's official CLI; an API key only as `secret:ALIAS`), and only a home profile may carry them: the repository copy
+is shared, the personal copy is not. A built-in id the running entry point does not ship is skipped at boot, so one
+profile serves the CLI, the web app and a worker.
+
+A hand-edited profile file applies live: the file store watches `<home>/profiles` and `<project>/.maocode/profiles` next
+to `config.json`, so a save reaches the running runtime without a write through maocode (the next generation keeps the
+previous one serving if the edit is rejected). Recorded: [`apps/cli/artifacts/profile-live.txt`](../../apps/cli/artifacts/profile-live.txt).
 
 `full` turns on tracing, budgets, backlog, task-collab, prompt-stash, policies, references and agent-plan. Left out on
 purpose: plugins that open the installation to others or the network (relay, members, discovery, pools, drafts), run
@@ -149,14 +161,15 @@ offers two steps from the `config` built-in: **Pick a profile** (`profiles.use`,
 [`.maocode/profiles/alex.json`](../../.maocode/profiles/alex.json) maps the user's DSH web profile (`~/.dsh/profiles/web`,
 read for names and non-secret settings only) onto maocode: extends `full`, approvals `full-access` (DSH preset
 `danger-full-access`), backlog, reviews, budgets, goals, self-improve, policies, references, agent-plan, prompt-stash and
-tracing on, `workspace.autoWorkspace` (DSH `isolateByDefault`), inbox desktop notifications, theme `light`, and the Claude, Codex and OpenCode Go
-accounts (plus Copilot) as references. Its `notes` list what did not map (unported DSH plugins, installation-level
-fleet/relay, the default model, the workbench layout). The DSH profile configures no `@dshfiles/policies` rules, so
-there was nothing to convert (`mao dsh policies ~/.dsh/profiles/web` previews any added later).
+tracing on, `workspace.autoWorkspace` (DSH `isolateByDefault`), inbox desktop notifications, theme `light`. The accounts
+(Claude, Codex, OpenCode Go, Copilot) stay in the personal `~/.maocode/profiles/alex.json`, which layers over this
+committed profile by name. Its `notes` list what did not map (unported DSH plugins, installation-level fleet/relay, the
+default model, the workbench layout). The DSH profile configures no `@dshfiles/policies` rules, so there was nothing to
+convert (`mao dsh policies ~/.dsh/profiles/web` previews any added later).
 
 ## Storage (golden rule 6)
 
-`ConfigStore` (now in `@maocode/runtime`, re-exported here) is a `Context.Service` with `read(target)`, `write(target, document)`, `location(target)` and `changes` over raw JSON documents (`target`: installation, a project, a thread); the registry validates, so a store never needs a Schema. The runtime boots and live-reloads from the same store, and this plugin writes through it, so a write applies at once. Shipped: `ConfigStores.file` (default: `<home>/config.json`, `<project>/.maocode/config.json`, `<dataDir>/config/threads/<thread>.json`, written through a temporary file and a rename; `changes` also watches the installation and project directories for edits made in an editor), `ConfigStores.memory` (tests, previews) and `sqliteConfigStore` (table `config_documents`, one row per target, migrated with `storage-sqlite`'s `migrate`; `local({ configStore: sqliteConfigStore.pipe(Layer.provide(node({ filename }))) })` boots with no config file at all). A Durable Object's `storage` implements the same four members. `configPlugin({ builtins, store })` still takes another `Layer<ConfigStore>`; writes through it are saved but not applied.
+`ConfigStore` (now in `@maocode/runtime`, re-exported here) is a `Context.Service` with `read(target)`, `write(target, document)`, `location(target)` and `changes` over raw JSON documents (`target`: installation, a project, a thread); the registry validates, so a store never needs a Schema. The runtime boots and live-reloads from the same store, and this plugin writes through it, so a write applies at once. Shipped: `ConfigStores.file` (default: `<home>/config.json`, `<project>/.maocode/config.json`, `<dataDir>/config/threads/<thread>.json`, `<home>/profiles/<name>.json` and `<project>/.maocode/profiles/<name>.json`, written through a temporary file and a rename; `changes` also watches the installation and project directories and both profile directories for edits made in an editor), `ConfigStores.memory` (tests, previews) and `sqliteConfigStore` (table `config_documents`, one row per target, migrated with `storage-sqlite`'s `migrate`; `local({ configStore: sqliteConfigStore.pipe(Layer.provide(node({ filename }))) })` boots with no config file at all). A Durable Object's `storage` implements the same four members. `configPlugin({ builtins, store })` still takes another `Layer<ConfigStore>`; writes through it are saved but not applied.
 
 ## Wiring
 
@@ -185,10 +198,13 @@ there was nothing to convert (`mao dsh policies ~/.dsh/profiles/web` previews an
 `pnpm exec vitest run plugins/config/test/profiles.test.ts` (user profiles): selection order; the five layers at boot and
 in `config.get` provenance; approvals (a chosen profile loosens, a suggested one only tightens, a project tightens
 either); `MAOCODE_PROFILE` over the default, a typo failing with the names, a stale default as `missing`; an untrusted
-project's profiles never read; a collaborator's profile not leaking into another's and a home copy hiding a project
-one; `extends` chains and cycles; create/use/diff/remove (an agent refused a profile carrying an approval mode);
-export → import round trip; a `local` boot switching built-ins and skipping an id it does not ship. Breaking the
-suggested-approvals rule or the unknown-id tolerance fails the matching test. `apps/cli/test/profiles.test.ts` records
+project's profiles never read; a collaborator's profile not leaking into another's and a same-named home profile layering
+over the project one (accounts only in the home copy); a project profile with accounts refused; `extends` chains and
+cycles; create/use/diff/remove (an agent refused a profile carrying an approval mode); export → import round trip (a
+project import with accounts refused); a `local` boot switching built-ins and skipping an id it does not ship; a safe boot
+ignoring the profile and the project document; `config.resolve` naming `profile` as the source; a profile file edited on
+disk applying through the watcher. Breaking the suggested-approvals rule or the unknown-id tolerance fails the matching
+test. `apps/cli/test/profiles.test.ts` records
 the CLI session and validates this repository's `alex` profile against the CLI's built-in Schemas.
 
 Also: `apps/cli/test/config.test.ts` (recorded session), `apps/cli/test/config-thread.test.ts` (thread values reach the approvals guard, the agent loop's model and code mode's tool mode, other threads unchanged; code mode enabled live), `apps/cli/test/config-live.system.test.ts` (a real `mao serve` applies `mao config set` from another process; records `config-live.txt`), `apps/web/test/config.system.test.ts` (desktop and phone, screenshots above).
@@ -196,9 +212,8 @@ Also: `apps/cli/test/config.test.ts` (recorded session), `apps/cli/test/config-t
 ## Open
 
 0. **Profiles**: the web Settings page has no profile picker yet (every other channel does); `layout` and `theme` are
-   carried but not applied by the web app; a profile file edited in an editor applies at the next boot or config write
-   (the file store watches `config.json` only); `config.resolve` (runtime) reports a profile-set value as `installation`
-   or `default`, `config.get` names it correctly.
+   carried but not applied by the web app; `config.resolve` now reports a profile-set value as `profile`, like
+   `config.get`, and a profile file edited in an editor applies live through the file store's watchers.
 1. **A SQLite store sees another process's writes at the next apply**: its `changes` carry the writes made through it. Polling `config_documents.updated_at` would make a second writer live too.
 2. **The web thread header does not set thread values yet**; `mao config set --thread`, `config.set` from an agent or MCP, and the Settings page with a thread id do.
 3. **Built-in field descriptions** for the CLI capability built-ins live in `builtinFieldNotes` (registry) because their Schemas carry them as comments; annotating those Schemas (`description`, `default`) would retire the table.

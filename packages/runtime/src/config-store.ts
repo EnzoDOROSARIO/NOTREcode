@@ -27,7 +27,8 @@ export interface ConfigStoreShape {
   readonly location: (target: ConfigTarget) => string
   /**
    * Targets whose document may have changed: every write made through this store, plus outside edits a store can see
-   * (the file store watches the installation and project files). The runtime re-reads and applies on each element.
+   * (the file store watches the installation, project, home-profile and project-profile files). The runtime re-reads and
+   * applies on each element.
    */
   readonly changes: Stream.Stream<ConfigTarget>
   /** The profile names stored in the home (`project: null`) or in a project, sorted. */
@@ -67,8 +68,9 @@ export interface FileConfigStoreOptions {
 
 /**
  * The default store: installation `<home>/config.json`, project `<project>/.maocode/config.json`, thread
- * `<dataDir>/config/threads/<thread>.json`. Writes go through a temporary file and a rename, so a reader never sees half a
- * document; `changes` watches the installation and project directories for edits made with any editor.
+ * `<dataDir>/config/threads/<thread>.json`, profiles under `<home>/profiles` and `<project>/.maocode/profiles`. Writes go
+ * through a temporary file and a rename, so a reader never sees half a document; `changes` watches the installation and
+ * project directories and both profile directories for edits made with any editor.
  */
 const makeFileConfigStore = (options: FileConfigStoreOptions) =>
   Effect.gen(function* () {
@@ -97,16 +99,17 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
         message: `could not ${verb} ${file}: ${error.message}`,
         hint: `Check that ${file} is readable and writable and holds one JSON object; move it away to start from defaults.`,
       })
-    /** One directory's `config.json` edits, as the target they belong to. A missing directory is not watched. */
-    const watchDirectory = (directory: string, target: ConfigTarget) =>
+    /** One directory's edits, mapped to the target they belong to. A missing directory is not watched. */
+    const watchFiles = (directory: string, targetOf: (fileName: string) => Option.Option<ConfigTarget>) =>
       Stream.unwrap(
         Effect.map(
           Effect.orElseSucceed(fs.exists(directory), () => false),
           exists =>
             exists
               ? fs.watch(directory).pipe(
-                  Stream.filter(event => path.basename(event.path) === 'config.json'),
-                  Stream.as(target),
+                  Stream.flatMap(event =>
+                    Option.match(targetOf(path.basename(event.path)), { onNone: () => Stream.empty, onSome: target => Stream.make(target) }),
+                  ),
                   Stream.catchTag('PlatformError', error =>
                     Stream.drain(
                       Stream.fromEffect(
@@ -120,12 +123,23 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
               : Stream.empty,
         ),
       )
+    const watchConfig = (directory: string, target: ConfigTarget) =>
+      watchFiles(directory, fileName => (fileName === 'config.json' ? Option.some(target) : Option.none()))
+    /** An editor's save of `<dir>/profiles/<name>.json`, so a hand-edited profile applies without a config write. */
+    const watchProfiles = (directory: string, project: string | null) =>
+      watchFiles(directory, fileName =>
+        fileName.endsWith('.json') && !fileName.startsWith('.')
+          ? Option.some<ConfigTarget>({ scope: 'profile', name: fileName.slice(0, -'.json'.length), project })
+          : Option.none(),
+      )
     const watched =
       options.watchProject === undefined || options.watchProject === null
-        ? [watchDirectory(options.home, { scope: 'installation' })]
+        ? [watchConfig(options.home, { scope: 'installation' }), watchProfiles(path.join(options.home, 'profiles'), null)]
         : [
-            watchDirectory(options.home, { scope: 'installation' }),
-            watchDirectory(path.join(options.watchProject, '.maocode'), { scope: 'project', project: options.watchProject }),
+            watchConfig(options.home, { scope: 'installation' }),
+            watchProfiles(path.join(options.home, 'profiles'), null),
+            watchConfig(path.join(options.watchProject, '.maocode'), { scope: 'project', project: options.watchProject }),
+            watchProfiles(path.join(options.watchProject, '.maocode', 'profiles'), options.watchProject),
           ]
     const store: ConfigStoreShape = {
       location,

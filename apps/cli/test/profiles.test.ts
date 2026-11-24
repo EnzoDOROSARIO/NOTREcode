@@ -29,6 +29,8 @@ describe('mao profiles', () => {
         // The committed profile is a valid profile document (unknown keys refused, as boot decodes it).
         const alex = Schema.decodeUnknownSync(Schema.fromJsonString(UserProfileFile))(alexText, { onExcessProperty: 'error' })
         assert.strictEqual(alex.name, 'alex')
+        // A profile committed in a repository is shared: accounts live in the personal home profile.
+        assert.isUndefined(alex.accounts)
         yield* fs.makeDirectory(path.join(dirs.project, '.maocode', 'profiles'), { recursive: true })
         yield* fs.writeFileString(path.join(dirs.project, '.maocode', 'profiles', 'alex.json'), alexText)
 
@@ -120,5 +122,83 @@ describe('mao profiles', () => {
         })
       }),
     120_000,
+  )
+
+  live(
+    'a safe boot ignores the profile and project config and prints how to leave it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        yield* fs.makeDirectory(path.join(dirs.project, '.maocode', 'profiles'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(dirs.project, '.maocode', 'config.json'),
+          JSON.stringify({ profile: { default: 'alex' }, plugins: { builtin: { backlog: { enabled: true } } } }),
+        )
+        yield* fs.writeFileString(
+          path.join(dirs.project, '.maocode', 'profiles', 'alex.json'),
+          JSON.stringify({
+            format: 'maocode.profile',
+            version: 1,
+            name: 'alex',
+            config: { plugins: { builtin: { budgets: { enabled: true } } } },
+          }),
+        )
+        const transcript: Array<string> = []
+        const env = { MAOCODE_TRUST_ALL: '1' }
+        const mao = (args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
+          Effect.gen(function* () {
+            const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env: { ...env, ...extra } })
+            const prefix = Object.entries(extra)
+              .map(([key, value]) => `${key}=${value} `)
+              .join('')
+            const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
+            transcript.push(`$ ${prefix}mao ${args.join(' ')}\n${rendered.trimEnd()}`)
+            return result
+          })
+
+        // Without safe mode the project config and its suggested profile apply.
+        const normal = yield* mao(['config', 'get', 'backlog.enabled'])
+        assert.isTrue(normal.success, normal.output)
+        assert.include(normal.stdout, 'source   project')
+
+        // A broken project config (an unknown approval mode) fails the normal boot; safe mode never reads it.
+        yield* fs.writeFileString(
+          path.join(dirs.project, '.maocode', 'config.json'),
+          JSON.stringify({ profile: { default: 'alex' }, approvals: { mode: 'nope' } }),
+        )
+        const broken = yield* mao(['config', 'get', 'backlog.enabled'])
+        assert.isFalse(broken.success)
+
+        const safe = yield* mao(['--safe', 'config', 'get', 'backlog.enabled'])
+        assert.isTrue(safe.success, safe.output)
+        assert.include(safe.stdout, 'source   default')
+        assert.include(safe.stderr, 'safe mode: core plugins only')
+        assert.include(safe.stderr, 'Drop --safe or unset MAOCODE_SAFE')
+
+        // The environment variable is the same boot.
+        const fromEnv = yield* mao(['config', 'get', 'backlog.enabled'], { MAOCODE_SAFE: '1' })
+        assert.isTrue(fromEnv.success, fromEnv.output)
+        assert.include(fromEnv.stdout, 'source   default')
+        assert.include(fromEnv.stderr, 'safe mode: core plugins only')
+
+        // A global flag: it may sit after the command too (`mao serve --safe`).
+        const afterCommand = yield* mao(['config', 'get', 'backlog.enabled', '--safe'])
+        assert.isTrue(afterCommand.success, afterCommand.output)
+        assert.include(afterCommand.stdout, 'source   default')
+        assert.include(afterCommand.stderr, 'safe mode: core plugins only')
+
+        yield* recordOutput({
+          name: 'safe-mode',
+          command: 'pnpm exec vitest run apps/cli/test/profiles.test.ts  # MAOCODE_SCREENSHOTS=1 refreshes this file',
+          text: transcript.join('\n'),
+          replace: [
+            [dirs.home, '<home>'],
+            [dirs.project, '<project>'],
+          ],
+        })
+      }),
+    60_000,
   )
 })

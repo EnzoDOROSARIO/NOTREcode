@@ -5,7 +5,8 @@ import { PluginSourceName } from './config.ts'
 
 /**
  * Project trust (plan 08 floor 4, plan 11 G9): a repository's `.maocode/` — its config, its plugin directory and the
- * plugin directories the config declares — may only load after a human trusts that directory. A grant is pinned to a
+ * plugin directories the config declares — may only load after a human trusts that directory. A project whose `.claude/` or
+ * `.codex/` declares hooks needs trust too (each hook still needs its own approval). A grant is pinned to a
  * fingerprint of those files, so a trusted project that changes asks again.
  */
 
@@ -32,6 +33,8 @@ export const TrustLoads = Schema.Struct({
   files: Schema.Array(Schema.String),
   plugins: Schema.Array(Schema.String),
   directories: Schema.Array(TrustLoadDirectory),
+  /** Claude Code / Codex files in the project that declare hooks (`.claude/settings*.json`, `.codex/hooks.json`). */
+  hooks: Schema.Array(Schema.String),
 })
 export type TrustLoads = typeof TrustLoads.Type
 
@@ -152,6 +155,12 @@ const JsonObject = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unk
 const ProjectHints = Schema.Struct({
   plugins: Schema.optionalKey(Schema.Struct({ directories: Schema.optionalKey(Schema.Array(Schema.String)) })),
 })
+
+/** A file whose `hooks` key holds at least one event: it can run commands once its hooks are approved. */
+const HooksDeclared = Schema.Struct({ hooks: Schema.Record(Schema.String, Schema.Unknown) })
+
+/** The Claude Code and Codex files external hooks read from a project. */
+const hookFiles = ['.claude/settings.json', '.claude/settings.local.json', '.codex/hooks.json'] as const
 
 const isPluginDirectoryEntry = (name: string) => name.endsWith('.plugin.ts') && !name.startsWith('.')
 
@@ -290,6 +299,20 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           ),
         { concurrency: 'unbounded' },
       )
+      const hookTexts = yield* Effect.forEach(
+        hookFiles,
+        relative =>
+          Effect.gen(function* () {
+            const absolute = path.join(project, relative)
+            if (!(yield* fs.exists(absolute))) return []
+            const text = yield* fs.readFileString(absolute)
+            const declared = yield* Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(HooksDeclared))(text))
+            return Option.exists(declared, value => Object.keys(value.hooks).length > 0) ? [{ relative, absolute, text }] : []
+          }),
+        { concurrency: 'unbounded' },
+      )
+      const hookSources = hookTexts.flat()
+      const hookHashes = yield* Effect.forEach(hookSources, entry => Effect.map(hash(entry.text), value => `hooks:${entry.relative}:${value}`))
       const external = listed.flat()
       const externalHashed = yield* Effect.forEach(external, entry => Effect.map(hash(entry.text), value => ({ key: entry.key, hash: value })), {
         concurrency: 'unbounded',
@@ -299,6 +322,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         'maocode-trust-v1',
         ...hashedFiles.map(entry => `file:${entry.relative}:${entry.hash}`),
         ...externalHashed.map(entry => `${entry.key}:${entry.hash}`),
+        ...hookHashes,
       ]
       const loads: TrustLoads = {
         config,
@@ -310,6 +334,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           ]),
         ].sort(),
         directories,
+        hooks: hookSources.map(entry => entry.absolute),
       }
       return { fingerprint: yield* hash(parts.join('\n')), loads }
     })
@@ -357,7 +382,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const projects = yield* readStore({ fs, file: storeFile })
       const stored = Option.fromNullishOr(projects[project])
       const trustedFingerprint = Option.match(stored, { onNone: () => null, onSome: grant => grant.fingerprint })
-      const empty = inspected.loads.files.length === 0 && inspected.loads.plugins.length === 0
+      const empty = inspected.loads.files.length === 0 && inspected.loads.plugins.length === 0 && inspected.loads.hooks.length === 0
       const status: TrustLevel = trustAll
         ? 'trusted'
         : current.default === 'trusted'

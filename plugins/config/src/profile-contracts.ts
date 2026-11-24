@@ -54,7 +54,7 @@ export const ProfileRow = Schema.Struct({
   approvals: Schema.NullOr(Schema.String),
   /** The one this process would use now. */
   active: Schema.Boolean,
-  /** A profile of the same name in the home hides this project one. */
+  /** This row is the project base a same-named home profile layers over: its settings still apply, under the home ones. */
   shadowed: Schema.Boolean,
 })
 export type ProfileRow = typeof ProfileRow.Type
@@ -94,7 +94,9 @@ export const ProfileDetail = Schema.Struct({
   name: Schema.String,
   source: ProfileSource,
   file: Schema.NullOr(Schema.String),
-  /** The profiles it extends, nearest first. */
+  /** Every document whose settings apply, base first: a same-named home profile sits over the project's copy. */
+  layers: Schema.Array(Schema.Struct({ source: ProfileSource, file: Schema.NullOr(Schema.String) })),
+  /** The profiles it extends, nearest first (a stacked project copy comes first). */
   chain: Schema.Array(Schema.String),
   document: UserProfileFile,
   /** Its settings with `extends` applied: what the boot lays over the installation. */
@@ -140,7 +142,7 @@ export const profilesCreate = defineOperation({
   id: 'profiles.create',
   kind: 'mutation',
   description:
-    'Create a user profile in the project (`.maocode/profiles/<name>.json`, committed so each collaborator adds theirs) or the home: empty, from the current installation and project settings (`fromCurrent`), extending another profile, with built-ins to enable or disable and packs whose plugins it turns on. Refuses an existing name unless `overwrite`. Runs only when the user asked.',
+    'Create a user profile in the project (`.maocode/profiles/<name>.json`, the shared base committed for every collaborator; accounts stay in a same-named home profile) or the home: empty, from the current installation and project settings (`fromCurrent`), extending another profile, with built-ins to enable or disable and packs whose plugins it turns on. Refuses an existing name unless `overwrite`. Runs only when the user asked.',
   input: Schema.Struct({
     name: ProfileName,
     description: Schema.optionalKey(Schema.String),

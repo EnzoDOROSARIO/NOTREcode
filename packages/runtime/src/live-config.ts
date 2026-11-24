@@ -24,6 +24,8 @@ export interface LiveState {
   readonly installation: JsonObject
   /** `null` without a project or while it is untrusted. */
   readonly project: JsonObject | null
+  /** The selected user profile's settings (`extends` applied), so `config.resolve` can name it; `null` without one. */
+  readonly profile: JsonObject | null
 }
 
 export interface LiveConfigShape {
@@ -89,6 +91,20 @@ const keyInfoOf = (key: string, catalog: ReadonlyArray<BuiltinPlugin>): KeyInfo 
   }
 }
 
+/** Which layer a resolved value came from, strongest first: the thread, the project, the profile, the installation, the default. */
+const liveSource = (options: { readonly info: KeyInfo; readonly effective: unknown; readonly state: LiveState }): ResolvedSource => {
+  const projectValue = options.state.project === null ? undefined : getAt(options.state.project, options.info.path)
+  const profileValue = options.state.profile === null ? undefined : getAt(options.state.profile, options.info.path)
+  const installationValue = getAt(options.state.installation, options.info.path)
+  const sets = (value: unknown) => value !== undefined && sameJson(value, options.effective)
+  if (sets(projectValue)) return 'project'
+  if (sets(profileValue)) return 'profile'
+  if (installationValue !== undefined) return 'installation'
+  if (projectValue !== undefined) return 'project'
+  if (profileValue !== undefined) return 'profile'
+  return 'default'
+}
+
 /** `config.resolve` over the live state and the thread documents of the store. */
 const makeResolver =
   (options: { readonly catalog: ReadonlyArray<BuiltinPlugin>; readonly state: Effect.Effect<LiveState>; readonly store: ConfigStoreShape }) =>
@@ -123,18 +139,7 @@ const makeResolver =
         if (own !== undefined) return result(own, 'thread')
       }
       const state = yield* options.state
-      const effective = info.effective(state.config)
-      const projectValue = state.project === null ? undefined : getAt(state.project, info.path)
-      const installationValue = getAt(state.installation, info.path)
-      const source: ResolvedSource =
-        projectValue !== undefined && sameJson(projectValue, effective)
-          ? 'project'
-          : installationValue !== undefined
-            ? 'installation'
-            : projectValue !== undefined
-              ? 'project'
-              : 'default'
-      return result(effective, source)
+      return result(info.effective(state.config), liveSource({ info, effective: info.effective(state.config), state }))
     })
 
 /** The runtime keys whose effective value differs between two configurations, by the table in `settings.ts`. */

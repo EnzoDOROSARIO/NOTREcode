@@ -88,7 +88,11 @@ export const configPlugin = (options: ConfigPluginOptions) =>
       const service = yield* Effect.cached(
         Effect.gen(function* () {
           const registry = SettingsCatalog.make({ builtins: options.builtins })
-          const names = [...registry.settings.flatMap(definition => (definition.info.env === null ? [] : [definition.info.env])), 'MAOCODE_PROFILE']
+          const names = [
+            ...registry.settings.flatMap(definition => (definition.info.env === null ? [] : [definition.info.env])),
+            'MAOCODE_PROFILE',
+            'MAOCODE_SAFE',
+          ]
           const values = yield* Effect.forEach(names, name => Effect.map(Config.option(Config.String(name)), value => [name, value] as const))
           const env = new Map(values.flatMap(([name, value]) => (Option.isSome(value) ? [[name, value.value] as const] : [])))
           const projectActive = (project: string) =>

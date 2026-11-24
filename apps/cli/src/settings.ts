@@ -28,14 +28,20 @@ const valueOf = (args: ReadonlyArray<string>, name: string): string | undefined 
 }
 
 /**
- * `mao --profile <name> <command>`: the user profile for this invocation (the same as `MAOCODE_PROFILE=<name>`). Only
- * before the command, so a command's own `--profile` (`mao dsh import --profile`, a DSH profile) keeps its meaning.
+ * The options a user may put before a command: `mao --profile <name> <command>`, and `--safe` anywhere before `--`.
+ * `--profile` is read only before the command, so a command's own `--profile` (`mao dsh import --profile`, a DSH
+ * profile) keeps its meaning; `--safe` is also declared as a global flag, so `mao serve --safe` parses.
  */
-export const leadingProfile = (args: ReadonlyArray<string>): { readonly profile: string | undefined; readonly args: ReadonlyArray<string> } => {
-  const [first, second, ...rest] = args
-  if (first === '--profile') return { profile: second ?? '', args: rest }
-  if (first?.startsWith('--profile=') === true) return { profile: first.slice('--profile='.length), args: args.slice(1) }
-  return { profile: undefined, args }
+export const leadingOptions = (
+  args: ReadonlyArray<string>,
+): { readonly profile: string | undefined; readonly safe: boolean; readonly args: ReadonlyArray<string> } => {
+  const safe = beforeOperands(args).includes('--safe')
+  let rest = args
+  while (rest[0] === '--safe') rest = rest.slice(1)
+  const [first, second, ...tail] = rest
+  if (first === '--profile') return { profile: second ?? '', safe, args: tail }
+  if (first?.startsWith('--profile=') === true) return { profile: first.slice('--profile='.length), safe, args: rest.slice(1) }
+  return { profile: undefined, safe, args: rest }
 }
 
 export interface SettingsEnvironment {

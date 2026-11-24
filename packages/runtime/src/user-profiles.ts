@@ -4,8 +4,10 @@ import type { ActiveProfile, InstallationConfigFile, ProfileConfig, ProfileSelec
 
 /**
  * Named user profiles (`mao --profile alex`): a shareable set of config values and plugin switches layered between the
- * installation and the project (defaults → installation → profile → project → thread). Not the runtime's deployment
- * profiles (`local`, `server`, `worker` in `profiles.ts`), which decide how a process is built, not what a person turns on.
+ * installation and the project (defaults → installation → profile → project → thread). A profile committed in a project
+ * is the shared base; a same-named profile in the home lays the person's own settings (accounts included) over it, never
+ * the other way around. Not the runtime's deployment profiles (`local`, `server`, `worker` in `profiles.ts`), which
+ * decide how a process is built, not what a person turns on.
  *
  * Only types come from `config.ts`, so `config.ts` can call these without a module cycle.
  */
@@ -52,12 +54,20 @@ export interface ProfileDocument {
   readonly file: string | null
 }
 
+/** One document that went into the effective settings: a same-named home profile lays over the project's copy. */
+export interface ProfileLayerRef {
+  readonly source: 'builtin' | 'home' | 'project'
+  readonly file: string | null
+}
+
 /** A profile with its `extends` chain applied: what the boot overlays on the installation. */
 export interface ResolvedProfile {
   readonly active: ActiveProfile
   readonly config: ProfileConfig
   /** The profile itself (not its parents): description, packs, layout, theme, accounts, notes. */
   readonly document: UserProfileFile
+  /** Every document whose settings apply, base first (a same-named home profile sits over the project one). */
+  readonly layers: ReadonlyArray<ProfileLayerRef>
 }
 
 /**
@@ -109,7 +119,9 @@ const maxDepth = 8
 
 /**
  * Finds `name` (the home first, so a repository cannot shadow a person's own profile, then the project, then the
- * built-ins) and applies its `extends` chain. A name nobody has fails when this invocation asked for it (`--profile`,
+ * built-ins) and applies its `extends` chain. A home profile and a project profile of the same name stack: the
+ * committed settings apply first, the personal ones over them, so collaborators share the base and each keeps their
+ * accounts, theme and overrides at home. A name nobody has fails when this invocation asked for it (`--profile`,
  * `MAOCODE_PROFILE`); a stale default only reports `source: 'missing'`, so one deleted file never stops every boot.
  */
 const resolve = <E, R>(options: {
@@ -135,7 +147,42 @@ const resolve = <E, R>(options: {
         const builtin = builtinProfiles.find(profile => profile.name === name)
         return builtin === undefined ? Option.none<ProfileDocument>() : Option.some<ProfileDocument>({ document: builtin, source: 'builtin', file: null })
       })
-    const top = yield* find(options.name)
+    /** The document and its `extends` parents, nearest first; `forbidden` names close an implicit same-name loop. */
+    const parentsOf = (top: ProfileDocument, forbidden: ReadonlySet<string>) =>
+      Effect.gen(function* () {
+        const chain: Array<ProfileDocument> = [top]
+        let parentName = top.document.extends
+        while (parentName !== undefined) {
+          const seen = chain.map(each => each.document.name)
+          if (seen.includes(parentName) || forbidden.has(parentName) || chain.length >= maxDepth)
+            return yield* new UserProfileProblem({
+              profile: options.name,
+              message: `profile ${options.name} extends a cycle or a chain deeper than ${maxDepth}: ${[...seen, parentName].join(' → ')}`,
+              hint: `Remove the \`extends\` that closes the loop in ${chain.at(-1)?.file ?? parentName}.`,
+            })
+          const parent = yield* find(parentName)
+          if (Option.isNone(parent))
+            return yield* new UserProfileProblem({
+              profile: options.name,
+              message: `profile ${chain.at(-1)?.document.name ?? options.name} extends ${parentName}, which does not exist`,
+              hint: `Create ${parentName}, or extend one of ${(yield* options.available).join(', ')}.`,
+            })
+          chain.push(parent.value)
+          parentName = parent.value.document.extends
+        }
+        return chain
+      })
+    const home = yield* options.read('home', options.name)
+    const project = yield* options.read('project', options.name)
+    const top = Option.isSome(home)
+      ? Option.some<ProfileDocument>({ ...home.value, source: 'home' })
+      : Option.isSome(project)
+        ? Option.some<ProfileDocument>({ ...project.value, source: 'project' })
+        : Option.map(Option.fromNullishOr(builtinProfiles.find(profile => profile.name === options.name)), (document): ProfileDocument => ({
+            document,
+            source: 'builtin',
+            file: null,
+          }))
     if (Option.isNone(top)) {
       const names = yield* options.available
       if (options.selectedBy === 'invocation' && options.strict !== false)
@@ -148,41 +195,35 @@ const resolve = <E, R>(options: {
         active: { name: options.name, selectedBy: options.selectedBy, source: 'missing', file: null, chain: [], builtinIds: [] },
         config: {},
         document: { format: 'maocode.profile', version: 1, name: options.name },
+        layers: [],
       }
       return missing
     }
-    const chain: Array<ProfileDocument> = [top.value]
-    let parentName = top.value.document.extends
-    while (parentName !== undefined) {
-      const seen = chain.map(each => each.document.name)
-      if (seen.includes(parentName) || chain.length >= maxDepth)
-        return yield* new UserProfileProblem({
-          profile: options.name,
-          message: `profile ${options.name} extends a cycle or a chain deeper than ${maxDepth}: ${[...seen, parentName].join(' → ')}`,
-          hint: `Remove the \`extends\` that closes the loop in ${chain.at(-1)?.file ?? parentName}.`,
-        })
-      const parent = yield* find(parentName)
-      if (Option.isNone(parent))
-        return yield* new UserProfileProblem({
-          profile: options.name,
-          message: `profile ${chain.at(-1)?.document.name ?? options.name} extends ${parentName}, which does not exist`,
-          hint: `Create ${parentName}, or extend one of ${(yield* options.available).join(', ')}.`,
-        })
-      chain.push(parent.value)
-      parentName = parent.value.document.extends
-    }
-    const config = chain.reduceRight<ProfileConfig>((acc, each) => layer(acc, each.document.config ?? {}), {})
+    const topDocs = yield* parentsOf(top.value, new Set())
+    const base: Option.Option<ProfileDocument> =
+      Option.isSome(home) && Option.isSome(project) ? Option.some<ProfileDocument>({ ...project.value, source: 'project' }) : Option.none()
+    // The committed copy is the base the personal one extends, so its settings apply first and stay where home is silent.
+    const baseDocs = Option.isNone(base) ? [] : yield* parentsOf(base.value, new Set([options.name]))
+    const documents = [...baseDocs.toReversed(), ...topDocs.toReversed()].filter(
+      (document, index, all) => all.findIndex(other => other.source === document.source && other.document.name === document.document.name) === index,
+    )
+    const config = documents.reduce<ProfileConfig>((acc, each) => layer(acc, each.document.config ?? {}), {})
+    const chain = [
+      ...(Option.isNone(base) ? [] : [base.value.document.name, ...baseDocs.slice(1).map(each => each.document.name)]),
+      ...topDocs.slice(1).map(each => each.document.name),
+    ].filter((name, index, all) => all.indexOf(name) === index)
     const resolved: ResolvedProfile = {
       active: {
         name: options.name,
         selectedBy: options.selectedBy,
         source: top.value.source,
         file: top.value.file,
-        chain: chain.slice(1).map(each => each.document.name),
+        chain,
         builtinIds: Object.keys(config.plugins?.builtin ?? {}),
       },
       config,
       document: top.value.document,
+      layers: documents.map(each => ({ source: each.source, file: each.file })),
     }
     return resolved
   })

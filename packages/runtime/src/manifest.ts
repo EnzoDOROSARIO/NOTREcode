@@ -87,6 +87,14 @@ export const PluginManifest = Schema.Struct({
   version: Schema.optionalKey(Schema.String),
   /** The plugin module, relative to the manifest: its default export is a `definePlugin(...)` plugin. */
   entry: Schema.optionalKey(Schema.NonEmptyString),
+  /**
+   * What `entry` is. `typescript` (default): a module with a `definePlugin` default export. `stdio`: a program speaking
+   * the language host's JSON-lines protocol (run with `command`); `wasm`: an Extism module; `lua`: a Lua script. The last
+   * three always run confined to what the user granted (@maocode/language-host).
+   */
+  kind: Schema.optionalKey(Schema.Literals(['typescript', 'stdio', 'wasm', 'lua'])),
+  /** `stdio` only: the program and its arguments, relative to the manifest (`["python3", "plugin.py"]`). Default: `[entry]`. */
+  command: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   /** The name of the entry module's export holding the config Schema (`configSchema`); built-ins pass the Schema itself. */
   config: Schema.optionalKey(Schema.NonEmptyString),
   requires: Schema.optionalKey(

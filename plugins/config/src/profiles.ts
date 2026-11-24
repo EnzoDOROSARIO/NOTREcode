@@ -123,6 +123,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         installation,
         project: loaded === null ? null : { path: loaded, document: projectDocument, active: true },
         requested: options.env('MAOCODE_PROFILE'),
+        safe: (options.env('MAOCODE_SAFE') ?? '') !== '',
       })
       return { installation, active: read.resolved?.active ?? null }
     })
@@ -153,6 +154,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
           return broken
         }
         const each = resolved.value
+        const stacked = homeNames.has(name) && projectCopy
         const row: ProfileRow = {
           id: name,
           name,
@@ -165,10 +167,27 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
           active: current.active?.name === name,
           shadowed: false,
         }
-        // The home copy wins: list the hidden project copy too, so a collaborator sees why theirs does not apply.
-        return homeNames.has(name) && projectCopy
-          ? [row, { ...row, source: 'project' as const, file: store.location({ scope: 'profile', name, project }), shadowed: true }]
-          : [row]
+        if (!stacked) return [row]
+        // The home profile lays over the committed copy instead of hiding it: show the base row with its own settings.
+        const base = Option.flatten(yield* ConfigLayers.readProfile({ store, where: 'project', project, name }).pipe(Effect.option))
+        const baseDocument = Option.getOrUndefined(base)
+        return [
+          row,
+          baseDocument === undefined
+            ? { ...row, source: 'project' as const, file: store.location({ scope: 'profile', name, project }), shadowed: true }
+            : {
+                id: name,
+                name,
+                description: baseDocument.document.description ?? '',
+                source: 'project' as const,
+                file: baseDocument.file,
+                extends: baseDocument.document.extends ?? null,
+                ...switches(baseDocument.document.config ?? {}),
+                approvals: baseDocument.document.config?.approvals?.mode ?? null,
+                active: current.active?.name === name,
+                shadowed: true,
+              },
+        ]
       }),
     )
     const chosenForProject = projectOf(input) === null ? undefined : ConfigDocument.getAt(current.installation, ['profile', 'projects', projectOf(input) ?? ''])
@@ -187,6 +206,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       name: input.name,
       source: sourceOf(resolved),
       file: resolved.active.file,
+      layers: resolved.layers,
       chain: resolved.active.chain,
       document: resolved.document,
       effective: resolved.config,
@@ -487,6 +507,12 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     yield* validateConfig(checked)
     const project = yield* loadedProject(projectOf(input))
     const place = yield* placeOf(input.place, project)
+    if (place === 'project' && (decoded.accounts?.length ?? 0) > 0)
+      return yield* new ProfileRefused({
+        name,
+        message: `a profile shared in the project cannot carry accounts`,
+        hint: `Import it into your home instead (--place home): a committed profile holds settings only, and a same-named home profile layers its accounts over it.`,
+      })
     const target = targetOf(name, place, project)
     const replaces = Option.isSome(yield* store.read(target))
     const document: UserProfileFile = { ...decoded, name }

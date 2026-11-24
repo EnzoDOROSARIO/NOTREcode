@@ -1,21 +1,17 @@
+import { OnDemandPolicy } from '@maocode/compute/contracts'
+import { DockerComputeOptions } from '@maocode/compute-docker/options'
+import { MicrovmComputeOptions } from '@maocode/compute-microvm/options'
+import { HetznerComputeOptions } from '@maocode/compute-hetzner/options'
+import { SshComputeOptions } from '@maocode/compute-ssh/options'
 import { EventBusSettings } from '@maocode/events-bus/settings'
+import { RedactionSettings } from '@maocode/federation/redaction'
 import { localParticipant, type Participant } from '@maocode/kernel'
+import { ApprovalMode, approvalModes, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 import { Config, Context, Effect, Option, Path, Schema } from 'effect'
 import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
+import { type ResolvedProfile, UserProfiles } from './user-profiles.ts'
 
-/**
- * Strictest first: a project file may move the mode towards `ask`, never away from it. `full-access` is the
- * harness-wide "never ask" mode (tools, processes, code mode, MCP callers' writes); `full-auto` is its older name and
- * means the same.
- */
-export const approvalModes = ['ask', 'auto-edit', 'full-auto', 'full-access'] as const
-export const ApprovalMode = Schema.Literals(approvalModes)
-export type ApprovalMode = typeof ApprovalMode.Type
-
-export class ApprovalModes {
-  /** Whether a mode lets every guarded call through unasked: `full-access`, or its alias `full-auto`. */
-  static readonly isFullAccess = (mode: string) => mode === 'full-access' || mode === 'full-auto'
-}
+export { ApprovalMode, approvalModes, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 
 export const PluginLoad = Schema.Literals(['watch', 'once', 'off'])
 export type PluginLoad = typeof PluginLoad.Type
@@ -72,6 +68,37 @@ const Listen = Schema.Struct({
   port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65_535 }))),
 })
 
+const Millis = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }))
+const Enabled = { enabled: Schema.optionalKey(Schema.Boolean) }
+
+/**
+ * `fleet.compute`: on-demand workers (plugins/compute). Off unless `enabled`; each provider adapter is switched on by
+ * its own `enabled`. Spends money or machine time, so on-demand provisioning from `fleet.run` is a separate switch.
+ */
+export const ComputeSettings = Schema.Struct({
+  ...Enabled,
+  idleTtlMs: Schema.optionalKey(Millis(1_000, 7 * 24 * 3_600_000)),
+  idleCheckMs: Schema.optionalKey(Millis(100, 3_600_000)),
+  enrollTimeoutMs: Schema.optionalKey(Millis(1_000, 3_600_000)),
+  drainTimeoutMs: Schema.optionalKey(Millis(0, 3_600_000)),
+  onDemand: Schema.optionalKey(OnDemandPolicy),
+  local: Schema.optionalKey(
+    Schema.Struct({
+      ...Enabled,
+      homeRoot: Schema.optionalKey(Schema.String),
+      nodePath: Schema.optionalKey(Schema.String),
+      costMicrosPerHour: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+    }),
+  ),
+  ssh: Schema.optionalKey(Schema.Struct({ ...Enabled, ...SshComputeOptions.fields })),
+  docker: Schema.optionalKey(Schema.Struct({ ...Enabled, ...DockerComputeOptions.fields })),
+  hetzner: Schema.optionalKey(Schema.Struct({ ...Enabled, ...HetznerComputeOptions.fields })),
+  boatdev: Schema.optionalKey(Schema.Struct(Enabled)),
+  /** Provider `microvm` (plugins/compute-microvm): microVMs or isolated containers on hosts you own. */
+  microvm: Schema.optionalKey(Schema.Struct({ ...Enabled, ...MicrovmComputeOptions.fields })),
+})
+export type ComputeSettings = typeof ComputeSettings.Type
+
 /** `fleet` in the installation file: host the coordinator in the server profile, and how workers reach it. */
 export const FleetSettings = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
@@ -80,23 +107,91 @@ export const FleetSettings = Schema.Struct({
   leaseTtlMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 50, maximum: 3_600_000 }))),
   /** How often workers heartbeat. Default 1 s; keep it well under the lease. */
   heartbeatMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 600_000 }))),
+  compute: Schema.optionalKey(ComputeSettings),
 })
 export type FleetSettings = typeof FleetSettings.Type
 
 /** `federation` in the installation file: publish this installation's identity and peer-facing HTTP app. */
 export const FederationSettings = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
-  /** The URL peers reach this installation at. Default `http://<server.host>:<server.port>`; required when that is not reachable. */
-  publicUrl: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^https?:\/\/[^\s]+$/))),
+  /**
+   * The URL peers reach this installation at. Default `http://<server.host>:<server.port>`; required when that is not
+   * reachable. Behind NAT, the `relays://…/<did>` URL `relay.pair` returns on a peer (the relay built-in must be on).
+   */
+  publicUrl: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^(?:https?|relays?):\/\/[^\s]+$/))),
+  /** What is redacted before anything leaves through federation. Default: on, built-in secret shapes plus the home path as `~`. */
+  redaction: Schema.optionalKey(RedactionSettings),
 })
 export type FederationSettings = typeof FederationSettings.Type
 
-/** `.maocode/config.json` in a project: settings a repository may carry. */
-export const ProjectConfigFile = Schema.Struct({
+/** A named user profile (`mao --profile alex`): lower-case letters, digits and dashes. */
+export const ProfileName = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/, { message: 'expected a profile name: lower-case letters, digits and dashes, at most 40, such as "alex"' }),
+)
+
+/** The settings a profile carries: the same plugin switches, plugin configs and approval mode a project may set. */
+export const ProfileConfig = Schema.Struct({
   plugins: Schema.optionalKey(ProjectPlugins),
   approvals: Schema.optionalKey(Schema.Struct({ mode: Schema.optionalKey(ApprovalMode) })),
 })
+export type ProfileConfig = typeof ProfileConfig.Type
+
+/** `.maocode/config.json` in a project: settings a repository may carry. */
+export const ProjectConfigFile = Schema.Struct({
+  ...ProfileConfig.fields,
+  /** The profile this repository suggests; anyone's own choice (`--profile`, `profile.default`) wins over it. */
+  profile: Schema.optionalKey(Schema.Struct({ default: Schema.optionalKey(ProfileName) })),
+})
 export type ProjectConfigFile = typeof ProjectConfigFile.Type
+
+/** An account a profile expects, by reference only: the provider's official CLI profile or a `secret:ALIAS`, never a credential. */
+const ProfileAccount = Schema.Struct({
+  /** `claude`, `codex`, `opencode`, `copilot` (official CLIs) or `api`. */
+  provider: Schema.NonEmptyString,
+  /** The account id `accounts.list` shows (or will, after `mao accounts adopt`). */
+  name: Schema.NonEmptyString,
+  secret: Schema.optionalKey(SecretRef),
+  note: Schema.optionalKey(Schema.String),
+})
+
+/**
+ * `<project>/.maocode/profiles/<name>.json` (committed: each collaborator adds theirs) or `<home>/profiles/<name>.json`:
+ * one person's settings and plugin switches, layered between the installation and the project.
+ */
+export const UserProfileFile = Schema.Struct({
+  format: Schema.Literal('maocode.profile'),
+  version: Schema.Literal(1),
+  name: ProfileName,
+  description: Schema.optionalKey(Schema.String),
+  /** Another profile this one starts from (`full`, a teammate's); its own values win. */
+  extends: Schema.optionalKey(ProfileName),
+  config: Schema.optionalKey(ProfileConfig),
+  /** The plugin-manager packs it was built from (their plugins are already in `config`). */
+  packs: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /** A docklayout preset name and a theme name the web app applies when they exist. */
+  layout: Schema.optionalKey(Schema.NonEmptyString),
+  theme: Schema.optionalKey(Schema.NonEmptyString),
+  accounts: Schema.optionalKey(Schema.Array(ProfileAccount)),
+  notes: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type UserProfileFile = typeof UserProfileFile.Type
+
+export const ProfileSelectedBy = Schema.Literals(['invocation', 'installation-project', 'installation', 'project'])
+export type ProfileSelectedBy = typeof ProfileSelectedBy.Type
+
+/** The profile a configuration was built with, and how it was chosen. */
+export const ActiveProfile = Schema.Struct({
+  name: ProfileName,
+  selectedBy: ProfileSelectedBy,
+  /** `missing`: a default names a profile that is gone; nothing was layered. */
+  source: Schema.Literals(['builtin', 'home', 'project', 'missing']),
+  file: Schema.NullOr(Schema.String),
+  /** The profiles it extends, nearest first. */
+  chain: Schema.Array(Schema.String),
+  /** Built-in ids it switches: an id this entry point does not ship is skipped instead of failing the boot. */
+  builtinIds: Schema.Array(Schema.String),
+})
+export type ActiveProfile = typeof ActiveProfile.Type
 
 /** `trust` in the installation file: whether a project's `.maocode/` loads before a human grant. */
 export const TrustSettings = Schema.Struct({
@@ -110,8 +205,14 @@ export type TrustSettings = typeof TrustSettings.Type
 /** `<home>/config.json`: everything a project file may set, plus the settings only the installation owner may set. */
 export const InstallationConfigFile = Schema.Struct({
   ...ProjectConfigFile.fields,
+  /** The profile this installation uses by default, and per project (absolute path → name). `--profile` wins over both. */
+  profile: Schema.optionalKey(
+    Schema.Struct({ default: Schema.optionalKey(ProfileName), projects: Schema.optionalKey(Schema.Record(Schema.String, ProfileName)) }),
+  ),
   /** The `mao` CLI: what bare `mao` opens on a terminal (`repl`, the default, or the full-screen `tui`). */
   cli: Schema.optionalKey(Schema.Struct({ defaultInterface: Schema.optionalKey(Schema.Literals(['repl', 'tui'])) })),
+  /** `mao tui`: `mouse` turns SGR mouse reporting on (the default) or off; `--mouse` / `--no-mouse` override it. */
+  tui: Schema.optionalKey(Schema.Struct({ mouse: Schema.optionalKey(Schema.Boolean) })),
   participant: Schema.optionalKey(ConfiguredParticipant),
   trust: Schema.optionalKey(TrustSettings),
   fleet: Schema.optionalKey(FleetSettings),
@@ -135,6 +236,10 @@ export const InstallationConfigFile = Schema.Struct({
       port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65_535 }))),
       tokens: Schema.optionalKey(Schema.Array(ServerToken)),
       expose: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+      /** Largest transport request frame (and `POST /invoke` body) in UTF-8 bytes. Default 1 MiB; read when the server starts. */
+      maxFrameBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_024, maximum: 64 * 1024 * 1024 }))),
+      /** Invocations and streams one transport connection may run at once. Default 256; read when the server starts. */
+      maxInFlight: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
     }),
   ),
   secrets: Schema.optionalKey(Schema.Record(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/)), Schema.NonEmptyString)),
@@ -167,19 +272,29 @@ export const MaocodeConfig = Schema.Struct({
     builtin: Schema.Record(Schema.String, BuiltinSettings),
     installed: Schema.Record(Schema.String, BuiltinSettings),
   }),
-  server: Schema.Struct({ host: Schema.String, port: Schema.Int, tokens: Schema.Array(ServerToken), expose: Schema.Array(Schema.String) }),
+  server: Schema.Struct({
+    host: Schema.String,
+    port: Schema.Int,
+    tokens: Schema.Array(ServerToken),
+    expose: Schema.Array(Schema.String),
+    maxFrameBytes: Schema.optionalKey(Schema.Int),
+    maxInFlight: Schema.optionalKey(Schema.Int),
+  }),
   fleet: Schema.Struct({
     enabled: Schema.Boolean,
     listen: Schema.Struct({ host: Schema.String, port: Schema.Int }),
     leaseTtlMs: Schema.Int,
     heartbeatMs: Schema.Int,
+    compute: Schema.optionalKey(ComputeSettings),
   }),
-  federation: Schema.Struct({ enabled: Schema.Boolean, publicUrl: Schema.NullOr(Schema.String) }),
+  federation: Schema.Struct({ enabled: Schema.Boolean, publicUrl: Schema.NullOr(Schema.String), redaction: Schema.optionalKey(RedactionSettings) }),
   trust: Schema.Struct({ default: Schema.Literals(['ask', 'trusted']), reaskOnChange: Schema.Boolean }),
   approvals: Schema.Struct({ mode: ApprovalMode }),
   secrets: Schema.Record(Schema.String, Schema.String),
   /** Absent: the in-process bus with its defaults. */
   events: Schema.optional(EventBusSettings),
+  /** The user profile laid over the installation; absent when none is selected. */
+  profile: Schema.optionalKey(ActiveProfile),
 })
 export type MaocodeConfig = typeof MaocodeConfig.Type
 
@@ -278,14 +393,21 @@ export const mergeConfig = (options: {
       port: installation.server?.port ?? defaultPort,
       tokens: installation.server?.tokens ?? [],
       expose: installation.server?.expose ?? [defaultExposure],
+      ...(installation.server?.maxFrameBytes === undefined ? {} : { maxFrameBytes: installation.server.maxFrameBytes }),
+      ...(installation.server?.maxInFlight === undefined ? {} : { maxInFlight: installation.server.maxInFlight }),
     },
     fleet: {
       enabled: installation.fleet?.enabled ?? false,
       listen: { host: installation.fleet?.listen?.host ?? '127.0.0.1', port: installation.fleet?.listen?.port ?? 0 },
       leaseTtlMs: installation.fleet?.leaseTtlMs ?? 10_000,
       heartbeatMs: installation.fleet?.heartbeatMs ?? 1_000,
+      ...(installation.fleet?.compute === undefined ? {} : { compute: installation.fleet.compute }),
     },
-    federation: { enabled: installation.federation?.enabled ?? false, publicUrl: installation.federation?.publicUrl ?? null },
+    federation: {
+      enabled: installation.federation?.enabled ?? false,
+      publicUrl: installation.federation?.publicUrl ?? null,
+      ...(installation.federation?.redaction === undefined ? {} : { redaction: installation.federation.redaction }),
+    },
     trust: { default: installation.trust?.default ?? 'ask', reaskOnChange: installation.trust?.reaskOnChange ?? true },
     approvals: { mode: strictness(projectMode) < strictness(installationMode) ? projectMode : installationMode },
     secrets: { ...installation.secrets },
@@ -379,19 +501,110 @@ export const loadInstallation = Effect.fn('runtime installation config')(functio
   })
 })
 
+/** Every profile name the home, the project (when it loads) and the built-ins offer, sorted. */
+const profileNames = (options: { readonly store: ConfigStoreShape; readonly project: string | null }) =>
+  Effect.gen(function* () {
+    const home = yield* options.store.listProfiles({ project: null })
+    const project = options.project === null ? [] : yield* options.store.listProfiles({ project: options.project })
+    return [...new Set([...UserProfiles.reserved, ...home, ...project])].toSorted()
+  })
+
+/**
+ * One stored profile document, decoded as boot decodes it; its `name` must match the name it is stored under. A project
+ * profile is shared with every collaborator, so it never carries accounts: those are references to one person's CLIs.
+ */
+const readProfile = (options: {
+  readonly store: ConfigStoreShape
+  readonly where: 'home' | 'project'
+  readonly project: string | null
+  readonly name: string
+}) =>
+  Effect.gen(function* () {
+    if (options.where === 'project' && options.project === null) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
+    const target: ConfigTarget = { scope: 'profile', name: options.name, project: options.where === 'home' ? null : options.project }
+    const file = options.store.location(target)
+    const read = yield* readDocument({ store: options.store, target, schema: UserProfileFile, forbidden: [], hint: '' })
+    if (Option.isNone(read)) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
+    if (read.value.value.name !== options.name)
+      return yield* invalidConfig({
+        file,
+        problem: `it is stored as ${options.name} but names itself ${read.value.value.name}`,
+        hint: `Rename the file or set "name": "${options.name}".`,
+      })
+    if (options.where === 'project' && (read.value.value.accounts?.length ?? 0) > 0)
+      return yield* invalidConfig({
+        file,
+        problem: 'a profile committed in a project carries accounts',
+        hint: `A shared profile never carries accounts: move them to <home>/profiles/${options.name}.json, which layers over this one, and keep the committed file to settings and plugin switches.`,
+      })
+    return Option.some({ document: read.value.value, file })
+  })
+
+/**
+ * The user profile this load applies (`UserProfiles.select`), with its `extends` chain: `--profile` / `MAOCODE_PROFILE`
+ * (`requested`), else the installation's choice for the project, its default, then the project's suggestion. `project`
+ * is `null` when the project does not load: an untrusted repository's profiles are never read. `null` when none is selected.
+ */
+const loadProfile = Effect.fn('runtime profile load')(function* (options: {
+  readonly store: ConfigStoreShape
+  readonly project: string | null
+  readonly installation: InstallationConfigFile
+  readonly projectFile: ProjectConfigFile
+  readonly requested?: string | undefined
+  /** False when this load was asked for no project at all: a profile it cannot find is `missing`, not an error. */
+  readonly strict?: boolean
+  /** The project exists but is not trusted: its profiles are not read, and the hint says how to load them. */
+  readonly untrustedProject?: string | null
+}) {
+  const requested = options.requested ?? Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_PROFILE')))
+  const selection = UserProfiles.select({ requested, installation: options.installation, project: options.project, projectFile: options.projectFile })
+  if (selection === null) return null
+  if (!Schema.is(ProfileName)(selection.name))
+    return yield* invalidConfig({
+      file: null,
+      problem: `${JSON.stringify(selection.name)} is not a profile name`,
+      hint: 'Profile names are lower-case letters, digits and dashes (`mao profiles list` shows them).',
+    })
+  return yield* UserProfiles.resolve({
+    name: selection.name,
+    selectedBy: selection.selectedBy,
+    read: (where, name) => readProfile({ store: options.store, where, project: options.project, name }),
+    available: profileNames({ store: options.store, project: options.project }).pipe(
+      Effect.mapError(error => invalidConfig({ file: error.location, problem: error.message, hint: error.hint })),
+    ),
+    ...(options.strict === undefined ? {} : { strict: options.strict }),
+  }).pipe(
+    Effect.catchTag('UserProfileProblem', problem =>
+      Effect.fail(
+        invalidConfig({
+          file: null,
+          problem: problem.message,
+          hint:
+            options.untrustedProject === undefined || options.untrustedProject === null
+              ? problem.hint
+              : `${options.untrustedProject} is not trusted, so its .maocode/profiles are not read: \`mao trust\` loads them. ${problem.hint}`,
+        }),
+      ),
+    ),
+  )
+})
+
 /** The effective configuration plus the raw documents it came from (what `config.resolve` names as the source). */
 export interface LoadedConfig {
   readonly config: MaocodeConfig
   readonly installation: InstallationDocument
   /** `null` without a project, or when the project is not loaded (untrusted). */
   readonly project: { readonly file: string; readonly raw: JsonObject } | null
+  /** The user profile laid over the installation, or `null`. */
+  readonly profile: ResolvedProfile | null
 }
 
 /**
  * Reads the installation and project documents through `store` (default: the files under the home and the project),
  * decodes each once and merges them (`mergeConfig`). A missing document means defaults. `includeProject: false` never
  * reads the project document (its `.maocode/` is untrusted); the config still names the project, with installation
- * settings only.
+ * settings only. `safe: true` is the recovery boot: no user profile and no project document, so neither a broken profile
+ * nor a broken project config can stop the process.
  */
 const loadConfigLayers = Effect.fn('runtime config load')(function* (
   options: {
@@ -401,13 +614,17 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
     /** Default true. False skips the project document entirely. */
     readonly includeProject?: boolean
     readonly store?: ConfigStoreShape
+    /** A profile name this load must use (`--profile`); default `MAOCODE_PROFILE`, then the configured choice. */
+    readonly profile?: string | undefined
+    /** The recovery boot (`mao --safe`, `MAOCODE_SAFE=1`): skip the user profile and the project document entirely. */
+    readonly safe?: boolean
   } = {},
 ) {
   const path = yield* Path.Path
   const paths = yield* runtimePaths({ project: options.project })
   const store = options.store ?? (yield* defaultStore(paths.home))
   const installation = options.installation ?? (yield* loadInstallation({ home: paths.home, store }))
-  const includeProject = options.includeProject ?? true
+  const includeProject = (options.includeProject ?? true) && options.safe !== true
   const projectTarget: ConfigTarget | null = paths.project === null || !includeProject ? null : { scope: 'project', project: paths.project }
   const projectDocument =
     projectTarget === null
@@ -419,16 +636,30 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
           forbidden: installationOnly,
           hint: `Move them to ${installation.file}: where data lives, who may connect and where secrets come from belong to the installation owner.`,
         })
+  const projectFile = Option.match(projectDocument, { onNone: (): ProjectConfigFile => ({}), onSome: document => document.value })
+  const profile =
+    options.safe === true
+      ? null
+      : yield* loadProfile({
+          store,
+          project: projectTarget === null ? null : paths.project,
+          installation: installation.value,
+          projectFile,
+          requested: options.profile,
+          strict: paths.project !== null,
+          untrustedProject: includeProject ? null : paths.project,
+        })
   const merged = {
     ...mergeConfig({
       home: paths.home,
       project: includeProject ? paths.project : null,
-      installation: installation.value,
-      projectFile: Option.match(projectDocument, { onNone: (): ProjectConfigFile => ({}), onSome: document => document.value }),
+      installation: profile === null ? installation.value : UserProfiles.overlay({ installation: installation.value, profile }),
+      projectFile,
       join: (...segments) => path.join(...segments),
       resolve: (base, target) => path.resolve(base, target),
     }),
     project: paths.project,
+    ...(profile === null ? {} : { profile: profile.active }),
   }
   // Peers reach a federated installation by the URL in its host records: a moving port would make every record wrong.
   if (
@@ -448,6 +679,7 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
       projectTarget === null
         ? null
         : { file: store.location(projectTarget), raw: Option.match(projectDocument, { onNone: (): JsonObject => ({}), onSome: document => document.raw }) },
+    profile,
   }
   return loaded
 })
@@ -460,4 +692,8 @@ export const loadConfig = Effect.fn('runtime config effective')(function* (optio
 /** Loading with the raw documents kept, for the runtime's live state and `config.resolve` provenance. */
 export class ConfigLayers {
   static readonly load = loadConfigLayers
+  /** The selected user profile alone, for `profiles.*` and `config.get` provenance. */
+  static readonly profile = loadProfile
+  static readonly readProfile = readProfile
+  static readonly profileNames = profileNames
 }
