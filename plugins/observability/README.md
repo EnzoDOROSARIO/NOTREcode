@@ -1,26 +1,70 @@
 # @maocode/observability
 
-Tracing, usage attribution and guard-verdict history, all as plugins. Budgets moved to [`@maocode/budgets`](../budgets/README.md). Replaces the retired `poc/observability` spike.
+Tracing (a local trace store and an OTLP/HTTP exporter), a run inspector, usage attribution, guard-verdict history and health (background failures), all as plugins. Budgets moved to [`@maocode/budgets`](../budgets/README.md). Replaces the retired `poc/observability` spike.
 
 ## What it provides
 
-| Export                                                                                                          | Kind                          | What                                                                                                                                                                                                                                                                                  |
-| --------------------------------------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tracingPlugin`                                                                                                 | plugin                        | One `op <id>` span per operation (`contributeEach` `around`, band `outermost`): `participant.id/kind`, `correlation.id`, `scope.thread/project`, `plan.identity` on pinned calls. Streams get one span.                                                                               |
-| `usagePlugin`                                                                                                   | plugin (needs `UsageStore`)   | Implements `usage.record` and `usage.report`.                                                                                                                                                                                                                                         |
-| `decisionsPlugin`                                                                                               | plugin (needs `DecisionRing`) | Implements `decisions.recent`. An `Allow` that admitted an `Ask` carries `approvedBy` (the approver, or `envelope:<id>` for an approval envelope; persisted since migration `002`).                                                                                                   |
-| `usageRecord` / `usageReport` / `decisionsRecent`                                                               | operation contracts           | `usage.record` (mutation), `usage.report` (query), `decisions.recent` (query).                                                                                                                                                                                                        |
-| `UsageStore`, `memoryUsageStore`, `sqlUsageStore`                                                               | service + layers              | Swappable usage storage. The SQL layer needs any `effect/sql` `SqlClient` and migrates itself.                                                                                                                                                                                        |
-| `DecisionRing`, `decisionRing({ capacity })`                                                                    | service + layer               | Ring buffer of the last `capacity` (default 256) verdicts; the layer also provides the kernel's `DecisionLog`.                                                                                                                                                                        |
-| `sqlDecisionRing({ capacity })`                                                                                 | layer (needs `SqlClient`)     | The same ring, also written to a `decisions` table (newest `capacity` rows) by a background writer, so `decisions.recent` answers across processes; closing the layer writes what is pending, and a read merges this process's not-yet-written verdicts. The runtime profiles use it. |
-| `exportingTracer`, `tracerLayer`, `SpanExporter`, `FinishedSpan`                                                | exporter seam                 | Effect's native tracer plus a synchronous hand-off of each ended span to an exporter.                                                                                                                                                                                                 |
-| `UsageRecordInput`, `UsageEntry`, `UsageQuery`, `UsageGroup`, `UsageReport`, `DecisionEntry`, `UsageStoreError` | schemas                       | Contract types for callers and other stores.                                                                                                                                                                                                                                          |
+| Export                                                                                                          | Kind                                     | What                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tracingPlugin`                                                                                                 | plugin                                   | One `op <id>` span per operation (`contributeEach` `around`, band `outermost`): `participant.id/kind`, `correlation.id`, `scope.thread/project`, `plan.identity` on pinned calls. Streams get one span.                                                                               |
+| `usagePlugin`                                                                                                   | plugin (needs `UsageStore`)              | Implements `usage.record` and `usage.report`.                                                                                                                                                                                                                                         |
+| `makeDecisionsPlugin()`                                                                                         | plugin (needs `DecisionRing`)            | Implements `decisions.recent`. An `Allow` that admitted an `Ask` carries `approvedBy` (the approver, or `envelope:<id>` for an approval envelope; persisted since migration `002`).                                                                                                   |
+| `usageRecord` / `usageReport` / `decisionsRecent`                                                               | operation contracts                      | `usage.record` (mutation), `usage.report` (query), `decisions.recent` (query).                                                                                                                                                                                                        |
+| `UsageStore`, `memoryUsageStore`, `sqlUsageStore`                                                               | service + layers                         | Swappable usage storage. The SQL layer needs any `effect/sql` `SqlClient` and migrates itself.                                                                                                                                                                                        |
+| `DecisionRing`, `decisionRing({ capacity })`                                                                    | service + layer                          | Ring buffer of the last `capacity` (default 256) verdicts; the layer also provides the kernel's `DecisionLog`.                                                                                                                                                                        |
+| `sqlDecisionRing({ capacity })`                                                                                 | layer (needs `SqlClient`)                | The same ring, also written to a `decisions` table (newest `capacity` rows) by a background writer, so `decisions.recent` answers across processes; closing the layer writes what is pending, and a read merges this process's not-yet-written verdicts. The runtime profiles use it. |
+| `exportingTracer`, `tracerLayer`, `SpanExporter`, `FinishedSpan`                                                | exporter seam                            | Effect's native tracer plus a synchronous hand-off of each ended span to an exporter.                                                                                                                                                                                                 |
+| `makeTracingPlugin({ store?, otlp?, includeDatabase? })` (`@maocode/observability/tracing`)                     | plugin (needs `SqlClient` for the store) | Installs its own exporting tracer around each call: spans go to the local SQLite trace store (`traces.list`, `traces.get`, `runs.inspect`) and/or an OTLP/HTTP collector. Imported lazily by the runtime.                                                                             |
+| `makeOtlpExporter`, `makeTraceStore`                                                                            | `SpanExporter`s                          | The OTLP/HTTP JSON batcher and the SQLite store behind the plugin, usable on their own with `tracerLayer`.                                                                                                                                                                            |
+| `healthPlugin({ notifyAfter?, participant?, maxEntries? })`                                                     | plugin (needs `SqlClient`)               | `health.report`, `health.list`, `health.dismiss`; the `notifyAfter`-th failure of a streak sends one `notifications.send`.                                                                                                                                                            |
+| `reportHealth` (`@maocode/observability/health`)                                                                | helper                                   | What a plugin calls where it used to only log a swallowed failure; never fails.                                                                                                                                                                                                       |
+| `makeDecisionsPlugin({ allowed? })`                                                                             | plugin (needs `DecisionRing`)            | `decisions.recent`, plus sampled `Allow` verdicts while `allowed: { sampleRate }` is set.                                                                                                                                                                                             |
+| `UsageRecordInput`, `UsageEntry`, `UsageQuery`, `UsageGroup`, `UsageReport`, `DecisionEntry`, `UsageStoreError` | schemas                                  | Contract types for callers and other stores.                                                                                                                                                                                                                                          |
 
 ### Operations
 
 1. `usage.record` `{ provider, model, participant?, thread?, inputTokens, outputTokens, cachedTokens, costMicros, measured }` → the stored entry. `participant` defaults to the caller, `thread` to the caller's thread scope, `at` comes from the Effect `Clock`. Counts are non-negative integers, checked at the boundary.
 2. `usage.report` `{ groupBy: 'participant' | 'thread' | 'model', from?, to?, participant?, thread?, model? }` → `{ groups: [{ key, calls, inputTokens, outputTokens, cachedTokens, costMicros, estimatedCalls }] }`, sorted by key (entries without a thread group under `null`). `from` is inclusive, `to` exclusive, both epoch ms.
 3. `decisions.recent` `{ limit? }` → `{ entries: [{ sequence, at, operationId, contribution, verdict, correlationId }] }`, oldest first. A gap in `sequence` means entries were dropped.
+4. `traces.list` `{ runId?, thread?, operation?, correlationId?, errors?, since?, limit? }` → `{ traces: [{ traceId, name, operationId, startedAt, durationMs, spans, errors, correlationId, thread, runId, planIdentity }] }`, newest first.
+5. `traces.get` `{ traceId }` → the summary plus `tree`: spans depth first with `depth`, `indent`, `offsetMs`, `durationMs`, `status` and bounded identity attributes. `TraceNotFound` names the recovery (`mao traces list`, retention).
+6. `runs.inspect` `{ runId }` → `{ run, duration, timeline, traces, decisions, usage, missing }`: `runs.get` + `runs.timeline` + every stored trace with a span carrying `run.id` + the verdicts recorded under those traces' correlation ids + `usage.report` by model in the run's thread over its lifetime. A peer that is not loaded (runs, decisions, usage) lands in `missing` instead of failing the view.
+7. `health.list` `{ source?, includeRecovered?, limit? }` → `{ entries: [{ key, source, problem, hint, state, count, firstAt, lastAt, lastError, notifiedAt }] }`, newest first; `health.dismiss { key }`; `health.report` (internal) folds a failure into its `source|problem` row.
+
+All of them are exposed on every channel (`plugins/mcp/src/harness-exposures.ts` holds their render specs): `mao traces list`, `mao traces get <trace>`, `mao runs inspect <run>`, `mao health list`, `mao health dismiss --key …`, MCP tools, agent tools and Settings › Traces in the web UI (`apps/web/src/web/views/traces*.ts`, lazy). Recorded output: `apps/cli/artifacts/{traces-list,traces-get,runs-inspect,health-list,health-inbox}.txt`; screenshots: `apps/web/artifacts/traces-{desktop,phone}-*.png`.
+
+### Runtime config
+
+```jsonc
+{
+  "plugins": {
+    "builtin": {
+      // Off by default (a span costs ~5x a direct call). The store is on whenever tracing is.
+      "tracing": {
+        "enabled": true,
+        "config": {
+          "store": { "maxSpans": 20000, "maxAgeHours": 168, "maxQueue": 4096 },
+          "otlp": {
+            "endpoint": "http://localhost:4318",
+            "headers": { "authorization": "secret:OTLP_TOKEN" },
+            "exportIntervalMillis": 5000,
+            "maxBatchSize": 512,
+            "maxQueue": 4096,
+            "retries": 3,
+          },
+          "includeDatabase": false,
+        },
+      },
+      // Allowed verdicts next to denials: off unless set, sampled per call.
+      "decisions": { "config": { "allowed": { "sampleRate": 0.1 } } },
+      // On by default; costs nothing until something fails.
+      "health": { "config": { "notifyAfter": 3, "maxEntries": 500 } },
+    },
+  },
+}
+```
+
+OTLP header values must be `secret:ALIAS` references; they are resolved server-side when the plugin loads and never stored in config.
 
 ## Use
 
@@ -28,9 +72,9 @@ Tracing, usage attribution and guard-verdict history, all as plugins. Budgets mo
 import { layer as kernelLayer } from '@maocode/kernel'
 import { Layer } from 'effect'
 import { SqliteClient } from '@effect/sql-sqlite-node'
-import { decisionRing, decisionsPlugin, sqlUsageStore, tracerLayer, tracingPlugin, usagePlugin } from '@maocode/observability'
+import { decisionRing, makeDecisionsPlugin, sqlUsageStore, tracerLayer, tracingPlugin, usagePlugin } from '@maocode/observability'
 
-const plugins = [tracingPlugin, usagePlugin, decisionsPlugin]
+const plugins = [tracingPlugin, usagePlugin, makeDecisionsPlugin()]
 
 // Entry point: provide the store, the decision ring and (optionally) an exporter once.
 const services = Layer.mergeAll(
@@ -52,11 +96,18 @@ A model plugin calls `invoke(usageRecord, { … })` after each provider call, wi
 5. **Exporter seam is Effect's `Tracer`.** `exportingTracer` subclasses `NativeSpan` and hands each ended span to `SpanExporter.export` as a `FinishedSpan` (ids, timing, attributes, status). An OpenTelemetry plugin implements `SpanExporter`, or replaces the `Tracer` layer entirely.
 6. **The SQL store migrates itself** with a local helper that writes the same `_migrations (plugin, id)` ledger as the storage plugin's `migrate`, so switching to the shared helper later keeps applied migrations applied.
 7. **`@maocode/observability/contracts`** exports the usage and decisions contracts without the SQLite store; the web's Usage panel imports it.
+8. **The tracing plugin installs its own tracer** (`Effect.withTracer` inside its `around`) when a store or exporter is configured, so no entry point wiring is needed and every span inside a call (runs' `run activity`, `model call`, …) lands in the same trace. An operation span whose parent is a span of another tracer (a server's long-lived connection span) starts its own trace; a propagated `ExternalSpan` parent is kept, so distributed traces continue (`trace-store.test.ts`). Interrupt-only exits (a closed subscription) end `ok`.
+9. **OTLP: adopt the encoding, own the batcher.** Effect 4.1's `effect/observability` provides the OTLP/HTTP JSON wire format (`OtlpSerialization.layerJson`, `OtlpResource`); its `OtlpExporter` only logs failures and forks one export per full batch, so the exporter here is a small bounded batcher (`maxQueue` dropping queue, one request in flight, bounded retries) that reports failed batches and dropped spans to `health.report` and flushes on unload. Metrics export is not built: Effect's `OtlpMetrics` reads the global metric registry, which maocode does not feed yet.
+10. **`effect/sql` spans are dropped by default** (`includeDatabase: false`): a single `agent.turn` writes ~80 operation and work spans but several hundred with every query. A dropped span's children become roots of the tree (rare: an operation called inside a SQL transaction).
+11. **The run inspector joins by identity, not payload.** Spans of mutations carry `run.id` from their input's `runId`; the inspector finds traces by it and verdicts by the traces' `correlation.id`. Usage has no run id, so it is the run thread's usage over the run's lifetime (concurrent runs in one thread share it).
+12. **Allowed verdicts are opt-in at the sink.** The kernel asks `DecisionLog.recordsAllowed()` once per guarded call and records `Allow` verdicts only when it answers true (`packages/kernel/src/plan.ts`); `decisionRing` answers true while a decisions plugin with `allowed` is loaded and keeps a deterministic per-call sample (FNV of correlation, operation and guard). Unloading restores the previous policy unless a newer generation replaced it.
+13. **Health folds, notifies once, and is reversible.** One row per `source|problem`; `count` grows within a failing streak; the `notifyAfter`-th failure sends one inbox notification (when the inbox is loaded); a `recovered` report ends the streak; `health.dismiss` removes a row. Reporters today: `usage.record` failures in models and external agent turns, inbox observer taps and deliveries, OTLP export, the trace store.
 
 ## Open
 
 1. `DecisionLog` is read from the invoking fiber, so `decisionRing` must be provided where callers run (the entry point); a plugin cannot install it. A kernel seam for plugin-provided decision sinks would remove that wiring.
-2. Allowed verdicts are not recorded (the kernel records only non-allow verdicts); `decisions.recent` explains refusals, not admissions.
-3. No OpenTelemetry exporter yet; only the seam. `SpanExporter.export` is synchronous and must not throw.
+2. Detached `observe` taps of plugins other than the inbox still only fail into the fiber's default logging: the kernel has no observer-failure hook. The inbox's taps, models' and external agents' `usage.record` and the tracing exporters report to health; `sqlDecisionRing`'s write failures only log (it is a layer, not a plugin, so it has no kernel).
+3. No OTLP metrics or logs export (decision 9).
 4. Swap the local `migrate` for `@maocode/storage-sqlite`'s once it lands.
 5. The retired spike's provider fallback attribution (`fallback.from`, `model.provider`) belongs to `plugins/models`; the span is ready for those attributes.
+6. Trace retention cuts by span, so the oldest trace can be partial; the tree shows what is left.

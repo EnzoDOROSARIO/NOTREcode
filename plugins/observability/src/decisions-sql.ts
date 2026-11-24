@@ -82,11 +82,12 @@ export const sqlDecisionRing = (options: { readonly capacity?: number } = {}) =>
       })
       return {
         record: decision => {
-          memory.record(decision)
           // The very entry the ring stored, so the read-your-writes merge recognizes it once the writer stored it too.
-          const [entry] = memory.recent(1)
+          const entry = memory.record(decision)
           if (entry !== undefined) Queue.offerUnsafe(pending, entry)
         },
+        recordsAllowed: memory.recordsAllowed,
+        allowAllowed: memory.allowAllowed,
         recent: memory.recent,
         persisted: limit => {
           const count = Math.min(limit ?? capacity, capacity)
@@ -125,7 +126,7 @@ export const sqlDecisionRing = (options: { readonly capacity?: number } = {}) =>
   return Layer.provideMerge(
     Layer.effect(
       DecisionLog,
-      Effect.map(DecisionRing, entries => ({ record: entries.record })),
+      Effect.map(DecisionRing, entries => ({ record: entries.record, recordsAllowed: entries.recordsAllowed })),
     ),
     ring,
   )

@@ -1,0 +1,175 @@
+import { contribute, definePlugin, Kernel, type Participant } from '@maocode/kernel'
+import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { Clock, Effect, Option, Schema } from 'effect'
+import { SqlClient, SqlSchema } from 'effect/sql'
+import { HealthEntry, healthDismiss, healthList, healthReport, type HealthReportInput, HealthStoreError } from './health-contracts.ts'
+
+const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001_health_entries',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE health_entries (
+        key TEXT PRIMARY KEY,
+        source TEXT NOT NULL,
+        problem TEXT NOT NULL,
+        hint TEXT NOT NULL,
+        state TEXT NOT NULL,
+        count INTEGER NOT NULL,
+        first_at INTEGER NOT NULL,
+        last_at INTEGER NOT NULL,
+        last_error TEXT,
+        notified_at INTEGER
+      )`
+      yield* sql`CREATE INDEX health_entries_last_at ON health_entries (last_at)`
+    }),
+  },
+]
+
+export interface HealthOptions {
+  /** Failures in one streak before the inbox gets one notification. Default 3; 0 never notifies. */
+  readonly notifyAfter?: number
+  /** Who the notification goes to. Default the local human (`local`). */
+  readonly participant?: Participant
+  /** Rows kept; the oldest beyond it are dropped. Default 500. */
+  readonly maxEntries?: number
+}
+
+const Row = Schema.Struct({
+  key: Schema.String,
+  source: Schema.String,
+  problem: Schema.String,
+  hint: Schema.String,
+  state: Schema.String,
+  count: Schema.Int,
+  firstAt: Schema.Int,
+  lastAt: Schema.Int,
+  lastError: Schema.NullOr(Schema.String),
+  notifiedAt: Schema.NullOr(Schema.Int),
+})
+
+const decodeEntry = Schema.decodeUnknownEffect(HealthEntry)
+
+const toStoreError = (error: { readonly message: string }) => new HealthStoreError({ reason: `health store query failed: ${error.message}` })
+
+const keyOf = (input: { readonly source: string; readonly problem: string }) => `${input.source}|${input.problem}`
+
+/**
+ * `health.report`, `health.list` and `health.dismiss` over SQLite (gap P-3, no silent failures). A report folds into one
+ * row per `source` + `problem`; the `notifyAfter`-th failure in a streak sends one `notifications.send` to the inbox,
+ * when the inbox plugin is loaded.
+ */
+export const healthPlugin = (options: HealthOptions = {}) => {
+  const notifyAfter = Math.max(0, options.notifyAfter ?? 3)
+  const maxEntries = Math.max(1, options.maxEntries ?? 500)
+  const participant = options.participant ?? { id: 'local', kind: 'human' }
+  return definePlugin({
+    id: 'health',
+    version: '1.0.0',
+    operations: [healthReport, healthList, healthDismiss],
+    setup: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'observability-health', migrations })
+      const columns = sql`key, source, problem, hint, state, count, first_at AS "firstAt", last_at AS "lastAt", last_error AS "lastError", notified_at AS "notifiedAt"`
+      const findOne = SqlSchema.findAll({ Request: Schema.String, Result: Row, execute: key => sql`SELECT ${columns} FROM health_entries WHERE key = ${key}` })
+      const toEntry = (row: typeof Row.Type) => decodeEntry(row).pipe(Effect.mapError(error => toStoreError(error)))
+
+      const notify = (entry: HealthEntry) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation('notifications.send')))) return false
+          yield* kernel.invokeEncoded('notifications.send', {
+            participant: { id: participant.id, kind: participant.kind, installation: null },
+            title: `${entry.source} keeps failing (${entry.count}×)`.slice(0, 200),
+            body: `${entry.problem}\n\n${entry.hint}\n\nSee every background failure with \`mao health list\`.`.slice(0, 2_000),
+            source: { kind: 'health', id: entry.key },
+          })
+          return true
+        }).pipe(
+          // The notification is best effort: the entry stays in health.list either way.
+          Effect.catchCause(cause =>
+            Effect.as(Effect.logWarning(`health: the inbox notification for ${entry.key} failed; health.list still shows it`, cause), false),
+          ),
+        )
+
+      const report = (input: HealthReportInput) =>
+        Effect.gen(function* () {
+          const at = yield* Clock.currentTimeMillis
+          const key = keyOf(input)
+          const recovered = input.status === 'recovered'
+          const [existing] = yield* findOne(key)
+          if (existing === undefined && recovered) {
+            return {
+              entry: {
+                key,
+                source: input.source,
+                problem: input.problem,
+                hint: input.hint,
+                state: 'recovered' as const,
+                count: 0,
+                firstAt: at,
+                lastAt: at,
+                lastError: null,
+                notifiedAt: null,
+              },
+              notified: false,
+            }
+          }
+          const streak = existing !== undefined && existing.state === 'failing'
+          const next = {
+            key,
+            source: input.source,
+            problem: input.problem,
+            hint: input.hint,
+            state: recovered ? 'recovered' : 'failing',
+            count: recovered ? (existing?.count ?? 0) : streak ? (existing?.count ?? 0) + 1 : 1,
+            firstAt: streak || recovered ? (existing?.firstAt ?? at) : at,
+            lastAt: at,
+            lastError: recovered ? (existing?.lastError ?? null) : (input.error ?? null),
+            notifiedAt: streak || recovered ? (existing?.notifiedAt ?? null) : null,
+          }
+          yield* sql`INSERT INTO health_entries (key, source, problem, hint, state, count, first_at, last_at, last_error, notified_at)
+            VALUES (${next.key}, ${next.source}, ${next.problem}, ${next.hint}, ${next.state}, ${next.count}, ${next.firstAt}, ${next.lastAt}, ${next.lastError}, ${next.notifiedAt})
+            ON CONFLICT (key) DO UPDATE SET source = excluded.source, problem = excluded.problem, hint = excluded.hint, state = excluded.state,
+              count = excluded.count, first_at = excluded.first_at, last_at = excluded.last_at, last_error = excluded.last_error, notified_at = excluded.notified_at`
+          yield* sql`DELETE FROM health_entries WHERE key NOT IN (SELECT key FROM health_entries ORDER BY last_at DESC LIMIT ${maxEntries})`
+          const entry = yield* toEntry(next)
+          if (recovered || notifyAfter === 0 || entry.count < notifyAfter || entry.notifiedAt !== null) return { entry, notified: false }
+          const notified = yield* notify(entry)
+          if (!notified) return { entry, notified }
+          yield* sql`UPDATE health_entries SET notified_at = ${at} WHERE key = ${key}`
+          return { entry: { ...entry, notifiedAt: at }, notified }
+        }).pipe(Effect.mapError(error => (error._tag === 'HealthStoreError' ? error : toStoreError(error))))
+
+      const list = SqlSchema.findAll({
+        Request: Schema.Struct({ source: Schema.NullOr(Schema.String), includeRecovered: Schema.Boolean, limit: Schema.Int }),
+        Result: Row,
+        execute: query =>
+          sql`SELECT ${columns} FROM health_entries
+            WHERE (${query.source} IS NULL OR source = ${query.source}) AND (${query.includeRecovered ? 1 : 0} = 1 OR state = 'failing')
+            ORDER BY last_at DESC, key LIMIT ${query.limit}`,
+      })
+
+      return [
+        contribute(healthReport).impl({ name: 'store', run: report }),
+        contribute(healthList).impl({
+          name: 'store',
+          run: input =>
+            list({ source: input.source ?? null, includeRecovered: input.includeRecovered ?? false, limit: input.limit ?? 100 }).pipe(
+              Effect.mapError(toStoreError),
+              Effect.flatMap(rows => Effect.forEach(rows, toEntry)),
+              Effect.map(entries => ({ entries })),
+            ),
+        }),
+        contribute(healthDismiss).impl({
+          name: 'store',
+          run: input =>
+            sql`DELETE FROM health_entries WHERE key = ${input.key} RETURNING key`.pipe(
+              Effect.map(rows => ({ removed: rows.length > 0 })),
+              Effect.mapError(toStoreError),
+            ),
+        }),
+      ]
+    }),
+  })
+}

@@ -1,4 +1,5 @@
 import { contribute, CurrentInvocation, definePlugin, type Invocation, invoke, type Participant } from '@maocode/kernel'
+import { reportHealth } from '@maocode/observability/health'
 import { migrate } from '@maocode/storage-sqlite'
 import { runsApprove, runsCancel, runsPause, runsRecover, runsReject, runsResume, runsRetry, runsStart, type RunState, type RunSummary } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, type ParticipantRef, presenceGet, type Thread, threadsGet } from '@maocode/threads/contracts'
@@ -121,7 +122,17 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       const withWrites = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(live.writes)(effect)
 
       const logFailure = (what: string) =>
-        Effect.catchCause(cause => Effect.logWarning(`inbox: ${what}; the operation it observed is unaffected`, { cause: String(cause) }))
+        Effect.catchCause(cause =>
+          Effect.andThen(
+            Effect.logWarning(`inbox: ${what}; the operation it observed is unaffected`, { cause: String(cause) }),
+            reportHealth({
+              source: 'inbox.observer',
+              problem: `inbox: ${what}`,
+              hint: 'The item is missing from the inbox; check that the SQLite database under MAOCODE_HOME is writable. The run or message itself is unaffected (runs.list, messages.list).',
+              cause,
+            }),
+          ),
+        )
 
       const publish = (change: InboxChange) =>
         live.bus.publish(inboxTopic, {
@@ -145,7 +156,15 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         invoke(notificationsDeliver, { item, notify }).pipe(
           Effect.asVoid,
           Effect.catchCause(cause =>
-            Effect.logWarning('inbox: delivering an item failed; it is recorded and can be read with inbox.list', { cause: String(cause) }),
+            Effect.andThen(
+              Effect.logWarning('inbox: delivering an item failed; it is recorded and can be read with inbox.list', { cause: String(cause) }),
+              reportHealth({
+                source: 'inbox.delivery',
+                problem: 'a delivery plugin failed to send an inbox item',
+                hint: 'The item is still in the inbox (inbox.list); check the delivery plugin settings (plugins.builtin.inbox.config.desktopNotifications).',
+                cause,
+              }),
+            ),
           ),
         )
 

@@ -2,6 +2,7 @@ import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
 import { notificationsTerminal } from '@maocode/inbox/contracts'
 import type { TerminalNotification } from '@maocode/inbox/osc'
 import { usageRecord } from '@maocode/observability'
+import { reportHealth } from '@maocode/observability/health'
 import { activity, RunScope } from '@maocode/runs'
 import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
@@ -164,7 +165,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 withInvocation(as),
                 // The tokens are spent either way; a broken meter must not lose the answer.
                 Effect.catch(error =>
-                  Effect.logWarning('usage.record failed; this external turn is not counted against budgets', { agent: input.agent, error: String(error) }),
+                  Effect.andThen(
+                    Effect.logWarning('usage.record failed; this external turn is not counted against budgets', { agent: input.agent, error: String(error) }),
+                    reportHealth({
+                      source: 'usage.record',
+                      problem: 'an external agent turn was not recorded, so usage reports and budgets miss it',
+                      hint: 'Check that the SQLite database under MAOCODE_HOME is writable (usage.report shows what was recorded), then retry.',
+                      error,
+                    }),
+                  ),
                 ),
               )
             continue
