@@ -10,7 +10,7 @@ import { type Recorder, makeRecorder } from './capture.ts'
 import { checkpointsCreate, checkpointsDiff, checkpointsList, checkpointsRewind, checkpointOperations } from './contracts.ts'
 import { makeJj } from './jj.ts'
 import { type Rewinder, makeRewinder } from './rewind.ts'
-import { makeStore, migrations } from './store.ts'
+import { defaultMaxPerThread, makeStore, migrations } from './store.ts'
 
 export interface CheckpointsOptions {
   /**
@@ -27,6 +27,8 @@ export interface CheckpointsOptions {
     readonly maxTotalBytes?: number
     readonly ignore?: ReadonlyArray<string>
   }
+  /** Checkpoints kept per thread (default 100): a new one past the cap drops the oldest and the blobs only it used. */
+  readonly retention?: { readonly maxPerThread?: number | undefined }
   /** The `jj` executable and environment; defaults to `jj` on `PATH` with the host environment. */
   readonly jj?: {
     readonly command?: string
@@ -60,7 +62,7 @@ const buildServices = (options: CheckpointsOptions) =>
       environment: options.jj?.environment ?? {},
       timeoutMs: options.jj?.timeoutMs ?? 60_000,
     })
-    const store = makeStore(sql)
+    const store = makeStore(sql, { maxPerThread: options.retention?.maxPerThread ?? defaultMaxPerThread })
     const blobs = { fs, path, digest, limits: limitsOf(options.blobs) }
     return {
       store,

@@ -53,30 +53,32 @@ describe('event bus across runtimes', () => {
             const serve = yield* Kernel
             yield* session(
               options,
-              Effect.gen(function* () {
-                const cli = yield* Kernel
-                const thread = yield* serve.invoke(threadsCreate, { title: 'shared' })
-                const messages = yield* collect(cli.stream(messagesWatch, { thread: thread.id }))
-                const agent = yield* collect(cli.stream(agentEvents, { threadId: thread.id }))
-                const inbox = yield* collect(cli.stream(inboxWatch, { status: 'all' }))
-                assert.strictEqual((yield* Queue.take(messages))._tag, 'Snapshot')
-                assert.strictEqual((yield* Queue.take(inbox))._tag, 'Snapshot')
+              Effect.scoped(
+                Effect.gen(function* () {
+                  const cli = yield* Kernel
+                  const thread = yield* serve.invoke(threadsCreate, { title: 'shared' })
+                  const messages = yield* collect(cli.stream(messagesWatch, { thread: thread.id }))
+                  const agent = yield* collect(cli.stream(agentEvents, { threadId: thread.id }))
+                  const inbox = yield* collect(cli.stream(inboxWatch, { status: 'all' }))
+                  assert.strictEqual((yield* Queue.take(messages))._tag, 'Snapshot')
+                  assert.strictEqual((yield* Queue.take(inbox))._tag, 'Snapshot')
 
-                yield* serve.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Say hello' }] })
-                yield* serve.invoke(agentRun, { threadId: thread.id, wait: true })
-                yield* serve.invoke(notificationsSend, { participant: { ...localParticipant, installation: null }, title: 'From serve', body: 'done' })
+                  yield* serve.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Say hello' }] })
+                  yield* serve.invoke(agentRun, { threadId: thread.id, wait: true })
+                  yield* serve.invoke(notificationsSend, { participant: { ...localParticipant, installation: null }, title: 'From serve', body: 'done' })
 
-                const progress = yield* takeUntil(agent, event => event._tag === 'TurnFinished')
-                const text = progress.flatMap(event => (event._tag === 'TextDelta' ? [event.delta] : [])).join('')
-                assert.strictEqual(text, 'Hello from A.')
-                const deltas = yield* takeUntil(messages, event => event._tag === 'Delta' && event.message.author.kind === 'agent')
-                assert.deepStrictEqual(
-                  deltas.map(event => (event._tag === 'Delta' ? event.message.seq : -1)),
-                  [1, 2],
-                )
-                const rows = yield* takeUntil(inbox, event => event._tag === 'Upserted' && event.item.title === 'From serve')
-                assert.isTrue(rows.length >= 1)
-              }),
+                  const progress = yield* takeUntil(agent, event => event._tag === 'TurnFinished')
+                  const text = progress.flatMap(event => (event._tag === 'TextDelta' ? [event.delta] : [])).join('')
+                  assert.strictEqual(text, 'Hello from A.')
+                  const deltas = yield* takeUntil(messages, event => event._tag === 'Delta' && event.message.author.kind === 'agent')
+                  assert.deepStrictEqual(
+                    deltas.map(event => (event._tag === 'Delta' ? event.message.seq : -1)),
+                    [1, 2],
+                  )
+                  const rows = yield* takeUntil(inbox, event => event._tag === 'Upserted' && event.item.title === 'From serve')
+                  assert.isTrue(rows.length >= 1)
+                }),
+              ),
             )
           }),
         )

@@ -60,7 +60,9 @@ const kernel = Effect.gen(function* () {
 
 `options`: `eachTurn` (default `true`; `false` loads the plugin for manual checkpoints without needing `runs`),
 `forkOperationId` (default `threads.fork`), `blobs.{maxFiles,maxFileBytes,maxTotalBytes,ignore}` (fallback snapshot
-bounds), `jj.{command,environment,timeoutMs}`.
+bounds), `jj.{command,environment,timeoutMs}`, `retention.maxPerThread` (default 100: the insert that goes past it drops
+the thread's oldest checkpoints, their file lists and the blobs no other checkpoint uses, in the same transaction;
+`test/retention.test.ts`).
 
 ## How a checkpoint is taken
 

@@ -18,6 +18,11 @@ export const OnboardingPrompt = Schema.Struct({
   label: Schema.NonEmptyString,
   default: Schema.optionalKey(Schema.String),
   choices: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * Choices read when the step is checked: a query's output at `path` (an array of strings, or of objects whose `id` is
+   * used). They replace `choices`; the first one is the default unless `default` is set.
+   */
+  choicesFrom: Schema.optionalKey(Schema.Struct({ operation: Schema.NonEmptyString, input: Schema.optionalKey(Schema.Json), path: Schema.String })),
 })
 export type OnboardingPrompt = typeof OnboardingPrompt.Type
 
@@ -40,6 +45,11 @@ export const OnboardingStep = Schema.Struct({
   command: Schema.optionalKey(Schema.String),
   /** An optional step never blocks `onboarding.status.complete`. */
   optional: Schema.optionalKey(Schema.Boolean),
+  /**
+   * What an unattended setup (`mao setup --yes`) does with this step: `run` its action with the prompt defaults
+   * (default), or `leave` it for the user (it reads another tool's data, or widens what code may do).
+   */
+  unattended: Schema.optionalKey(Schema.Literals(['run', 'leave'])),
 })
 export type OnboardingStep = typeof OnboardingStep.Type
 

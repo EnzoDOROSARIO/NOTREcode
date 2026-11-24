@@ -22,6 +22,10 @@ export interface JoinWorkerInput {
   readonly tools?: ReadonlyArray<string> | undefined
   /** Node executable used for test files. Default: this process's. */
   readonly execPath?: string | undefined
+  /** Blob bytes the cache keeps across restarts. Default 2 GiB. */
+  readonly cacheMaxBytes?: number | undefined
+  /** Materialized snapshots kept across restarts. Default 20. */
+  readonly cacheMaxRuns?: number | undefined
 }
 
 /** Effect exposes no OS temporary directory, so this one adapter reads TMPDIR and falls back to /tmp. */
@@ -45,6 +49,7 @@ export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = 
         slots: input.slots,
         tools: input.tools,
         execPath: input.execPath,
+        cache: { maxBytes: input.cacheMaxBytes, maxRuns: input.cacheMaxRuns },
         ...(options.onJoined === undefined ? {} : { onJoined: options.onJoined }),
         ...(options.onMessage === undefined ? {} : { onMessage: options.onMessage }),
       }),
@@ -67,6 +72,8 @@ const join = Command.make(
     home: Flag.optional(Flag.String('home')).pipe(Flag.withDescription('Directory for the blob cache and materialized snapshots.')),
     slots: Flag.Int('slots').pipe(Flag.withDefault(1), Flag.withDescription('Concurrent test processes this worker runs (default 1).')),
     tools: Flag.optional(Flag.String('tools')).pipe(Flag.withDescription('Comma-separated advertised tools (default node).')),
+    cacheMaxBytes: Flag.optional(Flag.Int('cache-max-bytes')).pipe(Flag.withDescription('Blob cache bytes kept across restarts (default 2 GiB).')),
+    cacheMaxRuns: Flag.optional(Flag.Int('cache-max-runs')).pipe(Flag.withDescription('Materialized snapshots kept across restarts (default 20).')),
     token: Flag.String('token').pipe(
       Flag.withDescription('Enrollment token from fleet.enroll; falls back to MAOCODE_ENROLLMENT_TOKEN.'),
       Flag.withFallbackConfig(Config.String('MAOCODE_ENROLLMENT_TOKEN')),
@@ -79,6 +86,8 @@ const join = Command.make(
       workerId: config.id,
       home: Option.getOrUndefined(config.home),
       slots: config.slots,
+      cacheMaxBytes: Option.getOrUndefined(config.cacheMaxBytes),
+      cacheMaxRuns: Option.getOrUndefined(config.cacheMaxRuns),
       tools: Option.getOrUndefined(
         Option.map(config.tools, value =>
           value

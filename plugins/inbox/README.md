@@ -200,8 +200,10 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
 
 1. **Web push, mobile push and email are not implemented.** The delivery point is built for them (one tap per channel);
    the Open item is a channel plugin plus credentials, which belong to a transport/secret plugin.
-2. **Cross-process fan-out.** A watcher only receives changes written by its own process, like `threads.watch`. A
-   reconnect snapshots the database, so nothing is lost, but another process's change does not wake a local watch.
+2. **Cross-process fan-out needs `events.backend: sqlite`.** Changes go through the `inbox.changes` topic of the
+   [`EventBus`](../events-bus/README.md); with the default in-process bus a watcher only receives its own process's
+   changes (a reconnect snapshots the database, so nothing is lost). A watcher that lags past the bus capacity gets a
+   fresh `Snapshot` (`test/lag.test.ts`).
 3. **Agent wake-up.** A mention creates the row; waking an agent on it is a trigger (`@maocode/triggers`), e.g.
    `mao wake <thread> on thread <thread> --match '@reviewer'` or a `thread` source with `mention: 'reviewer'`.
 4. **Snooze, dismiss, per-thread unread markers and an activity history view** are not operations yet. `status: "read"` is

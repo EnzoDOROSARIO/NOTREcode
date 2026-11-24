@@ -108,8 +108,11 @@ const fields = (sql: SqlClient.SqlClient) =>
     'id, thread_id, message_seq, kind, project, workspace_path, jj_operation_id, jj_change_id, jj_commit_id, file_count, byte_count, truncated, label, created_at',
   )
 
+/** Checkpoints a thread keeps by default; an insert past it drops the oldest with the blobs no other checkpoint uses. */
+export const defaultMaxPerThread = 100
+
 /** SQL for checkpoints, their file lists and the content-addressed blob store. */
-export const makeStore = (sql: SqlClient.SqlClient) => {
+export const makeStore = (sql: SqlClient.SqlClient, retention: { readonly maxPerThread: number } = { maxPerThread: defaultMaxPerThread }) => {
   const columns = fields(sql)
   const checkpointRows = (query: Effect.Effect<ReadonlyArray<unknown>, { readonly message: string }>) =>
     query.pipe(
@@ -119,7 +122,10 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     )
 
   return {
-    /** A checkpoint, its file list and its blobs in one transaction: a rewind never sees a half-written checkpoint. */
+    /**
+     * A checkpoint, its file list and its blobs in one transaction: a rewind never sees a half-written checkpoint. The
+     * same transaction applies the per-thread retention, so the store never holds more than `maxPerThread` per thread.
+     */
     insert: (input: { readonly checkpoint: Checkpoint; readonly files: ReadonlyArray<StoredFile>; readonly blobs: ReadonlyArray<StoredBlob> }) =>
       sql
         .withTransaction(
@@ -138,6 +144,12 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
                 sql`INSERT INTO checkpoint_files (checkpoint_id, path, hash, size) VALUES (${input.checkpoint.id}, ${file.path}, ${file.hash}, ${file.size})`,
               { discard: true },
             )
+            const dropped = yield* sql<{ readonly id: string }>`DELETE FROM checkpoints WHERE thread_id = ${input.checkpoint.threadId} AND id IN (
+                SELECT id FROM checkpoints WHERE thread_id = ${input.checkpoint.threadId} ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ${retention.maxPerThread}
+              ) RETURNING id`
+            if (dropped.length === 0) return
+            yield* sql`DELETE FROM checkpoint_files WHERE checkpoint_id IN ${sql.in(dropped.map(row => row.id))}`
+            yield* sql`DELETE FROM checkpoint_blobs WHERE hash NOT IN (SELECT hash FROM checkpoint_files)`
           }),
         )
         .pipe(Effect.as(input.checkpoint), Effect.catchTag('SqlError', failStorage)),
