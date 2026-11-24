@@ -1,5 +1,5 @@
 import { css } from '@maocode/design'
-import { Option } from 'effect'
+import { Option, Schema } from 'effect'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { Mount } from 'foldkit'
 import { Effect } from 'effect'
@@ -190,6 +190,28 @@ const styles = {
     '&[aria-current="true"]': { color: 'accent-ink' },
     touch: { minHeight: '44px' },
   }),
+  contents: css.class({ display: 'contents' }),
+  grow: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  count: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  menuHeading: css.class({ margin: 0, paddingInline: 1, paddingTop: 1, paddingBottom: 0.5, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  presetForm: css.class({ display: 'flex', gap: 0.5, padding: 0.5 }),
+  presetInput: css.class({
+    flex: 1,
+    minWidth: 0,
+    minHeight: '32px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    _placeholder: { color: 'fg-subtle' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    touch: { minHeight: '44px', fontSize: 'base' },
+  }),
   menuSeparated: css.class({ marginTop: 0.5, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', borderRadius: 0, paddingTop: 0.5 }),
   body: css.class({ position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'auto' }),
   overlay: css.class({
@@ -320,6 +342,12 @@ const glyph = (name: keyof typeof glyphs, h: HtmlBuilder<Message>): Html =>
   )
 
 export const makeView = <R>(registry: Registry<R>) => {
+  const StartBody = Mount.define('LayoutStartBody', {
+    args: { instance: Schema.String, key: Schema.String, input: Schema.Unknown },
+    messages: [Message.StartedBody],
+    execute: ({ instance, key, input }) => Effect.succeed(Message.StartedBody({ instance, body: key, input })),
+  })
+
   const ShowBody = Mount.define('LayoutShowBody', {
     args: { key: Message.ShownBody.fields.key },
     messages: [Message.ShownBody],
@@ -354,16 +382,23 @@ export const makeView = <R>(registry: Registry<R>) => {
     const state =
       options.model.states[options.instance] ??
       Option.getOrUndefined(stored === undefined ? Option.none() : body.decodeState(stored)) ??
-      Option.getOrUndefined(body.init(options.input))
+      Option.getOrUndefined(body.init(options.input))?.state
     if (state === undefined)
       return h.p([h.Class(styles.placeholder), h.Role('alert')], ['This view was opened with settings it does not accept. Close it and open it again.'])
-    return body.view({
+    const drawn = body.view({
       state,
       input: options.input,
       slotId: `wb-${options.instance}`,
       h,
       wrap: message => Message.GotBodyMessage({ instance: options.instance, body: options.key, input: options.input, message }),
     })
+    // A fresh instance (no State yet, none saved) starts once it is on the page: its init State is kept, its Commands run.
+    // The wrapper is always drawn, so the body's own element is not recreated when its first State is kept.
+    const fresh = options.model.states[options.instance] === undefined && stored === undefined
+    return h.div(
+      [h.Class(styles.contents), ...(fresh ? [h.OnMount(StartBody({ instance: options.instance, key: options.key, input: options.input }))] : [])],
+      [drawn],
+    )
   }
 
   const panelBody = (model: Model, panel: Panel, inputs: ViewInputs, h: HtmlBuilder<Message>): Html => {
@@ -444,6 +479,42 @@ export const makeView = <R>(registry: Registry<R>) => {
     return [h.div([h.Class(styles.overlay), h.DataAttribute('wb-overlay', target._tag === 'Center' ? 'center' : target.edge), h.Style(zone)], [])]
   }
 
+  /** Saved layouts (`docklayout.presets.*`): apply one, save the current arrangement under a name, or go back to the default. */
+  const presetItems = (model: Model, h: HtmlBuilder<Message>): ReadonlyArray<Html> => [
+    h.p([h.Class(`${styles.menuHeading} ${styles.menuSeparated}`), h.AriaHidden(true)], ['Layouts']),
+    ...model.presets.map(preset =>
+      h.button(
+        [
+          h.Type('button'),
+          h.Role('menuitem'),
+          h.Class(styles.menuItem),
+          h.DataAttribute('wb-preset', preset.name),
+          h.OnClick(Message.ChosePreset({ name: preset.name })),
+        ],
+        [h.span([h.Class(styles.grow)], [preset.name]), h.span([h.Class(styles.count)], [String(preset.panels)])],
+      ),
+    ),
+    h.form(
+      [h.Class(styles.presetForm), h.AriaLabel('Save this layout'), h.OnSubmit(Message.SavedPreset())],
+      [
+        h.input([
+          h.Type('text'),
+          h.Class(styles.presetInput),
+          h.Placeholder('Save layout as…'),
+          h.AriaLabel('Layout name'),
+          h.DataAttribute('wb-preset-name', ''),
+          h.Value(model.presetName),
+          h.OnInput(value => Message.TypedPresetName({ value })),
+        ]),
+        h.button([h.Type('submit'), h.Class(styles.menuItem), h.Disabled(model.presetName.trim() === ''), h.DataAttribute('wb-preset-save', '')], ['Save']),
+      ],
+    ),
+    h.button(
+      [h.Type('button'), h.Role('menuitem'), h.Class(styles.menuItem), h.DataAttribute('wb-reset', ''), h.OnClick(Message.ResetLayout())],
+      ['Reset layout'],
+    ),
+  ]
+
   const groupMenu = (model: Model, group: Group, floating: boolean, inputs: ViewInputs, h: HtmlBuilder<Message>): ReadonlyArray<Html> => {
     const menuKey = `menu:${group.id}`
     const tabsKey = `tabs:${group.id}`
@@ -481,6 +552,7 @@ export const makeView = <R>(registry: Registry<R>) => {
                   ),
                 ),
             )
+            .concat(presetItems(model, h))
         : open === tabsKey
           ? group.panels.flatMap(id => {
               const panel = model.layout.panels[id]

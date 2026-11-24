@@ -14,6 +14,7 @@ import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { branchesButton, type Inputs, Message, type Model } from './thread-branches.ts'
 import { ButtonStyles } from '../ui/button.ts'
+import { scopedId } from '../id-scope.ts'
 
 /** Tells the shell to open a thread (a branch from the tree, a new fork, a handoff thread) and follow its run. */
 const OpenThread = Schema.TaggedStruct('OpenThread', { threadId: Schema.String, title: Schema.String, runId: Schema.NullOr(Schema.String) })
@@ -203,13 +204,13 @@ const side = (label: string, messages: ReadonlyArray<ThreadMessage>, after: numb
 
 const diffView = (diff: ThreadDiff, h: HtmlBuilder<Message>) =>
   h.section(
-    [h.Id('branch-diff'), h.AriaLabel(`Compared with ${diff.right.thread.title}`)],
+    [h.Id(scopedId('branch-diff')), h.AriaLabel(`Compared with ${diff.right.thread.title}`)],
     [
       h.div(
         [h.Class(styles.head)],
         [
           h.p([h.Class(styles.note)], [`${diff.relation} · shared through seq ${diff.commonSeq}`]),
-          Button.view({ label: 'Back', style: GhostStyle, onClick: Message.ClosedDiff(), attributes: { button: [h.Id('branch-diff-close')] } }, h),
+          Button.view({ label: 'Back', style: GhostStyle, onClick: Message.ClosedDiff(), attributes: { button: [h.Id(scopedId('branch-diff-close'))] } }, h),
         ],
       ),
       h.div(
@@ -221,7 +222,7 @@ const diffView = (diff: ThreadDiff, h: HtmlBuilder<Message>) =>
 
 const treeView = (model: Model, h: HtmlBuilder<Message>) =>
   h.ul(
-    [h.Id('branch-tree'), h.Class(styles.tree), h.AriaLabel('Branches')],
+    [h.Id(scopedId('branch-tree')), h.Class(styles.tree), h.AriaLabel('Branches')],
     (model.tree?.nodes ?? []).map(node => {
       const current = node.thread.id === model.threadId
       return h.li(
@@ -264,23 +265,29 @@ const treeView = (model: Model, h: HtmlBuilder<Message>) =>
 
 const actionsView = (model: Model, h: HtmlBuilder<Message>) =>
   h.div(
-    [h.Id('branch-actions'), h.Class(styles.actions)],
+    [h.Id(scopedId('branch-actions')), h.Class(styles.actions)],
     [
       h.div(
         [],
         [
           Button.view(
-            { label: 'Branch from here', style: GhostStyle, disabled: model.busy, onClick: Message.Forked(), attributes: { button: [h.Id('branch-fork')] } },
+            {
+              label: 'Branch from here',
+              style: GhostStyle,
+              disabled: model.busy,
+              onClick: Message.Forked(),
+              attributes: { button: [h.Id(scopedId('branch-fork'))] },
+            },
             h,
           ),
         ],
       ),
       h.div(
-        [h.Id('handoff-form'), h.Class(styles.handoff)],
+        [h.Id(scopedId('handoff-form')), h.Class(styles.handoff)],
         [
           h.select(
             [
-              h.Id('handoff-agent'),
+              h.Id(scopedId('handoff-agent')),
               h.Class(styles.select),
               h.AriaLabel('Hand off to'),
               h.Value(model.agent),
@@ -290,7 +297,7 @@ const actionsView = (model: Model, h: HtmlBuilder<Message>) =>
           ),
           h.select(
             [
-              h.Id('handoff-mode'),
+              h.Id(scopedId('handoff-mode')),
               h.Class(styles.select),
               h.AriaLabel('Handoff mode'),
               h.Value(model.mode),
@@ -307,7 +314,7 @@ const actionsView = (model: Model, h: HtmlBuilder<Message>) =>
               style: SolidStyle,
               disabled: model.busy || model.agent === '',
               onClick: Message.HandedOff(),
-              attributes: { button: [h.Id('handoff-submit')] },
+              attributes: { button: [h.Id(scopedId('handoff-submit'))] },
             },
             h,
           ),
@@ -327,7 +334,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
         ? [
             h.div(
               [
-                h.Id('branches-sheet'),
+                h.Id(scopedId('branches-sheet')),
                 h.Class(classes(styles.panel, phoneTargets)),
                 h.Role('dialog'),
                 h.AriaLabel('Branches'),
@@ -344,7 +351,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
                         icon: icon('close', h, 'xs'),
                         style: IconStyle,
                         onClick: Message.Closed(),
-                        attributes: { button: [h.Id('branches-close')] },
+                        attributes: { button: [h.Id(scopedId('branches-close'))] },
                       },
                       h,
                     ),
@@ -352,7 +359,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
                 ),
                 model.diff === null ? treeView(model, h) : diffView(model.diff, h),
                 actionsView(model, h),
-                ...(model.error === '' ? [] : [h.p([h.Id('branches-error'), h.Class(inlineError), h.Role('alert')], [model.error])]),
+                ...(model.error === '' ? [] : [h.p([h.Id(scopedId('branches-error')), h.Class(inlineError), h.Role('alert')], [model.error])]),
               ],
             ),
           ]

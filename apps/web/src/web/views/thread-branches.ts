@@ -9,6 +9,7 @@ import { css } from '../design/css.ts'
 import { icon } from '../icons.ts'
 import { placeable } from './lazy-bundle.ts'
 import { ButtonStyles } from '../ui/button.ts'
+import { scopedId } from '../id-scope.ts'
 
 export const HandoffMode = Schema.Literals(['summarize', 'continue'])
 
@@ -60,12 +61,12 @@ export const branchesButton = (model: Model, threadId: string, h: HtmlBuilder<Me
       onClick: Message.Toggled({ threadId }),
       attributes: {
         button: [
-          h.Id('open-branches'),
+          h.Id(scopedId('open-branches')),
           h.Class(buttonClass),
           h.Title('Branches and handoff'),
           h.AriaExpanded(model.open && model.threadId === threadId),
           h.AriaHasPopup('dialog'),
-          h.AriaControls('branches-sheet'),
+          h.AriaControls(scopedId('branches-sheet')),
         ],
       },
     },

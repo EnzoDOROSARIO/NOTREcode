@@ -77,6 +77,8 @@ export const initialModel = (options: { readonly document: LayoutDocument; reado
   saved: 0,
   notice: '',
   kinds: options.kinds,
+  presets: [],
+  presetName: '',
 })
 
 const callbackStream = <A>(register: (emit: (value: A) => void) => () => void): Stream.Stream<A> =>

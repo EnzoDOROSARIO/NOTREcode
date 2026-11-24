@@ -11,6 +11,7 @@ import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { ButtonStyles } from '../ui/button.ts'
 import { Ui } from '../ui/parts.ts'
+import { scopedId } from '../id-scope.ts'
 
 const Model = Schema.Struct({
   runId: Schema.String,
@@ -124,30 +125,39 @@ interface Inputs {
 
 const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
   const pending = model.pendingApproval
-  const failure = model.state === 'failed' && model.reason !== '' ? [h.p([h.Id('run-reason'), h.Class(inlineError), h.Role('alert')], [model.reason])] : []
-  const error = model.error === '' ? [] : [h.p([h.Id('run-error'), h.Class(inlineError), h.Role('alert')], [model.error])]
-  if (pending === null) return h.div([h.Id('run-control'), h.Class(styles.runControl)], [...failure, ...error])
+  const failure =
+    model.state === 'failed' && model.reason !== '' ? [h.p([h.Id(scopedId('run-reason')), h.Class(inlineError), h.Role('alert')], [model.reason])] : []
+  const error = model.error === '' ? [] : [h.p([h.Id(scopedId('run-error')), h.Class(inlineError), h.Role('alert')], [model.error])]
+  if (pending === null) return h.div([h.Id(scopedId('run-control')), h.Class(styles.runControl)], [...failure, ...error])
   return h.div(
-    [h.Id('run-control'), h.Class(styles.runControl)],
+    [h.Id(scopedId('run-control')), h.Class(styles.runControl)],
     [
       h.div(
-        [h.Id('approval'), h.Class(classes(styles.approval, Ui.cardTones.warning)), h.Role('group'), h.AriaLabelledBy('approval-title')],
+        [h.Id(scopedId('approval')), h.Class(classes(styles.approval, Ui.cardTones.warning)), h.Role('group'), h.AriaLabelledBy(scopedId('approval-title'))],
         [
           h.p(
-            [h.Id('approval-title'), h.Class(styles.title)],
+            [h.Id(scopedId('approval-title')), h.Class(styles.title)],
             inputs.call === null ? ['Allow this tool call?'] : ['Allow ', h.strong([], [inputs.call.tool]), '?'],
           ),
-          ...(inputs.call === null || inputs.call.summary === '' ? [] : [h.code([h.Id('approval-args'), h.Class(styles.args)], [inputs.call.summary])]),
-          h.p([h.Id('approval-reason'), h.Class(styles.reason)], [pending.reason]),
+          ...(inputs.call === null || inputs.call.summary === ''
+            ? []
+            : [h.code([h.Id(scopedId('approval-args')), h.Class(styles.args)], [inputs.call.summary])]),
+          h.p([h.Id(scopedId('approval-reason')), h.Class(styles.reason)], [pending.reason]),
           h.div(
             [h.Class(classes(styles.actions, phoneTargets))],
             [
               Button.view(
-                { label: 'Reject', style: RejectStyle, busy: model.answering, onClick: Message.Reject(), attributes: { button: [h.Id('reject')] } },
+                { label: 'Reject', style: RejectStyle, busy: model.answering, onClick: Message.Reject(), attributes: { button: [h.Id(scopedId('reject'))] } },
                 h,
               ),
               Button.view(
-                { label: 'Approve', style: ApproveStyle, busy: model.answering, onClick: Message.Approve(), attributes: { button: [h.Id('approve')] } },
+                {
+                  label: 'Approve',
+                  style: ApproveStyle,
+                  busy: model.answering,
+                  onClick: Message.Approve(),
+                  attributes: { button: [h.Id(scopedId('approve'))] },
+                },
                 h,
               ),
             ],

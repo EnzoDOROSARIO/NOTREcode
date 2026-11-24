@@ -281,17 +281,15 @@ const ageBase = {
 
 const styles = {
   list: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflowY: 'auto', paddingTop: 0, paddingInline: 1, paddingBottom: 1 }),
+  searchBox: css.class({ position: 'sticky', top: 0, zIndex: 2, flex: 'none', marginBottom: 1, color: 'fg-subtle' }),
+  searchIcon: css.class({ position: 'absolute', top: 0, bottom: 0, left: '10px', display: 'flex', alignItems: 'center', pointerEvents: 'none' }),
   search: css.class({
-    position: 'sticky',
-    top: 0,
-    zIndex: 2,
     boxSizing: 'border-box',
-    flex: 'none',
     width: '100%',
     height: '30px',
-    marginBottom: 1,
     paddingBlock: 0,
-    paddingInline: 1.25,
+    paddingRight: 1.25,
+    paddingLeft: 4,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'transparent',
@@ -349,7 +347,9 @@ const styles = {
 
 const unreadBadge = (model: Model, threadId: string, h: HtmlBuilder<Message>): ReadonlyArray<Html> => {
   const count = model.unread.filter(row => row.thread === threadId).length
-  return count === 0 ? [] : [h.span([h.Class(styles.unread), h.DataAttribute('part', 'unread'), h.AriaLabel(`${count} unread`)], [String(count)])]
+  return count === 0
+    ? []
+    : [h.span([h.Class(styles.unread), h.DataAttribute('part', 'unread'), h.AriaLabel(`${count} unread`)], [count > 99 ? '99+' : String(count)])]
 }
 
 /** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
@@ -445,16 +445,22 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
   return h.div(
     [h.Id('thread-list'), h.Class(styles.list)],
     [
-      h.input([
-        h.Id('thread-search'),
-        h.Class(styles.search),
-        h.Type('search'),
-        h.AriaLabel('Search threads'),
-        h.Placeholder('Search'),
-        h.Value(model.query),
-        h.OnInput(value => Message.TypedQuery({ value })),
-        h.OnKeyDownPreventDefault(key => (key === 'Escape' ? Option.some(Message.ClearedQuery()) : Option.none())),
-      ]),
+      h.div(
+        [h.Class(styles.searchBox)],
+        [
+          h.span([h.Class(styles.searchIcon)], [icon('search', h, '2xs')]),
+          h.input([
+            h.Id('thread-search'),
+            h.Class(styles.search),
+            h.Type('search'),
+            h.AriaLabel('Search threads'),
+            h.Placeholder('Search'),
+            h.Value(model.query),
+            h.OnInput(value => Message.TypedQuery({ value })),
+            h.OnKeyDownPreventDefault(key => (key === 'Escape' ? Option.some(Message.ClearedQuery()) : Option.none())),
+          ]),
+        ],
+      ),
       Button.view(
         {
           label: 'New thread',

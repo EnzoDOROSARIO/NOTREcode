@@ -1,4 +1,3 @@
-import { defineOperation } from '@maocode/kernel'
 import { ToolDescriptor } from '@maocode/mcp/contracts'
 import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/mcp/render'
 import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
@@ -107,23 +106,26 @@ const inputOf = (tool: PaletteTool, form: ToolForm): { readonly input: Schema.Js
   })
 }
 
-/** The operation as the transport client calls it: JSON in, JSON out, validated by the server against the real schema. */
-const dynamicOperation = (tool: { readonly operation: string; readonly kind: 'query' | 'mutation' }) =>
-  defineOperation({ id: tool.operation, kind: tool.kind, description: tool.operation, input: Schema.Json, output: Schema.Json })
+/**
+ * The operation called by id: JSON in, JSON out, validated by the server against the real schema. Not through a
+ * stand-in contract: the transport refuses a call whose contract fingerprint differs from the server's.
+ */
+const callById = (client: TransportClient, operation: string, input: Schema.Json) =>
+  client.invokeById(operation, input).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)))
 
 /** Calls the tool and renders its output with the exposure's `render`, falling back to pretty JSON. */
 const run = (options: { readonly client: TransportClient; readonly tool: PaletteTool; readonly input: Schema.Json }) =>
   Effect.gen(function* () {
-    const output = yield* options.client.invoke(dynamicOperation(options.tool), options.input)
+    const output = yield* callById(options.client, options.tool.operation, options.input)
     const spec = options.tool.render
     const base = { operation: options.tool.operation }
     if (spec === undefined) return { ...base, lines: [{ status: false, text: JSON.stringify(output, null, 2) }], columns: [], rows: [] } satisfies ToolResult
     const rendered =
       spec._tag === 'Formatter'
         ? renderedFromFormatter(
-            yield* options.client
-              .invoke(dynamicOperation({ operation: spec.operation, kind: 'query' }), { operation: options.tool.operation, input: options.input, output })
-              .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput))),
+            yield* callById(options.client, spec.operation, { operation: options.tool.operation, input: options.input, output }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)),
+            ),
           )
         : renderOutput({ spec, output, input: options.input })
     if (rendered === undefined) return { ...base, lines: [], columns: [], rows: [] } satisfies ToolResult

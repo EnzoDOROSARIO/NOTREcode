@@ -13,7 +13,8 @@ export type Params = typeof Params.Type
 
 /** A hosted body with its types closed over, so one registry holds bodies of different kinds without casts. */
 export interface Body<R> {
-  readonly init: (input: unknown) => Option.Option<unknown>
+  /** A fresh instance's State and the Commands it starts with (a module loading its data), run once when it is first drawn. */
+  readonly init: (input: unknown) => Option.Option<{ readonly state: unknown; readonly commands: ReadonlyArray<Command.Command<unknown, never, R>> }>
   readonly decodeState: (stored: unknown) => Option.Option<unknown>
   readonly encodeState: (state: unknown) => Option.Option<Schema.Json>
   readonly update: (

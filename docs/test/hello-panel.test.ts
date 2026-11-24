@@ -41,14 +41,14 @@ describe('the guide’s scratchpad plugin: UI with no web app change', () => {
           assert.strictEqual(registry.kind('scratchpad.note')?.title, 'Scratchpad')
           const note = yield* Effect.promise(() => registry.load('scratchpad.note'))
           assert.isDefined(note)
-          const first = Option.getOrThrow(note?.init({}) ?? Option.none())
-          const second = Option.getOrThrow(note?.init({}) ?? Option.none())
+          const first = Option.getOrThrow(note?.init({}) ?? Option.none()).state
+          const second = Option.getOrThrow(note?.init({}) ?? Option.none()).state
           const edited = Option.getOrThrow(note?.update(first, { _tag: 'Edited', text: 'one' }, {}) ?? Option.none())
           assert.deepStrictEqual(edited.state, { text: 'one' })
           assert.deepStrictEqual(second, { text: '' }, 'a second instance starts empty')
           assert.isTrue(Option.isNone(note?.update(first, { _tag: 'Edited', text: 3 }, {}) ?? Option.none()), 'a foreign message is refused')
           const status = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'statusbar.items', id: 'scratchpad.status' })))
-          assert.deepStrictEqual(Option.getOrThrow(status?.init({}) ?? Option.none()), { pinned: false })
+          assert.deepStrictEqual(Option.getOrThrow(status?.init({}) ?? Option.none()).state, { pinned: false })
         }).pipe(
           Effect.provide(
             local({ project: null, pluginLoad: 'off', plugins: [scratchpad] }).pipe(

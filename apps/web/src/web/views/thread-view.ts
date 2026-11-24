@@ -24,6 +24,7 @@ import { markdownView, prose } from '../markdown.ts'
 import { type Item, type SteerStatus, timelineItems, type ToolRow } from '../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from './attachments.ts'
 import { ButtonStyles } from '../ui/button.ts'
+import { scopedId } from '../id-scope.ts'
 
 /** File reading, the picker and thumbnails load with their own chunk on first use. */
 const attachmentIo = Effect.promise(() => import('./attachment-io.ts'))
@@ -378,10 +379,11 @@ const subscriptions = () =>
       },
     ),
     paste: entry(
-      { busy: Schema.Boolean },
+      { busy: Schema.Boolean, threadId: Schema.String },
       {
-        modelToDependencies: model => ({ busy: model.busy }),
-        dependenciesToStream: ({ busy }) => (busy ? Stream.empty : Attachments.pasted().pipe(Stream.map(files => Message.GotFiles({ files })))),
+        modelToDependencies: model => ({ busy: model.busy, threadId: model.threadId }),
+        dependenciesToStream: ({ busy, threadId }) =>
+          busy ? Stream.empty : Attachments.pasted(threadId).pipe(Stream.map(files => Message.GotFiles({ files }))),
       },
     ),
   }))
@@ -575,7 +577,7 @@ const toolView = (row: ToolRow & { readonly key: string }, open: boolean, h: Htm
           h.Class(styles.toolHead),
           h.DataAttribute('part', 'tool-head'),
           h.AriaExpanded(open),
-          h.AriaControls(bodyId),
+          h.AriaControls(scopedId(bodyId)),
           h.OnClick(Message.ToggledTool({ callId: row.callId })),
         ],
         [
@@ -587,7 +589,7 @@ const toolView = (row: ToolRow & { readonly key: string }, open: boolean, h: Htm
       ),
       open
         ? h.div(
-            [h.Id(bodyId), h.Class(styles.toolBody), h.DataAttribute('part', 'tool-body')],
+            [h.Id(scopedId(bodyId)), h.Class(styles.toolBody), h.DataAttribute('part', 'tool-body')],
             [
               h.pre([h.Class(styles.toolPre)], [Format.prettyJson(row.input)]),
               ...(row.result === undefined
@@ -595,7 +597,7 @@ const toolView = (row: ToolRow & { readonly key: string }, open: boolean, h: Htm
                 : [h.pre([h.Class(classes(styles.toolPre, row.result.isError && styles.toolError))], [Format.prettyJson(row.result.output)])]),
             ],
           )
-        : h.div([h.Id(bodyId), h.Hidden(true)], []),
+        : h.div([h.Id(scopedId(bodyId)), h.Hidden(true)], []),
     ],
   )
 }
@@ -616,7 +618,7 @@ const itemView = (model: Model, item: Item, inputs: Inputs, h: HtmlBuilder<Messa
     case 'Prose':
       return h.keyed('div')(
         item.key,
-        [h.Class(styles.turnAgent), h.DataAttribute('turn', 'agent'), ...(item.live ? [h.Id('thread-streaming'), h.AriaBusy(true)] : [])],
+        [h.Class(styles.turnAgent), h.DataAttribute('turn', 'agent'), ...(item.live ? [h.Id(scopedId('thread-streaming')), h.AriaBusy(true)] : [])],
         [
           ...(item.author === undefined ? [] : [h.p([h.Class(styles.author)], [item.author])]),
           h.div([h.Class(classes(prose, item.live && styles.liveCaret))], markdownView(item.text, h)),
@@ -634,7 +636,7 @@ const itemView = (model: Model, item: Item, inputs: Inputs, h: HtmlBuilder<Messa
 
 const timelineView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =>
   h.div(
-    [h.Id('messages'), h.Class(styles.timeline), h.Role('log'), h.AriaLabel('Conversation')],
+    [h.Id(scopedId('messages')), h.Class(styles.timeline), h.Role('log'), h.AriaLabel('Conversation')],
     itemsOf(model).map(item => itemView(model, item, inputs, h)),
   )
 
@@ -645,10 +647,19 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
   h.div(
     [],
     [
-      model.error === '' ? h.p([h.Id('thread-error')], []) : h.p([h.Id('thread-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
+      model.error === ''
+        ? h.p([h.Id(scopedId('thread-error'))], [])
+        : h.p([h.Id(scopedId('thread-error')), h.Class(inlineError), h.Role('alert')], [model.error]),
       Attachments.tray(model.pending, index => Message.RemovedFile({ index }), h),
       h.form(
-        [h.Id('composer'), h.Class(styles.composer), h.OnSubmit(Message.Submitted()), h.AllowDrop(), h.OnDropFiles(files => Message.GotFiles({ files }))],
+        [
+          h.Id(scopedId('composer')),
+          h.DataAttribute('part', 'composer'),
+          h.Class(styles.composer),
+          h.OnSubmit(Message.Submitted()),
+          h.AllowDrop(),
+          h.OnDropFiles(files => Message.GotFiles({ files })),
+        ],
         [
           Button.view(
             {
@@ -657,13 +668,13 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
               style: StopStyle,
               disabled: model.busy || model.pending.length >= maxPending,
               onClick: Message.PickFiles(),
-              attributes: { button: [h.Id('attach'), h.Class(classes(styles.interrupt, phoneTargets))] },
+              attributes: { button: [h.Id(scopedId('attach')), h.Class(classes(styles.interrupt, phoneTargets))] },
             },
             h,
           ),
-          inputs.accessories ?? null,
+          inputs.accessories?.() ?? null,
           h.textarea([
-            h.Id('message-draft'),
+            h.Id(scopedId('message-draft')),
             h.Class(styles.composerInput),
             h.AriaLabel('Message'),
             h.Placeholder(model.threadId === '' ? 'Start a new thread' : 'Reply'),
@@ -686,7 +697,7 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
                       style: StopStyle,
                       disabled: model.runId === '',
                       onClick: Message.Interrupt(),
-                      attributes: { button: [h.Id('interrupt'), h.Class(styles.interrupt)] },
+                      attributes: { button: [h.Id(scopedId('interrupt')), h.Class(styles.interrupt)] },
                     },
                     h,
                   ),
@@ -697,7 +708,7 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
                       style: StopStyle,
                       disabled: model.draft.trim() === '' || model.runId === '',
                       onClick: Message.SubmittedNow(),
-                      attributes: { button: [h.Id('steer-now'), h.Class(styles.interrupt)] },
+                      attributes: { button: [h.Id(scopedId('steer-now')), h.Class(styles.interrupt)] },
                     },
                     h,
                   ),
@@ -708,7 +719,7 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
                       type: 'submit',
                       style: SendStyle,
                       disabled: model.draft.trim() === '' || model.runId === '',
-                      attributes: { button: [h.Id('send'), h.Class(styles.send)] },
+                      attributes: { button: [h.Id(scopedId('send')), h.Class(styles.send)] },
                     },
                     h,
                   ),
@@ -721,7 +732,7 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
                       type: 'submit',
                       style: SendStyle,
                       disabled: model.draft.trim() === '' && model.pending.length === 0,
-                      attributes: { button: [h.Id('send'), h.Class(styles.send)] },
+                      attributes: { button: [h.Id(scopedId('send')), h.Class(styles.send)] },
                     },
                     h,
                   ),
@@ -738,7 +749,7 @@ interface Inputs {
   /** Plugin cards under a tool row (`timeline.card:<tool>`), drawn by the shell; `null` when nothing is contributed. */
   readonly toolCard?: (row: { readonly tool: string; readonly callId: string }) => Html
   /** Plugin controls beside Attach (`thread.composer.accessories`). */
-  readonly accessories?: Html
+  readonly accessories?: () => Html | null
 }
 
 const view = defineView<Model, Message, Inputs>((model, inputs, h) =>

@@ -3,6 +3,7 @@ import type { Html, HtmlBuilder } from 'foldkit/html'
 import { phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import type { FileRef } from '../timeline.ts'
+import { scopedId } from '../id-scope.ts'
 
 /** A file picked, dropped or pasted into the composer, read as a data URL until the message is sent. */
 export const Pending = Schema.Struct({ name: Schema.String, mediaType: Schema.String, size: Schema.Number, dataUrl: Schema.String })
@@ -20,12 +21,18 @@ export const maxPending = 16
 const imageTypes: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 const isImage = (mediaType: string) => imageTypes.has(mediaType)
 
-/** Images pasted while the composer has focus (text pastes go to the textarea as usual). */
-const pastedFiles = (): Stream.Stream<ReadonlyArray<globalThis.File>> =>
+/**
+ * Images pasted while this thread's composer has focus (text pastes go to the textarea as usual): every thread tab
+ * listens, so the paste goes to the panel whose composer holds the focus.
+ */
+const pastedFiles = (threadId: string): Stream.Stream<ReadonlyArray<globalThis.File>> =>
   typeof document === 'undefined'
     ? Stream.empty
     : Stream.fromEventListener<ClipboardEvent>(document, 'paste').pipe(
-        Stream.filter(() => document.activeElement?.closest('#composer') !== null),
+        Stream.filter(() => {
+          const composer = document.activeElement?.closest('[data-part="composer"]')
+          return composer !== null && composer !== undefined && composer.closest('[data-thread-panel]')?.getAttribute('data-thread-panel') === threadId
+        }),
         Stream.map(event => [...(event.clipboardData?.files ?? [])]),
         Stream.filter(files => files.length > 0),
       )
@@ -85,9 +92,9 @@ const styles = {
 /** The files waiting to be sent, each with a preview (images) or its type, and a remove button. */
 const trayView = <Message>(pending: ReadonlyArray<Pending>, remove: (index: number) => Message, h: HtmlBuilder<Message>): Html =>
   pending.length === 0
-    ? h.div([h.Id('attachment-tray'), h.Hidden(true)], [])
+    ? h.div([h.Id(scopedId('attachment-tray')), h.Hidden(true)], [])
     : h.ul(
-        [h.Id('attachment-tray'), h.Class(styles.tray), h.AriaLabel('Attachments')],
+        [h.Id(scopedId('attachment-tray')), h.Class(styles.tray), h.AriaLabel('Attachments')],
         pending.map((file, index) =>
           h.li(
             [h.Class(styles.chip), h.DataAttribute('part', 'pending-file')],

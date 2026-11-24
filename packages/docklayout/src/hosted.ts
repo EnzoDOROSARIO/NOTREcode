@@ -22,7 +22,11 @@ export interface HostedBody<State, Message, Input, R = never> {
   readonly State: Schema.Codec<State, unknown>
   readonly Message: Schema.Codec<Message, unknown>
   readonly Input: Schema.Codec<Input, unknown>
-  readonly init: (input: Input) => State
+  /**
+   * A fresh instance's State, or `[state, commands]` to start it with Commands (load its data through `invoke`); they
+   * run once, when the instance is first drawn. A restored instance keeps its saved State and starts none.
+   */
+  readonly init: (input: Input) => State | readonly [State, ReadonlyArray<Command.Command<Message, never, R>>]
   readonly update: (
     state: State,
     message: Message,
@@ -40,7 +44,14 @@ export const hosted = <State, Message, Input, R = never>(body: HostedBody<State,
   const encodeState = Schema.encodeUnknownOption(body.State)
   const isJson = Schema.is(Schema.Json)
   return {
-    init: input => Option.map(decodeInput(input), body.init),
+    init: input =>
+      Option.flatMap(decodeInput(input), decoded => {
+        const started = body.init(decoded)
+        if (isState(started)) return Option.some({ state: started, commands: [] })
+        if (Array.isArray(started) && started.length === 2 && isState(started[0]) && Array.isArray(started[1]))
+          return Option.some({ state: started[0], commands: started[1] })
+        return Option.none()
+      }),
     decodeState,
     encodeState: state => Option.filter(encodeState(state), isJson),
     update: (state, message, input) => {

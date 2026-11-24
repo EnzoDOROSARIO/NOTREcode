@@ -10,6 +10,7 @@ import { Module } from 'foldkit-surface'
 import { kernelClientLayer } from './kernel-client.ts'
 import { threadsApplication, uiModule } from './main.ts'
 import { layoutStoreLayer } from './layout.ts'
+import { registerServiceWorker } from './install.ts'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
 
@@ -71,7 +72,8 @@ const start = async () => {
   }
   const relay = viaRelay ? await relayConnection() : Option.none()
   const resources = Option.getOrElse(relay, devConnection)
-  return Runtime.run(Runtime.makeApplication({ ...threadsApplication, container, resources: Layer.merge(resources, layoutStoreLayer) }))
+  return Runtime.run(Runtime.makeApplication({ ...threadsApplication, container, resources: Layer.provideMerge(layoutStoreLayer, resources) }))
 }
 
+registerServiceWorker()
 void start()

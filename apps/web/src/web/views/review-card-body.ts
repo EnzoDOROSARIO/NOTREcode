@@ -22,6 +22,7 @@ import { KernelClient } from '../kernel-client.ts'
 import { ButtonStyles } from '../ui/button.ts'
 import { Ui } from '../ui/parts.ts'
 import { Decision, Draft, Message, type Model } from './review-card.ts'
+import { scopedId } from '../id-scope.ts'
 
 const failed = (error: unknown) => Effect.succeed(Message.Failed({ message: describeError(error) }))
 
@@ -172,7 +173,7 @@ const statusWords: Readonly<Record<string, string>> = {
 
 const view = defineView<Model, Message>((model, h) => {
   const review = model.review
-  if (review === null) return h.div([h.Id('review-card-slot')], [])
+  if (review === null) return h.div([h.Id(scopedId('review-card-slot'))], [])
   const open = isOpen(review)
   const additions = review.changes.files.reduce((sum, file) => sum + file.additions, 0)
   const deletions = review.changes.files.reduce((sum, file) => sum + file.deletions, 0)
@@ -191,7 +192,7 @@ const view = defineView<Model, Message>((model, h) => {
       [h.Class(styles.comments)],
       [
         h.textarea([
-          h.Id('review-comment-draft'),
+          h.Id(scopedId('review-comment-draft')),
           h.Class(styles.field),
           h.AriaLabel(`Comment on ${draft.file}:${draft.line}`),
           h.Placeholder(`Comment on ${draft.file}:${draft.line}`),
@@ -202,7 +203,12 @@ const view = defineView<Model, Message>((model, h) => {
           [h.Class(classes(styles.row, phoneTargets))],
           [
             Button.view(
-              { label: 'Cancel', style: SecondaryStyle, onClick: Message.CancelledComment(), attributes: { button: [h.Id('review-comment-cancel')] } },
+              {
+                label: 'Cancel',
+                style: SecondaryStyle,
+                onClick: Message.CancelledComment(),
+                attributes: { button: [h.Id(scopedId('review-comment-cancel'))] },
+              },
               h,
             ),
             Button.view(
@@ -212,7 +218,7 @@ const view = defineView<Model, Message>((model, h) => {
                 busy: model.busy,
                 disabled: draft.text.trim() === '',
                 onClick: Message.SubmittedComment(),
-                attributes: { button: [h.Id('review-comment-add')] },
+                attributes: { button: [h.Id(scopedId('review-comment-add'))] },
               },
               h,
             ),
@@ -273,17 +279,22 @@ const view = defineView<Model, Message>((model, h) => {
     )
 
   return h.section(
-    [h.Id('review-card'), h.Class(classes(styles.card, Ui.cardTones.accent)), h.DataAttribute('status', review.status), h.AriaLabelledBy('review-title')],
+    [
+      h.Id(scopedId('review-card')),
+      h.Class(classes(styles.card, Ui.cardTones.accent)),
+      h.DataAttribute('status', review.status),
+      h.AriaLabelledBy(scopedId('review-title')),
+    ],
     [
       h.div(
         [h.Class(styles.head)],
         [
-          h.h2([h.Id('review-title'), h.Class(styles.title)], [`Review · ${review.agent}`]),
-          h.span([h.Id('review-status'), h.Class(styles.status)], [statusWords[review.status] ?? review.status]),
+          h.h2([h.Id(scopedId('review-title')), h.Class(styles.title)], [`Review · ${review.agent}`]),
+          h.span([h.Id(scopedId('review-status')), h.Class(styles.status)], [statusWords[review.status] ?? review.status]),
           h.span([h.Class(styles.stats)], [`${review.changes.files.length} files · +${additions} −${deletions}`]),
         ],
       ),
-      ...(review.summary === '' ? [] : [h.p([h.Id('review-summary'), h.Class(styles.summary)], [review.summary])]),
+      ...(review.summary === '' ? [] : [h.p([h.Id(scopedId('review-summary')), h.Class(styles.summary)], [review.summary])]),
       ...(review.commands.length === 0
         ? []
         : [
@@ -300,14 +311,14 @@ const view = defineView<Model, Message>((model, h) => {
               ),
             ),
           ]),
-      h.div([h.Id('review-diff'), h.Class(styles.commands)], review.changes.files.map(fileView)),
+      h.div([h.Id(scopedId('review-diff')), h.Class(styles.commands)], review.changes.files.map(fileView)),
       ...(review.agentVerdict === null
         ? []
         : [h.p([h.Class(styles.note)], [`${review.agentVerdict.by}: ${review.agentVerdict.decision} — ${review.agentVerdict.summary}`])]),
       ...(open
         ? [
             h.textarea([
-              h.Id('review-changes'),
+              h.Id(scopedId('review-changes')),
               h.Class(styles.field),
               h.AriaLabel('Changes to request, or why you reject it'),
               h.Placeholder('Changes to request'),
@@ -323,7 +334,7 @@ const view = defineView<Model, Message>((model, h) => {
                     style: SecondaryStyle,
                     busy: model.busy,
                     onClick: Message.Decided({ decision: 'reject' }),
-                    attributes: { button: [h.Id('review-reject')] },
+                    attributes: { button: [h.Id(scopedId('review-reject'))] },
                   },
                   h,
                 ),
@@ -334,7 +345,7 @@ const view = defineView<Model, Message>((model, h) => {
                     busy: model.busy,
                     disabled: model.changes.trim() === '' && review.comments.every(comment => comment.delivered),
                     onClick: Message.Decided({ decision: 'changes' }),
-                    attributes: { button: [h.Id('review-changes-send')] },
+                    attributes: { button: [h.Id(scopedId('review-changes-send'))] },
                   },
                   h,
                 ),
@@ -344,7 +355,7 @@ const view = defineView<Model, Message>((model, h) => {
                     style: AcceptStyle,
                     busy: model.busy,
                     onClick: Message.Decided({ decision: 'accept' }),
-                    attributes: { button: [h.Id('review-accept')] },
+                    attributes: { button: [h.Id(scopedId('review-accept'))] },
                   },
                   h,
                 ),
@@ -355,11 +366,11 @@ const view = defineView<Model, Message>((model, h) => {
           ? []
           : [
               h.p(
-                [h.Id('review-decided'), h.Class(styles.note)],
+                [h.Id(scopedId('review-decided')), h.Class(styles.note)],
                 [`${statusWords[review.status] ?? review.status} by ${review.decidedBy}${review.note === null ? '' : `: ${review.note}`}`],
               ),
             ]),
-      ...(model.error === '' ? [] : [h.p([h.Id('review-error'), h.Class(inlineError), h.Role('alert')], [model.error])]),
+      ...(model.error === '' ? [] : [h.p([h.Id(scopedId('review-error')), h.Class(inlineError), h.Role('alert')], [model.error])]),
     ],
   )
 })

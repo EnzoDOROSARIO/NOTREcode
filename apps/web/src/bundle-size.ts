@@ -11,8 +11,19 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * (Model, Message, registry, store, `while` view; 4 374 B gz measured by packages/docklayout/test/bundle-budget.test.ts)
  * has to be in the page to draw the first panel. Tried first: the review card body went lazy (66 859 → 64 442 B gz) and
  * the default layout is spelled out so the layout operations stay in the layout's lazy body (71 627 → 68 590 B gz).
+ *
+ * Initial raised 260 000 → 330 000 on 2026-11-25 (h-design-2), measured with `node apps/web/src/bundle-size.ts` on an
+ * M-series Mac: entry 63 772, initial 326 582 B gz (vendor 241 509: Effect 859 kB and Foldkit with its mixins 590 kB
+ * rendered; the app's own code 224 kB; plugin contract modules ~150 kB, which the eager settings declarations and the
+ * thread panel's Models need). The 2026-11-24 figure predates the layout shell, live thread panels, backlog, traces,
+ * budgets, goals, branches, context, review and wake views, which all draw or subscribe at boot. Tried first, measured:
+ * no `vendor` group (Rolldown splits on its own) 337 495 B gz, worse compression; the Foldkit theme computed at build
+ * time 324 328 B gz (−2 kB for +100 kB of CSS, reverted); the transport's contract fingerprint lazy plus Effect's JSON
+ * Schema out of `vendor` 326 291 B gz (`Schema.js` itself carries the generator). What would move it: the palette's
+ * form and render code (`@maocode/mcp/render`, `schema-fields`, ~8 kB gz) and the settings declarations' contract
+ * Schemas (plugin-manager, config, budgets, backlog: ~15 kB gz) behind their first open (plans/17-verification-debt.md).
  */
-export const webBudgets = { entryGzipBytes: 70_000, initialGzipBytes: 260_000 } as const
+export const webBudgets = { entryGzipBytes: 70_000, initialGzipBytes: 330_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 export const gzipBytes = (text: string) =>

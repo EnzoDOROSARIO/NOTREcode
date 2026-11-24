@@ -13,8 +13,13 @@ import { pureCalls } from './demo/vite.ts'
  * Measured 2026-11-25 (`node packages/docklayout/test/print-bundle-size.ts`): eager 4 374 B gz, body 10 910 B gz; later
  * that day 12 192 B gz with live tab titles, the strip's SVG glyphs (replacing ▾ ◫ ⋯ ×) and `replace` opening
  * (retargetPanel). The body is lazy (after first paint), so the budget moved to 12 600 instead of splitting it further.
+ * 2026-11-25 (h-design-2): eager 4 564 B gz, body 13 207 B gz with the group menu's Layouts section (presets list,
+ * save form, reset: +1 015 B gz). The preset calls moved to their own lazy chunk (`preset-calls.ts`, 409 B gz) to keep
+ * the eager part under 4 600; the menu's markup stays in the body, which loads after first paint: budget 13 400.
+ * Then 13 439 B gz with init Commands for hosted bodies (`StartedBody`: a plugin module loads its data when it starts,
+ * +232 B gz): budget 13 600.
  */
-export const layoutBudgets = { eagerGzipBytes: 4_600, bodyGzipBytes: 12_600 } as const
+export const layoutBudgets = { eagerGzipBytes: 4_600, bodyGzipBytes: 13_600 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

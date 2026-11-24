@@ -8,6 +8,7 @@ import { Bundle } from 'foldkit-bundle'
 import { css } from '../design/css.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { placeable } from './lazy-bundle.ts'
+import { scopedId } from '../id-scope.ts'
 
 export const Draft = Schema.Struct({ id: Schema.String, scope: BudgetScope, metric: BudgetMetric, window: BudgetWindow, limit: Schema.String })
 export type Draft = typeof Draft.Type
@@ -125,10 +126,10 @@ export type BudgetsModel = Model
 export const budgetIndicator = <M>(budgets: Model, threadId: string, h: HtmlBuilder<M>) => {
   const covering = budgets.statuses.filter(status => status.scope === 'installation' || (status.scope === 'thread' && status.subject === threadId))
   const fullest = covering.toSorted((left, right) => right.percent - left.percent)[0]
-  if (fullest === undefined || threadId === '') return h.span([h.Id('budget-indicator'), h.Hidden(true)], [])
+  if (fullest === undefined || threadId === '') return h.span([h.Id(scopedId('budget-indicator')), h.Hidden(true)], [])
   return h.span(
     [
-      h.Id('budget-indicator'),
+      h.Id(scopedId('budget-indicator')),
       h.Class(chip),
       h.DataAttribute('state', fullest.state),
       h.Title(`Budget ${fullest.id}: ${amount(fullest.metric, fullest.spent)} of ${amount(fullest.metric, fullest.limit)} this ${fullest.window}`),

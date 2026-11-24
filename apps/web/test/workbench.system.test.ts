@@ -144,6 +144,21 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
             yield* Effect.promise(() =>
               page.frameLocator('[data-settings-section="members.settings"] iframe').locator('body *').first().waitFor({ state: 'attached' }),
             )
+            // The sandboxed page received the app's tokens with mao.init, in this scheme, and draws with them.
+            const token = (name: string) => `getComputedStyle(document.documentElement).getPropertyValue('${name}').trim()`
+            const pageFg = yield* Effect.promise(() => page.evaluate(token('--mao-color-fg')))
+            const frameRoot = page.frameLocator('[data-settings-section="members.settings"] iframe').locator('html')
+            yield* Effect.promise(() =>
+              frameRoot
+                .and(page.frameLocator('[data-settings-section="members.settings"] iframe').locator('html[style*="--mao-color-fg"]'))
+                .waitFor({ state: 'attached' }),
+            )
+            const frameFg = yield* Effect.promise(() => frameRoot.evaluate(root => getComputedStyle(root).getPropertyValue('--mao-color-fg').trim()))
+            assert.notStrictEqual(pageFg, '', 'the page declares --mao-color-fg')
+            assert.strictEqual(frameFg, pageFg, `the frame's --mao-color-fg follows the page (${viewport.name})`)
+            const frameText = yield* Effect.promise(() => frameRoot.evaluate(root => getComputedStyle(root).color))
+            const pageText = yield* Effect.promise(() => page.evaluate(() => getComputedStyle(document.body).color))
+            assert.strictEqual(frameText, pageText, 'the frame draws its text in the app color')
             yield* shoot('05-members-settings')
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.close())

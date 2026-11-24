@@ -110,7 +110,14 @@ export default definePlugin({
       contributeUi({
         plugin: 'scratchpad',
         entries: [
-          { _tag: 'PanelKind', plugin: 'scratchpad', id: 'scratchpad.note', title: 'Scratchpad', icon: 'panel', source: { _tag: 'Module', path: 'ui/note.js' } },
+          {
+            _tag: 'PanelKind',
+            plugin: 'scratchpad',
+            id: 'scratchpad.note',
+            title: 'Scratchpad',
+            icon: 'panel',
+            source: { _tag: 'Module', path: 'ui/note.js' },
+          },
           { _tag: 'SlotItem', plugin: 'scratchpad', slot: 'statusbar.items', id: 'scratchpad.status', source: { _tag: 'Module', path: 'ui/status.js' } },
         ],
       }),
@@ -129,11 +136,51 @@ export default definePlugin({
    `Effect`, `defineView`, `defineMessageUnion`, `hosted`, `invoke(operationId, input)`) and returns
    `api.hosted({ State, Message, Input, init, update, render })`. It uses the page's Effect and Foldkit, so it bundles
    neither. Style with the design tokens as CSS variables (`var(--mao-color-fg)`, `var(--mao-font-mono)`).
+   To load data, the API also carries Foldkit's `Command` and `Mount`: `init` may return `[state, commands]` instead of
+   a State, and those Commands run once, when a fresh instance is first drawn (a restored one keeps its saved State);
+   for work on every mount, put `h.OnMount(MyMount())` in your view. A Command calls the kernel with `api.invoke`:
+
+   ```js
+   const Load = api.Command.define('LoadPresets', {
+     messages: [Message.Loaded],
+     execute: api.Effect.map(api.invoke('docklayout.presets.list', {}), out => Message.Loaded({ count: out.presets.length })),
+   })
+   // … api.hosted({ …, init: () => [{ count: null }, [Load()]], update: (_state, message) => ({ model: { count: message.count } }) })
+   ```
+
 4. **An isolated plugin** cannot run code in the page: it ships a `Frame` (`{ _tag: 'Frame', path: 'ui/settings.html' }`),
    a sandboxed iframe that reaches the kernel only through `postMessage` (`mao.invoke` → `mao.result`; it gets its input
    as `mao.init`, and may ask for it again with `mao.ready`), for the operations its plugin exposes.
-5. **First-party plugins ship `Module` bodies**, not frames: a frame cannot use the page's type, tokens or primitives,
-   so it looks foreign (see the members settings tab). Frames are for code the user has not trusted.
+5. **A frame gets the app's tokens.** It cannot read the page's stylesheet, so `mao.init` also carries
+   `theme: { scheme: 'light' | 'dark', tokens: { '--mao-color-fg': '#171717', … } }`: every `--mao-*` variable of the
+   styling contract ([apps/web README](../../apps/web/README.md#styling-a-plugin-view)) as it resolves in the page right
+   now. When the user's scheme flips, the page sends `{ type: 'mao.theme', theme }` with the new values. Set them on your
+   root and write your CSS against the variables, with fallbacks so the page still draws on its own:
+
+   ```js
+   addEventListener('message', ({ data }) => {
+     if (data?.type !== 'mao.init' && data?.type !== 'mao.theme') return
+     for (const [name, value] of Object.entries(data.theme.tokens)) document.documentElement.style.setProperty(name, value)
+     document.documentElement.style.colorScheme = data.theme.scheme
+   })
+   ```
+
+   ```css
+   body {
+     font-family: var(--mao-font-sans, system-ui);
+     color: var(--mao-color-fg, CanvasText);
+     background: transparent;
+   }
+   button {
+     border-radius: var(--mao-radius-md, 8px);
+     border: 1px solid var(--mao-color-border-strong, GrayText);
+   }
+   ```
+
+   The members settings tab (`plugins/members/ui/settings.html`) is the worked example.
+
+6. **First-party plugins ship `Module` bodies**, not frames: a frame still cannot use the page's primitives (its
+   buttons, dialogs, fonts loaded by the page), only its tokens. Frames are for code the user has not trusted.
 
 Try it in the dev app: `MAOCODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @maocode/web run dev`
 (`MAOCODE_WEB_ENABLE=members` also turns on a built-in that is off by default).

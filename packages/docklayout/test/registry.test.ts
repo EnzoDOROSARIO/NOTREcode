@@ -68,7 +68,7 @@ describe('registry', () => {
 
   it('checks every value crossing into a hosted body', () => {
     expect(Option.isNone(notesBody.init({ topic: 4 }))).toBe(true)
-    expect(Option.getOrThrow(notesBody.init({ topic: 'x' }))).toEqual({ text: '' })
+    expect(Option.getOrThrow(notesBody.init({ topic: 'x' })).state).toEqual({ text: '' })
     expect(Option.isNone(notesBody.decodeState({ text: 1 }))).toBe(true)
     expect(Option.isNone(notesBody.update({ text: '' }, { _tag: 'Unknown' }, {}))).toBe(true)
     expect(Option.getOrThrow(notesBody.encodeState({ text: 'hi' }))).toEqual({ text: 'hi' })
@@ -84,6 +84,24 @@ const pluginModule = `export default api => {
     State, Message, Input,
     init: () => ({ clicks: 0 }),
     update: state => ({ model: { clicks: state.clicks + 1 } }),
+    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
+  })
+}
+`
+
+/** A module that loads its data when it starts: `init` returns `[state, commands]`, the Command calls `api.invoke`. */
+const loaderModule = `export default api => {
+  const State = api.Schema.Struct({ presets: api.Schema.NullOr(api.Schema.Int) })
+  const Message = api.defineMessageUnion({ Loaded: { presets: api.Schema.Int } })
+  const Load = api.Command.define('LoadPresets', {
+    messages: [Message.Loaded],
+    execute: api.Effect.map(api.invoke('docklayout.presets.list', {}), output => Message.Loaded({ presets: output.presets.length })),
+  })
+  const view = api.defineView((state, _input, h) => h.p([], [state.presets === null ? 'Loading' : state.presets + ' presets']))
+  return api.hosted({
+    State, Message, Input: api.Schema.Struct({}),
+    init: () => [{ presets: null }, [Load()]],
+    update: (_state, message) => ({ model: { presets: message.presets } }),
     render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
   })
 }
@@ -117,6 +135,7 @@ describe('plugin UI sources', () => {
       const root = yield* fs.makeTempDirectoryScoped()
       yield* fs.makeDirectory(path.join(root, 'ui'), { recursive: true })
       yield* fs.writeFileString(path.join(root, 'ui', 'clicks.js'), pluginModule)
+      yield* fs.writeFileString(path.join(root, 'ui', 'loader.js'), loaderModule)
       const graph = definePlugin({
         id: 'graph',
         version: '1.0.0',
@@ -126,6 +145,7 @@ describe('plugin UI sources', () => {
             entries: [
               { _tag: 'PanelKind', plugin: 'graph', id: 'graph.clicks', title: 'Clicks', multiple: false, source: { _tag: 'Module', path: 'ui/clicks.js' } },
               { _tag: 'SlotItem', plugin: 'graph', slot: 'statusbar.items', id: 'graph.status', source: { _tag: 'Builtin', id: 'notes' } },
+              { _tag: 'PanelKind', plugin: 'graph', id: 'graph.loader', title: 'Loader', source: { _tag: 'Module', path: 'ui/loader.js' } },
             ],
           }),
         ]),
@@ -137,10 +157,19 @@ describe('plugin UI sources', () => {
       const dispose = PluginUi.registerContributions({ registry, entries, invoke, builtins: { notes: () => Promise.resolve(notesBody) } })
       expect(registry.kind('graph.clicks')).toMatchObject({ title: 'Clicks', multiple: false, plugin: 'graph' })
       const body = yield* Effect.promise(() => registry.load('graph.clicks'))
-      const state = Option.getOrThrow(body?.init({}) ?? Option.none())
+      const state = Option.getOrThrow(body?.init({}) ?? Option.none()).state
       expect(state).toEqual({ clicks: 0 })
       expect(Option.getOrThrow(body?.update(state, { _tag: 'Clicked' }, {}) ?? Option.none()).state).toEqual({ clicks: 1 })
       expect(yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'statusbar.items', id: 'graph.status' })))).toBe(notesBody)
+
+      // A module loads its data when it starts: init's Command calls the kernel through the API, its Message fills the State.
+      const loader = yield* Effect.promise(() => registry.load('graph.loader'))
+      const started = Option.getOrThrow(loader?.init({}) ?? Option.none())
+      expect(started.state).toEqual({ presets: null })
+      expect(started.commands).toHaveLength(1)
+      const loaded = yield* Effect.forEach(started.commands, command => command.effect)
+      expect(loaded).toEqual([{ _tag: 'Loaded', presets: 0 }])
+      expect(Option.getOrThrow(loader?.update(started.state, loaded[0], {}) ?? Option.none()).state).toEqual({ presets: 0 })
       dispose()
       expect(registry.kinds()).toEqual([])
     }).pipe(Effect.provide(services)),

@@ -2,7 +2,7 @@ import { agentContext } from '@maocode/agent-loop/context'
 import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
 import { Effect, Option, Schema } from 'effect'
 import { Command, type Update } from 'foldkit'
-import type { HtmlBuilder } from 'foldkit/html'
+import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
 import { Button } from 'foldkit-mixins-ui'
@@ -13,6 +13,7 @@ import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { type Inputs, Message, type Model, type Report } from './thread-context.ts'
 import { ButtonStyles } from '../ui/button.ts'
+import { scopedId } from '../id-scope.ts'
 
 /** Tells the shell a turn started, so the header follows it like one started from the composer. */
 const StartedRun = Schema.TaggedStruct('StartedRun', { runId: Schema.String })
@@ -94,25 +95,53 @@ const update = (model: Model, message: Message) =>
     }),
   })
 
+// An instrument readout, not a pill: a small ring filled to the share of the window, and the figure beside it.
 const meterChip = css.class({
   flex: 'none',
   alignItems: 'center',
-  gap: 0.5,
-  height: '30px',
-  paddingInline: 1,
-  borderRadius: 'full',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border',
+  gap: 0.75,
+  height: '28px',
+  paddingInline: 0.75,
+  borderWidth: 0,
+  borderRadius: 'sm',
   backgroundColor: 'transparent',
   color: 'fg-muted',
-  fontSize: 'xs',
+  fontFamily: 'mono',
+  fontSize: '2xs',
   fontVariantNumeric: 'tabular-nums',
   cursor: 'pointer',
-  phone: { paddingInline: 0.75 },
-  '&[data-level="high"]': { borderColor: 'warning', color: 'fg' },
-  '&[data-level="full"]': { borderColor: 'danger', color: 'danger-ink' },
+  _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+  '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+  '&[data-level="high"]': { color: 'warning-ink' },
+  '&[data-level="full"]': { color: 'danger-ink' },
+  phone: { height: '44px', paddingInline: 1 },
 })
+
+const ring = css.class({ flex: 'none', width: '14px', height: '14px', transform: 'rotate(-90deg)' })
+const ringTrack = css.class({ stroke: 'border-strong' })
+const ringFill = css.class({ stroke: 'accent', '[data-level="high"] &': { stroke: 'warning' }, '[data-level="full"] &': { stroke: 'danger' } })
+
+/** The share of the window as a ring: its circumference is 2π·5 ≈ 31.4 units. */
+const ringView = <M>(percent: number, h: HtmlBuilder<M>): Html =>
+  h.svg(
+    [h.Class(ring), h.ViewBox('0 0 14 14'), h.AriaHidden(true)],
+    [
+      h.circle([h.Class(ringTrack), h.Cx('7'), h.Cy('7'), h.R('5'), h.Fill('none'), h.StrokeWidth('2')], []),
+      h.circle(
+        [
+          h.Class(ringFill),
+          h.Cx('7'),
+          h.Cy('7'),
+          h.R('5'),
+          h.Fill('none'),
+          h.StrokeWidth('2'),
+          h.StrokeLinecap('round'),
+          h.StrokeDasharray(`${Math.min(100, Math.max(percent, 1)) * 0.314} 31.4`),
+        ],
+        [],
+      ),
+    ],
+  )
 
 const levelOf = (percent: number, compactAt: number, size: number) =>
   percent >= (compactAt / size) * 100 ? 'full' : percent >= (compactAt / size) * 60 ? 'high' : 'low'
@@ -191,7 +220,7 @@ const sheet = (model: Model, report: Report, h: HtmlBuilder<Message>) => {
   const level = levelOf(report.percent, report.compactAt, report.size)
   return h.div(
     [
-      h.Id('context-sheet'),
+      h.Id(scopedId('context-sheet')),
       h.Class(classes(styles.panel, phoneTargets)),
       h.Role('dialog'),
       h.AriaLabel('Context window'),
@@ -203,18 +232,24 @@ const sheet = (model: Model, report: Report, h: HtmlBuilder<Message>) => {
         [
           h.h2([h.Class(styles.heading)], [`Context · ${report.mode} mode`]),
           Button.view(
-            { label: 'Close', icon: icon('close', h, 'xs'), style: CloseStyle, onClick: Message.Closed(), attributes: { button: [h.Id('context-close')] } },
+            {
+              label: 'Close',
+              icon: icon('close', h, 'xs'),
+              style: CloseStyle,
+              onClick: Message.Closed(),
+              attributes: { button: [h.Id(scopedId('context-close'))] },
+            },
             h,
           ),
         ],
       ),
-      h.p([h.Id('context-window'), h.Class(styles.summary)], [`${tokens(report.used)} of ${tokens(report.size)} tokens · ${report.percent}%`]),
+      h.p([h.Id(scopedId('context-window')), h.Class(styles.summary)], [`${tokens(report.used)} of ${tokens(report.size)} tokens · ${report.percent}%`]),
       h.div(
         [h.Class(styles.meter)],
         [h.div([h.Class(styles.fill), h.DataAttribute('level', level), h.Style({ width: `${Math.min(100, report.percent)}%` })], [])],
       ),
       h.ul(
-        [h.Id('context-sections'), h.Class(styles.sections), h.AriaLabel('Where the tokens go')],
+        [h.Id(scopedId('context-sections')), h.Class(styles.sections), h.AriaLabel('Where the tokens go')],
         report.sections.map(part =>
           h.li(
             [h.Class(styles.section), h.DataAttribute('section', part.section)],
@@ -239,14 +274,14 @@ const sheet = (model: Model, report: Report, h: HtmlBuilder<Message>) => {
         ),
       ),
       h.p(
-        [h.Id('context-cache'), h.Class(styles.note)],
+        [h.Id(scopedId('context-cache')), h.Class(styles.note)],
         [
           report.cache === null
             ? `Frozen prefix ${tokens(report.prefixTokens)} tokens; no calls recorded yet.`
             : `Frozen prefix ${tokens(report.prefixTokens)} tokens · cache hit ${report.cache.hitPercent}% over ${report.cache.calls} ${report.cache.calls === 1 ? 'call' : 'calls'}.`,
         ],
       ),
-      h.p([h.Id('context-compaction'), h.Class(styles.note)], [compactionLine(report)]),
+      h.p([h.Id(scopedId('context-compaction')), h.Class(styles.note)], [compactionLine(report)]),
       ...(model.error === '' ? [] : [h.p([h.Class(inlineError), h.Role('alert')], [model.error])]),
     ],
   )
@@ -257,18 +292,18 @@ const meter = (model: Model, h: HtmlBuilder<Message>, place: 'header' | 'bar') =
   const report = model.report
   return h.button(
     [
-      h.Id(place === 'header' ? 'context-meter' : 'context-meter-bar'),
+      h.Id(scopedId(place === 'header' ? 'context-meter' : 'context-meter-bar')),
       h.Class(classes(meterChip, place === 'header' ? styles.wideOnly : styles.phoneOnly)),
       h.Type('button'),
       h.DataAttribute('level', report === null ? 'low' : levelOf(report.percent, report.compactAt, report.size)),
       h.AriaLabel('Context window'),
       h.AriaExpanded(model.open),
       h.AriaHasPopup('dialog'),
-      h.AriaControls('context-sheet'),
+      h.AriaControls(scopedId('context-sheet')),
       h.Title(report === null ? 'Context window' : `${report.used} of ${report.size} tokens`),
       h.OnClick(Message.Toggled()),
     ],
-    [report === null ? '…' : `${report.percent}%`],
+    [ringView(report?.percent ?? 0, h), report === null ? '…' : `${report.percent}%`],
   )
 }
 
@@ -278,18 +313,18 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
   if (inputs.part === 'header') return meter(model, h, 'header')
   const planning = report?.mode === 'plan'
   return h.div(
-    [h.Id('mode-bar'), h.Class(classes(styles.modeBar, phoneTargets)), h.DataAttribute('mode', planning ? 'plan' : 'build')],
+    [h.Id(scopedId('mode-bar')), h.Class(classes(styles.modeBar, phoneTargets)), h.DataAttribute('mode', planning ? 'plan' : 'build')],
     [
       meter(model, h, 'bar'),
       Button.view(
         {
           label: 'Plan',
-          icon: icon('search', h, 'xs'),
+          icon: icon('plan', h, 'xs'),
           style: ToggleStyle,
           disabled: model.busy || report === null,
           onClick: Message.SwitchedMode({ mode: planning ? 'build' : 'plan' }),
           attributes: {
-            button: [h.Id('plan-toggle'), h.AriaPressed(planning ? 'true' : 'false'), h.Title(planning ? 'Leave plan mode' : 'Plan mode: read-only')],
+            button: [h.Id(scopedId('plan-toggle')), h.AriaPressed(planning ? 'true' : 'false'), h.Title(planning ? 'Leave plan mode' : 'Plan mode: read-only')],
           },
         },
         h,
@@ -302,13 +337,13 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
                 style: ApproveStyle,
                 disabled: model.busy,
                 onClick: Message.ApprovedPlan(),
-                attributes: { button: [h.Id('plan-approve')] },
+                attributes: { button: [h.Id(scopedId('plan-approve'))] },
               },
               h,
             ),
           ]
         : []),
-      ...(model.error === '' || model.open ? [] : [h.span([h.Id('mode-error'), h.Class(inlineError), h.Role('alert')], [model.error])]),
+      ...(model.error === '' || model.open ? [] : [h.span([h.Id(scopedId('mode-error')), h.Class(inlineError), h.Role('alert')], [model.error])]),
       // One sheet for both meters: fixed under the header's right edge, so it opens the same from either.
       ...(model.open && report !== null ? [sheet(model, report, h)] : []),
     ],

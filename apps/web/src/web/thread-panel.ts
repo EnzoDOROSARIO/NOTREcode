@@ -1,0 +1,278 @@
+import { Schema } from 'effect'
+import type { Html, HtmlBuilder } from 'foldkit/html'
+import { defineView } from 'foldkit/submodel'
+import { Bundle } from 'foldkit-bundle'
+import { classes, phoneTargets, srOnly, truncate } from './design/common.ts'
+import { css } from './design/css.ts'
+import { GoalChip, goalChipFor, goalChipInitial } from './views/goal-chip.ts'
+import { ReviewCard, reviewCardFor, reviewCardInitial } from './views/review-card.ts'
+import { RunControl, runControlInitial } from './views/run-control.ts'
+import { ThreadBranches } from './views/thread-branches.ts'
+import { ThreadContext, threadContextFor, threadContextInitial } from './views/thread-context.ts'
+import { openThread, pendingCall, ThreadView } from './views/thread-view.ts'
+import { WakeMenu, wakeMenuInitial } from './views/wake-menu.ts'
+import { scopedId } from './id-scope.ts'
+
+/**
+ * What a thread panel asks the shell for: show the thread this panel just created (its tab follows), or open another
+ * thread (a branch, a fork, a handoff) following that thread's run.
+ */
+export const ThreadPanelOut = Schema.Union([
+  Schema.TaggedStruct('Created', { threadId: Schema.String, title: Schema.String }),
+  Schema.TaggedStruct('Open', { threadId: Schema.String, title: Schema.String, runId: Schema.String }),
+])
+export type ThreadPanelOut = typeof ThreadPanelOut.Type
+
+/**
+ * One live thread: its view, run, review, goal, context, wake menu and branches, together. The shell places it once per
+ * thread tab (`Bundle.withEach`, keyed by the layout's panel id), so two tabs on two threads stream, run and keep their
+ * drafts independently. The children's cross-talk (a started turn resets the run card) stays inside the panel.
+ */
+const Composed = Bundle.compose({ outbox: Schema.NullOr(ThreadPanelOut) }).pipe(
+  Bundle.withChild('runControl', RunControl, { memo: false }),
+  Bundle.withChild('reviewCard', ReviewCard, { memo: false }),
+  Bundle.withChild('wakeMenu', WakeMenu, { memo: false }),
+  Bundle.withChild('goalChip', GoalChip, { memo: false }),
+  Bundle.withChild('threadContext', ThreadContext, {
+    memo: false,
+    // Approving a plan starts the build turn: the header follows it like a turn the composer started.
+    onOut: out => model => ({ model: { ...model, runControl: runControlInitial(out.runId) } }),
+  }),
+  Bundle.withChild('threadView', ThreadView, {
+    memo: false,
+    onOut: out => model => {
+      if (out._tag === 'ThreadCreated') return { model: { ...model, outbox: { _tag: 'Created', threadId: out.threadId, title: model.threadView.title } } }
+      const threadId = model.threadView.threadId
+      return {
+        model: {
+          ...model,
+          runControl: runControlInitial(out.runId),
+          reviewCard: reviewCardFor(model.reviewCard, threadId),
+          goalChip: goalChipFor(model.goalChip, threadId),
+          threadContext: threadContextFor(model.threadContext, threadId),
+        },
+      }
+    },
+  }),
+  Bundle.withChild('threadBranches', ThreadBranches, {
+    memo: false,
+    onOut: out => model => ({ model: { ...model, outbox: { _tag: 'Open', threadId: out.threadId, title: out.title, runId: out.runId ?? '' } } }),
+  }),
+)
+
+type Model = typeof Composed.Model.Type
+type Message = typeof Composed.Message.Type
+const { children, placements } = Composed
+
+/**
+ * The panel shown for another thread, from its current state: a fresh view of `threadId` that keeps who this page
+ * is, with the thread's picked agent (else the default) and, for a handoff, the run to follow.
+ */
+export const showThread = (
+  model: Model,
+  thread: {
+    readonly threadId: string
+    readonly title: string
+    readonly choice: { readonly id: string; readonly model: string } | undefined
+    readonly runId: string
+  },
+): Model => ({
+  ...model,
+  threadView: openThread(model.threadView, thread.threadId, thread.title, thread.choice),
+  runControl: runControlInitial(thread.runId),
+  reviewCard: reviewCardInitial(thread.threadId),
+  wakeMenu: wakeMenuInitial,
+  goalChip: goalChipInitial(thread.threadId),
+  threadContext: threadContextInitial(thread.threadId),
+})
+
+/** A finished run says nothing; the rest show in the header. */
+const runStateWords = new Map([
+  ['queued', 'Starting'],
+  ['running', 'Running'],
+  ['waitingApproval', 'Needs approval'],
+  ['paused', 'Paused'],
+  ['failed', 'Failed'],
+  ['cancelled', 'Stopped'],
+])
+
+const activeRunStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
+
+/** Whether the panel's run is live: the palette and the wake menu offer what only a live run can do. */
+const runActive = (model: Model): boolean => activeRunStates.includes(model.runControl.state)
+
+const runDotBase = { flex: 'none', width: '7px', height: '7px', borderRadius: 'round' } as const
+
+const runDots = {
+  idle: css.class(runDotBase, { backgroundColor: 'fg-subtle' }),
+  running: css.class(runDotBase, { backgroundColor: 'accent', animation: 'pulse 1.4s ease-in-out infinite' }),
+  waitingApproval: css.class(runDotBase, { backgroundColor: 'warning' }),
+  failed: css.class(runDotBase, { backgroundColor: 'danger' }),
+}
+
+const runDot = (state: string): string => {
+  if (state === 'running' || state === 'queued') return runDots.running
+  if (state === 'waitingApproval') return runDots.waitingApproval
+  if (state === 'failed') return runDots.failed
+  return runDots.idle
+}
+
+const columnBase = {
+  boxSizing: 'border-box',
+  width: '100%',
+  maxWidth: '768px',
+  marginBlock: 0,
+  marginInline: 'auto',
+  paddingInline: 3,
+  phone: { paddingInline: 2 },
+} as const
+
+const styles = {
+  panel: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }),
+  header: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '44px',
+    paddingBlock: 0,
+    paddingInline: 2,
+    phone: { minHeight: '52px', paddingInline: 1 },
+  }),
+  // The tab names the thread on a wide screen; a phone shows one panel and no strip, so the title is drawn there only.
+  title: css.class({
+    flex: 1,
+    minWidth: 0,
+    margin: 0,
+    fontSize: 'base',
+    fontWeight: 'semibold',
+    wide: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
+    phone: { minWidth: '96px' },
+  }),
+  meta: css.class({ display: 'flex', flex: '1 1 auto', minWidth: 0, alignItems: 'center', justifyContent: 'flex-end', gap: 0.5, phone: { flex: '0 1 auto' } }),
+  // On a wide screen the model chip and the context meter lead the row; the panel's actions sit at its end.
+  chips: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, wide: { marginRight: 'auto' } }),
+  runState: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  // A phone header has no room for the words: the dot carries the state, the words stay for screen readers.
+  runWords: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } }),
+  scroll: css.class({
+    display: 'flex',
+    flex: 1,
+    flexDirection: 'column-reverse',
+    minHeight: 0,
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    // Short content sits at the top through an auto margin, not `justify-content: flex-end`: that one sends a long
+    // timeline's overflow past the bottom edge, where it cannot be scrolled to (the approval card ended under the composer).
+    '& > :first-child': { marginBottom: 'auto' },
+    '[data-thread-empty="true"] &': { flex: '0 0 auto', marginTop: 'auto' },
+  }),
+  timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 2, phone: { paddingTop: 2, paddingBottom: 1.5 } }),
+  composerColumn: css.class(columnBase, {
+    flex: 'none',
+    paddingTop: 0,
+    $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
+    phone: { paddingBottom: 1.5 },
+    '[data-thread-empty="true"] &': { marginBottom: 'auto', $raw: { paddingBottom: '12dvh' } },
+  }),
+}
+
+/** What the shell draws into a panel: its own chrome (sidebar toggle, model chip, palette, budgets) and plugin slots. */
+export interface Inputs {
+  // Functions, not drawn Html: Foldkit scopes a top-level view input function to the shell's boundary, so what it
+  // draws sends the shell's Messages.
+  readonly lead: () => Html
+  readonly chip: () => Html
+  readonly budget: () => Html | null
+  readonly headerSlot: () => Html | null
+  readonly commands: () => Html
+  /** The first-run checklist, on the empty page only. */
+  readonly onboarding: () => Html | null
+  readonly toolCard: (row: { readonly tool: string; readonly callId: string }) => Html
+  readonly accessories: () => Html | null
+}
+
+const threadPart = children.threadView.viewIn('thread-timeline')
+const composerPart = children.threadView.viewIn('thread-composer')
+const contextMeterPart = children.threadContext.viewIn('context-meter')
+const planModePart = children.threadContext.viewIn('plan-mode')
+
+const headerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html => {
+  const { threadView, runControl } = model
+  const words = runStateWords.get(runControl.state)
+  return h.header(
+    [h.Class(classes(styles.header, phoneTargets))],
+    [
+      inputs.lead(),
+      h.h1([h.Id(scopedId('thread-title')), h.Class(classes(styles.title, truncate))], [threadView.threadId === '' ? '' : threadView.title]),
+      h.div(
+        [h.Class(styles.meta)],
+        [
+          h.div([h.Class(styles.chips)], [inputs.chip(), contextMeterPart(model, h, { part: 'header' })]),
+          inputs.budget(),
+          children.goalChip.view(model, h),
+          inputs.headerSlot(),
+          children.threadBranches.view(model, h, { threadId: threadView.threadId }),
+          children.wakeMenu.view(model, h, { threadId: threadView.threadId, runId: runControl.runId, runActive: runActive(model) }),
+          inputs.commands(),
+          h.span(
+            [h.Id(scopedId('run-state')), h.Class(styles.runState), h.DataAttribute('state', runControl.state), h.AriaLive('polite')],
+            words === undefined
+              ? [h.span([h.Class(srOnly)], [runControl.state])]
+              : [h.span([h.Class(runDot(runControl.state))], []), h.span([h.Class(styles.runWords)], [words])],
+          ),
+        ],
+      ),
+    ],
+  )
+}
+
+const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
+  h.div(
+    [
+      h.Class(styles.panel),
+      h.DataAttribute('thread-panel', model.threadView.threadId),
+      h.DataAttribute('thread-empty', model.threadView.threadId === '' ? 'true' : 'false'),
+    ],
+    [
+      headerView(model, inputs, h),
+      h.div(
+        [h.Class(styles.scroll)],
+        [
+          h.div(
+            [h.Class(styles.timelineColumn)],
+            [
+              inputs.onboarding(),
+              threadPart(model, h, { part: 'timeline', toolCard: inputs.toolCard }),
+              children.runControl.view(model, h, { call: pendingCall(model.threadView) }),
+              children.reviewCard.view(model, h),
+            ],
+          ),
+        ],
+      ),
+      h.div(
+        [h.Class(styles.composerColumn)],
+        [planModePart(model, h, { part: 'composer' }), composerPart(model, h, { part: 'composer', accessories: inputs.accessories })],
+      ),
+    ],
+  ),
+)
+
+const routed = placements.update()
+
+/** The thread panel as one Bundle: the composed children, their Subscriptions, and what it asks the shell for. */
+export const ThreadPanel = Bundle.make('ThreadPanel', {
+  Model: Composed.Model,
+  Message: Composed.Message,
+  init: () => placements.initial({ outbox: null }),
+  update: (model: Model, message: Message) => {
+    const next = routed(model, message)
+    const out = next.model.outbox
+    return out === null ? next : { ...next, model: { ...next.model, outbox: null }, outMessage: out }
+  },
+  subscriptions: () => placements.subscriptions(),
+  view,
+})
+
+export const ThreadPanelMessage = Composed.Message
+export type ThreadPanelModel = Model

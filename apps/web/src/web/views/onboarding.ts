@@ -1,4 +1,3 @@
-import { defineOperation } from '@maocode/kernel'
 import { onboardingSkip, onboardingStatus, OnboardingReport, type OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { Command, Subscription, type Update } from 'foldkit'
@@ -51,14 +50,15 @@ const fill = (value: Schema.Json, answers: Readonly<Record<string, string>>): Sc
   return value
 }
 
-/** A step names its action by id: the client calls it like any typed operation, with JSON in and out. */
+/**
+ * A step names its action by id: the client calls it by id with JSON in and out (the server checks it against the real
+ * schema; a stand-in contract would be refused as drifted).
+ */
 const RunAction = Command.define('RunOnboardingAction', {
   args: { operation: Schema.String, input: Schema.Json },
   messages: [Message.Done, Message.Failed],
   execute: (args: { readonly operation: string; readonly input: Schema.Json }) =>
-    KernelClient.use(client =>
-      client.invoke(defineOperation({ id: args.operation, kind: 'mutation', input: Schema.Json, output: Schema.Json, error: Schema.Json }), args.input),
-    ).pipe(
+    KernelClient.use(client => client.invokeById(args.operation, args.input)).pipe(
       Effect.as(Message.Done()),
       Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
     ),
@@ -163,7 +163,17 @@ const styles = {
   body: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, flex: 1, minWidth: 0 }),
   stepTitle: css.class({ fontSize: 'md', fontWeight: 'medium', '[data-status="done"] &': { color: 'fg-muted' } }),
   hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
-  command: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
+  // A command is copied whole: it scrolls inside its own line instead of breaking mid-JSON.
+  command: css.class({
+    display: 'block',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    color: 'fg-muted',
+    whiteSpace: 'pre',
+    overflowX: 'auto',
+    scrollbarWidth: 'thin',
+    maxWidth: '100%',
+  }),
   prompts: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', phone: { '& button': { minHeight: '44px' } } }),
   field: css.class({
     boxSizing: 'border-box',
@@ -174,14 +184,15 @@ const styles = {
     paddingInline: 1,
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border',
+    borderColor: 'border-strong',
     borderRadius: 'md',
-    backgroundColor: 'bg',
+    backgroundColor: 'bg-raised',
     color: 'fg',
     font: 'inherit',
     fontSize: 'md',
     _focus: { borderColor: 'border-strong' },
-    phone: { minHeight: '44px' },
+    // A phone gives each field its own line, so a select or a key name is never cut to four letters.
+    phone: { minHeight: '44px', flexBasis: '100%' },
   }),
   foot: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1, phone: { '& button': { minHeight: '44px' } } }),
 }

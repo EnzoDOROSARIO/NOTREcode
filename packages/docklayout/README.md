@@ -158,12 +158,18 @@ The demo page is `test/demo/` (`app.ts`, `panels.ts`, `entry.ts`); run it with `
 5. `OpenedPanel.replace`: show another instance in the focused panel of the same kind (a sidebar pick retargets the thread tab; Ctrl/⌘+Enter or a middle click opens a new one). `Layouts.retargetPanel`.
 6. Frames: `mao.init` is also sent at mount and on `mao.ready` (a `srcdoc` page could load before the listener); calls go through the transport's `invokeById` (the Json stand-in contract was refused as drifted by a real server).
 
+## Progress (2026-11-25, h-design-2)
+
+1. `OpenedPanel.panel`: retarget that panel (same kind) instead of the focused one, so a thread panel that created its thread moves its own tab.
+2. Presets in the group menu: a Layouts section lists `docklayout.presets.list` (read when the menu opens), applies one (`presets.get` → `AppliedDocument`), saves the current arrangement under a typed name (`presets.save`) and resets to the default. `LayoutStoreShape.presets` is optional: a store without it (the demo's `browserStore`) shows the section with no presets and refuses to save with a notice. The calls live in `preset-calls.ts`, a lazy chunk.
+3. The web shell saves through `kernelStore` (device id per browser profile, `localStorage` `maocode.device`); a layout an older build left in `localStorage` is read once and dropped after the first kernel save (`apps/web/test/layout-store.system.test.ts`).
+
 ## Open
 
-1. **The shell places it** (`apps/web/src/web/layout.ts`, child `panels`): kinds `thread` (one tab per thread), `usage`, `traces`, and the slots `thread.header.actions`, `thread.composer.accessories`, `timeline.card:<tool>`, `sidebar.sections`, `statusbar.items`, `settings.sections`, `palette.actions`; plugin entries are registered from `ui.contributions` once connected (`apps/web/src/web/plugin-ui.ts`). Backlog, inbox, settings and the threads list are still sheets and the sidebar, not panel kinds. Only the focused thread tab is live; another thread tab shows its title and a "Show this thread" button.
-2. **Built-in**: `layout` is a runtime built-in (on by default, `packages/runtime/src/layout-builtin.ts`) and its operations are in the `@ui` exposure group; the web shell currently uses `browserStore`, not `kernelStore` (plans/17 WB4).
+1. **The shell places it** (`apps/web/src/web/layout.ts`, child `panels`): kinds `thread` (one tab per thread, each a live panel with its own state: `apps/web/src/web/thread-panel.ts`), `usage`, `traces`, and the slots `thread.header.actions`, `thread.composer.accessories`, `timeline.card:<tool>`, `sidebar.sections`, `statusbar.items`, `settings.sections`, `palette.actions`; plugin entries are registered from `ui.contributions` once connected (`apps/web/src/web/plugin-ui.ts`). Backlog, inbox, settings and the threads list are still sheets and the sidebar, not panel kinds.
+2. **Built-in**: `docklayout` is a runtime built-in (on by default, `packages/runtime/src/layout-builtin.ts`) and its operations are in the `@ui` exposure group; the web shell saves through `kernelStore` per device (WB4 closed). `docklayout.presets.remove` is on the CLI and the palette, not in the menu.
 3. **Grants for frames** come from the caller (`registerContributions({ grants })`); reading them from `plugins.info` capabilities is not wired. Module plugins run in the page with the page's authority (trusted plugins only).
 4. **`ui.module` roots**: in-process plugins call `serveUiFolder`; built-ins with UI are listed in `packages/runtime/src/layout-builtin.ts`. An installed plugin running isolated cannot contribute (its bridge refuses `contributeEach`), and the plugin host does not pass installed folders yet.
-5. **Frames are unstyled**: the sandboxed page does not receive the page's tokens; passing the `--mao-*` variables in `mao.init` would let a frame match the app.
+5. **Frames get the tokens, not the primitives**: `mao.init` carries `theme: { scheme, tokens }` (every `--mao-*` variable as it resolves in the page) and `mao.theme` follows a scheme change (docs/guide/plugin-author.md §4.5); a frame still draws its own buttons and fields.
 6. **Popouts, fractal zoom, drag between two layouts** are not built (see the table).
 7. **Concurrent saves** from two tabs of one device are last-write-wins.

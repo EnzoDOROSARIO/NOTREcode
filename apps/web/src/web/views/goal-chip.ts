@@ -11,6 +11,7 @@ import { describeError } from '../errors.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { ButtonStyles } from '../ui/button.ts'
+import { scopedId } from '../id-scope.ts'
 
 const Model = Schema.Struct({
   threadId: Schema.String,
@@ -109,7 +110,7 @@ const words = { active: 'Goal', paused: 'Goal paused', blocked: 'Goal blocked', 
 
 const view = defineView<Model, Message>((model, h) => {
   const goal = model.goal
-  if (goal === null) return h.span([h.Id('goal-chip'), h.Hidden(true)], [])
+  if (goal === null) return h.span([h.Id(scopedId('goal-chip')), h.Hidden(true)], [])
   const action = actionOf(goal)
   const reason = goal.reason === null ? '' : ` — ${goal.reason.code}: ${goal.reason.message}`
   return h.span(
@@ -117,7 +118,7 @@ const view = defineView<Model, Message>((model, h) => {
     [
       h.span(
         [
-          h.Id('goal-chip'),
+          h.Id(scopedId('goal-chip')),
           h.Class(styles.chip),
           h.DataAttribute('phase', goal.phase),
           h.Title(`${goal.objective}${reason}${model.error === '' ? '' : `\n${model.error}`}`),
@@ -133,7 +134,7 @@ const view = defineView<Model, Message>((model, h) => {
                 icon: icon(action === 'pause' ? 'pause' : 'play', h, 'sm'),
                 style: ActionStyle,
                 onClick: Message.Toggled(),
-                attributes: { button: [h.Id('goal-action'), h.Class(styles.action), h.Disabled(model.busy), h.Title(`${action} the goal`)] },
+                attributes: { button: [h.Id(scopedId('goal-action')), h.Class(styles.action), h.Disabled(model.busy), h.Title(`${action} the goal`)] },
               },
               h,
             ),

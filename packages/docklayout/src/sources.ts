@@ -1,6 +1,6 @@
 import { defineOperation } from '@maocode/kernel'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
-import { Mount } from 'foldkit'
+import { Command, Mount } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
@@ -24,6 +24,10 @@ export interface PluginUiApi {
   readonly Option: typeof Option
   readonly defineView: typeof defineView
   readonly defineMessageUnion: typeof defineMessageUnion
+  /** Foldkit's Commands (`Command.define`): what `update` and `init` return to call `invoke` and get a Message back. */
+  readonly Command: typeof Command
+  /** Foldkit's Mounts (`Mount.define`, `h.OnMount`): work that starts each time an element is on the page. */
+  readonly Mount: typeof Mount
   readonly hosted: <State, Message, Input>(body: HostedBody<State, Message, Input>) => Body<never>
   /** Calls a kernel operation by id; the server decodes the input and checks exposure and grants as for any client. */
   readonly invoke: (operation: string, input: Schema.Json) => Effect.Effect<Schema.Json, unknown>
@@ -49,6 +53,8 @@ const pluginUiApi = (invoke: Invoke, byId?: InvokeById): PluginUiApi => ({
   Option,
   defineView,
   defineMessageUnion,
+  Command,
+  Mount,
   hosted: body => hosted(body),
   invoke: invokeById(invoke, byId),
 })
@@ -98,11 +104,45 @@ const FrameRequest = Schema.Struct({ type: Schema.Literal('mao.invoke'), id: Sch
 const decodeRequest = Schema.decodeUnknownOption(FrameRequest)
 const isReady = Schema.is(Schema.Struct({ type: Schema.Literal('mao.ready') }))
 
+let tokenNames: ReadonlyArray<string> | undefined
+
+/** Every `--mao-*` custom property the page's stylesheets declare (the plugin styling contract), read once. */
+const declaredTokens = (): ReadonlyArray<string> => {
+  if (tokenNames !== undefined) return tokenNames
+  const names = new Set<string>()
+  const walk = (rules: CSSRuleList) => {
+    for (const rule of Array.from(rules)) {
+      if (rule instanceof CSSStyleRule) for (const name of Array.from(rule.style)) if (name.startsWith('--mao-')) names.add(name)
+      if (rule instanceof CSSGroupingRule) walk(rule.cssRules)
+    }
+  }
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      walk(sheet.cssRules)
+    } catch {
+      // A cross-origin sheet cannot be read; the page's own tokens are in its own sheet.
+    }
+  }
+  tokenNames = [...names].sort()
+  return tokenNames
+}
+
+/**
+ * The page's design tokens as they resolve now (light or dark), for a sandboxed frame that cannot read the page's
+ * stylesheet: `{ scheme, tokens: { '--mao-color-fg': '#171717', … } }`. Sent with `mao.init` and again as `mao.theme`
+ * when the scheme changes.
+ */
+const pageTheme = () => {
+  const style = getComputedStyle(document.documentElement)
+  const tokens = Object.fromEntries(declaredTokens().map(name => [name, style.getPropertyValue(name).trim()]))
+  return { scheme: globalThis.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', tokens }
+}
+
 const describe = (error: unknown): string =>
   typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : String(error)
 
 /**
- * A sandboxed iframe as a hosted body. The frame gets `{ type: 'mao.init', input }` once loaded and answers its own
+ * A sandboxed iframe as a hosted body. The frame gets `{ type: 'mao.init', input, theme }` once loaded and answers its own
  * `mao.invoke` requests with `mao.result`; a call outside its grants is refused in the page, before any network.
  */
 const frameBody = (options: {
@@ -126,7 +166,7 @@ const frameBody = (options: {
           const onMessage = (event: MessageEvent) => {
             if (frame === undefined || event.source !== frame.contentWindow) return
             // A frame that loaded before this listener asks for its input instead of waiting for a load event.
-            if (isReady(event.data)) return reply({ type: 'mao.init', input })
+            if (isReady(event.data)) return reply({ type: 'mao.init', input, theme: pageTheme() })
             const request = decodeRequest(event.data)
             if (Option.isNone(request)) return
             const { id, operation } = request.value
@@ -151,16 +191,20 @@ const frameBody = (options: {
               ),
             )
           }
-          const onLoad = () => reply({ type: 'mao.init', input })
+          const onLoad = () => reply({ type: 'mao.init', input, theme: pageTheme() })
+          const scheme = globalThis.matchMedia('(prefers-color-scheme: dark)')
+          const onScheme = () => reply({ type: 'mao.theme', theme: pageTheme() })
           yield* Effect.acquireRelease(
             Effect.sync(() => {
               window.addEventListener('message', onMessage)
               frame?.addEventListener('load', onLoad)
+              scheme.addEventListener('change', onScheme)
             }),
             () =>
               Effect.sync(() => {
                 window.removeEventListener('message', onMessage)
                 frame?.removeEventListener('load', onLoad)
+                scheme.removeEventListener('change', onScheme)
               }),
           )
           // `srcdoc` can finish loading before the mount runs: send the input now too (a frame still loading drops it).

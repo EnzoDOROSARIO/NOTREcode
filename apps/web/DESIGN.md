@@ -143,13 +143,29 @@ states; a view that needs another variant adds it there, not inline.
 | Markdown                | prose 15/1.6, 65ch measure, headings 1.2em 600, inline code `bg-muted`                                                                | streaming caret                                                                          |
 | Empty / loading / error | one title (`md` 500), one line, one action; loading is a skeleton row, not a spinner wall; error in `danger-subtle` with the recovery | —                                                                                        |
 | Tooltip                 | native `title` for now; a styled one waits for Foldkit Plus Tooltip                                                                   | —                                                                                        |
+| Readout                 | the context meter: a 14 px ring filled to the share, the figure in mono `2xs` beside it; no border, a surface only on hover or open   | low (accent), high (warning), full (danger)                                              |
+| Model chip              | ghost control: chip icon + model name in `sm`, truncates at 240 px (160 on a phone); not a mono pill                                  | hover, open (`bg-active`)                                                                |
+
+## Panels
+
+1. **The tab names the panel.** On a wide screen a panel's header does not repeat its tab's title (the `h1` stays for
+   screen readers); a phone shows one panel and no strip, so the title is drawn there.
+2. **A panel header is a toolbar row**: the model chip and context readout lead, the panel's actions sit at the end,
+   run state last; 44 px tall (52 on a phone), no hairline under it (the tab strip already separates).
+3. **Every thread tab is the same view**: what differs between two tabs is their state, never their chrome.
+4. **A slot owns its targets.** The shell's slot containers give plugin controls 32 px on a pointer and 44 px on touch or
+   a phone, so a plugin's small status button is still a target.
 
 ## Phone
 
 1. `phone` condition = ≤ 767 px. The sidebar is a drawer from the left on the drawer curve; scrim `scrim`.
 2. 44 px for every control (`phoneTargets`), 16 px input text, safe-area padding on the composer and sheets.
 3. Sheets are bottom sheets, full width; menus become full-width lists.
-4. No horizontal page overflow: long ids, paths and code scroll inside their own block.
+4. No horizontal page overflow: long ids, paths and code scroll inside their own block; a copyable command scrolls on
+   its own line instead of breaking mid-JSON, and form fields take their own line on a phone.
+5. Hover is not yet gated by `(hover: hover) and (pointer: fine)` (`_hover` is the preset's selector): a tapped row
+   can keep its hover tint until the next tap (plans/17 WB6). Press feedback is `:active` and works on touch.
+6. Installed (PWA): theme color per scheme (`#f4f4f5` / `#0f0f10`, the top surfaces), keycap icon, standalone display.
 
 ## Adding a rule
 

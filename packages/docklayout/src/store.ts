@@ -11,6 +11,14 @@ import type { LayoutDocument } from './layout/document.ts'
 export interface LayoutStoreShape {
   readonly load: Effect.Effect<LayoutDocument | null, string>
   readonly save: (document: LayoutDocument) => Effect.Effect<void, string>
+  /** Named layouts shared by the user's devices; a store without them hides the menu's Layouts section. */
+  readonly presets?: PresetStore
+}
+
+export interface PresetStore {
+  readonly list: Effect.Effect<ReadonlyArray<{ readonly name: string; readonly panels: number }>, string>
+  readonly get: (name: string) => Effect.Effect<LayoutDocument, string>
+  readonly save: (name: string, document: LayoutDocument) => Effect.Effect<void, string>
 }
 
 export class LayoutStore extends Context.Service<LayoutStore, LayoutStoreShape>()('maocode/layout/LayoutStore') {}
@@ -22,6 +30,7 @@ export const describe = (error: unknown): string =>
   typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : String(error)
 
 const contracts = Effect.promise(() => import('./contracts.ts'))
+const presetCalls = Effect.promise(() => import('./preset-calls.ts'))
 
 export const kernelStore = (options: { readonly device: string; readonly invoke: Invoke }): LayoutStoreShape => ({
   load: contracts.pipe(
@@ -35,4 +44,9 @@ export const kernelStore = (options: { readonly device: string; readonly invoke:
       Effect.asVoid,
       Effect.mapError(error => `The layout was not saved: ${describe(error)}. It is saved again with your next change.`),
     ),
+  presets: {
+    list: presetCalls.pipe(Effect.flatMap(calls => calls.PresetCalls.list(options.invoke))),
+    get: name => presetCalls.pipe(Effect.flatMap(calls => calls.PresetCalls.get(options.invoke, name))),
+    save: (name, document) => presetCalls.pipe(Effect.flatMap(calls => calls.PresetCalls.save(options.invoke, name, document))),
+  },
 })

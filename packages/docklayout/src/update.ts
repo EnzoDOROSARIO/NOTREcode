@@ -52,6 +52,46 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
       }),
   })
 
+  const LoadPresets = Command.define('LoadPresets', {
+    messages: [Message.LoadedPresets, Message.PresetDone],
+    execute: Effect.gen(function* () {
+      const store = yield* LayoutStore
+      if (store.presets === undefined) return Message.LoadedPresets({ presets: [] })
+      return yield* store.presets.list.pipe(
+        Effect.map(presets => Message.LoadedPresets({ presets: presets.map(preset => ({ name: preset.name, panels: preset.panels })) })),
+        Effect.catch(notice => Effect.succeed(Message.PresetDone({ notice }))),
+      )
+    }),
+  })
+
+  const SavePreset = Command.define('SavePreset', {
+    args: { name: Schema.String, document: LayoutDocument },
+    messages: [Message.PresetDone],
+    execute: ({ name, document }) =>
+      Effect.gen(function* () {
+        const store = yield* LayoutStore
+        if (store.presets === undefined) return Message.PresetDone({ notice: 'This page keeps no named layouts.' })
+        return yield* store.presets.save(name, document).pipe(
+          Effect.as(Message.PresetDone({ notice: '' })),
+          Effect.catch(notice => Effect.succeed(Message.PresetDone({ notice }))),
+        )
+      }),
+  })
+
+  const ApplyPreset = Command.define('ApplyPreset', {
+    args: { name: Schema.String },
+    messages: [Message.AppliedDocument, Message.PresetDone],
+    execute: ({ name }) =>
+      Effect.gen(function* () {
+        const store = yield* LayoutStore
+        if (store.presets === undefined) return Message.PresetDone({ notice: 'This page keeps no named layouts.' })
+        return yield* store.presets.get(name).pipe(
+          Effect.map(document => Message.AppliedDocument({ document })),
+          Effect.catch(notice => Effect.succeed(Message.PresetDone({ notice }))),
+        )
+      }),
+  })
+
   const LoadBody = Command.define('LoadBody', {
     args: { key: Schema.String },
     messages: [Message.LoadedBody, Message.FailedBody],
@@ -126,10 +166,11 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
       return commit(model, Layouts.activatePanel(model.layout, { panel: existing.id }), [FocusSelector({ selector: tabSelector(existing.id) })])
     const group = model.layout.active === null ? undefined : model.layout.groups[model.layout.active]
     const focused = group === undefined ? undefined : model.layout.panels[group.active]
-    if (message.replace === true && focused?.kind === message.kind)
+    const target = message.panel === undefined ? (message.replace === true ? focused : undefined) : model.layout.panels[message.panel]
+    if (target?.kind === message.kind)
       return commit(
         model,
-        Layouts.retargetPanel(model.layout, { panel: focused.id, params: message.params, ...(message.title === undefined ? {} : { title: message.title }) }),
+        Layouts.retargetPanel(model.layout, { panel: target.id, params: message.params, ...(message.title === undefined ? {} : { title: message.title }) }),
         [],
       )
     const id = Layouts.nextPanelId(model.layout)
@@ -190,7 +231,7 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
     const current =
       model.states[message.instance] ??
       Option.getOrUndefined(stored === undefined ? Option.none() : body.decodeState(stored)) ??
-      Option.getOrUndefined(body.init(message.input))
+      Option.getOrUndefined(body.init(message.input))?.state
     if (current === undefined) return { model }
     const next = body.update(current, message.message, message.input)
     if (Option.isNone(next)) return { model }
@@ -260,7 +301,19 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
               : keyCommand(focused, action === 'splitRight' ? 'splitRight' : action === 'splitDown' ? 'splitDown' : action === 'float' ? 'float' : 'maximize')
         return commit({ ...model, menu: null }, layout, focusActiveTab(layout))
       },
-      ToggledMenu: ({ menu }) => ({ model: { ...model, menu: model.menu === menu ? null : menu } }),
+      ToggledMenu: ({ menu }) => {
+        const next = model.menu === menu ? null : menu
+        return { model: { ...model, menu: next, presetName: '' }, commands: next?.startsWith('menu:') === true ? [LoadPresets()] : [] }
+      },
+      LoadedPresets: ({ presets }) => ({ model: { ...model, presets } }),
+      TypedPresetName: ({ value }) => ({ model: { ...model, presetName: value } }),
+      SavedPreset: () => {
+        const name = model.presetName.trim()
+        if (name === '') return { model }
+        return { model: { ...model, menu: null, presetName: '' }, commands: [SavePreset({ name, document: documentOf(model, registry) })] }
+      },
+      ChosePreset: ({ name }) => ({ model: { ...model, menu: null }, commands: [ApplyPreset({ name })] }),
+      PresetDone: ({ notice }) => ({ model: { ...model, notice } }),
       MovedFloating: ({ group, rect }) => commit(model, Layouts.moveFloating(model.layout, { group, rect })),
       ChangedViewport: ({ phone }) => ({ model: model.phone === phone ? model : { ...model, phone, menu: null, gesture: idleGesture } }),
       ChangedKinds: ({ version }) => ({ model: { ...model, kinds: version } }),
@@ -277,6 +330,14 @@ export const makeUpdate = <R>(options: { readonly registry: Registry<R>; readonl
       ResetLayout: () => {
         const fresh = options.defaultDocument()
         return { model: { ...model, layout: fresh.layout, stored: fresh.states, states: {}, menu: null, revision: model.revision + 1 } }
+      },
+      StartedBody: ({ instance, body: key, input }) => {
+        const body = registry.loaded(key)
+        if (body === undefined || model.states[instance] !== undefined || model.stored[instance] !== undefined) return { model }
+        const started = Option.getOrUndefined(body.init(input))
+        if (started === undefined) return { model }
+        const commands = Command.mapMessages(started.commands, inner => Message.GotBodyMessage({ instance, body: key, input, message: inner }))
+        return { model: { ...model, states: { ...model.states, [instance]: started.state } }, commands }
       },
       AppliedDocument: ({ document }) => ({
         model: { ...model, layout: document.layout, stored: document.states, states: {}, menu: null, revision: model.revision + 1 },

@@ -29,6 +29,9 @@ export const Model = Schema.Struct({
   saved: Schema.Int,
   notice: Schema.String,
   kinds: Schema.Int,
+  /** The saved layouts listed in the group menu (read when it opens) and the name typed to save the current one. */
+  presets: Schema.Array(Schema.Struct({ name: Schema.String, panels: Schema.Int })),
+  presetName: Schema.String,
 })
 export type Model = typeof Model.Type
 
@@ -66,6 +69,8 @@ export const Message = defineMessageUnion({
     to: Schema.optionalKey(DropTarget),
     /** Show the instance in the focused panel when that panel is of the same kind, instead of opening a tab. */
     replace: Schema.optionalKey(Schema.Boolean),
+    /** Show the instance in this panel when it is of the same kind (a panel retargeting itself), instead of the focused one. */
+    panel: Schema.optionalKey(Schema.String),
   },
   PressedTab: { panel: Schema.String, ...point, button: Schema.Number },
   ClosedTab: { panel: Schema.String },
@@ -95,8 +100,15 @@ export const Message = defineMessageUnion({
   LoadedBody: { key: Schema.String },
   FailedBody: { key: Schema.String, message: Schema.String },
   GotBodyMessage: { instance: Schema.String, body: Schema.String, input: Schema.Unknown, message: Schema.Unknown },
+  /** A fresh instance was drawn: its init State is kept and its init Commands run. */
+  StartedBody: { instance: Schema.String, body: Schema.String, input: Schema.Unknown },
   ResetLayout: {},
   AppliedDocument: { document: LayoutDocumentShape },
+  LoadedPresets: { presets: Schema.Array(Schema.Struct({ name: Schema.String, panels: Schema.Int })) },
+  TypedPresetName: { value: Schema.String },
+  SavedPreset: {},
+  ChosePreset: { name: Schema.String },
+  PresetDone: { notice: Schema.String },
   FocusedElement: {},
 })
 export type Message = typeof Message.Type
