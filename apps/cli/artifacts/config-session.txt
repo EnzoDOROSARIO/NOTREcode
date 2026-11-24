@@ -1,27 +1,27 @@
 $ mao config … (one session: two installations, the second imports the first)
 $ mao config set server.port 8080
 server.port = 8080  [installation: <source>/home/config.json]
-A running `mao serve` or web app applies it at its next start; one-shot commands see it now.
+A running `mao serve` rebinds to it now; connected clients reconnect.
 
 $ mao config set server.tokens '[{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]'
 server.tokens = [{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]  [installation: <source>/home/config.json]
-A running `mao serve` or web app applies it at its next start; one-shot commands see it now.
+A running `mao serve` or web app applies it now, without a restart.
 
 $ mao config set runs.pollIntervalMillis 250
 runs.pollIntervalMillis = 250  [installation: <source>/home/config.json]
-A running `mao serve` or web app applies it at its next start; one-shot commands see it now.
+A running `mao serve` or web app applies it now, without a restart.
 
 $ mao config set plugins.load once --scope project
 plugins.load = once  [project: <source>/project/.maocode/config.json]
 effective value is watch from default.
 The project is not trusted, so its value does not load; `mao trust` loads it.
-A running `mao serve` or web app applies it at its next start; one-shot commands see it now.
+A running `mao serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.
 
 $ mao config get server.port
 server.port = 8080
   source   installation
   default  7340
-  applies  at the next start of a running process; scopes installation
+  applies  live; clients of the old address reconnect; scopes installation
   installation 8080  (<source>/home/config.json)
   The port `mao serve` binds; 0 picks a free one.
 
@@ -77,11 +77,11 @@ set    server.port = 8080  [installation]
 set    server.tokens = [{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]  [installation]
 set    runs.pollIntervalMillis = 250  [installation]
 missing secrets: MAOCODE_SECRET_CLI_TOKEN
-Wrote 4 changes. Restart `mao serve` or the web app for settings read at boot; one-shot `mao` commands see them now. Provide MAOCODE_SECRET_CLI_TOKEN before the settings that use them work.
+Wrote 4 changes; a running runtime applies them now. Restart `mao serve` or the web app for the restart-only ones (`runtime.info.pendingRestart` lists them). Provide MAOCODE_SECRET_CLI_TOKEN before the settings that use them work.
 
 $ mao config edit
 set    server.port = 9090  [installation]  was 8080
-A running `mao serve` or web app applies these at its next start.
+A running `mao serve` or web app applies these now, without a restart.
 
 $ mao config edit
 error: invalid: Expected number

@@ -100,7 +100,11 @@ export const TrustGrantInput = Schema.Struct({
   confirm: Schema.Boolean,
 })
 
-export const TrustRevokeInput = Schema.Struct({ project: Schema.optionalKey(Schema.String) })
+export const TrustRevokeInput = Schema.Struct({
+  project: Schema.optionalKey(Schema.String),
+  /** Must be true: revoking unloads the project's plugins and hooks from the running runtime. */
+  confirm: Schema.Literal(true),
+})
 
 export const trustStatus = defineOperation({
   id: 'trust.status',
@@ -126,7 +130,7 @@ export const trustRevoke = defineOperation({
   id: 'trust.revoke',
   kind: 'mutation',
   description:
-    'Forgets a project directory’s trust grant, so its .maocode/ no longer loads; the running runtime drops its project plugins. Runs only when the user asked. Trust granted by `trust.default: "trusted"` or MAOCODE_TRUST_ALL keeps applying.',
+    'Forgets a project directory’s trust grant, so its .maocode/ no longer loads; the running runtime drops its project plugins. Runs only when the user asked: needs an explicit `confirm: true`; `trust.grant` reverses it. Trust granted by `trust.default: "trusted"` or MAOCODE_TRUST_ALL keeps applying.',
   input: TrustRevokeInput,
   output: TrustReport,
   error: TrustError,

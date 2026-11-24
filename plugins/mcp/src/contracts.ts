@@ -233,8 +233,9 @@ export const mcpServersList = defineOperation({
 export const mcpServersRemove = defineOperation({
   id: 'mcp.servers.remove',
   kind: 'mutation',
-  description: "Remove an MCP server: disconnects it and unregisters its tools' operations. Runs only when the user asked; add it again to undo.",
-  input: Schema.Struct({ name: Schema.String }),
+  description:
+    "Remove an MCP server: disconnects it and unregisters its tools' operations. Runs only when the user asked: needs an explicit `confirm: true`; add it again to undo.",
+  input: Schema.Struct({ name: Schema.String, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ name: Schema.String, removed: Schema.Boolean }),
   error: ServersError,
 })

@@ -56,9 +56,16 @@ const defaultShareMaxBytes = 4096
 const isObject = (value: Schema.Json | undefined): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Plugin ids in a plugin manager's list: an array of `{ id }` rows, or an object holding one under `plugins`. */
-const pluginIdsOf = (installed: Schema.Json | null): ReadonlyArray<string> => {
-  const rows = Array.isArray(installed) ? installed : isObject(installed) && Array.isArray(installed['plugins']) ? installed['plugins'] : []
-  return rows.flatMap(row => (isObject(row) && typeof row['id'] === 'string' ? [row['id']] : []))
+const rowsOf = (installed: Schema.Json | null): ReadonlyArray<Schema.Json> =>
+  Array.isArray(installed) ? installed : isObject(installed) && Array.isArray(installed['plugins']) ? installed['plugins'] : []
+
+const pluginIdsOf = (installed: Schema.Json | null): ReadonlyArray<string> =>
+  rowsOf(installed).flatMap(row => (isObject(row) && typeof row['id'] === 'string' ? [row['id']] : []))
+
+/** The list without `kind: 'builtin'` rows: the built-ins ship with every installation, so a share names only what to install. */
+const nonBuiltinRows = (installed: Schema.Json | null): Schema.Json | null => {
+  if (installed === null) return null
+  return rowsOf(installed).filter(row => !(isObject(row) && row['kind'] === 'builtin'))
 }
 
 export const makeConfigService = (options: ConfigServiceOptions) =>
@@ -310,10 +317,12 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       readonly keys?: ReadonlyArray<string> | undefined
       readonly scopes?: ReadonlyArray<'installation' | 'project'> | undefined
       readonly includePlugins?: boolean | undefined
+      readonly full?: boolean | undefined
       readonly project?: string | null | undefined
     }) {
       for (const plugin of input.plugins ?? []) yield* pluginKnown(plugin)
       for (const key of input.keys ?? []) yield* definitionOf(key)
+      const full = input.full === true
       const everything = input.plugins === undefined && input.keys === undefined
       const pluginSet = new Set(input.plugins ?? [])
       const keySet = new Set(input.keys ?? [])
@@ -334,15 +343,17 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         input.includePlugins === false
           ? null
           : {
-              builtin: registry.builtins.map(entry => {
-                const enabled = effectiveValue(layers, `${entry.id}.enabled`)
-                return { id: entry.id, enabled: typeof enabled === 'boolean' ? enabled : entry.enabledByDefault, enabledByDefault: entry.enabledByDefault }
-              }),
+              builtin: registry.builtins
+                .map(entry => {
+                  const enabled = effectiveValue(layers, `${entry.id}.enabled`)
+                  return { id: entry.id, enabled: typeof enabled === 'boolean' ? enabled : entry.enabledByDefault, enabledByDefault: entry.enabledByDefault }
+                })
+                .filter(entry => full || entry.enabled !== entry.enabledByDefault),
               directories: (() => {
                 const directories = effectiveValue(layers, 'plugins.directories')
                 return Array.isArray(directories) ? directories.filter(item => typeof item === 'string') : []
               })(),
-              installed: yield* options.installedPlugins,
+              installed: full ? yield* options.installedPlugins : nonBuiltinRows(yield* options.installedPlugins),
             }
       const document: ConfigExport = {
         format: 'maocode.config',

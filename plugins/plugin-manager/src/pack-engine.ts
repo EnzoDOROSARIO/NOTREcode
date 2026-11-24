@@ -899,7 +899,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         }
         case 'mcp': {
           if (item.previous === null) {
-            yield* call(mcpServersRemove, { name: item.id })
+            yield* call(mcpServersRemove, { name: item.id, confirm: true })
             return { outcome: 'removed' as const, reason: null }
           }
           const server = yield* Schema.decodeUnknownEffect(mcpServersAdd.input)({ server: item.previous, replace: true }).pipe(

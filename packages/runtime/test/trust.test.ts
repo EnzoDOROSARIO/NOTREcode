@@ -99,7 +99,9 @@ describe('project trust', () => {
             'project',
           )
 
-          const revoked = yield* kernel.invoke(trustRevoke, {})
+          yield* Effect.flip(kernel.invokeEncoded('trust.revoke', {}))
+          assert.strictEqual((yield* kernel.invoke(trustStatus, {})).status, 'trusted', 'a revoke without confirm: true changes nothing')
+          const revoked = yield* kernel.invoke(trustRevoke, { confirm: true })
           assert.strictEqual(revoked.status, 'untrusted')
           assert.notInclude(yield* operationIds, 'hello.say', 'a revoke unloads the project plugin without a restart')
           assert.strictEqual((yield* kernel.invoke(runtimeInfo, {})).trust?.status, 'untrusted')

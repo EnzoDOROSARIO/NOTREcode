@@ -239,6 +239,7 @@ const exportConfig = (options: {
   readonly out?: string | undefined
   readonly share: boolean
   readonly includePlugins: boolean
+  readonly full: boolean
 }) =>
   withCliRuntime(
     ({ kernel }) =>
@@ -250,6 +251,7 @@ const exportConfig = (options: {
             ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
             ...(options.keys.length === 0 ? {} : { keys: options.keys }),
             includePlugins: options.includePlugins,
+            ...(options.full ? { full: true } : {}),
           })
           .pipe(Effect.mapError(cliErrors.renderError))
         if (options.share && result.share === null)
