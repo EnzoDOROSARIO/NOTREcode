@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Account } from '@maocode/models'
 import { Runtime, server, withLocalParticipant } from '@maocode/runtime'
 import { Config, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { Command, Flag } from 'effect/cli'
@@ -81,23 +82,29 @@ export const opensBrowser = Effect.gen(function* () {
 /** The installation's local identity: boot recovery and any in-process call stamp this participant. */
 const devParticipant = { id: 'web-dev', kind: 'human' } as const
 
-const devConfig = (options: { readonly serverPort: number; readonly reviewMode: string | undefined; readonly enable: ReadonlyArray<string> }) => ({
-  participant: { ...devParticipant },
-  plugins: {
-    load: 'watch',
-    builtin: {
-      ...Object.fromEntries(options.enable.map(id => [id, { enabled: true }])),
-      ...(options.reviewMode === undefined ? {} : { reviews: { config: { mode: options.reviewMode } } }),
+const devConfig = (options: {
+  readonly serverPort: number
+  readonly reviewMode: string | undefined
+  readonly enable: ReadonlyArray<string>
+  readonly modelsAccounts: ReadonlyArray<Account> | undefined
+  readonly defaultModel: string | undefined
+}) => {
+  const builtin: Record<string, unknown> = Object.fromEntries(options.enable.map(id => [id, { enabled: true }]))
+  if (options.reviewMode !== undefined) builtin.reviews = { config: { mode: options.reviewMode } }
+  if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }
+  if (options.defaultModel !== undefined) builtin['agent-loop'] = { config: { defaultModel: options.defaultModel } }
+  return {
+    participant: { ...devParticipant },
+    plugins: { load: 'watch', builtin },
+    server: {
+      host: '127.0.0.1',
+      port: options.serverPort,
+      tokens: [{ token: 'secret:WEB_DEV_TOKEN', participant: { ...devParticipant } }],
+      expose: [...webExpose],
     },
-  },
-  server: {
-    host: '127.0.0.1',
-    port: options.serverPort,
-    tokens: [{ token: 'secret:WEB_DEV_TOKEN', participant: { ...devParticipant } }],
-    expose: [...webExpose],
-  },
-  approvals: { mode: 'ask' },
-})
+    approvals: { mode: 'ask' },
+  }
+}
 
 export interface DevOptions {
   /** The Vite port. 0 picks a free one. */
@@ -112,6 +119,12 @@ export interface DevOptions {
   readonly token: string | undefined
   /** Holds every agent turn in review (`reviews.mode`): `human`, `agent` or `agent-then-human`. Omitted: off. */
   readonly reviewMode?: string | undefined
+  /** `models.accounts`: who pays for a model call (for example an OpenAI-compatible `opencode-go` key account). */
+  readonly modelsAccounts?: ReadonlyArray<Account> | undefined
+  /** `agent-loop.defaultModel`: the model a new thread starts with (`opencode-go/deepseek-v4.1-flash`). */
+  readonly defaultModel?: string | undefined
+  /** Load the read-only file tools so a real model can inspect the project. */
+  readonly coreTools: boolean
 }
 
 /**
@@ -140,7 +153,10 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
     })
   // `MAOCODE_WEB_ENABLE=members,…` turns built-ins that are off by default on for this session.
   const enable = yield* listOf('MAOCODE_WEB_ENABLE')
-  yield* fs.writeFileString(configFile, `${JSON.stringify(devConfig({ serverPort: options.serverPort, reviewMode: options.reviewMode, enable }), null, 2)}\n`)
+  yield* fs.writeFileString(
+    configFile,
+    `${JSON.stringify(devConfig({ serverPort: options.serverPort, reviewMode: options.reviewMode, enable, modelsAccounts: options.modelsAccounts, defaultModel: options.defaultModel }), null, 2)}\n`,
+  )
   // `loadConfig` and `layerEnvSecrets` read the Effect ConfigProvider: these two values take precedence over the environment.
   const devEnvironment = ConfigProvider.layerAdd(ConfigProvider.fromEnvRecord({ MAOCODE_HOME: home, MAOCODE_SECRET_WEB_DEV_TOKEN: token }), { asPrimary: true })
   const scriptedTurns = yield* loadScriptedTurns
@@ -150,7 +166,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const runtimeContext = yield* Layer.build(
     server({
       project,
-      builtins: webBuiltins({ scriptedTurns }),
+      builtins: webBuiltins({ scriptedTurns, project, coreTools: options.coreTools }),
       plugins: [demoToolsPlugin, ...extraPlugins],
     }).pipe(Layer.provide(devEnvironment)),
   )
@@ -210,9 +226,15 @@ const dev = Command.make(
     project: Flag.String('project').pipe(Flag.optional),
     token: Flag.String('token').pipe(Flag.optional),
     'review-mode': Flag.String('review-mode').pipe(Flag.optional),
+    'models-accounts': Flag.String('models-accounts').pipe(Flag.optional),
+    'default-model': Flag.String('default-model').pipe(Flag.optional),
+    'core-tools': Flag.Boolean('core-tools').pipe(Flag.withDefault(false)),
   },
   flags =>
     Effect.gen(function* () {
+      const accountsText = Option.getOrUndefined(flags['models-accounts'])
+      const modelsAccounts =
+        accountsText === undefined ? undefined : yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Account)))(accountsText)
       const started = yield* startDev({
         port: flags.port,
         serverPort: flags['server-port'],
@@ -220,6 +242,9 @@ const dev = Command.make(
         project: Option.getOrUndefined(flags.project),
         token: Option.getOrUndefined(flags.token),
         reviewMode: Option.getOrUndefined(flags['review-mode']),
+        modelsAccounts,
+        defaultModel: Option.getOrUndefined(flags['default-model']),
+        coreTools: flags['core-tools'],
       })
       yield* Console.log(`READY ${JSON.stringify({ url: started.url, wsUrl: started.wsUrl, home: started.home })}`)
       return yield* Effect.never

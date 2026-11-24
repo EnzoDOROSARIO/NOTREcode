@@ -17,6 +17,16 @@ node apps/web/src/dev.ts --port 0 --server-port 0 --home /tmp/maocode-web --proj
 3. `--project <dir>` reads that project's `.maocode/` config and plugin directory; omitted means no project.
 4. From a terminal the dev server opens the app in your browser (Vite `server.open`); a script or test (stdout is a pipe) never does. `MAOCODE_OPEN=0` keeps it closed, `MAOCODE_OPEN=1` opens it anyway.
 5. `--token <value>` replaces the generated token. The token reaches the page through a `<meta name="maocode-token">` tag, never through a URL or a proxy hop; the page is loopback-only like the transport.
+6. `--models-accounts <json>` is `plugins.builtin.models.config.accounts`: who pays for a model call. `--default-model <provider/model>` is `agent-loop.defaultModel`, the model a new thread starts with. Both are written into the dev home's config on start.
+7. `--core-tools` loads `tools-core` scoped to the project and offers the read-only file tools (`fs.read`, `fs.glob`, `fs.grep`) to the dev agent, so a real model can inspect the repository. Without it the agent only has the demo tools.
+
+A real model, no script: an OpenCode Go account is an API-key account for its OpenAI-compatible gateway (`opencode-go/deepseek-v4.1-flash`), and the key stays a reference resolved from `MAOCODE_SECRET_<ALIAS>`:
+
+```sh
+MAOCODE_OPEN=0 MAOCODE_SECRET_OPENCODE_GO_KEY=… node apps/web/src/dev.ts --project "$PWD" --core-tools \
+  --models-accounts '[{"id":"opencode-go-alex","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"}]' \
+  --default-model opencode-go/deepseek-v4.1-flash
+```
 
 `MAOCODE_SCRIPTED_MODEL` points at a JSON script of model turns (`[{ "text": ["..."] }, ...]` or `{ "turns": [...] }`; fields `text`, `reasoning`, `toolCalls`, `usage`, `fail`). It loads the real scripted provider, so the app exercises the production `models.invoke` path without an API key and the dev agent's default model becomes `scripted/default`. The scripted catalog also lists `scripted/alt` (every scripted model shares the turns, in call order), so the model picker has a second model to switch to. Without it, models are loaded but no provider is configured, so `agent.run` fails with a recovery message in the thread view.
 

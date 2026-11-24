@@ -38,6 +38,7 @@
     "@maocode/runs": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",
     "@maocode/webmcp": "workspace:*",
