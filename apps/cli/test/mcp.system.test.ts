@@ -1,0 +1,46 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel } from '@maocode/kernel'
+import { mcpPlugin } from '@maocode/mcp/plugin'
+import { mcpServersAdd } from '@maocode/mcp/contracts'
+import { layerEnvSecrets } from '@maocode/runtime'
+import { node } from '@maocode/storage-sqlite/node'
+import { ConfigProvider, Effect, Layer, Path, Schema } from 'effect'
+import { scratch } from './harness.ts'
+
+const ToolOutput = Schema.Struct({ text: Schema.String })
+
+describe('mao mcp serve', () => {
+  it.live(
+    'an MCP client spawns `mao mcp serve`, registers its exposed tools as operations, creates a thread and lists it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const main = path.join(import.meta.dirname, '..', 'src', 'main.ts')
+        const kernel = yield* makeKernel([mcpPlugin({ connectTimeout: '20 seconds' })])
+        const status = yield* kernel.invoke(mcpServersAdd, {
+          server: {
+            name: 'mao',
+            transport: { _tag: 'Stdio', command: 'node', args: [main, 'mcp', 'serve'], env: { MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project } },
+          },
+        })
+        assert.strictEqual(status.state, 'connected', status.error ?? '')
+        assert.includeMembers([...status.operations], ['mcp.mao.threads.create', 'mcp.mao.threads.list', 'mcp.mao.tools.list'])
+        yield* kernel.invokeEncoded('mcp.mao.threads.create', { title: 'made over MCP' })
+        const page = yield* kernel.invokeEncoded('mcp.mao.threads.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ToolOutput)))
+        assert.include(page.text, 'made over MCP')
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            node({ filename: ':memory:' }),
+            NodeServices.layer,
+            layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+          ),
+        ),
+      ),
+    // Spawns the real CLI, which boots every capability before it answers `initialize`.
+    30_000,
+  )
+})

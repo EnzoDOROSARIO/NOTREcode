@@ -1,0 +1,189 @@
+import { type AnyOperation, contribute, type Contribution, Kernel, type Plugin } from '@maocode/kernel'
+import type { Secrets } from '@maocode/runtime'
+import { migrate } from '@maocode/storage-sqlite'
+import { type Duration, Effect, Schema } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
+import { SqlClient } from 'effect/sql'
+import { defaultExposures, listTools } from './catalog.ts'
+import type { ConnectionPool, Lease } from './client.ts'
+import {
+  eventsPublish,
+  eventsRecent,
+  eventsWatch,
+  mcpServersAdd,
+  mcpServersList,
+  mcpServersRefresh,
+  mcpServersRemove,
+  McpServerConflict,
+  McpServerNotFound,
+  McpStorageFailure,
+  operations as staticOperations,
+  ServerConfig,
+  toolsExposed,
+  toolsList,
+} from './contracts.ts'
+import { type EventHub, makeEventHub } from './events.ts'
+import { versionOf } from './version.ts'
+
+export interface McpPluginOptions {
+  /** How long connecting to one server (spawn, initialize, list tools) may take before it is reported as failed. Default 10 seconds. */
+  readonly connectTimeout?: Duration.Input
+  /** Events `events.recent` and resumed `events.watch` calls can still see. Default 256. */
+  readonly retainEvents?: number
+  /** Mark the harness's own reads, `threads.create`, `messages.send` and the live lists as exposed. Default true. */
+  readonly defaultExposures?: boolean
+}
+
+const migrations = [
+  {
+    id: '001-servers',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE IF NOT EXISTS mcp_servers (name TEXT PRIMARY KEY, config TEXT NOT NULL, updated_at INTEGER NOT NULL)`
+    }),
+  },
+]
+
+const ConfigJson = Schema.fromJsonString(ServerConfig)
+const decodeConfig = Schema.decodeUnknownEffect(ConfigJson)
+const encodeConfig = Schema.encodeEffect(ConfigJson)
+
+const storageFailure = (error: { readonly message: string }) =>
+  new McpStorageFailure({ message: `${error.message}; check the database file and its permissions` })
+
+const makeStore = (sql: SqlClient.SqlClient) => ({
+  all: sql<{ readonly config: string }>`SELECT config FROM mcp_servers ORDER BY name`.pipe(
+    Effect.flatMap(rows => Effect.forEach(rows, row => decodeConfig(row.config))),
+    Effect.mapError(storageFailure),
+  ),
+  has: (name: string) =>
+    sql<{ readonly name: string }>`SELECT name FROM mcp_servers WHERE name = ${name}`.pipe(
+      Effect.map(rows => rows.length > 0),
+      Effect.mapError(storageFailure),
+    ),
+  put: (config: ServerConfig) =>
+    Effect.flatMap(Effect.mapError(encodeConfig(config), storageFailure), text =>
+      sql`INSERT INTO mcp_servers (name, config, updated_at) VALUES (${config.name}, ${text}, ${Date.now()})
+          ON CONFLICT (name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
+    ),
+  remove: (name: string) =>
+    sql`DELETE FROM mcp_servers WHERE name = ${name}`.pipe(
+      Effect.flatMap(() => sql<{ readonly changes: number }>`SELECT changes() AS changes`),
+      Effect.map(rows => (rows[0]?.changes ?? 0) > 0),
+      Effect.mapError(storageFailure),
+    ),
+})
+
+const refreshKernel = Effect.flatMap(Effect.service(Kernel), kernel =>
+  kernel.refresh().pipe(
+    Effect.mapError(
+      error =>
+        new McpStorageFailure({
+          message: `the plugins could not be reloaded: ${error.errors.map(each => each.message).join('; ')}; fix the reported plugin, then run mcp.servers.refresh`,
+        }),
+    ),
+  ),
+)
+
+/**
+ * The MCP plugin: the tool exposure convention (`tools.exposed`, `tools.list`), the MCP client (`mcp.servers.*`, one
+ * `mcp.<server>.<tool>` operation per remote tool) and the event seam (`events.*`). Its `operations` and `version`
+ * follow the servers' tool lists, so `Kernel.refresh` re-registers them; connections and events outlive generations.
+ */
+export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlClient | ChildProcessSpawner.ChildProcessSpawner | Secrets> => {
+  const events: EventHub = makeEventHub({ retain: options.retainEvents ?? 256 })
+  /** Imported on the first generation that has a server configured, so an installation without MCP servers never loads the client. */
+  let pool: ConnectionPool | undefined
+  const poolFor = Effect.suspend(() =>
+    pool === undefined
+      ? Effect.map(
+          Effect.promise(() => import('./client.ts')),
+          client => (pool ??= client.makeConnectionPool({ events, connectTimeout: options.connectTimeout ?? '10 seconds' })),
+        )
+      : Effect.succeed(pool),
+  )
+  let operations: ReadonlyArray<AnyOperation> = staticOperations
+  let version = versionOf([])
+  /** The statuses of the generation that set up last, for `mcp.servers.list`. */
+  let leases: ReadonlyArray<Lease> = []
+
+  return {
+    id: 'mcp',
+    get version() {
+      return version
+    },
+    get operations() {
+      return operations
+    },
+    setup: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'mcp', migrations })
+      const store = makeStore(sql)
+      const configs = yield* store.all
+      const leased =
+        configs.length === 0 ? [] : yield* Effect.flatMap(poolFor, connections => Effect.forEach(configs, connections.lease, { concurrency: 'unbounded' }))
+      const bindings = leased.flatMap(lease => lease.bindings)
+      operations = [...staticOperations, ...bindings.map(binding => binding.operation)]
+      version = versionOf(bindings.map(binding => `${binding.operation.id}@${binding.operation.version ?? ''}`))
+      leases = leased
+
+      const statusOf = (name: string) => leases.find(lease => lease.status.name === name)?.status
+      const statuses = Effect.sync(() => leases.map(lease => lease.status))
+      const contributions: ReadonlyArray<Contribution> = [
+        contribute(toolsExposed).impl({ name: 'defaults', run: () => Effect.succeed(options.defaultExposures === false ? [] : defaultExposures) }),
+        contribute(toolsList).impl({ name: 'registry', run: listTools }),
+        contribute(mcpServersList).impl({ name: 'pool', run: () => statuses }),
+        contribute(mcpServersAdd).impl({
+          name: 'pool',
+          run: input =>
+            Effect.gen(function* () {
+              if (input.replace !== true && (yield* store.has(input.server.name)))
+                return yield* new McpServerConflict({
+                  name: input.server.name,
+                  message: `an MCP server named ${input.server.name} exists; pass replace: true to change it, or pick another name`,
+                })
+              yield* store.put(input.server)
+              yield* refreshKernel
+              const status = statusOf(input.server.name)
+              if (status === undefined)
+                return yield* new McpStorageFailure({ message: `${input.server.name} was saved but not loaded; run mcp.servers.refresh` })
+              return status
+            }),
+        }),
+        contribute(mcpServersRemove).impl({
+          name: 'pool',
+          run: input =>
+            Effect.gen(function* () {
+              const removed = yield* store.remove(input.name)
+              if (!removed)
+                return yield* new McpServerNotFound({
+                  name: input.name,
+                  message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
+                })
+              yield* refreshKernel
+              return { name: input.name, removed }
+            }),
+        }),
+        contribute(mcpServersRefresh).impl({
+          name: 'pool',
+          run: input =>
+            Effect.gen(function* () {
+              if (input.name !== undefined && !(yield* store.has(input.name)))
+                return yield* new McpServerNotFound({
+                  name: input.name,
+                  message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
+                })
+              yield* Effect.flatMap(poolFor, connections => connections.invalidate(input.name))
+              yield* refreshKernel
+              return yield* statuses
+            }),
+        }),
+        contribute(eventsWatch).impl({ name: 'hub', run: events.watch }),
+        contribute(eventsRecent).impl({ name: 'hub', run: events.recent }),
+        contribute(eventsPublish).impl({ name: 'hub', run: events.publish }),
+        ...bindings.map(binding => binding.contribution),
+      ]
+      return contributions
+    }),
+  }
+}

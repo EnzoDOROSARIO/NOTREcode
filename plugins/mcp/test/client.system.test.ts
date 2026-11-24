@@ -1,0 +1,90 @@
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel } from '@maocode/kernel'
+import { Effect, Queue, Schema, Stream } from 'effect'
+import { HarnessEvent, mcpServersAdd, mcpServersList, mcpServersRemove, toolsList } from '../src/contracts.ts'
+import { mcpPlugin } from '../src/index.ts'
+import { awaitGeneration, fixtureServer, hasOperation, services } from './harness.ts'
+
+const fake = {
+  name: 'fake',
+  transport: { _tag: 'Stdio' as const, command: 'node', args: [fixtureServer] },
+  subscribe: ['fake://counter'],
+}
+
+// Each test spawns the fixture server (a Node process loading Effect), which takes longer than the 2 s default.
+const spawnTimeout = 10_000
+
+describe('MCP client', () => {
+  it.live(
+    "registers a stdio server's tools as operations, follows tools/list_changed, and turns notifications into events",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([mcpPlugin()])
+          const events = yield* Queue.unbounded<HarnessEvent>()
+          // `after: 0` makes the watch gap-free across the generation swaps the tool changes cause.
+          yield* kernel.streamEncoded('events.watch', { sources: ['mcp:*'], after: 0 }).pipe(
+            Stream.mapEffect(event => Schema.decodeUnknownEffect(HarnessEvent)(event)),
+            Stream.runForEach(event => Queue.offer(events, event)),
+            Effect.forkScoped,
+          )
+
+          const status = yield* kernel.invoke(mcpServersAdd, { server: fake })
+          assert.strictEqual(status.state, 'connected')
+          assert.deepStrictEqual([...status.operations].sort(), ['mcp.fake.add_tool', 'mcp.fake.bump', 'mcp.fake.echo'])
+          assert.deepStrictEqual(status.serverInfo, { name: 'fake', version: '1.0.0' })
+
+          const echo = yield* kernel.operation('mcp.fake.echo')
+          assert.strictEqual(echo.kind, 'query')
+          assert.deepStrictEqual(yield* kernel.invokeEncoded('mcp.fake.echo', { text: 'hi' }), {
+            text: 'echo: hi',
+            content: [{ type: 'text', text: 'echo: hi' }],
+            structured: null,
+          })
+
+          // The remote JSON Schema is what tools.list (and `ops describe`) show.
+          const listed = yield* kernel.invoke(toolsList, { include: ['mcp.*'] })
+          const echoTool = listed.tools.find(tool => tool.operation === 'mcp.fake.echo')
+          assert.deepStrictEqual(JSON.stringify(echoTool?.inputSchema).includes('"text"'), true)
+          assert.strictEqual(echoTool?.readOnly, true)
+
+          // A tool registered at runtime: the server sends tools/list_changed, the plugin re-lists and refreshes the kernel.
+          yield* kernel.invokeEncoded('mcp.fake.add_tool', { name: 'late' })
+          yield* awaitGeneration(kernel, hasOperation('mcp.fake.late'))
+          assert.deepInclude(yield* kernel.invokeEncoded('mcp.fake.late', {}), { text: 'late: late' })
+          const changed = yield* Queue.take(events)
+          assert.strictEqual(changed.type, 'notifications/tools/list_changed')
+          assert.strictEqual(changed.source, 'mcp:fake')
+
+          // The subscribed resource: bump sends resources/updated, which becomes an event with the URI as subject.
+          yield* kernel.invokeEncoded('mcp.fake.bump', {})
+          const updated = yield* Queue.take(events).pipe(Effect.repeat({ until: event => event.type === 'notifications/resources/updated' }))
+          assert.strictEqual(updated.subject, 'fake://counter')
+
+          const removed = yield* kernel.invoke(mcpServersRemove, { name: 'fake' })
+          assert.isTrue(removed.removed)
+          assert.isFalse(hasOperation('mcp.fake.echo')(yield* kernel.operations))
+          assert.deepStrictEqual(yield* kernel.invoke(mcpServersList, {}), [])
+        }),
+      ).pipe(Effect.provide(services())),
+    spawnTimeout,
+  )
+
+  it.live(
+    'a server that cannot start is reported with a hint, and does not block the other operations',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([mcpPlugin({ connectTimeout: '5 seconds' })])
+          const status = yield* kernel.invoke(mcpServersAdd, {
+            server: { name: 'broken', transport: { _tag: 'Stdio', command: 'node', args: ['-e', 'process.exit(3)'] } },
+          })
+          assert.strictEqual(status.state, 'failed')
+          assert.match(status.error ?? '', /mcp\.servers\.refresh/)
+          const conflict = yield* Effect.flip(kernel.invoke(mcpServersAdd, { server: { name: 'broken', transport: { _tag: 'Stdio', command: 'node' } } }))
+          assert.strictEqual(conflict._tag, 'McpServerConflict')
+        }),
+      ).pipe(Effect.provide(services())),
+    spawnTimeout,
+  )
+})

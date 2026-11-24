@@ -2,18 +2,19 @@
   "name": "@maocode/mcp",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "license": "MIT",
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./plugin": "./src/plugin.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "effect": "catalog:",
     "@effect/platform-node": "catalog:",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/runtime": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/transport": "workspace:*",
-    "@maocode/runtime": "workspace:*"
+    "effect": "catalog:"
   }
 }

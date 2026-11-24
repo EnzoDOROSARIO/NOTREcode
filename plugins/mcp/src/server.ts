@@ -1,0 +1,270 @@
+import { type Invocation, type KernelShape, type Participant, type ScopeChain, WireError, withApproval, withInvocation } from '@maocode/kernel'
+import { Authenticate, type Authenticated } from '@maocode/transport'
+import { Cause, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
+import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
+import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { type ResourceDescriptor, type ToolDescriptor, toolsList } from './contracts.ts'
+
+export interface McpServeOptions {
+  readonly kernel: KernelShape
+  /**
+   * Who an MCP client acts for when the transport carries no credentials (stdio): the installation's participant. The
+   * caller itself is `{ kind: 'mcp', id: 'mcp:<client name>' }` on behalf of it, so guards treat it like an agent.
+   */
+  readonly onBehalfOf: Participant
+  readonly scope?: ScopeChain
+  /** Extra operation ids or `prefix.*` patterns to serve beyond the marked ones (`mao mcp serve --expose`). */
+  readonly include?: ReadonlyArray<string>
+  readonly exclude?: ReadonlyArray<string>
+  /** On an `Ask` verdict: `elicit` asks the client's user when it supports elicitation (default); `deny` always returns the hint. */
+  readonly approvals?: 'elicit' | 'deny'
+  /** Maps bearer tokens to participants (the HTTP endpoint). Without it a request carrying a token is refused. */
+  readonly authenticate?: Authenticate['Service']
+}
+
+/** The HTTP request headers of the current MCP request (empty on stdio), placed by a global MCP middleware. */
+const CallerHeaders = Context.Reference<Headers.Headers | undefined>('maocode/mcp/CallerHeaders', { defaultValue: () => undefined })
+
+const callerOf = (options: McpServeOptions, client: McpSchema.Implementation | undefined): Participant => ({
+  id: `mcp:${client?.name ?? 'client'}`,
+  kind: 'mcp',
+  onBehalfOf: options.onBehalfOf,
+})
+
+const bearer = (header: string | undefined) => (header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : undefined)
+
+/** The invocation one MCP request runs as: the bearer token's participant over HTTP, the stdio caller otherwise. */
+const invocationOf = (options: McpServeOptions) =>
+  Effect.gen(function* () {
+    const context = yield* McpSchema.McpRequestContext
+    const headers = yield* CallerHeaders
+    const token = bearer(headers?.['authorization'])
+    const correlationId = `mcp:${crypto.randomUUID()}`
+    if (token === undefined) return { participant: callerOf(options, context.clientInfo), scope: options.scope ?? {}, correlationId } satisfies Invocation
+    const authenticate = options.authenticate
+    if (authenticate === undefined) return yield* new McpSchema.InvalidParams({ message: 'this MCP endpoint does not accept bearer tokens' })
+    const authenticated: Authenticated = yield* authenticate
+      .authenticate(token)
+      .pipe(Effect.mapError(error => new McpSchema.InvalidParams({ message: `${error.reason}` })))
+    return { participant: authenticated.participant, scope: authenticated.scope, correlationId } satisfies Invocation
+  })
+
+const text = (value: string) => McpSchema.TextContent.make({ type: 'text', text: value })
+
+const toolResult = (output: unknown) =>
+  new McpSchema.CallToolResult({
+    content: [text(JSON.stringify(output, null, 2))],
+    ...(typeof output === 'object' && output !== null && !Array.isArray(output) ? { structuredContent: output } : {}),
+  })
+
+/** What a refused call tells the model and the user: the error, and what to do next. */
+const errorResult = (error: WireError) => {
+  const hint =
+    error._tag === 'ApprovalRequired'
+      ? `${error.operationId} needs a human's approval (${error.reason}). Ask the user to run it themselves (\`mao ops run ${error.operationId} '<json>'\`), or connect with an MCP client that supports elicitation so the user can approve it here.`
+      : error._tag === 'OperationDenied'
+        ? `${error.operationId} was denied by ${error.by}: ${error.reason}`
+        : error._tag === 'InvalidInput'
+          ? `invalid input for ${error.operationId}: ${error.message}. Check the tool's inputSchema.`
+          : error._tag === 'OperationFailed'
+            ? `${error.operationId} failed: ${JSON.stringify(error.error)}`
+            : error._tag === 'PlanDrift'
+              ? 'the harness changed while this call was pinned; call the tool again'
+              : `${error.operationId}: ${error.message}`
+  return new McpSchema.CallToolResult({ content: [text(hint)], structuredContent: { error: encodeWireError(error) }, isError: true })
+}
+
+const encodeWireError = Schema.encodeSync(Schema.toCodecJson(WireError))
+
+const Approval = Schema.Struct({ approve: Schema.Boolean })
+
+const supportsElicitation = Effect.map(McpSchema.McpRequestContext, context => context.clientCapabilities.elicitation !== undefined)
+
+/** Calls the operation as the MCP caller; an `Ask` verdict becomes an elicitation the client's user answers. */
+const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: unknown) =>
+  Effect.gen(function* () {
+    const invocation = yield* invocationOf(options)
+    const call = options.kernel.invokeEncoded(tool.operation, payload ?? {}).pipe(withInvocation(invocation))
+    const first = yield* Effect.result(call)
+    if (first._tag === 'Success') return toolResult(first.success)
+    const error = first.failure
+    if (error._tag !== 'ApprovalRequired' || options.approvals === 'deny' || !(yield* supportsElicitation)) return errorResult(error)
+    const serverClient = yield* Effect.serviceOption(McpSchema.McpServerClient)
+    if (Option.isNone(serverClient)) return errorResult(error)
+    const answer = yield* McpServer.elicit({ message: `${tool.operation} asks for approval: ${error.reason}. Approve this call?`, schema: Approval }).pipe(
+      Effect.provideService(McpSchema.McpServerClient, serverClient.value),
+      Effect.option,
+    )
+    if (Option.isNone(answer) || !answer.value.approve) return errorResult(error)
+    const operation = yield* options.kernel.operation(tool.operation).pipe(Effect.orDie)
+    const decoded = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(payload ?? {}).pipe(Effect.orDie)
+    const by = invocation.participant.onBehalfOf?.id ?? invocation.participant.id
+    const approved = yield* Effect.result(call.pipe(withApproval({ operationId: tool.operation, input: JSON.stringify(decoded), by })))
+    return approved._tag === 'Success' ? toolResult(approved.success) : errorResult(approved.failure)
+  }).pipe(Effect.withSpan('mcp tool serve', { attributes: { operation: tool.operation } }))
+
+const readResource = (options: McpServeOptions, resource: ResourceDescriptor) =>
+  Effect.gen(function* () {
+    const invocation = yield* invocationOf(options).pipe(Effect.mapError(error => new McpSchema.InternalError({ message: error.message })))
+    const output = yield* options.kernel.invokeEncoded(resource.read, resource.readInput).pipe(
+      withInvocation(invocation),
+      Effect.mapError(error => new McpSchema.InternalError({ message: `${resource.read}: ${error._tag}` })),
+    )
+    return McpSchema.ReadResourceResult.make({
+      contents: [McpSchema.TextResourceContents.make({ uri: resource.uri, mimeType: 'application/json', text: JSON.stringify(output, null, 2) })],
+    })
+  })
+
+const isObjectSchema = Schema.is(Schema.Struct({ type: Schema.Literal('object') }))
+
+/**
+ * MCP wants an object schema. An input that is an object schema is served as is; one that accepts `{}` without being
+ * described as an object (`Schema.Struct({})` is "not null") is served as an empty object; anything else is not a tool.
+ */
+const mcpInputSchema = (kernel: KernelShape, tool: ToolDescriptor) =>
+  isObjectSchema(tool.inputSchema)
+    ? Effect.succeedSome(tool.inputSchema)
+    : kernel.operation(tool.operation).pipe(
+        Effect.map(operation =>
+          Option.map(Schema.decodeUnknownOption(Schema.toCodecJson(operation.input))({}), (): Schema.Json => ({ type: 'object', properties: {} })),
+        ),
+        Effect.orElseSucceed(() => Option.none<Schema.Json>()),
+      )
+
+/**
+ * Registers the exposed operations as MCP tools and the exposed resources, and keeps both in step with kernel
+ * generations: new operations appear (with `tools/list_changed`), removed ones disappear from lists and answer as not
+ * found. Each watched resource sends `notifications/resources/updated` to the sessions that subscribed to it.
+ */
+export const registrations = (options: McpServeOptions) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer
+      const tools = new Map<string, ToolDescriptor>()
+      const resources = new Map<string, ResourceDescriptor>()
+      const watching = new Set<string>()
+      const serverInvocation: Invocation = {
+        participant: callerOf(options, { name: 'server', version: '0' }),
+        scope: options.scope ?? {},
+        correlationId: 'mcp:sync',
+      }
+
+      const visible = (live: Map<string, unknown>, key: string) => Context.make(McpSchema.EnabledWhen, () => live.has(key))
+
+      const watch = (resource: ResourceDescriptor) =>
+        resource.watch === null || watching.has(resource.uri)
+          ? Effect.void
+          : Effect.sync(() => watching.add(resource.uri)).pipe(
+              Effect.andThen(
+                options.kernel.streamEncoded(resource.watch, resource.watchInput).pipe(
+                  Stream.runForEach(() => server.notifications['notifications/resources/updated']({ uri: resource.uri }).pipe(Effect.ignore)),
+                  withInvocation(serverInvocation),
+                  Effect.catchCause(cause => Effect.logWarning(`resource ${resource.uri} stopped watching ${resource.watch}`, Cause.pretty(cause))),
+                  Effect.forkScoped,
+                ),
+              ),
+            )
+
+      const sync = Effect.gen(function* () {
+        const catalog = yield* options.kernel
+          .invoke(toolsList, {
+            ...(options.include === undefined ? {} : { include: options.include }),
+            ...(options.exclude === undefined ? {} : { exclude: options.exclude }),
+          })
+          .pipe(withInvocation(serverInvocation))
+        const servable = yield* Effect.forEach(catalog.tools, tool =>
+          Effect.map(
+            mcpInputSchema(options.kernel, tool),
+            Option.map(inputSchema => ({ ...tool, inputSchema })),
+          ),
+        )
+        const next = new Map(servable.flatMap(Option.toArray).map(tool => [tool.operation, tool]))
+        for (const key of tools.keys()) if (!next.has(key)) tools.delete(key)
+        const changedTools = [...next.values()].filter(tool => {
+          const known = tools.get(tool.operation)
+          tools.set(tool.operation, tool)
+          return known === undefined || JSON.stringify(known) !== JSON.stringify(tool)
+        })
+        yield* Effect.forEach(changedTools, tool =>
+          server.addTool({
+            tool: new McpSchema.Tool({
+              name: tool.operation,
+              ...(tool.title === undefined ? {} : { title: tool.title }),
+              description: tool.description,
+              inputSchema: Schema.decodeUnknownSync(McpSchema.ToolJson)(tool.inputSchema),
+              annotations: McpSchema.ToolAnnotations.make({ readOnlyHint: tool.readOnly, destructiveHint: tool.destructive }),
+            }),
+            annotations: visible(tools, tool.operation),
+            handle: payload =>
+              Effect.suspend(() => {
+                const current = tools.get(tool.operation)
+                return current === undefined
+                  ? Effect.fail(new McpSchema.InvalidParams({ message: `Tool '${tool.operation}' not found` }))
+                  : callTool(options, current, payload)
+              }),
+          }),
+        )
+        const nextResources = new Map(catalog.resources.map(resource => [resource.uri, resource]))
+        for (const key of resources.keys()) if (!nextResources.has(key)) resources.delete(key)
+        const changedResources = [...nextResources.values()].filter(resource => {
+          const known = resources.get(resource.uri)
+          resources.set(resource.uri, resource)
+          return known === undefined || JSON.stringify(known) !== JSON.stringify(resource)
+        })
+        yield* Effect.forEach(nextResources.values(), watch)
+        yield* Effect.forEach(changedResources, resource =>
+          server.addResource({
+            resource: new McpSchema.Resource({ uri: resource.uri, name: resource.name, description: resource.description, mimeType: 'application/json' }),
+            annotations: visible(resources, resource.uri),
+            handle: Effect.suspend(() => readResource(options, resources.get(resource.uri) ?? resource)),
+          }),
+        )
+      }).pipe(Effect.withSpan('mcp catalog sync'))
+
+      yield* sync
+      yield* options.kernel.generations.pipe(
+        Stream.drop(1),
+        Stream.runForEach(() =>
+          sync.pipe(Effect.catchCause(cause => Effect.logWarning('the MCP tool list could not follow a plugin reload', Cause.pretty(cause)))),
+        ),
+        Effect.forkScoped,
+      )
+    }),
+  ).pipe(Layer.merge(McpServer.middleware((effect, request) => Effect.provideService(effect, CallerHeaders, request.headers), { global: true })))
+
+const serverInfo = { name: 'maocode', version: '0.1.0', instructions: 'maocode harness operations: threads, runs, inbox and the tools plugins expose.' }
+
+/** `mao mcp serve`: the harness as an MCP server on stdin/stdout, for a client that spawns it. */
+export const layerStdio = (options: McpServeOptions) =>
+  McpServer.layerStdio({ ...serverInfo, protocols: [McpProtocol.v2025_11_25], registrations: registrations(options) })
+
+const unauthorized = (reason: string) =>
+  HttpServerResponse.jsonUnsafe(
+    { jsonrpc: '2.0', id: null, error: { code: -32001, message: `${reason}; send Authorization: Bearer <token> (a server.tokens entry)` } },
+    { status: 401 },
+  )
+
+/**
+ * The Streamable HTTP endpoint at `path`, for the server profile. Every request needs a bearer token the transport's
+ * `Authenticate` accepts; the token's participant is who the tools run as. Browser origins are refused (DNS rebinding).
+ */
+export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServeOptions & { readonly path: `/${string}` }) {
+  const authenticate = yield* Authenticate
+  const app = yield* HttpRouter.toHttpEffect(
+    McpServer.layerHttp({
+      ...serverInfo,
+      path: options.path,
+      protocols: [McpProtocol.v2025_11_25, McpProtocol.v2026_07_28],
+      allowSessionTermination: true,
+      registrations: registrations({ ...options, authenticate }),
+    }),
+  )
+  return Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    const token = bearer(request.headers['authorization'])
+    if (token === undefined) return unauthorized('missing bearer token')
+    const allowed = yield* Effect.result(authenticate.authenticate(token))
+    if (allowed._tag === 'Failure') return unauthorized(allowed.failure.reason)
+    return yield* app
+  })
+})
