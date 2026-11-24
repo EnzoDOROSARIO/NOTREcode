@@ -1,5 +1,6 @@
 import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, invoke, Verdict } from '@maocode/kernel'
 import { notificationsTerminal } from '@maocode/inbox/contracts'
+import { exposeTools } from '@maocode/mcp/contracts'
 import { reviewsChanges } from '@maocode/reviews/contracts'
 import { Effect, Ref, Schema } from 'effect'
 
@@ -61,6 +62,13 @@ export const demoToolsPlugin = definePlugin({
     // The dev app has no repository: what a review shows is the demo journal, one added line per note. Only when the
     // reviews plugin is loaded (contributeEach skips an operation nobody registered).
     ...[
+      exposeTools({
+        name: 'demo-tools',
+        entries: [
+          { _tag: 'Internal', operation: demoWrite.id, reason: 'the dev app agent’s demo tool; its ask guard is the approval card under test' },
+          { _tag: 'Internal', operation: demoNotify.id, reason: 'stands in for a dev server’s terminal notification in the dev app' },
+        ],
+      }),
       contribute(reviewsChanges).impl({
         name: 'journal',
         run: () =>

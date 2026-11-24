@@ -6,6 +6,7 @@ import { css } from '../design/css.ts'
 import { fuzzyRank } from '../fuzzy.ts'
 import { icon } from '../icons.ts'
 import { overlayStyles } from './overlay-styles.ts'
+import { PaletteTool, PaletteTools, ToolForm, ToolResult } from './palette-tools.ts'
 
 /** Every action the palette lists: shell transitions, the picker, and the kernel writes the shell answers. */
 export const PaletteAction = Schema.Union([
@@ -20,6 +21,10 @@ export const PaletteAction = Schema.Union([
   Schema.TaggedStruct('RejectReview', { reviewId: Schema.String }),
   Schema.TaggedStruct('ResumeBudget', { budgetId: Schema.String }),
   Schema.TaggedStruct('WakeMe', { threadId: Schema.String }),
+  /** An exposed operation from `tools.list`: opens its form. */
+  Schema.TaggedStruct('OpenTool', { operation: Schema.String }),
+  /** Calls the exposed operation with the input its form stands for. */
+  Schema.TaggedStruct('RunTool', { operation: Schema.String, input: Schema.Json }),
 ])
 export type PaletteAction = typeof PaletteAction.Type
 
@@ -32,10 +37,26 @@ export const PaletteState = Schema.Struct({
   loading: Schema.Boolean,
   answering: Schema.Boolean,
   error: Schema.String,
+  /** What `tools.list` offered when the palette opened: one generated action per exposed operation. */
+  tools: Schema.Array(PaletteTool),
+  /** The generated action being filled in; `null` lists the rows. */
+  form: Schema.NullOr(ToolForm),
+  result: Schema.NullOr(ToolResult),
 })
 export type PaletteState = typeof PaletteState.Type
 
-export const paletteInitial: PaletteState = { open: false, query: '', active: '', hits: [], loading: false, answering: false, error: '' }
+export const paletteInitial: PaletteState = {
+  open: false,
+  query: '',
+  active: '',
+  hits: [],
+  loading: false,
+  answering: false,
+  error: '',
+  tools: [],
+  form: null,
+  result: null,
+}
 
 export interface PaletteContext {
   readonly threadId: string
@@ -130,6 +151,17 @@ const actionRows = (context: PaletteContext): ReadonlyArray<PaletteRow> => {
   return rows
 }
 
+/** A generated action per exposed operation, labelled by its title or id, searchable by its description. */
+const toolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<PaletteRow> =>
+  tools.map(tool => ({
+    key: `tool:${tool.operation}`,
+    label: tool.title ?? tool.operation,
+    description: tool.description,
+    // Ranked by the id's words and the title: a description match ranks everything that mentions a word.
+    keywords: `${tool.operation.replaceAll('.', ' ')} ${tool.operation} ${tool.title ?? ''}`,
+    action: { _tag: 'OpenTool', operation: tool.operation },
+  }))
+
 const threadRows = (hits: ReadonlyArray<ThreadSearchHit>): ReadonlyArray<PaletteRow> =>
   hits.map(hit => ({
     key: `thread:${hit.thread.id}`,
@@ -145,10 +177,18 @@ export class Palette {
    * What the palette lists for a query. A thread row only exists while there is a query, so the resting palette stays a
    * short list of actions.
    */
-  static rows(input: { readonly query: string; readonly hits: ReadonlyArray<ThreadSearchHit>; readonly context: PaletteContext }): ReadonlyArray<PaletteRow> {
+  static rows(input: {
+    readonly query: string
+    readonly hits: ReadonlyArray<ThreadSearchHit>
+    readonly context: PaletteContext
+    readonly tools?: ReadonlyArray<PaletteTool>
+  }): ReadonlyArray<PaletteRow> {
     const query = input.query.trim()
     const actions = fuzzyRank(actionRows(input.context), query, row => `${row.label} ${row.keywords}`)
-    return [...actions, ...(query === '' ? [] : threadRows(input.hits))]
+    if (query === '') return actions
+    // The curated actions stay on top; every exposed operation follows, then the threads.
+    const tools = fuzzyRank(toolRows(input.tools ?? []), query, row => row.keywords)
+    return [...actions, ...tools, ...threadRows(input.hits)]
   }
 
   /** The key the next arrow press lands on, wrapping; empty when nothing is listed. */
@@ -167,6 +207,10 @@ export interface PaletteViewOptions<Message> {
   readonly onMove: (key: string) => Message
   readonly onRun: (action: PaletteAction) => Message
   readonly onClose: Message
+  readonly onToolEdit: (key: string, value: string) => Message
+  readonly onToolConfirm: Message
+  readonly onToolSubmit: Message
+  readonly onToolBack: Message
 }
 
 const styles = {
@@ -253,7 +297,7 @@ const rowView = <Message>(row: PaletteRow, active: string, onRun: (action: Palet
 export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: HtmlBuilder<Message>): Html => {
   const model = options.model
   if (!model.open) return h.div([h.Hidden(true)], [])
-  const rows = Palette.rows({ query: model.query, hits: model.hits, context: options.context })
+  const rows = Palette.rows({ query: model.query, hits: model.hits, context: options.context, tools: model.tools })
   const active = rows.some(row => row.key === model.active) ? model.active : (rows[0]?.key ?? '')
   const move = (delta: number) => {
     const key = Palette.nextKey(rows, active, delta)
@@ -261,7 +305,9 @@ export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: Ht
   }
   const run = (key: string) => rows.find(row => row.key === key)?.action
   const actions = rows.filter(row => row.key.startsWith('action:'))
+  const tools = rows.filter(row => row.key.startsWith('tool:'))
   const threads = rows.filter(row => row.key.startsWith('thread:'))
+  const chosen = model.form === null ? undefined : model.tools.find(tool => tool.operation === model.form?.operation)
   const section = (heading: string, listed: ReadonlyArray<PaletteRow>) =>
     listed.length === 0
       ? []
@@ -309,16 +355,31 @@ export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: Ht
               ]),
             ],
           ),
-          h.div(
-            [h.Id('palette-list'), h.Class(styles.list), h.Role('listbox'), h.AriaLabel('Commands')],
-            [
-              ...section('Actions', actions),
-              ...section('Threads', threads),
-              rows.length === 0
-                ? h.p([h.Id('palette-empty'), h.Class(overlayStyles.empty)], [model.loading ? 'Searching…' : 'No commands or threads match.'])
-                : h.span([], []),
-            ],
-          ),
+          chosen !== undefined && model.form !== null
+            ? PaletteTools.formView(
+                {
+                  tool: chosen,
+                  form: model.form,
+                  result: model.result,
+                  running: model.answering,
+                  onEdit: options.onToolEdit,
+                  onToggleConfirm: options.onToolConfirm,
+                  onRun: options.onToolSubmit,
+                  onBack: options.onToolBack,
+                },
+                h,
+              )
+            : h.div(
+                [h.Id('palette-list'), h.Class(styles.list), h.Role('listbox'), h.AriaLabel('Commands')],
+                [
+                  ...section('Actions', actions),
+                  ...section('Operations', tools),
+                  ...section('Threads', threads),
+                  rows.length === 0
+                    ? h.p([h.Id('palette-empty'), h.Class(overlayStyles.empty)], [model.loading ? 'Searching…' : 'No commands or threads match.'])
+                    : h.span([], []),
+                ],
+              ),
           model.error === '' ? h.p([h.Id('palette-error')], []) : h.p([h.Id('palette-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
         ],
       ),

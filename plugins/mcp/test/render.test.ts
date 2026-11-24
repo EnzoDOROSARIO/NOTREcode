@@ -1,0 +1,75 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Schema } from 'effect'
+import { ToolExposure } from '../src/contracts.ts'
+import { harnessExposures } from '../src/harness-exposures.ts'
+import { type RenderSpec, renderOutput } from '../src/render.ts'
+
+const text = (spec: RenderSpec, output: unknown, input?: unknown) =>
+  (renderOutput({ spec, output, input })?.lines ?? []).map(line => `${line.status ? '! ' : ''}${line.text}`)
+
+describe('render specs', () => {
+  it('fills placeholders from the row, then the enclosing rows, with formats', () => {
+    const spec: RenderSpec = {
+      _tag: 'Text',
+      lines: [{ each: 'items', lines: ['{@index}/{@count} {name} {price|dollars} {at|time} {tags|join:+} {score|fixed:2} {owner}'] }],
+    }
+    assert.deepStrictEqual(text(spec, { owner: 'me', items: [{ name: 'a', price: 1_500_000, at: 0, tags: ['x', 'y'], score: 0.5 }] }), [
+      '1/1 a $1.50 1970-01-01T00:00:00.000Z x+y 0.50 me',
+    ])
+  })
+
+  it('an optional group prints only when every placeholder in it has a value; nested groups are independent', () => {
+    const spec: RenderSpec = { _tag: 'Text', lines: ['{name}[[ ({pack}[[, {extra}]])]]!'] }
+    assert.deepStrictEqual(text(spec, { name: 'n', pack: null }), ['n!'])
+    assert.deepStrictEqual(text(spec, { name: 'n', pack: 'p' }), ['n (p)!'])
+    assert.deepStrictEqual(text(spec, { name: 'n', pack: 'p', extra: 'e' }), ['n (p, e)!'])
+  })
+
+  it('a line that renders to nothing is dropped, a literal empty line stays, status lines are marked', () => {
+    const spec: RenderSpec = { _tag: 'Text', lines: ['{missing}', '', { status: '{flag|yes:careful}' }, { status: '{off|yes:never}' }] }
+    assert.deepStrictEqual(text(spec, { flag: true, off: false }), ['', '! careful'])
+  })
+
+  it('an empty list prints its `empty` line, which may read the input', () => {
+    const spec: RenderSpec = {
+      _tag: 'Text',
+      lines: [{ each: '', lines: ['{id}'], empty: '[[none from {@input.provider}]]{@input.provider|missing:none at all}' }],
+    }
+    assert.deepStrictEqual(text(spec, [], { provider: 'x' }), ['none from x'])
+    assert.deepStrictEqual(text(spec, [], {}), ['none at all'])
+    assert.deepStrictEqual(text(spec, [{ id: 'a' }, { id: 'b' }]), ['a', 'b'])
+  })
+
+  it('a table pads its columns under the labels and keeps the cells for a page', () => {
+    const spec: RenderSpec = {
+      _tag: 'Table',
+      columns: [
+        { label: 'run', value: '{runId}' },
+        { label: 'state', value: '{state}' },
+      ],
+      empty: 'no runs',
+      after: ['{@count} run(s)'],
+    }
+    const rendered = renderOutput({ spec, output: [{ runId: 'r-1', state: 'completed' }] })
+    assert.deepStrictEqual(
+      rendered?.lines.map(line => line.text),
+      ['run  state', 'r-1  completed', '1 run(s)'],
+    )
+    assert.deepStrictEqual(rendered?.table, { columns: ['run', 'state'], rows: [['r-1', 'completed']] })
+    assert.deepStrictEqual(text(spec, []), ['no runs', '0 run(s)'])
+  })
+
+  it('a formatter spec is the caller’s to run', () => {
+    assert.isUndefined(renderOutput({ spec: { _tag: 'Formatter', operation: 'fmt.run' }, output: {} }))
+  })
+
+  it('every built-in exposure entry decodes, and an operation is never both a tool and internal', () => {
+    for (const entry of harnessExposures) if (entry._tag === 'Tool') Schema.decodeUnknownSync(ToolExposure)(entry)
+    const tools = new Set(harnessExposures.flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])))
+    const internal = harnessExposures.flatMap(entry => (entry._tag === 'Internal' ? [entry.operation] : []))
+    assert.deepStrictEqual(
+      internal.filter(id => tools.has(id)),
+      [],
+    )
+  })
+})

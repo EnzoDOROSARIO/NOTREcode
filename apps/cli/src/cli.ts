@@ -444,12 +444,6 @@ const runs = (generated: Generated) =>
             module => module.runs.retry({ runId: config.runId, rePin: config.rePin }),
           ),
       ).pipe(described('runs retry')),
-      Command.make('kinds', {}, () =>
-        run(
-          () => import('./commands/runs.ts'),
-          module => module.runs.kinds(),
-        ),
-      ).pipe(described('runs kinds')),
     ]),
   )
 
@@ -457,31 +451,12 @@ const agents = (generated: Generated) =>
   Command.make('agents').pipe(
     described('agents'),
     generatedCommands.withGenerated(generated, 'agents', [
-      Command.make('list', {}, () =>
-        run(
-          () => import('./commands/agents.ts'),
-          module => module.agents.list(),
-        ),
-      ).pipe(described('agents list')),
       Command.make('show', { id: Argument.String('id').pipe(Argument.withDescription('Agent id (`mao agents list`).')) }, config =>
         run(
           () => import('./commands/agents.ts'),
           module => module.agents.show(config.id),
         ),
       ).pipe(described('agents show')),
-    ]),
-  )
-
-const models = (generated: Generated) =>
-  Command.make('models').pipe(
-    described('models'),
-    generatedCommands.withGenerated(generated, 'models', [
-      Command.make('list', { provider: Flag.optional(Flag.String('provider')).pipe(Flag.withDescription('Only models from this provider.')) }, config =>
-        run(
-          () => import('./commands/models.ts'),
-          module => module.models.list({ provider: Option.getOrUndefined(config.provider) }),
-        ),
-      ).pipe(described('models list')),
     ]),
   )
 
@@ -868,9 +843,6 @@ const skills = (generated: Generated) =>
   Command.make('skills').pipe(
     described('skills'),
     generatedCommands.withGenerated(generated, 'skills', [
-      Command.make('list', { query: Argument.optional(Argument.String('query')).pipe(Argument.withDescription('Filter by name or description.')) }, config =>
-        run(skillsModule, module => module.skills.list({ query: Option.getOrUndefined(config.query) })),
-      ).pipe(described('skills list')),
       Command.make(
         'show',
         {
@@ -882,23 +854,27 @@ const skills = (generated: Generated) =>
     ]),
   )
 
-const setup = Command.make('setup', {}, () =>
-  run(
-    () => import('./commands/setup.ts'),
-    module => module.setup(),
-  ),
+const setup = Command.make(
+  'setup',
+  {
+    yes: Flag.Boolean('yes').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Run every pending step with its defaults, without asking; steps that read other tools' data or widen access are left."),
+    ),
+    skip: Flag.String('skip').pipe(Flag.atLeast(0), Flag.withDescription('Skip a step (`<plugin>/<id>`, repeatable); `mao setup --json` lists them.')),
+    unskip: Flag.String('unskip').pipe(Flag.atLeast(0), Flag.withDescription('Offer a skipped step again (`<plugin>/<id>`, repeatable).')),
+  },
+  config =>
+    run(
+      () => import('./commands/setup.ts'),
+      module => module.setup({ yes: config.yes, skip: config.skip, unskip: config.unskip }),
+    ),
 ).pipe(described('setup'))
 
 const workspaces = (generated: Generated) =>
   Command.make('workspaces').pipe(
     described('workspaces'),
     generatedCommands.withGenerated(generated, 'workspaces', [
-      Command.make('list', {}, () =>
-        run(
-          () => import('./commands/workspaces.ts'),
-          module => module.workspaces.list(),
-        ),
-      ).pipe(described('workspaces list')),
       Command.make('integrate', { thread: threadArgument }, config =>
         run(
           () => import('./commands/workspaces.ts'),
@@ -1585,19 +1561,6 @@ const memory = (generated: Generated) =>
             module => module.memory.note({ text: config.text, scope: config.scope, kind: config.kind, tags: commaList(config.tags) }),
           ),
       ).pipe(described('memory note')),
-      Command.make(
-        'search',
-        {
-          query: Argument.String('query').pipe(Argument.withDescription('Words to look for (an identifier, a file name, a few keywords).')),
-          scope: Flag.optional(Flag.Literals('scope', memoryScopes)).pipe(Flag.withDescription('personal | project | team.')),
-          limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Maximum hits (1–50).')),
-        },
-        config =>
-          run(
-            () => import('./commands/memory.ts'),
-            module => module.memory.search({ query: config.query, scope: Option.getOrUndefined(config.scope), limit: Option.getOrUndefined(config.limit) }),
-          ),
-      ).pipe(described('memory search')),
     ]),
   )
 
@@ -1650,7 +1613,6 @@ const sessions = (generated: Generated) =>
   Command.make('sessions').pipe(
     described('sessions'),
     generatedCommands.withGenerated(generated, 'sessions', [
-      Command.make('sources', {}, () => run(sessionsModule, module => module.sessionsCommands.sources())).pipe(described('sessions sources')),
       Command.make(
         'enable',
         {
@@ -1659,41 +1621,6 @@ const sessions = (generated: Generated) =>
         },
         config => run(sessionsModule, module => module.sessionsCommands.enable({ source: config.source, enabled: !config.off })),
       ).pipe(described('sessions enable')),
-      Command.make(
-        'index',
-        {
-          source: Flag.optional(Flag.Literals('source', sessionSourceIds)).pipe(Flag.withDescription('Only this source; default every enabled one.')),
-          rebuild: Flag.Boolean('rebuild').pipe(Flag.withDefault(false), Flag.withDescription('Drop the index and read every raw file again.')),
-        },
-        config => run(sessionsModule, module => module.sessionsCommands.index({ source: Option.getOrUndefined(config.source), rebuild: config.rebuild })),
-      ).pipe(described('sessions index')),
-      Command.make(
-        'search',
-        {
-          query: Argument.String('query').pipe(Argument.withDescription('Words to find.')),
-          source: Flag.optional(Flag.Literals('source', sessionSourceIds)).pipe(Flag.withDescription('Only this source.')),
-          limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Most sessions to show (1-100, default 20).')),
-        },
-        config =>
-          run(sessionsModule, module =>
-            module.sessionsCommands.search({ query: config.query, source: Option.getOrUndefined(config.source), limit: Option.getOrUndefined(config.limit) }),
-          ),
-      ).pipe(described('sessions search')),
-      Command.make(
-        'show',
-        {
-          id: Argument.String('id').pipe(Argument.withDescription('Session id from `mao sessions search` (<source>:<id>).')),
-          offset: Flag.optional(Flag.Int('offset')).pipe(Flag.withDescription('Skip this many messages.')),
-          limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Messages to show (1-500, default 100).')),
-        },
-        config =>
-          run(sessionsModule, module =>
-            module.sessionsCommands.show({ id: config.id, offset: Option.getOrUndefined(config.offset), limit: Option.getOrUndefined(config.limit) }),
-          ),
-      ).pipe(described('sessions show')),
-      Command.make('import', { id: Argument.String('id').pipe(Argument.withDescription('Session id (<source>:<id>) to import as a new thread.')) }, config =>
-        run(sessionsModule, module => module.sessionsCommands.import({ id: config.id })),
-      ).pipe(described('sessions import')),
     ]),
   )
 
@@ -1925,6 +1852,29 @@ const completions = Command.make('completions', { shell: Argument.Literals('shel
   ),
 ).pipe(described('completions'))
 
+const tuiColors = ['auto', 'truecolor', '256', '16', 'none'] as const
+
+const tui = Command.make(
+  'tui',
+  {
+    url: Flag.optional(Flag.String('url')).pipe(Flag.withDescription('Drive a server started with `mao serve` instead of this installation.')),
+    tokenEnv: Flag.optional(Flag.String('token-env')).pipe(Flag.withDescription('The environment variable holding the server token (default MAOCODE_TOKEN).')),
+    color: Flag.optional(Flag.Literals('color', tuiColors)).pipe(Flag.withDescription('Color depth; auto reads NO_COLOR, COLORTERM and TERM.')),
+    mouse: Flag.Boolean('mouse').pipe(Flag.withDefault(false), Flag.withDescription('Wheel scrolling and clicks (turns off the terminal text selection).')),
+  },
+  config =>
+    run(
+      () => import('./commands/tui.ts'),
+      module =>
+        module.tui({
+          url: Option.getOrUndefined(config.url),
+          tokenEnv: Option.getOrUndefined(config.tokenEnv),
+          color: Option.getOrUndefined(config.color),
+          mouse: config.mouse,
+        }),
+    ),
+).pipe(described('tui'))
+
 const repl = Command.make(
   'repl',
   { agent: agentFlag, model: modelFlag, resume: Flag.optional(Flag.String('resume')).pipe(Flag.withDescription('Open this thread.')) },
@@ -1982,6 +1932,14 @@ const unknownCommand = (word: string) => {
   )
 }
 
+/** `cli.defaultInterface` from the installation's config.json, read without booting; anything unreadable means the REPL. */
+const defaultInterface = Effect.gen(function* () {
+  const { loadInstallation, runtimePaths } = yield* Effect.promise(() => import('@maocode/runtime'))
+  const paths = yield* runtimePaths({ project: null })
+  const installation = yield* loadInstallation({ home: paths.home })
+  return installation.value.cli?.defaultInterface ?? 'repl'
+}).pipe(Effect.orElseSucceed(() => 'repl' as const))
+
 const rootHandler = (config: {
   readonly prompt: Option.Option<string>
   readonly print: boolean
@@ -2022,6 +1980,13 @@ const rootHandler = (config: {
       if (prompt !== undefined) return yield* unknownCommand(prompt)
       return yield* new CliError.ShowHelp({ commandPath: ['mao'], errors: [] })
     }
+    // `cli.defaultInterface: tui` opens the full-screen UI; a prompt, an agent, a model or --resume keep the REPL.
+    const plain = prompt === undefined && Option.isNone(config.agent) && Option.isNone(config.model) && Option.isNone(config.resume)
+    if (plain && (yield* defaultInterface) === 'tui')
+      return yield* run(
+        () => import('./commands/tui.ts'),
+        module => module.tui({ url: undefined, tokenEnv: undefined, color: undefined, mouse: false }),
+      )
     return yield* run(
       () => import('./commands/repl.ts'),
       module =>
@@ -2182,10 +2147,10 @@ const makeCli = (generated: Generated) => {
     generatedCommands.attach(generated, wake),
     triggers(generated),
     agents(generated),
-    models(generated),
     usage(generated),
     generatedCommands.attach(generated, decisions),
     generatedCommands.attach(generated, repl),
+    tui,
     generatedCommands.attach(generated, guide),
     generatedCommands.attach(generated, completions),
     generatedCommands.attach(generated, serve),

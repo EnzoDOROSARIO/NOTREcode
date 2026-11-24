@@ -4,7 +4,6 @@ import {
   runsApprove,
   runsCancel,
   runsGet,
-  runsKinds,
   runsList,
   runsPause,
   runsReject,
@@ -155,22 +154,5 @@ const retry = (options: { readonly runId: string; readonly rePin: boolean }) =>
     }),
   )
 
-const kinds = () =>
-  // Run kinds are registered by plugins (the agent loop owns `agent.turn`), so this one discovery command boots it.
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const known = yield* kernel.invoke(runsKinds, {}).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          known,
-          known.length === 0
-            ? out.line('no run kind registered; a plugin contributes one with `runKind` (for example the agent loop).')
-            : Effect.forEach(known, kind => out.line(`${kind.kind}\t${kind.description}`), { discard: true }),
-        )
-      }),
-    { capabilities: ['agent-loop'] },
-  )
-
 /** The run commands, grouped so the module has one export. */
-export const runs = { list, show, watch, approve, reject, cancel, pause, resume, retry, kinds }
+export const runs = { list, show, watch, approve, reject, cancel, pause, resume, retry }

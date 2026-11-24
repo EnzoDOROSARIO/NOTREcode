@@ -1,0 +1,4 @@
+$ mao runs kinds
+watchtower.weekly	Scan the watched harnesses and render the comparison report, unless the newest scan is younger than 7 days (force: true scans anyway). Runs only when the user or a schedule started it.
+agent.turn	One native agent turn: model calls and tool calls on a thread until the model stops.
+

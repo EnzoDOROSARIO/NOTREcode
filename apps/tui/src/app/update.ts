@@ -1,4 +1,6 @@
 import type { AgentEvent } from '@maocode/agent-loop/contracts'
+import type { ToolDescriptor } from '@maocode/mcp/contracts'
+import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
 import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { editField, insert } from './field.ts'
@@ -199,8 +201,32 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
     case 'OpenThread':
       return openThread(closed, action.id)
     case 'Operation':
-      return stay({ ...closed, overlay: { _tag: 'OpForm', tool: action.tool, input: { text: '{}', caret: 1 }, confirming: false, error: '' } })
+      return stay({ ...closed, overlay: { _tag: 'OpForm', tool: action.tool, input: inputSkeleton(action.tool), confirming: false, error: '' } })
   }
+}
+
+/**
+ * The operation's input as JSON to edit, prefilled from its schema with the fields the CLI flags and the web form come
+ * from (`@maocode/mcp/schema-fields`): each required field with an empty value of its type, the destructive opt-in set.
+ */
+const inputSkeleton = (tool: ToolDescriptor) => {
+  const empty = (field: FieldSpec): unknown =>
+    field.confirm
+      ? true
+      : field.repeated
+        ? []
+        : field.type === 'integer' || field.type === 'number'
+          ? 0
+          : field.type === 'boolean'
+            ? false
+            : field.type === 'json'
+              ? {}
+              : ''
+  const skeleton = fieldsOf(tool.inputSchema)
+    .filter(field => field.required && field.key.length === 1)
+    .reduce<Record<string, unknown>>((input, field) => ({ ...input, [field.key[0] ?? '']: empty(field) }), {})
+  const text = JSON.stringify(skeleton)
+  return { text, caret: text === '{}' ? 1 : Math.max(1, text.indexOf('""') + 1 || text.length - 1) }
 }
 
 const runPicker = (model: Model, action: PickerAction): Next => {
@@ -261,7 +287,10 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
     case 'OpForm': {
       if (key.id === 'return') {
         if (overlay.tool.destructive && !overlay.confirming) return stay({ ...model, overlay: { ...overlay, confirming: true } })
-        return run({ ...model, notice: `running ${overlay.tool.operation}` }, { _tag: 'Invoke', operation: overlay.tool.operation, input: overlay.input.text })
+        return run(
+          { ...model, notice: `running ${overlay.tool.operation}` },
+          { _tag: 'Invoke', operation: overlay.tool.operation, input: overlay.input.text, render: overlay.tool.render },
+        )
       }
       const input = editField(overlay.input, key, { multiline: false })
       return input === undefined ? stay(model) : stay({ ...model, overlay: { ...overlay, input, confirming: false, error: '' } })

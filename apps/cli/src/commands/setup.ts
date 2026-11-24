@@ -1,94 +1,230 @@
 import type { KernelShape } from '@maocode/kernel'
-import { Onboarding, onboardingStatus, type OnboardingStepStatus } from '@maocode/plugin-manager'
+import { Onboarding, onboardingSkip, onboardingStatus, type OnboardingReport, type OnboardingStepStatus } from '@maocode/plugin-manager'
 import { Effect, Stdio } from 'effect'
 import { Prompt } from 'effect/cli'
-import { cliErrors } from '../errors.ts'
+import { type CliFailure, cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { CliSettings } from '../settings.ts'
 
-const mark = (step: OnboardingStepStatus) => (step.status === 'done' ? '✓' : step.status === 'unavailable' ? '–' : '◻')
+const marks = { done: '✓', todo: '◻', unavailable: '–', skipped: '↷' } as const
+const mark = (step: OnboardingStepStatus) => marks[step.status]
+const keyOf = (step: { readonly plugin: string; readonly id: string }) => `${step.plugin}/${step.id}`
+
+/** What one step's action did: `done` (it ran and the check passes), `failed` (with the error) or `left` for the user. */
+export interface StepOutcome {
+  readonly step: string
+  readonly outcome: 'done' | 'ran' | 'failed' | 'left' | 'skipped'
+  readonly message: string
+}
 
 const ask = <A>(prompt: Prompt.Prompt<A>) =>
   Prompt.run(prompt).pipe(
     Effect.catchTag('QuitError', () => Effect.fail(cliErrors.failure('setup stopped', 'Run `mao setup` again to continue where you left off.', 'cancelled'))),
   )
 
-/** Answers a step's prompts, then calls its action operation through the kernel, like any other channel would. */
-const runAction = (kernel: KernelShape, step: OnboardingStepStatus) =>
+const status = (kernel: KernelShape, plugin?: string) =>
+  kernel.invoke(onboardingStatus, plugin === undefined ? {} : { plugin }).pipe(Effect.mapError(cliErrors.renderError))
+
+/** Calls a step's action through the kernel with these answers, like any other channel would. */
+const runAction = (kernel: KernelShape, step: OnboardingStepStatus, answers: Readonly<Record<string, string>>) =>
+  Effect.gen(function* () {
+    const action = step.action
+    if (action === null) return { step: keyOf(step), outcome: 'left', message: 'no action: follow the hint' } satisfies StepOutcome
+    const result = yield* Effect.result(kernel.invokeEncoded(action.operation, Onboarding.fillTemplate(action.input, answers)))
+    if (result._tag === 'Success') return { step: keyOf(step), outcome: 'ran', message: action.label } satisfies StepOutcome
+    const failure = cliErrors.renderError(result.failure)
+    return { step: keyOf(step), outcome: 'failed', message: `${failure.message} — ${failure.hint}` } satisfies StepOutcome
+  })
+
+/** What `decide` says about one step: run its action with these answers, or this outcome without running anything. */
+type Decision = { readonly _tag: 'Answers'; readonly answers: Readonly<Record<string, string>> } | { readonly _tag: 'Outcome'; readonly outcome: StepOutcome }
+const answer = (answers: Readonly<Record<string, string>>): Decision => ({ _tag: 'Answers', answers })
+const settle = (step: OnboardingStepStatus, outcome: StepOutcome['outcome'], message: string): Decision => ({
+  _tag: 'Outcome',
+  outcome: { step: keyOf(step), outcome, message },
+})
+
+const defaultsOf = (step: OnboardingStepStatus): Record<string, string> =>
+  Object.fromEntries((step.action?.prompts ?? []).map(prompt => [prompt.key, prompt.default ?? '']))
+
+/**
+ * Walks the pending steps one at a time, reading the status again after each action: an earlier step (adopting a login)
+ * changes what a later one offers (the models to pick from). `decide` answers one step, or leaves it.
+ */
+const walk = <R>(options: {
+  readonly kernel: KernelShape
+  readonly plugin: string | undefined
+  readonly decide: (step: OnboardingStepStatus) => Effect.Effect<Decision, CliFailure, R>
+}) =>
   Effect.gen(function* () {
     const out = yield* Output
-    const action = step.action
-    if (action === null) return false
-    const answers: Record<string, string> = {}
-    for (const prompt of action.prompts)
-      answers[prompt.key] =
-        prompt.choices.length > 0
-          ? yield* ask(Prompt.Select({ message: prompt.label, choices: prompt.choices.map(choice => ({ title: choice, value: choice })) }))
-          : yield* ask(Prompt.String({ message: prompt.label, ...(prompt.default === null ? {} : { default: prompt.default }) }))
-    const result = yield* Effect.result(kernel.invokeEncoded(action.operation, Onboarding.fillTemplate(action.input, answers)))
-    if (result._tag === 'Success') {
-      yield* out.line(`  ✓ ${action.label}`)
-      return true
+    const seen = new Set<string>()
+    const outcomes: Array<StepOutcome> = []
+    for (;;) {
+      const report = yield* status(options.kernel, options.plugin)
+      const next = report.steps.find(step => step.status === 'todo' && !seen.has(keyOf(step)))
+      if (next === undefined) return { report, outcomes }
+      seen.add(keyOf(next))
+      const decision = yield* options.decide(next)
+      const outcome = decision._tag === 'Outcome' ? decision.outcome : yield* runAction(options.kernel, next, decision.answers)
+      const checked = outcome.outcome === 'ran' ? yield* status(options.kernel, options.plugin) : undefined
+      const after = checked?.steps.find(step => keyOf(step) === keyOf(next))
+      const final: StepOutcome =
+        outcome.outcome === 'ran'
+          ? after?.status === 'done' || after === undefined
+            ? { ...outcome, outcome: 'done' }
+            : { ...outcome, message: `${outcome.message}: ran, but the check still fails — ${next.hint}` }
+          : outcome
+      outcomes.push(final)
+      yield* out.status(`  ${final.outcome === 'done' ? '✓' : final.outcome === 'failed' ? '✕' : '·'} ${final.message}`)
     }
-    const failure = cliErrors.renderError(result.failure)
-    yield* out.line(`  ✕ ${failure.message}`)
-    yield* out.line(`    ${failure.hint}`)
-    return false
+  })
+
+const summarize = (report: OnboardingReport) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const left = report.steps.filter(step => step.status === 'todo' && !step.optional)
+    yield* out.line(
+      report.complete && left.length === 0
+        ? 'setup complete'
+        : `${left.length} step${left.length === 1 ? '' : 's'} left: run \`mao setup\` again when ready (\`--skip <plugin>/<id>\` stops asking)`,
+    )
   })
 
 /**
- * The guided setup on a terminal: each step that is not done shows its hint and offers its action (asking for the
- * values it needs); then the status is checked again. Unavailable steps say which plugin to enable.
+ * The guided setup on a terminal: each pending step shows its hint and offers its action (asking for the values it
+ * needs), skip, or later; skipped and finished steps are listed once. Re-running resumes where it stopped.
  */
 export const runSteps = (options: { readonly kernel: KernelShape; readonly plugin?: string }) =>
   Effect.gen(function* () {
     const out = yield* Output
-    const input = options.plugin === undefined ? {} : { plugin: options.plugin }
-    const before = yield* options.kernel.invoke(onboardingStatus, input).pipe(Effect.mapError(cliErrors.renderError))
-    for (const step of before.steps) {
-      yield* out.line(`${mark(step)} ${step.title}${step.optional ? ' (optional)' : ''}`)
-      if (step.status === 'done') continue
-      yield* out.line(`  ${step.hint}`)
-      if (step.command !== null) yield* out.line(`  or: ${step.command}`)
-      if (step.status === 'unavailable' || step.action === null) continue
-      const go = yield* ask(Prompt.Confirm({ message: `${step.action.label}?`, initial: !step.optional }))
-      if (go) yield* runAction(options.kernel, step)
-    }
-    const after = yield* options.kernel.invoke(onboardingStatus, input).pipe(Effect.mapError(cliErrors.renderError))
-    const left = after.steps.filter(step => step.status !== 'done' && !step.optional)
-    yield* out.line(left.length === 0 ? 'setup complete' : `${left.length} step${left.length === 1 ? '' : 's'} left: run \`mao setup\` again when ready`)
-    return after
+    for (const step of (yield* status(options.kernel, options.plugin)).steps)
+      if (step.status !== 'todo') yield* out.line(`${mark(step)} ${step.title}${step.status === 'skipped' ? ' (skipped)' : ''}`)
+    const walked = yield* walk({
+      kernel: options.kernel,
+      plugin: options.plugin,
+      decide: step =>
+        Effect.gen(function* () {
+          yield* out.line(`${mark(step)} ${step.title}${step.optional ? ' (optional)' : ''}`)
+          yield* out.line(`  ${step.hint}`)
+          if (step.command !== null) yield* out.line(`  or: ${step.command}`)
+          if (step.action === null) return settle(step, 'left', 'follow the hint above')
+          const action = step.action
+          const choice = yield* ask(
+            Prompt.Select({
+              message: `${action.label}?`,
+              choices: [
+                { title: action.label, value: 'run' as const },
+                { title: 'Skip (stop asking)', value: 'skip' as const },
+                { title: 'Later', value: 'later' as const },
+              ],
+            }),
+          )
+          if (choice === 'later') return settle(step, 'left', 'left for later')
+          if (choice === 'skip') {
+            yield* options.kernel.invoke(onboardingSkip, { plugin: step.plugin, id: step.id }).pipe(Effect.mapError(cliErrors.renderError))
+            return settle(step, 'skipped', `skipped (mao setup --unskip ${keyOf(step)} offers it again)`)
+          }
+          const answers: Record<string, string> = {}
+          for (const prompt of action.prompts)
+            answers[prompt.key] =
+              prompt.choices.length > 0
+                ? yield* ask(
+                    Prompt.Select({
+                      message: prompt.label,
+                      // The default first: Enter takes it.
+                      choices: [...prompt.choices]
+                        .toSorted((left, right) => Number(right === prompt.default) - Number(left === prompt.default))
+                        .map(each => ({ title: each, value: each })),
+                    }),
+                  )
+                : yield* ask(Prompt.String({ message: prompt.label, ...(prompt.default === null ? {} : { default: prompt.default }) }))
+          return answer(answers)
+        }),
+    })
+    yield* summarize(walked.report)
+    return walked.report
   })
 
+/** `--yes`: every pending step whose `unattended` is `run` runs with its defaults; the others are left and listed. */
+const runUnattended = (kernel: KernelShape) =>
+  walk({
+    kernel,
+    plugin: undefined,
+    decide: step =>
+      Effect.succeed(
+        step.unattended === 'leave'
+          ? settle(step, 'left', `${keyOf(step)}: left for you (${step.command ?? step.hint})`)
+          : step.action === null
+            ? settle(step, 'left', `${keyOf(step)}: no action — ${step.hint}`)
+            : answer(defaultsOf(step)),
+      ),
+  })
+
+const listSteps = (report: OnboardingReport) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    for (const step of report.steps) {
+      yield* out.line(`${mark(step)} ${keyOf(step)}\t${step.title}${step.optional ? ' (optional)' : ''}${step.status === 'skipped' ? ' (skipped)' : ''}`)
+      if (step.status === 'done' || step.status === 'skipped') continue
+      yield* out.line(`    ${step.hint}`)
+      if (step.command !== null) yield* out.line(`    ${step.command}`)
+      if (step.action !== null) yield* out.line(`    operation: ${step.action.operation} ${JSON.stringify(step.action.input)}`)
+    }
+  })
+
+export interface SetupOptions {
+  readonly yes: boolean
+  readonly skip: ReadonlyArray<string>
+  readonly unskip: ReadonlyArray<string>
+}
+
+const splitKey = (key: string) => {
+  const at = key.indexOf('/')
+  return at <= 0 ? undefined : { plugin: key.slice(0, at), id: key.slice(at + 1) }
+}
+
 /**
- * `mao setup`: on a terminal, the interactive wizard; otherwise (a pipe, `--json`) the steps as data, so a script or
- * another agent sees exactly what is missing and which operation fixes each step.
+ * `mao setup`: on a terminal, the interactive wizard; `--yes`, the unattended run (with `--json`, the outcomes and the
+ * final status as data); otherwise (a pipe, `--json`) the steps as data, so a script or another agent sees exactly what
+ * is missing and which operation fixes each step. `--skip`/`--unskip` record the user's choice first.
  */
-export const setup = () =>
+export const setup = (options: SetupOptions = { yes: false, skip: [], unskip: [] }) =>
   withCliRuntime(
     ({ kernel }) =>
       Effect.gen(function* () {
-        const out = yield* Output
         const settings = yield* CliSettings
         const stdio = yield* Stdio.Stdio
+        for (const [keys, skipped] of [
+          [options.skip, true],
+          [options.unskip, false],
+        ] as const)
+          for (const key of keys) {
+            const step = splitKey(key)
+            if (step === undefined)
+              return yield* Effect.fail(
+                cliErrors.failure(`${key} is not a step`, 'Name a step as <plugin>/<id>; `mao setup --json` lists them.', 'invalid_value'),
+              )
+            yield* kernel.invoke(onboardingSkip, { ...step, skipped }).pipe(Effect.mapError(cliErrors.renderError))
+          }
+        if (options.yes) {
+          const walked = yield* runUnattended(kernel)
+          yield* render({ outcomes: walked.outcomes, report: walked.report }, Effect.andThen(listSteps(walked.report), summarize(walked.report)))
+          return walked.report
+        }
         const interactive = !settings.json && (yield* stdio.stdinIsTerminal)
         if (interactive) return yield* runSteps({ kernel })
-        const report = yield* kernel.invoke(onboardingStatus, {}).pipe(Effect.mapError(cliErrors.renderError))
+        const report = yield* status(kernel)
         yield* render(
           report,
           Effect.gen(function* () {
-            for (const step of report.steps) {
-              yield* out.line(`${mark(step)} ${step.plugin}/${step.id}\t${step.title}${step.optional ? ' (optional)' : ''}`)
-              if (step.status === 'done') continue
-              yield* out.line(`    ${step.hint}`)
-              if (step.command !== null) yield* out.line(`    ${step.command}`)
-              if (step.action !== null) yield* out.line(`    operation: ${step.action.operation} ${JSON.stringify(step.action.input)}`)
-            }
-            yield* out.line(report.complete ? 'setup complete' : 'setup incomplete: run `mao setup` on a terminal for the guided version')
+            yield* listSteps(report)
+            const out = yield* Output
+            yield* out.line(report.complete ? 'setup complete' : 'setup incomplete: run `mao setup` on a terminal for the guided version, or `mao setup --yes`')
           }),
         )
         return report
       }),
-    { pluginLoad: 'once' },
+    { pluginLoad: 'once', capabilities: ['sessions', 'ai-accounts'] },
   )

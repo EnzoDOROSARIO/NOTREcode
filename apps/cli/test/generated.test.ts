@@ -7,7 +7,7 @@ import { cliTree } from '../src/cli.ts'
 import { needsCurrent } from '../src/exposed/load.ts'
 import type { ExposedOperation } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
-import { fieldsOf } from '../src/exposed/schema-fields.ts'
+import { fieldsOf } from '@maocode/mcp/schema-fields'
 import { type CliResult, recordOutput, runCliIn, runMainIn } from './harness.ts'
 
 const exposed = (operation: string, inputSchema: Schema.Json, extra: Partial<ExposedOperation> = {}): ExposedOperation => ({

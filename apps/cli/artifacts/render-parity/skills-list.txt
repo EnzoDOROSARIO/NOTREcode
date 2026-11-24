@@ -1,0 +1,3 @@
+$ mao skills list
+parity-skill  (project)  A skill the render parity test lists.
+

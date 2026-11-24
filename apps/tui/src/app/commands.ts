@@ -2,12 +2,13 @@ import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentP
 import { budgetsStatus } from '@maocode/budgets/contracts'
 import { inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
 import { toolsList } from '@maocode/mcp/contracts'
+import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/mcp/render'
 import { modelsList } from '@maocode/models/contracts'
 import { reviewsAccept, reviewsList, reviewsReject, reviewsRequestChanges } from '@maocode/reviews/contracts'
 import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@maocode/sdk/client'
 import { messagesSend, messagesWatch, threadsCreate, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
-import { Cause, Effect, Schema, Stream } from 'effect'
+import { Cause, Effect, Option, Schema, Stream } from 'effect'
 import { type Command, type Feature, type Msg, type Subscription, TuiModel } from './model.ts'
 
 type Emit = (msg: Msg) => Effect.Effect<void>
@@ -136,9 +137,30 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
             isError: true,
           })
         const result = yield* connection.invokeEncoded(command.operation, input.value).pipe(Effect.result)
-        yield* result._tag === 'Success'
-          ? emit({ _tag: 'Invoked', operation: command.operation, text: JSON.stringify(result.success, null, 2) ?? 'null', isError: false })
-          : emit({ _tag: 'Invoked', operation: command.operation, text: describe(result.failure), isError: true })
+        if (result._tag === 'Failure') return yield* emit({ _tag: 'Invoked', operation: command.operation, text: describe(result.failure), isError: true })
+        // The exposure's render spec: the same text `mao <group> <verb>` prints; a formatter spec is one more call.
+        const spec = command.render
+        const formatted =
+          spec?._tag === 'Formatter'
+            ? yield* Schema.decodeUnknownEffect(Schema.Json)({ operation: command.operation, input: input.value, output: result.success }).pipe(
+                Effect.flatMap(payload => connection.invokeEncoded(spec.operation, payload)),
+                Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)),
+                Effect.map(renderedFromFormatter),
+                Effect.option,
+              )
+            : undefined
+        const rendered =
+          spec === undefined
+            ? undefined
+            : spec._tag === 'Formatter'
+              ? Option.getOrUndefined(formatted ?? Option.none())
+              : renderOutput({ spec, output: result.success, input: input.value })
+        yield* emit({
+          _tag: 'Invoked',
+          operation: command.operation,
+          text: rendered === undefined ? (JSON.stringify(result.success, null, 2) ?? 'null') : rendered.lines.map(line => line.text).join('\n'),
+          isError: false,
+        })
       })
   }
 }

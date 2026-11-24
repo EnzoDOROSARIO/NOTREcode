@@ -41,15 +41,21 @@ const listedId = (element: unknown, singular: string): ReadonlyArray<string> => 
 
 /**
  * Ids an exposed list operation returns: its output is an array, or an object whose first array holds the rows; each
- * row's `id` (or `<singular>Id`, or `name`). Boots the full profile, since a plugin may provide the list.
+ * row's `id` (or `<singular>Id`, or `name`). `rows`, when the exposure names it, is the dotted path to the rows
+ * (`columns` in backlog.list). Boots the full profile, since a plugin may provide the list.
  */
-const listIds = (operationId: string) =>
+const listIds = (operationId: string, rowsPath?: string) =>
   withCliRuntime(({ kernel }) =>
     kernel.invokeEncoded(operationId, {}).pipe(
-      Effect.map(output => {
+      Effect.map(raw => {
         const singular = (operationId.split('.')[0] ?? '').replace(/s$/u, '')
         const asArray = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
-        const fields = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))(output))
+        const asRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))
+        const output = (rowsPath ?? '')
+          .split('.')
+          .filter(segment => segment !== '')
+          .reduce<unknown>((value, segment) => Option.getOrUndefined(asRecord(value))?.[segment], raw)
+        const fields = Option.getOrUndefined(asRecord(output))
         const rows = Option.getOrElse(asArray(output), () =>
           Option.getOrElse(Option.firstSomeOf(Object.values(fields ?? {}).map(value => asArray(value))), (): ReadonlyArray<unknown> => []),
         )
@@ -59,7 +65,7 @@ const listIds = (operationId: string) =>
   )
 
 const argumentCandidates = (completion: ArgumentCompletion) => {
-  if (typeof completion === 'object') return listIds(completion.list)
+  if (typeof completion === 'object') return listIds(completion.list, completion.rows)
   switch (completion) {
     case 'operation':
       return ops.operationIds
@@ -79,11 +85,14 @@ const argumentCandidates = (completion: ArgumentCompletion) => {
 }
 
 /** Flags whose value is an id get live candidates (generated commands name their list operation); choice flags list their literals. */
-const flagValueCandidates = (flag: CommandSpec.Flag, idLists: Readonly<Record<string, string>>) => {
+const flagValueCandidates = (
+  flag: CommandSpec.Flag,
+  lists: { readonly idLists: Readonly<Record<string, string>>; readonly idRows: Readonly<Record<string, string>> },
+) => {
   if (flag.type._tag === 'Choice') return Effect.succeed([...flag.type.values])
   if (flag.name === 'resume') return threadIds
-  const list = idLists[flag.name]
-  if (list !== undefined) return listIds(list)
+  const list = lists.idLists[flag.name]
+  if (list !== undefined) return listIds(list, lists.idRows[flag.name])
   return Effect.succeed<ReadonlyArray<string>>([])
 }
 
@@ -131,8 +140,8 @@ const candidates = (options: { readonly command: Command.Command.Any; readonly w
     if (spec === undefined) return []
     const matching = (values: ReadonlyArray<string>) => values.filter(value => value.startsWith(current))
     const here = path.slice(1).join(' ')
-    const idLists = options.generated.commands.find(command => command.path.join(' ') === here)?.idLists ?? {}
-    if (pendingFlag !== undefined) return matching(yield* flagValueCandidates(pendingFlag, idLists))
+    const command = options.generated.commands.find(each => each.path.join(' ') === here)
+    if (pendingFlag !== undefined) return matching(yield* flagValueCandidates(pendingFlag, { idLists: command?.idLists ?? {}, idRows: command?.idRows ?? {} }))
     if (current.startsWith('-')) return matching(spec.flags.filter(flag => !flag.hidden).flatMap(flagNames))
     if (positional === 0 && spec.subcommands.length > 0) {
       const subcommands = spec.subcommands.filter(sub => !sub.unlisted).map(sub => sub.name)

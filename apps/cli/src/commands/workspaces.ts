@@ -3,7 +3,6 @@ import {
   workspacesCreate,
   workspacesGet,
   workspacesIntegrate,
-  workspacesList,
   workspacesRecipe,
   workspacesRemove,
   workspacesSnapshot,
@@ -15,22 +14,6 @@ import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
-
-const list = () =>
-  withCliRuntime(
-    ({ kernel }) =>
-      Effect.gen(function* () {
-        const out = yield* Output
-        const workspaces = yield* kernel.invoke(workspacesList, {}).pipe(Effect.mapError(cliErrors.renderError))
-        yield* render(
-          workspaces,
-          workspaces.length === 0
-            ? out.line('no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.')
-            : Effect.forEach(workspaces, workspace => out.line(`${workspace.thread}\t${workspace.base}\t${workspace.path}`), { discard: true }),
-        )
-      }),
-    { capabilities: ['tools', 'workspace'] },
-  )
 
 /** Rebases the thread's revisions onto its base and advances the base bookmark when the result is clean; prints the result. */
 const integrate = (thread: string) =>
@@ -175,4 +158,4 @@ const remove = (options: { readonly thread: string; readonly yes: boolean; reado
   )
 
 /** The workspace commands, grouped so the module has one export. */
-export const workspaces = { create, integrate, list, path, recipe, remove, snapshot, status }
+export const workspaces = { create, integrate, path, recipe, remove, snapshot, status }

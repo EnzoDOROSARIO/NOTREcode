@@ -20,7 +20,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
         const catalog = parse<{ tools: ReadonlyArray<{ operation: string; readOnly: boolean }>; resources: ReadonlyArray<{ uri: string }> }>(listed.stdout)
         const operations = catalog.tools.map(tool => tool.operation)
         assert.includeMembers(operations, ['threads.list', 'threads.create', 'messages.send', 'tools.list'])
-        assert.notInclude(operations, 'runs.approve')
+        assert.notInclude(operations, 'runs.recover')
         assert.includeMembers(
           catalog.resources.map(resource => resource.uri),
           ['maocode://threads', 'maocode://events'],

@@ -4,7 +4,7 @@ import { commandGroups } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import type { CliRequirements } from '../runtime.ts'
 import { exposedPlan, type GeneratedCommand } from './plan.ts'
-import type { FieldSpec } from './schema-fields.ts'
+import type { FieldSpec } from '@maocode/mcp/schema-fields'
 
 /** The generated commands one `mao` invocation parses with (empty: only the hand-written tree). */
 export interface Generated {
@@ -113,7 +113,11 @@ const childrenAt = (generated: Generated, path: ReadonlyArray<string>, taken: Re
     const exact = below.find(command => command.path.length === here.length && startsWith(command.path, here))
     const deeper = childrenAt(generated, here, new Set())
     if (exact !== undefined) return deeper.length === 0 ? leaf(exact) : Command.withSubcommands(leaf(exact), deeper)
-    return Command.make(name).pipe(Command.withDescription(groupDescription(here)), Command.withSubcommands(deeper))
+    // A group with a `list` verb runs it when called bare: `mao backlog` is `mao backlog list` with no flags.
+    const list = below.find(command => command.path.length === here.length + 1 && startsWith(command.path, [...here, 'list']))
+    const group =
+      list === undefined ? Command.make(name) : Command.make(name, {}, () => handle(list)({ fields: {}, id: Option.none(), input: Option.none(), yes: false }))
+    return group.pipe(Command.withDescription(groupDescription(here)), Command.withSubcommands(deeper))
   })
 }
 

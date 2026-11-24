@@ -78,7 +78,12 @@ export interface CoreRuntimeOptions {
  * Trust is asked first, like the runtime does at boot: an untrusted project's `.maocode/config.json` is never read (a
  * broken one cannot fail the command) and its plugin directories never count.
  */
-const oneShotPluginLoad = (project: string) =>
+/**
+ * `once` when a plugin source holds a plugin file, or when `withPluginHost` (full-profile commands, which start, wake and
+ * drive runs): a run pins every plugin of the generation that started it, the plugin host's own included, so a command
+ * booted without it could not wake a run `mao serve` (which always loads it) started, nor the reverse (`PlanDrift`).
+ */
+const oneShotPluginLoad = (project: string, options: { readonly withPluginHost: boolean }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const paths = yield* runtimePaths({ project })
@@ -100,7 +105,7 @@ const oneShotPluginLoad = (project: string) =>
         ),
       { concurrency: 'unbounded' },
     )
-    return holdsPlugins.some(Boolean) ? ('once' as const) : ('off' as const)
+    return options.withPluginHost || holdsPlugins.some(Boolean) ? ('once' as const) : ('off' as const)
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /** Runs `use` inside `layer`, under the configured participant, and renders an expected failure as `CliFailure`. */
@@ -200,10 +205,12 @@ export const withCliRuntime = <A, E>(
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     // Imported here, not at the module top: a core-only command never evaluates the capability plugins.
     const { cliRuntimeLayer } = yield* Effect.promise(() => import('./profile.ts'))
-    const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project))
+    const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost: options.capabilities === undefined }))
     // Plugin files may extend any capability's operations (agent.run, models.invoke, ...): a command that loads them boots
     // every capability, so a plugin is never rejected because this command did not need its target.
-    const capabilityList = pluginLoad === 'off' ? options.capabilities : undefined
+    // The command's own list still applies on top: `sessions` and `ai-accounts` are opt-in even then.
+    const capabilityList =
+      pluginLoad === 'off' ? options.capabilities : options.capabilities === undefined ? undefined : [...everyCapability, ...options.capabilities]
     const enabled = new Set<Capability>(capabilityList ?? everyCapability)
     // Only a command that can call a model loads the script; the file itself is read from MAOCODE_SCRIPTED_MODEL.
     const scriptedTurns = enabled.has('models') ? yield* loadScriptedTurns : undefined

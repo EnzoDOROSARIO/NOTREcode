@@ -1,5 +1,9 @@
 import { contribute, defineOperation } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
+import { RenderSpec } from './render.ts'
+
+/** Where a field's candidate values come from: the `id` (or `name`) of each row of an exposed list operation's output. */
+export const CompletionSource = Schema.Struct({ list: Schema.NonEmptyString, rows: Schema.optionalKey(Schema.String) })
 
 /** An operation a plugin offers as a tool to other plugins, agents and MCP callers. */
 export const ToolExposure = Schema.TaggedStruct('Tool', {
@@ -9,8 +13,24 @@ export const ToolExposure = Schema.TaggedStruct('Tool', {
   /** Destroys or overwrites state: MCP clients show it with a warning. */
   destructive: Schema.optionalKey(Schema.Boolean),
   title: Schema.optionalKey(Schema.String),
+  /** How the CLI, the TUI and the web palette show the result as text (`render.ts`); omitted is pretty JSON. */
+  render: Schema.optionalKey(RenderSpec),
+  /** The input field a command takes as its first argument (`mao memory search <query>`); ids are found without it. */
+  positional: Schema.optionalKey(Schema.NonEmptyString),
+  /** Input field → the exposed list whose rows complete it, and the dotted path to those rows (`backlog.list`, `columns`). */
+  complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
 })
 export type ToolExposure = typeof ToolExposure.Type
+
+/**
+ * An operation deliberately not offered as a tool, with the reason: a plugin-to-plugin seam, a boot step, an agent-only
+ * tool. `tools.list` ignores it; `pnpm run audit` counts an operation that is neither exposed nor internal as unclassified.
+ */
+export const InternalExposure = Schema.TaggedStruct('Internal', {
+  operation: Schema.NonEmptyString,
+  reason: Schema.NonEmptyString,
+})
+export type InternalExposure = typeof InternalExposure.Type
 
 /** Live state as an MCP resource: `read` answers `resources/read`; each element of `watch` sends `resources/updated`. */
 export const ResourceExposure = Schema.TaggedStruct('Resource', {
@@ -24,7 +44,7 @@ export const ResourceExposure = Schema.TaggedStruct('Resource', {
 })
 export type ResourceExposure = typeof ResourceExposure.Type
 
-export const Exposure = Schema.Union([ToolExposure, ResourceExposure])
+export const Exposure = Schema.Union([ToolExposure, ResourceExposure, InternalExposure])
 export type Exposure = typeof Exposure.Type
 
 export const toolsExposed = defineOperation({
@@ -47,6 +67,9 @@ export const ToolDescriptor = Schema.Struct({
   /** JSON Schema 2020-12 of the encoded input, the same document `mao ops describe <id>` prints as `input`. */
   inputSchema: Schema.Json,
   outputSchema: Schema.Json,
+  render: Schema.optionalKey(RenderSpec),
+  positional: Schema.optionalKey(Schema.String),
+  complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
 })
 export type ToolDescriptor = typeof ToolDescriptor.Type
 

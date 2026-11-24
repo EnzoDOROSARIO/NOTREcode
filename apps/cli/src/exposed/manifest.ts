@@ -1,4 +1,5 @@
 import type { KernelShape } from '@maocode/kernel'
+import { RenderSpec } from '@maocode/mcp/render'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { projectPath } from '../project.ts'
 
@@ -15,11 +16,17 @@ export const ExposedOperation = Schema.Struct({
   readOnly: Schema.Boolean,
   destructive: Schema.Boolean,
   inputSchema: Schema.Json,
+  /** The exposure's text rendering (`@maocode/mcp/render`); omitted prints pretty JSON. */
+  render: Schema.optionalKey(RenderSpec),
+  /** The input field taken as the first argument, when the exposure names one. */
+  positional: Schema.optionalKey(Schema.String),
+  /** Input field → the exposed list (and rows path) that completes it. */
+  complete: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ list: Schema.String, rows: Schema.optionalKey(Schema.String) }))),
 })
 export type ExposedOperation = typeof ExposedOperation.Type
 
 const Manifest = Schema.Struct({
-  format: Schema.Literal(1),
+  format: Schema.Literal(2),
   key: Schema.String,
   /** The kernel generation identity the list was read from. */
   generation: Schema.String,
@@ -80,6 +87,13 @@ const signature = (where: { readonly home: string; readonly project: string }) =
         Effect.orElseSucceed((): ReadonlyArray<string> => []),
       )
     const self = yield* path.fromFileUrl(new URL(import.meta.url)).pipe(Effect.orElseSucceed(() => ''))
+    // The built-in exposure catalog (and its renderings) ships in the MCP plugin: a new build there changes the key too.
+    // A bundled CLI inlines the plugin and cannot resolve it (resolving throws): there its own file, `self`, is the build.
+    const catalog = yield* Effect.try(() => new URL(import.meta.resolve('@maocode/mcp/render'))).pipe(
+      Effect.flatMap(url => path.fromFileUrl(url)),
+      Effect.map(file => path.dirname(file)),
+      Effect.orElseSucceed(() => ''),
+    )
     const files = yield* Effect.forEach(
       [
         self,
@@ -91,7 +105,7 @@ const signature = (where: { readonly home: string; readonly project: string }) =
       stamp,
       { concurrency: 'unbounded' },
     )
-    const directories = yield* Effect.forEach([path.join(where.home, 'plugins'), path.join(where.project, '.maocode', 'plugins')], listing, {
+    const directories = yield* Effect.forEach([catalog, path.join(where.home, 'plugins'), path.join(where.project, '.maocode', 'plugins')], listing, {
       concurrency: 'unbounded',
     })
     return [...files, ...directories.flat()].join('\n')
@@ -115,7 +129,7 @@ const write = (kernel: KernelShape) =>
     const generation = yield* kernel.generation
     const catalog = yield* kernel.invoke(toolsList, {})
     const manifest: Manifest = {
-      format: 1,
+      format: 2,
       key,
       generation: generation.identity,
       operations: catalog.tools.map(tool => ({
@@ -126,6 +140,9 @@ const write = (kernel: KernelShape) =>
         readOnly: tool.readOnly,
         destructive: tool.destructive,
         inputSchema: tool.inputSchema,
+        ...(tool.render === undefined ? {} : { render: tool.render }),
+        ...(tool.positional === undefined ? {} : { positional: tool.positional }),
+        ...(tool.complete === undefined ? {} : { complete: tool.complete }),
       })),
     }
     yield* fs.makeDirectory(path.dirname(where.file), { recursive: true })

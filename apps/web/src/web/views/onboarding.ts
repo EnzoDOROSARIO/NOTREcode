@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { onboardingStatus, OnboardingReport, type OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
+import { onboardingSkip, onboardingStatus, OnboardingReport, type OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { Command, Subscription, type Update } from 'foldkit'
 import type { Html, HtmlBuilder } from 'foldkit/html'
@@ -28,6 +28,7 @@ const Message = defineMessageUnion({
   Loaded: { report: OnboardingReport },
   Answered: { key: Schema.String, value: Schema.String },
   Ran: { plugin: Schema.String, step: Schema.String },
+  Skipped: { plugin: Schema.String, step: Schema.String, skipped: Schema.Boolean },
   Done: {},
   Dismissed: {},
   Failed: { message: Schema.String },
@@ -62,6 +63,17 @@ const RunAction = Command.define('RunOnboardingAction', {
     ),
 })
 
+/** Skipping a step (or offering it again) is the user's own setup state: `onboarding.skip`, then the list reloads. */
+const SkipStep = Command.define('SkipOnboardingStep', {
+  args: { plugin: Schema.String, id: Schema.String, skipped: Schema.Boolean },
+  messages: [Message.Done, Message.Failed],
+  execute: (args: { readonly plugin: string; readonly id: string; readonly skipped: boolean }) =>
+    KernelClient.use(client => client.invoke(onboardingSkip, args)).pipe(
+      Effect.as(Message.Done()),
+      Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
+    ),
+})
+
 const stepKey = (step: OnboardingStepStatus) => `${step.plugin}/${step.id}`
 
 const answersOf = (model: Model, step: OnboardingStepStatus) =>
@@ -80,6 +92,10 @@ const update = (model: Model, message: Message) =>
         commands: [RunAction({ operation: found.action.operation, input: fill(found.action.input, answersOf(model, found)) })],
       }
     },
+    Skipped: ({ plugin, step, skipped }) => ({
+      model: { ...model, running: `${plugin}/${step}`, error: '' },
+      commands: [SkipStep({ plugin, id: step, skipped })],
+    }),
     Done: () => ({ model, commands: [Load()] }),
     Dismissed: () => ({ model: { ...model, dismissed: true } }),
     Failed: ({ message: error }) => ({ model: { ...model, running: '', error } }),
@@ -117,6 +133,7 @@ const marks = {
   done: css.class(markBase, { backgroundColor: 'success-subtle', color: 'success-ink' }),
   todo: css.class(markBase, { borderWidth: '1px', borderStyle: 'solid', borderColor: 'border-strong', color: 'fg-muted' }),
   unavailable: css.class(markBase, { backgroundColor: 'bg-muted', color: 'fg-subtle' }),
+  skipped: css.class(markBase, { backgroundColor: 'bg-muted', color: 'fg-subtle' }),
 }
 
 const styles = {
@@ -146,7 +163,7 @@ const styles = {
   stepTitle: css.class({ fontSize: 'md', fontWeight: 'medium', '[data-status="done"] &': { color: 'fg-muted' } }),
   hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   command: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
-  prompts: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }),
+  prompts: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', phone: { '& button': { minHeight: '44px' } } }),
   field: css.class({
     boxSizing: 'border-box',
     flex: 1,
@@ -171,7 +188,7 @@ const styles = {
 const ActionStyle = Recipes.Button.style({ size: 'sm' })
 const SkipStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neutral', size: 'sm' })
 
-const glyph = { done: '✓', todo: '', unavailable: '–' } as const
+const glyph = { done: '✓', todo: '', unavailable: '–', skipped: '↷' } as const
 
 const promptsView = (model: Model, step: OnboardingStepStatus, h: HtmlBuilder<Message>): ReadonlyArray<Html> =>
   (step.action?.prompts ?? []).map(prompt => {
@@ -224,6 +241,35 @@ const stepView = (model: Model, step: OnboardingStepStatus, h: HtmlBuilder<Messa
                             },
                             h,
                           ),
+                          Button.view(
+                            {
+                              label: 'Skip',
+                              style: SkipStyle,
+                              disabled: model.running !== '',
+                              onClick: Message.Skipped({ plugin: step.plugin, step: step.id, skipped: true }),
+                              attributes: { button: [h.Id(`onboarding-skip-${step.plugin}-${step.id}`)] },
+                            },
+                            h,
+                          ),
+                        ],
+                      ),
+                    ]
+                  : []),
+                ...(step.status === 'skipped'
+                  ? [
+                      h.div(
+                        [h.Class(styles.prompts)],
+                        [
+                          Button.view(
+                            {
+                              label: 'Offer again',
+                              style: SkipStyle,
+                              disabled: model.running !== '',
+                              onClick: Message.Skipped({ plugin: step.plugin, step: step.id, skipped: false }),
+                              attributes: { button: [h.Id(`onboarding-unskip-${step.plugin}-${step.id}`)] },
+                            },
+                            h,
+                          ),
                         ],
                       ),
                     ]
@@ -262,8 +308,9 @@ const view = defineView<Model, Message>((model, h) => {
 })
 
 /**
- * The first-run screen: `onboarding.status` as a checklist (trust, a model account, a first thread, each plugin's
- * steps), with the action that fixes each step. Shown on the empty page until every required step is done or skipped.
+ * The first-run screen: `onboarding.status` as a checklist (trust, adopting CLI logins, a default model, approvals,
+ * the network sandbox, session archives, a first thread), with the action that fixes each step and a per-step skip
+ * (`onboarding.skip`, reversible). Shown on the empty page until every required step is done or skipped.
  */
 export const Onboarding = Bundle.make('Onboarding', {
   Model,

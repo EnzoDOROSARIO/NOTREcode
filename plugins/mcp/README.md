@@ -33,6 +33,40 @@ Default marks (`defaultExposures`, on by default): `runtime.info`, `threads.list
 `messages.send`; resources `maocode://threads|runs|inbox|events` (read with the list query, updated by the watch
 subscription). Marks naming operations that are not loaded are skipped.
 
+**Every built-in operation is classified** in [src/harness-exposures.ts](src/harness-exposures.ts) (on with
+`defaultExposures`; turning that off leaves only what plugins mark themselves): a `Tool` (agent tool, MCP tool, generated `mao` command, web and TUI palette action) or an
+`{ _tag: 'Internal', operation, reason }` (a seam another operation drives, a boot step, an agent-only tool, a
+subscription). Plugins that mark their own operations keep doing so; two entries for one operation merge, the later
+fields winning, so the catalog can add a `render` to a plugin's entry. `pnpm run audit plugins packages apps` reports an
+operation that is neither as `unexposed-operation` (0 since 2026-11-24) and an `Internal` without a reason as an error.
+
+## Exposure entries: render, positional, complete
+
+A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
+
+1. `render` ([src/render.ts](src/render.ts), `@maocode/mcp/render`): how every channel shows the result as text. The CLI's
+   generated command prints it (`--json` still prints the encoded output), the TUI's operation result shows it, the web
+   palette draws it (a `Table` as an HTML table). Three shapes:
+   1. `{ _tag: 'Text', lines }`: templates (`{path}`, `{path|format:arg}`, optional `[[…]]`), `{ status: … }` lines
+      (stderr in the CLI), `{ each: path, lines, empty?, where? }` blocks (two levels). Formats: `time`, `fixed:N`,
+      `dollars`, `join[:sep]`, `count[:field]`, `json`, `default:`, `yes:`/`no:`, `present:`/`missing:`, `unless:`,
+      `first`/`last`, `pick:path`; `{@count}`, `{@index}`, `{.}` (the row), `{@input.x}` (the call's input).
+   2. `{ _tag: 'Table', rows?, columns: [{ label, value }], empty?, after? }`.
+   3. `{ _tag: 'Formatter', operation }`: another operation renders, taking `{ operation, input, output }` and answering
+      `{ lines: [{ status, text }] }` (`RenderFormatterInput` / `RenderFormatterOutput`).
+2. `positional`: the input field `mao <group> <verb>` takes as its first argument (`mao memory search <query>`); without
+   it a required `id`-like string is positional.
+3. `complete`: input field → `{ list, rows? }`, the exposed list operation whose rows' ids complete it (`backlog.move`
+   `status` → `backlog.list` `columns`).
+
+```ts
+{ _tag: 'Tool', operation: 'runs.kinds', render: { _tag: 'Text', lines: [{ each: '', lines: ['{kind}\t{description}'], empty: 'no run kind registered' }] } }
+```
+
+[src/schema-fields.ts](src/schema-fields.ts) (`@maocode/mcp/schema-fields`) derives the fields of an input JSON Schema
+(scalars, choices, repeated arrays, dotted nested objects, JSON for the rest, the destructive opt-in): the CLI's flags,
+the web palette's form and the TUI's prefilled input all come from it.
+
 ## Use it
 
 ```ts
@@ -115,14 +149,18 @@ with the process, so that source is live-only.
 3. [test/http.system.test.ts](test/http.system.test.ts): one installation's HTTP endpoint consumed by another's MCP
    client with the bearer token from a `secret:` reference; the token's participant runs the call; missing or unknown
    tokens get 401.
-4. CLI: `apps/cli/test/mcp.test.ts` (`mao tools`, `mao tool`, `mao mcp add/list/refresh/remove`) and
+4. [test/render.test.ts](test/render.test.ts): placeholders and formats, optional groups, dropped empty lines, status
+   lines, `empty` with the input, tables, and every built-in entry decodes with no operation both a tool and internal.
+5. CLI: `apps/cli/test/mcp.test.ts` (`mao tools`, `mao tool`, `mao mcp add/list/refresh/remove`) and
    `apps/cli/test/mcp.system.test.ts` (an MCP client spawns `mao mcp serve`, creates and lists a thread).
 
 ## Open
 
 1. **Agents read `tools.list` through a deferred catalog**: agent-loop's `deferredTools` (`@exposed`, `mcp.*`) behind
    `tools.search` (see the agent-loop README, "Tool discovery").
-2. **Web palette** action per exposed tool (golden rule 3) is not built; it should read `tools.list` like the CLI.
+2. **Phones through the relay** get `@default` only: `@tools` (every exposed operation, resolved per generation by the
+   runtime server) is not expanded by the relay's static `expandExposure`, so a paired phone's palette lists tools it
+   cannot call.
 3. **CLI completions** for `mao tool` complete every operation id, not only exposed ones, and do not complete argument
    keys; both need a runtime boot that `__complete` avoids today.
 4. **Elicitation approve path is untested**: `McpTest` and the client here refuse server-to-client requests. The deny

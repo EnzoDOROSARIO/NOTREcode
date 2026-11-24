@@ -57,22 +57,33 @@ const packagesUnder = (files: ReadonlyArray<string>, repoRoot: string) =>
     )
   })
 
-/** Everything the repository marks as exposed: the runtime's client list and every `exposeTools(...)` in a plugin. */
+/**
+ * Everything the repository classifies: every `{ _tag: 'Tool' | 'Internal', operation }` exposure entry, and the
+ * identifiers inside `exposeTools(...)` calls (entries built by mapping over operation constants), in the source of
+ * every plugin, package and app. The transport allowlist (`packages/runtime/src/exposure.ts`) is not exposure: it says
+ * which client may call what, not which channels offer it.
+ */
 const exposureIndex = (repoRoot: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const exposureFile = path.join(repoRoot, 'packages/runtime/src/exposure.ts')
-    const exposureText = (yield* fs.exists(exposureFile)) ? yield* fs.readFileString(exposureFile) : ''
-    const ids = new Set([...exposureText.matchAll(/'([a-z][\w-]*\.[\w.]+)'/g)].map(match => match[1] ?? ''))
-    const pluginsDir = path.join(repoRoot, 'plugins')
-    const pluginFiles = (yield* fs.exists(pluginsDir)) ? yield* listFiles(pluginsDir) : []
+    const roots = ['plugins', 'packages', 'apps'].map(root => path.join(repoRoot, root))
+    const files = (yield* Effect.forEach(roots, root => Effect.flatMap(fs.exists(root), exists => (exists ? listFiles(root) : Effect.succeed([]))))).flat()
     const sources = yield* readSources(
-      pluginFiles.filter(file => file.includes(`${path.sep}src${path.sep}`)),
+      files.filter(file => file.includes(`${path.sep}src${path.sep}`)),
       repoRoot,
     )
-    const names = new Set(sources.filter(source => source.text.includes('exposeTools(')).flatMap(source => Audit.analyzeFile(source).exposedNames))
-    return { ids, names }
+    const reports = sources
+      .filter(source => source.text.includes("'Tool'") || source.text.includes("'Internal'") || source.text.includes('exposeTools('))
+      .map(Audit.analyzeFile)
+    const entries = reports.flatMap(report => report.exposureEntries)
+    return {
+      ids: new Set(entries.flatMap(entry => (entry.id === undefined ? [] : [entry.id]))),
+      names: new Set([
+        ...reports.flatMap(report => report.exposedNames),
+        ...entries.flatMap(entry => (entry.constName === undefined ? [] : [entry.constName])),
+      ]),
+    }
   })
 
 const parseArgs = (argv: ReadonlyArray<string>) => ({

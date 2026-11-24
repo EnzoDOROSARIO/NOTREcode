@@ -16,13 +16,10 @@ export const webExpose: ReadonlyArray<string> = [
   '@default',
   // The local dev UI is the owner's: it manages plugins.
   '@admin',
-  'agent.run',
-  'agent.steer',
-  'agent.interrupt',
-  'agent.events',
-  'agents.list',
-  'models.list',
-  'threads.search',
+  // The composer, the picker and the palette: agent turns, agents and models, thread search, the tool list.
+  '@ui',
+  // Every exposed operation is a palette action, so the server serves each one `tools.list` offers.
+  '@tools',
   // Settings > General: the registry, provenance, writes, export and import.
   'config.schema',
   'config.get',

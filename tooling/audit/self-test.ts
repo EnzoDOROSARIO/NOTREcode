@@ -37,6 +37,7 @@ const argv = globalThis.${processEnv}
 const key = '${fakeKey}'
 const fail = () => { throw new Error('boom') }
 const spawn = ChildProcess.make('ls')
+const hidden = { _tag: 'Internal', operation: 'things.hidden', reason: '' }
 `
 
 const good = `
@@ -56,7 +57,15 @@ export const thingsRemove = defineOperation({
   output: Schema.Void,
 })
 
-const exposures = exposeTools({ name: 'things', entries: [{ _tag: 'Tool', operation: thingsRemove.id }] })
+export const thingsSeam = defineOperation({ id: 'things.seam', kind: 'query', description: 'The seam another plugin drives.', input: Schema.Struct({}), output: Schema.Void })
+
+const exposures = exposeTools({
+  name: 'things',
+  entries: [
+    { _tag: 'Tool', operation: thingsRemove.id },
+    { _tag: 'Internal', operation: 'things.seam', reason: 'a seam the things store drives' },
+  ],
+})
 const queue = Queue.bounded<number>(64)
 const fail = () => { throw new Error('the store is locked; retry after the other writer finishes') }
 const spawn = Effect.withSpan(ChildProcess.make('ls'), 'things list')
@@ -79,6 +88,7 @@ const expectedBad = [
   'dead-end-error',
   'destructive-confirm',
   'error-hint',
+  'internal-reason',
   'io-span',
   'node-import',
   'op-description',
@@ -93,7 +103,12 @@ const rulesOf = (findings: ReadonlyArray<Finding>) => [...new Set(findings.map(f
 
 const run = (text: string) => {
   const report = Audit.analyzeFile({ path: 'plugins/things/src/contracts.ts', text })
-  const exposure = Audit.exposureFindings({ operations: report.operations, exposedIds: new Set(), exposedNames: new Set(report.exposedNames) })
+  const entries = report.exposureEntries
+  const exposure = Audit.exposureFindings({
+    operations: report.operations,
+    exposedIds: new Set(entries.flatMap(entry => (entry.id === undefined ? [] : [entry.id]))),
+    exposedNames: new Set([...report.exposedNames, ...entries.flatMap(entry => (entry.constName === undefined ? [] : [entry.constName]))]),
+  })
   return [...report.findings, ...exposure]
 }
 

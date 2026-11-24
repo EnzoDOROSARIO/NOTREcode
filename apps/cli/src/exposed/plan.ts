@@ -1,6 +1,6 @@
 import { type CommandEntry, commandTable } from '../command-table.ts'
 import type { ExposedOperation } from './manifest.ts'
-import { type FieldSpec, fieldsOf, kebab } from './schema-fields.ts'
+import { type FieldSpec, fieldsOf, kebab } from '@maocode/mcp/schema-fields'
 
 /** One `mao <group> <verb>` generated from an exposed operation. */
 export interface GeneratedCommand {
@@ -17,6 +17,8 @@ export interface GeneratedCommand {
   readonly destructive: boolean
   /** Flag name → the exposed list operation whose results complete it (`review-id` → `reviews.list`). */
   readonly idLists: Readonly<Record<string, string>>
+  /** Flag name → the dotted path to the rows in its list's output, when the exposure names one (`columns`). */
+  readonly idRows: Readonly<Record<string, string>>
 }
 
 /** Global and generated flags a field must not shadow; a field that would is spelled `--<name>-value`. */
@@ -65,17 +67,29 @@ const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOpera
     const confirm = all.find(field => field.confirm)
     const fields = all.filter(field => !field.confirm)
     const group = operation.operation.split('.')[0] ?? ''
+    // A completion the exposure declares wins over the naming convention (`status` of backlog.move → backlog.list columns).
+    const declared = (name: string | undefined) => (name === undefined ? undefined : operation.complete?.[name])
     const idLists = Object.fromEntries(
       fields.flatMap(field => {
         const [name] = field.key
+        const named = field.key.length === 1 ? declared(name)?.list : undefined
         const list =
-          field.key.length === 1 && field.type === 'string' && name !== undefined && idField.test(name) ? listFor({ group, field: name, exposed }) : undefined
+          named ??
+          (field.key.length === 1 && field.type === 'string' && name !== undefined && idField.test(name) ? listFor({ group, field: name, exposed }) : undefined)
         return list === undefined ? [] : [[field.flag, list] as const]
       }),
     )
-    const positional = fields.find(
-      field => field.key.length === 1 && field.type === 'string' && !field.repeated && field.required && idField.test(field.key[0] ?? ''),
+    const idRows = Object.fromEntries(
+      fields.flatMap(field => {
+        const rows = field.key.length === 1 ? declared(field.key[0])?.rows : undefined
+        return rows === undefined ? [] : [[field.flag, rows] as const]
+      }),
     )
+    const named = operation.positional
+    const positional =
+      named === undefined
+        ? fields.find(field => field.key.length === 1 && field.type === 'string' && !field.repeated && field.required && idField.test(field.key[0] ?? ''))
+        : fields.find(field => field.key.length === 1 && field.key[0] === named && !field.repeated && (field.type === 'string' || field.type === 'choice'))
     return [
       {
         path,
@@ -85,6 +99,7 @@ const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOpera
         confirmKey: confirm?.key[0],
         destructive: operation.destructive || confirm !== undefined,
         idLists,
+        idRows,
       },
     ]
   })
@@ -108,7 +123,12 @@ const generatedEntries = (commands: ReadonlyArray<GeneratedCommand>): ReadonlyAr
     json: jsonShape(command.exposed.operation),
     generated: true,
     ...(command.positional !== undefined && command.idLists[command.positional.flag] !== undefined
-      ? { complete: { list: command.idLists[command.positional.flag] ?? '' } }
+      ? {
+          complete: {
+            list: command.idLists[command.positional.flag] ?? '',
+            ...(command.idRows[command.positional.flag] === undefined ? {} : { rows: command.idRows[command.positional.flag] ?? '' }),
+          },
+        }
       : {}),
   }))
 

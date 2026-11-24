@@ -41,6 +41,12 @@ export const clientOperations: ReadonlyArray<string> = [
   'packs.preview',
   'packs.export',
   'onboarding.status',
+  // The first-run checklist's reads, and skipping a step (only the user's own setup state).
+  'onboarding.skip',
+  'accounts.detect',
+  'models.recommend',
+  'plugins.isolation',
+  'sessions.sources',
   // Skills the Plugins page shows with each pack.
   'skills.list',
   'skills.get',
@@ -111,6 +117,14 @@ export const adminOperations: ReadonlyArray<string> = [
   'packs.install',
   'packs.remove',
   'packs.update',
+  // First-run actions that change what runs: adopting CLI logins, network for isolated plugins, trusting the project,
+  // settings (approvals, the default model) and reading other tools' session archives.
+  'accounts.adopt',
+  'plugins.allowNetwork',
+  'trust.grant',
+  'config.set',
+  'sessions.enable',
+  'sessions.importRecent',
   // Who may reach this installation: pairing a device grants access, revoking ends it.
   'devices.pair',
   'devices.list',
@@ -120,7 +134,36 @@ export const adminOperations: ReadonlyArray<string> = [
 
 export const adminExposure = '@admin'
 
-/** `server.expose` with `@default` expanded, in list order, deduplicated. Entry points that bind the transport use this. */
-export const exposureOf = (expose: ReadonlyArray<string>) => [
-  ...new Set(expose.flatMap(id => (id === defaultExposure ? clientOperations : id === adminExposure ? adminOperations : [id]))),
+/**
+ * What a full interactive client (the web app, the TUI) needs beyond `@default`: running and steering agent turns,
+ * following their events, choosing an agent or model, searching threads and listing the exposed tools.
+ */
+export const uiOperations: ReadonlyArray<string> = [
+  'agent.run',
+  'agent.steer',
+  'agent.interrupt',
+  'agent.events',
+  'agents.list',
+  'models.list',
+  'tools.list',
+  'tools.search',
+  'threads.search',
 ]
+
+export const uiExposure = '@ui'
+
+/**
+ * Every operation `tools.list` offers in the current generation (agent tool, MCP tool, `mao` command), so a palette can
+ * run each one. Resolved per generation by the server, not here; operations in `adminOperations` still need `@admin`.
+ */
+export const toolsExposure = '@tools'
+
+const groups = new Map<string, ReadonlyArray<string>>([
+  [defaultExposure, clientOperations],
+  [adminExposure, adminOperations],
+  [uiExposure, uiOperations],
+  [toolsExposure, []],
+])
+
+/** `server.expose` with its groups expanded, in list order, deduplicated. Entry points that bind the transport use this. */
+export const exposureOf = (expose: ReadonlyArray<string>) => [...new Set(expose.flatMap(id => groups.get(id) ?? [id]))]

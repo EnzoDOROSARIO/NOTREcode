@@ -83,7 +83,7 @@ Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--n
 
 `mao op …` still works (`op` is an alias of `ops`). `[<id>]` arguments default to `$MAO_THREAD_ID` / `$MAO_RUN_ID`.
 
-**Plugins.** `mao plugins …`, `mao packs …` and `mao setup` boot every capability with plugin files loaded once, so the list shows what a working session serves and an enable, disable or configure is applied (and checked) as one generation before the command returns; each prints the files it wrote and the generation's `+added -removed ~changed` plugins. `remove` and `packs install` ask first (`--yes` answers; a pipe or `--json` fails with that hint). `mao setup` on a terminal is the guided wizard (each pending step's hint, then its action, asking for the values it needs); otherwise it prints the steps with their command and operation (`--json`: `onboarding.status`). Recorded output: `artifacts/plugins-*.txt`, `artifacts/packs-*.txt`, `artifacts/setup.txt` (refreshed by `test/plugins.test.ts` with `MAOCODE_SCREENSHOTS=1`). Details: [plugins/plugin-manager](../../plugins/plugin-manager/README.md).
+**Plugins.** `mao plugins …`, `mao packs …` and `mao setup` boot every capability with plugin files loaded once, so the list shows what a working session serves and an enable, disable or configure is applied (and checked) as one generation before the command returns; each prints the files it wrote and the generation's `+added -removed ~changed` plugins. `remove` and `packs install` ask first (`--yes` answers; a pipe or `--json` fails with that hint). `mao setup` is the first run: it adopts the CLI logins already on the machine (`ai-accounts`), picks the cheapest available model (else the `offline/default` fallback, which answers how to add an account), records the approval mode, checks project trust and the network sandbox, offers the session archive and a first thread. On a terminal it is the guided wizard (each pending step: run it, skip it, or later; it resumes where it stopped); `--yes` runs every pending step whose `unattended` is `run` with its defaults and lists the ones left for the user; `--skip`/`--unskip <plugin>/<id>` record a choice; otherwise it prints the steps with their command and operation (`--json`: `onboarding.status`, or `{ outcomes, report }` with `--yes`). It boots the `sessions` and `ai-accounts` capabilities on top of the full profile. Recorded output: `artifacts/setup-first-run.txt`, `artifacts/setup-yes.txt` (`test/setup.test.ts`, a temp `HOME` with fake CLI profiles). Recorded output: `artifacts/plugins-*.txt`, `artifacts/packs-*.txt`, `artifacts/setup.txt` (refreshed by `test/plugins.test.ts` with `MAOCODE_SCREENSHOTS=1`). Details: [plugins/plugin-manager](../../plugins/plugin-manager/README.md).
 
 ## The command table
 
@@ -122,13 +122,25 @@ shows up in `mao --help` under **GENERATED (exposed operations)**, in its group'
 | `confirm: true` (the destructive opt-in)     | no flag: `--yes`, or a y/n on a terminal; a pipe or `--json` fails with the `--yes` hint  |
 
 Help text is the operation's description, `Calls <id> (read-only | changes state | destructive …)` and the `--json`
-shape; flag help is the property's description and bounds. Output is the encoded result (`--json`: bare; otherwise
-pretty JSON, a string result as text); failures are the usual envelope and exit codes (`missing_required` 2 names the
+shape; flag help is the property's description and bounds. Output is the encoded result with `--json`; otherwise the
+exposure's `render` spec (text lines, status lines on stderr, a padded table, or a formatter operation:
+[plugins/mcp README](../../plugins/mcp/README.md#exposure-entries-render-positional-complete)), else pretty JSON (a string
+result as text). An exposure's `positional` names the first argument (`mao memory search <query>`) and its `complete`
+the list whose rows complete a flag (`mao backlog move <id> --status <column>`). A generated group with a `list` verb
+runs it when called bare (`mao backlog`); failures are the usual envelope and exit codes (`missing_required` 2 names the
 flag, the kernel's `invalid_value` for Schema failures, `not_found` 4). A field named like a global flag (`json`,
 `input`, `yes`, …) is spelled `--<name>-value`.
 
 **Hand-written commands override explicitly.** They stay where they add UX beyond one call (chat, `-p`, the REPL,
-`serve`, `setup`, `lkg`, `wake`, `threads tail`, tables and hints). A hand-written command at the generated path wins
+`serve`, `setup`, `lkg`, `wake`, `threads tail`, multi-call flows, preconditions with their own hint). A command that only
+called one operation and rendered it is deleted once its rendering is a `render` spec: `models list`, `agents list`,
+`runs kinds`, `skills list`, `memory search`, `workspaces list`, `sessions sources|index|search|show|import` (2026-11-24;
+[test/render-parity.test.ts](test/render-parity.test.ts) compares each with the text the hand-written command printed,
+recorded in [artifacts/render-parity/](artifacts/render-parity/) before it was deleted: 12 byte-identical; `models list`,
+`agents list` and `runs kinds` render identically but list more, since the generated command boots every capability:
+the `*.hand-written.txt` files keep the old lists). Measured on an Apple M4 with other test suites running:
+`mao agents show default` (hand-written, agent-loop only) 0.93–1.03 s, `mao agents list` (generated, full profile)
+0.87–1.02 s. A hand-written command at the generated path wins
 (its table entry must name the operation: `test/generated.test.ts` checks it); one at another path lists the operation
 in its `replaces` field (`wake` replaces `wake.me`, `review show` replaces `reviews.get`, `tools` replaces
 `tools.list`). A hand-written group gets the remaining generated verbs as subcommands (`mao triggers create`), so
@@ -153,7 +165,12 @@ the JSON Schema of each operation's input and output with its `ready` frame (`Op
 `outputSchema`), and the host attaches it to its `Schema.Json` contract (validation stays in the child).
 
 Recorded output: `artifacts/generated-command.txt`, `artifacts/generated-help.txt`,
-`artifacts/generated-destructive.txt` (refreshed by `test/generated.test.ts` with `MAOCODE_SCREENSHOTS=1`).
+`artifacts/generated-destructive.txt` (refreshed by `test/generated.test.ts` with `MAOCODE_SCREENSHOTS=1`),
+`artifacts/backlog-{list,get,move,sync}.txt` (`test/backlog.test.ts`).
+
+`mao tui` opens the full-screen terminal UI ([apps/tui](../tui/README.md)) on this command's booted kernel, or on a
+`mao serve` with `--url` (token from `$MAOCODE_TOKEN` or `--token-env`). `cli.defaultInterface: tui` in config.json makes
+bare `mao` on a terminal open it instead of the REPL (a prompt, `--agent`, `--model` or `--resume` keep the REPL).
 
 ## JSON contract and exit codes
 
@@ -368,7 +385,7 @@ are wired; any other account provider with a `baseUrl` gets an OpenAI-compatible
 
 ## Scripted model (tests and demos)
 
-`MAOCODE_SCRIPTED_MODEL=/path/to/turns.json` registers `scriptedModels` — a real provider (same decoding, usage, cost and
+A turn may carry `match`, a regular expression tested against the conversation's first user message: turns with one are taken per conversation in file order, so a coordinator and its subagents each replay their own turns whatever order their calls interleave in (`test/scripted.test.ts`). `MAOCODE_SCRIPTED_MODEL=/path/to/turns.json` registers `scriptedModels` — a real provider (same decoding, usage, cost and
 spans as the HTTP ones) that replays a script instead of calling an API. When the script is set and no default model is
 configured, the default agent uses `scripted/default`.
 

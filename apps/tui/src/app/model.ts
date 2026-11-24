@@ -1,3 +1,4 @@
+import type { RenderSpec } from '@maocode/mcp/render'
 import type { AgentEvent, AgentInfo } from '@maocode/agent-loop/contracts'
 import type { BudgetStatus } from '@maocode/budgets/contracts'
 import type { AttentionItem, InboxCounts } from '@maocode/inbox/contracts'
@@ -167,7 +168,7 @@ export type Command =
   | { readonly _tag: 'LoadBudget'; readonly thread: string | null }
   | { readonly _tag: 'LoadReview'; readonly thread: string }
   | { readonly _tag: 'DecideReview'; readonly reviewId: string; readonly decision: 'accept' | 'changes' | 'reject' }
-  | { readonly _tag: 'Invoke'; readonly operation: string; readonly input: string }
+  | { readonly _tag: 'Invoke'; readonly operation: string; readonly input: string; readonly render?: RenderSpec | undefined }
 
 /** A long-lived kernel stream the model wants open; the runtime diffs the set by key after every update. */
 export type Subscription =

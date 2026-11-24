@@ -82,6 +82,8 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* seeText(page, '#onboarding', 'Set up maocode')
             yield* seeAttached(page, '#onboarding [data-step="harness/trust"][data-status="done"]')
             yield* seeAttached(page, '#onboarding [data-step="harness/model-account"][data-status="todo"]')
+            // Each pending step can be skipped (onboarding.skip), and a skipped one offered again.
+            yield* seeAttached(page, '#onboarding-skip-harness-model-account')
             yield* shoot('01-onboarding')
 
             if (phone(viewport)) yield* click(page, 'button', 'Threads')

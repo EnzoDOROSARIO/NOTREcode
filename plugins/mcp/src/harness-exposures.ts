@@ -1,0 +1,470 @@
+import type { Exposure } from './contracts.ts'
+
+/**
+ * Every built-in operation, classified: offered as a tool (an agent tool, an MCP tool, a generated `mao` command and a
+ * web palette action from this one entry) or kept internal with the reason. Plugins that already mark their own
+ * operations with `exposeTools` (backlog, budgets, delegation, plugin-manager, relay, reviews, envelopes, self-improve,
+ * skills, triggers) are not repeated here except to add a `render`; entries merge by operation, later fields winning.
+ *
+ * `pnpm run audit` reads these entries: an operation that is neither a `Tool` nor an `Internal` here or in its plugin is
+ * reported as unclassified. A `render` replaces a hand-written CLI renderer; `apps/cli/test/render-parity.test.ts`
+ * holds the text the hand-written command printed.
+ */
+export const harnessExposures: ReadonlyArray<Exposure> = [
+  // Threads, runs, inbox and the runtime: what a person does from any client.
+  { _tag: 'Tool', operation: 'threads.rename' },
+  { _tag: 'Tool', operation: 'threads.archive' },
+  { _tag: 'Tool', operation: 'threads.unarchive' },
+  { _tag: 'Tool', operation: 'threads.export' },
+  { _tag: 'Tool', operation: 'threads.import' },
+  { _tag: 'Tool', operation: 'threads.fork' },
+  { _tag: 'Tool', operation: 'presence.get' },
+  {
+    _tag: 'Tool',
+    operation: 'runs.kinds',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{kind}\t{description}'],
+          empty: 'no run kind registered; a plugin contributes one with `runKind` (for example the agent loop).',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'runs.list',
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'run', value: '{runId}' },
+        { label: 'kind', value: '{kind}' },
+        { label: 'state', value: '{state}[[: {reason}]]' },
+        { label: 'thread', value: '{threadId|default:-}' },
+      ],
+      empty: 'no runs yet.',
+    },
+  },
+  { _tag: 'Tool', operation: 'runs.start' },
+  { _tag: 'Tool', operation: 'runs.approve' },
+  { _tag: 'Tool', operation: 'runs.reject' },
+  { _tag: 'Tool', operation: 'runs.cancel' },
+  { _tag: 'Tool', operation: 'runs.pause' },
+  { _tag: 'Tool', operation: 'runs.resume' },
+  { _tag: 'Tool', operation: 'runs.retry' },
+  { _tag: 'Tool', operation: 'runs.signal' },
+  { _tag: 'Tool', operation: 'inbox.markRead' },
+  { _tag: 'Tool', operation: 'inbox.markAllRead' },
+  { _tag: 'Tool', operation: 'operations.explain' },
+  { _tag: 'Tool', operation: 'config.resolve' },
+  { _tag: 'Tool', operation: 'trust.status' },
+  { _tag: 'Tool', operation: 'trust.grant' },
+  { _tag: 'Tool', operation: 'trust.revoke', destructive: true },
+  { _tag: 'Tool', operation: 'plugins.history' },
+  { _tag: 'Tool', operation: 'plugins.outcomes' },
+  { _tag: 'Tool', operation: 'plugins.revert' },
+  { _tag: 'Tool', operation: 'usage.report' },
+  { _tag: 'Tool', operation: 'decisions.recent' },
+  { _tag: 'Tool', operation: 'notifications.send' },
+
+  // Agents, models and accounts.
+  {
+    _tag: 'Tool',
+    operation: 'agents.list',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{id}\t{model|default:(no model)}\t{approvalMode}\t{tools|count:available}/{tools|count} tools\t{description}{isDefault|yes:\t(default)}'],
+          empty: 'no agents configured; the default agent is always available.',
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'agents.get' },
+  { _tag: 'Tool', operation: 'agent.tools' },
+  { _tag: 'Tool', operation: 'agent.context' },
+  { _tag: 'Tool', operation: 'agent.steer' },
+  { _tag: 'Tool', operation: 'agent.interrupt' },
+  { _tag: 'Tool', operation: 'context.compact' },
+  { _tag: 'Tool', operation: 'approvals.getMode' },
+  { _tag: 'Tool', operation: 'approvals.setMode' },
+  {
+    _tag: 'Tool',
+    operation: 'models.list',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: [
+            '{available|yes:ready}{available|no:no account}\t{id}\t{provider}\t{price|missing:price unknown}[[{price.inputPerMillion|dollars}/M in · {price.outputPerMillion|dollars}/M out[[ · cached {price.cachedInputPerMillion|dollars}]]]]',
+          ],
+          empty:
+            '[[no model from provider {@input.provider}; `mao models list` shows every provider.]]{@input.provider|missing:no models; configure plugins.builtin.models.config.accounts, or set MAOCODE_SCRIPTED_MODEL for a scripted model.}',
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'models.recommend' },
+  { _tag: 'Tool', operation: 'accounts.list' },
+  { _tag: 'Tool', operation: 'accounts.add' },
+  { _tag: 'Tool', operation: 'accounts.login' },
+  { _tag: 'Tool', operation: 'accounts.status' },
+  { _tag: 'Tool', operation: 'accounts.quota' },
+  { _tag: 'Tool', operation: 'accounts.enable' },
+  { _tag: 'Tool', operation: 'accounts.disable' },
+  { _tag: 'Tool', operation: 'accounts.remove', destructive: true },
+  { _tag: 'Tool', operation: 'accounts.refresh' },
+  { _tag: 'Tool', operation: 'accounts.detect' },
+  { _tag: 'Tool', operation: 'accounts.adopt' },
+
+  // Memory, prompts, instructions.
+  { _tag: 'Tool', operation: 'memory.note' },
+  {
+    _tag: 'Tool',
+    operation: 'memory.search',
+    positional: 'query',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: [
+            '{score|fixed:3}\tn:{note.id} [{note.kind}, {note.scope}] {note.text}',
+            '\t{note.createdAt|time} · {note.project|default:(no project)}[[ · {note.tags|join}]]',
+          ],
+          empty: 'no notes matched.',
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'memory.list' },
+  { _tag: 'Tool', operation: 'memory.forget', destructive: true },
+  { _tag: 'Tool', operation: 'prompts.list' },
+  { _tag: 'Tool', operation: 'prompts.save' },
+  { _tag: 'Tool', operation: 'prompts.remove', destructive: true },
+  { _tag: 'Tool', operation: 'instructions.list' },
+  { _tag: 'Tool', operation: 'instructions.resolve' },
+
+  // Settings.
+  { _tag: 'Tool', operation: 'config.get' },
+  { _tag: 'Tool', operation: 'config.set' },
+  { _tag: 'Tool', operation: 'config.unset' },
+  { _tag: 'Tool', operation: 'config.diff' },
+  { _tag: 'Tool', operation: 'config.search' },
+  { _tag: 'Tool', operation: 'config.schema' },
+  { _tag: 'Tool', operation: 'config.export' },
+  { _tag: 'Tool', operation: 'config.import' },
+  { _tag: 'Tool', operation: 'config.location' },
+
+  // Workspaces, checkpoints, processes, code.
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.list',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{thread}\t{base}\t{path}'],
+          empty: 'no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.',
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'workspaces.create' },
+  { _tag: 'Tool', operation: 'workspaces.get' },
+  { _tag: 'Tool', operation: 'workspaces.status' },
+  { _tag: 'Tool', operation: 'workspaces.diff' },
+  { _tag: 'Tool', operation: 'workspaces.snapshot' },
+  { _tag: 'Tool', operation: 'workspaces.integrate' },
+  { _tag: 'Tool', operation: 'workspaces.remove', destructive: true },
+  { _tag: 'Tool', operation: 'workspaces.recipe' },
+  { _tag: 'Tool', operation: 'checkpoints.create' },
+  { _tag: 'Tool', operation: 'checkpoints.list' },
+  { _tag: 'Tool', operation: 'checkpoints.diff' },
+  { _tag: 'Tool', operation: 'checkpoints.rewind', destructive: true },
+  { _tag: 'Tool', operation: 'processes.list' },
+  { _tag: 'Tool', operation: 'processes.logs' },
+  { _tag: 'Tool', operation: 'processes.start' },
+  { _tag: 'Tool', operation: 'processes.stop' },
+  { _tag: 'Tool', operation: 'processes.restart' },
+  { _tag: 'Tool', operation: 'processes.shutdown', destructive: true },
+  { _tag: 'Tool', operation: 'code.diagnostics' },
+  { _tag: 'Tool', operation: 'code.symbols' },
+
+  // Session archive.
+  {
+    _tag: 'Tool',
+    operation: 'sessions.sources',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'sources',
+          lines: [
+            '{source}\t{enabled|yes:enabled}{enabled|no:disabled}\t{sessions} sessions\t{lastIndexedAt|time|default:never indexed}',
+            { each: 'roots', lines: ['\t{.}'] },
+            { status: '  {hint}' },
+          ],
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'sessions.enable' },
+  { _tag: 'Tool', operation: 'sessions.importRecent' },
+  {
+    _tag: 'Tool',
+    operation: 'sessions.index',
+    render: {
+      _tag: 'Text',
+      lines: [
+        'scanned {scanned} · indexed {indexed} · unchanged {unchanged} · removed {removed} · unsupported {unsupported} · failed {failed|count}',
+        { each: 'failed', lines: [{ status: 'failed {path}: {reason}' }] },
+        { status: '{unsupported|yes:compressed Codex rollouts (.jsonl.zst) are not read; decompress them to index them.}' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'sessions.search',
+    positional: 'query',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'hits',
+          lines: ['{session.id}\t{session.updatedAt|time}\t{session.title}', '\t{snippet}'],
+          empty: 'no sessions matched. `mao sessions sources` shows what is indexed.',
+        },
+        { status: '{indexing|yes:an index pass is still running; results may grow.}' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'sessions.show',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{session.title}',
+        '{session.id} · {session.messages} messages · {session.cwd|default:(no directory)} · {session.path|default:maocode thread}',
+        { each: 'messages', lines: ['\n[{seq}] {role}[[ · {at|time}]]\n{text}'] },
+        { status: '[[more: `mao sessions show {session.id} --offset {next}`]]' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'sessions.import',
+    render: {
+      _tag: 'Text',
+      lines: ['imported {@input.id} as thread {id}: {title}', { status: 'continue it with `mao repl --resume {id}`' }],
+    },
+  },
+
+  // Skills (the skills plugin marks them; this adds the rendering).
+  {
+    _tag: 'Tool',
+    operation: 'skills.list',
+    positional: 'query',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{name}  ({origin}[[, pack {pack}]])  {description}'],
+          empty: 'no skills; install some with a pack (mao packs install <folder>) or add .agents/skills/<name>/SKILL.md',
+        },
+      ],
+    },
+  },
+
+  // The board (the backlog plugin marks its operations; these add the renderings and completions).
+  {
+    _tag: 'Tool',
+    operation: 'backlog.list',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'columns',
+          lines: [
+            '{name} ({id})',
+            {
+              each: 'items',
+              where: { field: 'status', equals: '{id}' },
+              lines: [
+                '  b:{id}\t{priority|unless:none|default:-}\t{claim.holder.id|default:-}\t[[!{attention|unless:none}]]{attention|unless:none|missing:-}\t{title}',
+              ],
+              empty: '  -',
+            },
+          ],
+        },
+        { status: '{items|count} item(s); `mao backlog get <id>` shows one, `mao backlog move <id> --status <column>` moves it.' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'backlog.get',
+    complete: { id: { list: 'backlog.list', rows: 'items' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'b:{item.id}  {item.title}',
+        '{item.status} · {item.priority|unless:none|default:no priority} · {item.claim.holder.id|default:unclaimed}[[ · ! {item.attention|unless:none}[[: {item.attentionNote}]]]][[ · tags {item.tags|join}]]',
+        'spent {spent.costMicros|dollars} · {spent.calls} calls · {spent.tokens} tokens[[ · last: {activity|last|pick:kind} {activity|last|pick:at|time}]]',
+        '[[children {children|join}]]',
+        '[[\n{item.body}]]',
+        { each: 'comments', lines: ['', '{author.id} · {at|time}', '{body}'] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'backlog.move',
+    complete: { id: { list: 'backlog.list', rows: 'items' }, status: { list: 'backlog.list', rows: 'columns' } },
+    render: { _tag: 'Text', lines: ['b:{id} → {status}[[ (revision {revision})]]'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'backlog.sync',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: [
+            '{source}\timported {imported|count} · updated {updated|count} · pushed {pushed|count} · flagged {flagged|count}[[ · error: {error}]]',
+            { each: 'flagged', lines: ['  b:{id}\t{reason}'] },
+          ],
+          empty: 'no tracker configured; add one under plugins.builtin.backlog.config.sources.',
+        },
+      ],
+    },
+  },
+  ...['backlog.update', 'backlog.comment', 'backlog.claim', 'backlog.release', 'backlog.start', 'backlog.remove'].map((operation): Exposure => ({
+    _tag: 'Tool',
+    operation,
+    complete: { id: { list: 'backlog.list', rows: 'items' } },
+  })),
+
+  // MCP servers and events.
+  { _tag: 'Tool', operation: 'mcp.servers.add' },
+  { _tag: 'Tool', operation: 'mcp.servers.remove', destructive: true },
+  { _tag: 'Tool', operation: 'mcp.servers.refresh' },
+  { _tag: 'Tool', operation: 'mcp.servers.config' },
+  { _tag: 'Tool', operation: 'events.publish' },
+
+  // Federation, fleet and tests.
+  { _tag: 'Tool', operation: 'installation.info' },
+  { _tag: 'Tool', operation: 'capabilities.list' },
+  { _tag: 'Tool', operation: 'capabilities.grant' },
+  { _tag: 'Tool', operation: 'capabilities.accept' },
+  { _tag: 'Tool', operation: 'capabilities.revoke', destructive: true },
+  { _tag: 'Tool', operation: 'hosting.export', destructive: true },
+  { _tag: 'Tool', operation: 'hosting.import' },
+  { _tag: 'Tool', operation: 'fleet.workers' },
+  { _tag: 'Tool', operation: 'fleet.enroll' },
+  { _tag: 'Tool', operation: 'fleet.run' },
+  { _tag: 'Tool', operation: 'tests.plan' },
+  { _tag: 'Tool', operation: 'tests.run' },
+
+  // Review reads besides the decisions the reviews plugin marks.
+  { _tag: 'Tool', operation: 'reviews.changes' },
+  { _tag: 'Tool', operation: 'reviews.mode' },
+
+  // Watchtower.
+  { _tag: 'Tool', operation: 'watchtower.sources' },
+  { _tag: 'Tool', operation: 'watchtower.scan' },
+  { _tag: 'Tool', operation: 'watchtower.featuremap' },
+  { _tag: 'Tool', operation: 'watchtower.report' },
+  { _tag: 'Tool', operation: 'watchtower.diff' },
+
+  // Internal: subscriptions (tools are unary calls; views and `mao … tail`/`watch` follow them).
+  { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `mao threads tail` follow it; tools are unary calls' },
+  { _tag: 'Internal', operation: 'messages.watch', reason: 'subscription: the thread view and `mao threads tail` follow it; tools are unary calls' },
+  { _tag: 'Internal', operation: 'runs.watch', reason: 'subscription: `mao runs watch` and the run views follow it; tools are unary calls' },
+  { _tag: 'Internal', operation: 'inbox.watch', reason: 'subscription: the inbox views follow it; inbox.list is the exposed read' },
+  { _tag: 'Internal', operation: 'backlog.watch', reason: 'subscription: the board follows it; backlog.list is the exposed read' },
+  {
+    _tag: 'Internal',
+    operation: 'events.watch',
+    reason: 'subscription: automations and MCP resource subscribers follow it; events.recent is the exposed read',
+  },
+  { _tag: 'Internal', operation: 'agent.events', reason: 'subscription: turn progress the REPL, TUI and web views draw; runs.get is the exposed read' },
+  { _tag: 'Internal', operation: 'processes.follow', reason: 'subscription: `mao processes logs --follow` streams it; processes.logs is the exposed read' },
+  { _tag: 'Internal', operation: 'config.changes', reason: 'subscription: live views and live-applying plugins follow it; config.diff is the exposed read' },
+  { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `mao serve` holds; triggers.history is the exposed read' },
+  { _tag: 'Internal', operation: 'triggers.source', reason: 'subscription internal to the triggers plugin: one source’s events from its cursor' },
+  { _tag: 'Internal', operation: 'relay.serve', reason: 'stream the server profile holds for the relay connection; relay.status is the exposed read' },
+  { _tag: 'Internal', operation: 'models.invoke', reason: 'stream that spends money per call: people reach models through chat, agents through agent.run' },
+
+  // Internal: seams and steps other operations drive.
+  { _tag: 'Internal', operation: 'tools.exposed', reason: 'the raw exposure marks; tools.list resolves them against the registry and is the exposed read' },
+  {
+    _tag: 'Internal',
+    operation: 'agent.run',
+    reason: 'starts a model turn on pending messages: chat, -p, the REPL and the web composer call it after messages.send',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'agent.external.account',
+    reason: 'agent runtimes report the account of a wrapped official CLI; accounts.status is the exposed read',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'agent.external.rateLimits',
+    reason: 'agent runtimes report rate limits of a wrapped official CLI; accounts.quota is the exposed read',
+  },
+  { _tag: 'Internal', operation: 'agent.external.accountFailed', reason: 'agent runtimes report a refused account; accounts.status is the exposed read' },
+  { _tag: 'Internal', operation: 'accounts.markRefused', reason: 'model routing seam: a provider adapter marks an account refused' },
+  { _tag: 'Internal', operation: 'accounts.observeRateLimits', reason: 'model routing seam: provider adapters feed observed rate limits' },
+  { _tag: 'Internal', operation: 'accounts.rank', reason: 'model routing seam: ranks accounts for one call' },
+  { _tag: 'Internal', operation: 'accounts.select', reason: 'model routing seam: picks the account a call runs as' },
+  { _tag: 'Internal', operation: 'models.account', reason: 'model routing seam: which account pays for one call (references only)' },
+  { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
+  { _tag: 'Internal', operation: 'memory.digest', reason: 'prompt assembly for the agent loop; memory.search and memory.list are the exposed reads' },
+  { _tag: 'Internal', operation: 'config.write', reason: 'the `mao config edit` editor flow; config.set, config.unset and config.import change settings' },
+  { _tag: 'Internal', operation: 'backlog.tracker.fetch', reason: 'tracker adapter seam a tracker plugin implements; backlog.sync drives it' },
+  { _tag: 'Internal', operation: 'backlog.tracker.push', reason: 'tracker adapter seam a tracker plugin implements; backlog.sync drives it' },
+  { _tag: 'Internal', operation: 'delegation.report', reason: 'the trigger agent.delegate creates calls it to wake the coordinator' },
+  { _tag: 'Internal', operation: 'identities.ensure', reason: 'key management step capabilities.grant and capabilities.accept run' },
+  { _tag: 'Internal', operation: 'resources.announce', reason: 'federation peer protocol: the owner pushes host records' },
+  { _tag: 'Internal', operation: 'resources.resolve', reason: 'federation peer routing lookup the remote thread client runs' },
+  { _tag: 'Internal', operation: 'revocations.accept', reason: 'federation peer protocol: the owner pushes revocations to the host' },
+  { _tag: 'Internal', operation: 'notifications.deliver', reason: 'internal to the inbox plugin: delivery channels observe it' },
+  { _tag: 'Internal', operation: 'notifications.terminal', reason: 'tool and process output carries terminal notifications into it' },
+  { _tag: 'Internal', operation: 'reviews.open', reason: 'called by a run body when its agent stops' },
+  { _tag: 'Internal', operation: 'reviews.decision', reason: 'the held run reads its stored decision after the event' },
+  { _tag: 'Internal', operation: 'envelopes.invoke', reason: 'runs an asking call admitted by an active envelope; envelopes.create is the exposed write' },
+  { _tag: 'Internal', operation: 'runs.recover', reason: 'boot step: the runtime resumes stranded runs at start' },
+  { _tag: 'Internal', operation: 'runs.drive', reason: 'the durable run engine drives a run step by step' },
+  { _tag: 'Internal', operation: 'runs.body', reason: 'the seam each run kind implements' },
+  { _tag: 'Internal', operation: 'triggers.admit', reason: 'guard seam: budgets refuse a trigger fire here' },
+  { _tag: 'Internal', operation: 'triggers.check', reason: 'internal to the triggers plugin: decodes a source config' },
+  { _tag: 'Internal', operation: 'triggers.webhook', reason: 'one HTTP delivery to a webhook trigger, verified by its signature' },
+
+  // Internal: agent tools scoped to a thread workspace (a person uses their own editor and shell).
+  { _tag: 'Internal', operation: 'workspace.root', reason: 'agent tool: the thread workspace every file and shell tool resolves against' },
+  { _tag: 'Internal', operation: 'fs.read', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
+  { _tag: 'Internal', operation: 'fs.write', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
+  { _tag: 'Internal', operation: 'fs.edit', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
+  { _tag: 'Internal', operation: 'fs.applyPatch', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
+  { _tag: 'Internal', operation: 'fs.glob', reason: 'agent tool scoped to a thread workspace; a person uses their shell' },
+  { _tag: 'Internal', operation: 'fs.grep', reason: 'agent tool scoped to a thread workspace; a person uses their shell' },
+  {
+    _tag: 'Internal',
+    operation: 'shell.run',
+    reason: 'agent tool scoped to a thread workspace; a person uses their shell (`mao processes start` for long-running ones)',
+  },
+  { _tag: 'Internal', operation: 'shell.output', reason: 'agent tool: reads a background job shell.run started' },
+  { _tag: 'Internal', operation: 'shell.kill', reason: 'agent tool: stops a background job shell.run started' },
+  { _tag: 'Internal', operation: 'code.run', reason: 'codemode agent tool: runs agent-written TypeScript in a sandbox' },
+  { _tag: 'Internal', operation: 'code.api', reason: 'codemode agent tool: the typed API code.run scripts call' },
+]

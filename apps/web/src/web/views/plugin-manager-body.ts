@@ -351,6 +351,7 @@ const stepMarks = {
   done: css.class({ color: 'success-ink' }),
   todo: css.class({ color: 'fg-muted' }),
   unavailable: css.class({ color: 'fg-subtle' }),
+  skipped: css.class({ color: 'fg-subtle' }),
 }
 
 const styles = {

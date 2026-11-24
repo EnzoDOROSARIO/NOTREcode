@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { ThreadSearchHit } from '@maocode/threads/contracts'
 import { Palette } from '../src/web/views/palette.ts'
+import { type PaletteTool, PaletteTools, toolFormFor } from '../src/web/views/palette-tools.ts'
 
 const hit = (id: string, title: string): ThreadSearchHit => ({
   thread: {
@@ -101,5 +102,78 @@ describe('command palette rows', () => {
     assert.strictEqual(Palette.nextKey(rows, 'action:new-thread', 1), 'action:change-model')
     assert.strictEqual(Palette.nextKey(rows, 'action:wake-me', 1), 'action:new-thread')
     assert.strictEqual(Palette.nextKey(rows, 'action:new-thread', -1), 'action:wake-me')
+  })
+})
+
+const tool = (operation: string, inputSchema: PaletteTool['inputSchema'], extra: Partial<PaletteTool> = {}): PaletteTool => ({
+  operation,
+  kind: 'mutation',
+  description: `${operation} does it.`,
+  readOnly: false,
+  destructive: false,
+  inputSchema,
+  outputSchema: {},
+  ...extra,
+})
+
+describe('generated palette actions', () => {
+  const tools = [
+    tool('notes.add', {
+      type: 'object',
+      required: ['text'],
+      properties: {
+        text: { type: 'string' },
+        limit: { type: 'integer' },
+        tags: { type: 'array', items: { type: 'string' } },
+        due: { type: 'object', properties: { day: { type: 'integer' } } },
+        extra: {},
+        pinned: { type: 'boolean' },
+      },
+    }),
+    tool('notes.remove', { type: 'object', required: ['id', 'confirm'], properties: { id: { type: 'string' }, confirm: { type: 'boolean', enum: [true] } } }),
+  ]
+
+  it('every exposed operation is a row once there is a query, after the curated actions and before the threads', () => {
+    const rows = Palette.rows({ query: 'new', hits: [hit('t9', 'new ideas')], context, tools })
+    assert.deepStrictEqual(
+      rows.filter(row => !row.key.startsWith('action:')).map(row => row.key),
+      ['thread:t9'],
+    )
+    const notes = Palette.rows({ query: 'notes', hits: [hit('t9', 'notes')], context, tools })
+    // Curated actions the query happens to match stay first.
+    const firstTool = notes.findIndex(row => row.key.startsWith('tool:'))
+    assert.isTrue(notes.slice(0, firstTool).every(row => row.key.startsWith('action:')))
+    assert.deepStrictEqual(
+      notes.slice(firstTool).map(row => row.key),
+      ['tool:notes.add', 'tool:notes.remove', 'thread:t9'],
+    )
+    assert.deepStrictEqual(notes[firstTool]?.action, { _tag: 'OpenTool', operation: 'notes.add' })
+    assert.notInclude(
+      Palette.rows({ query: '', hits: [], context, tools }).map(row => row.key),
+      'tool:notes.add',
+    )
+  })
+
+  it('a filled form becomes the input its schema expects: numbers, lists, nested keys, JSON, booleans; empty fields are left out', () => {
+    const add = tools[0]
+    assert.isDefined(add)
+    if (add === undefined) return
+    const form = { ...toolFormFor('notes.add'), values: { text: 'hi', limit: '3', tags: 'a, b', 'due.day': '4', extra: '{"x":1}', pinned: 'true', unused: '' } }
+    assert.deepStrictEqual(PaletteTools.inputOf(add, form), {
+      input: { text: 'hi', limit: 3, tags: ['a', 'b'], due: { day: 4 }, extra: { x: 1 }, pinned: true },
+    })
+    assert.deepStrictEqual(PaletteTools.inputOf(add, toolFormFor('notes.add')), { error: 'fill in text' })
+    assert.deepStrictEqual(PaletteTools.inputOf(add, { ...form, values: { text: 'hi', limit: '1.5' } }), { error: 'limit needs an integer' })
+    assert.deepStrictEqual(PaletteTools.inputOf(add, { ...form, values: { text: 'hi', extra: '{' } }), { error: 'extra is not JSON' })
+  })
+
+  it('a destructive action runs only once confirmed, and the confirmation sets the opt-in field', () => {
+    const remove = tools[1]
+    assert.isDefined(remove)
+    if (remove === undefined) return
+    assert.isTrue(PaletteTools.isDestructive(remove))
+    const form = { ...toolFormFor('notes.remove'), values: { id: 'n1' } }
+    assert.include(Object.values(PaletteTools.inputOf(remove, form)).join(''), 'confirm first')
+    assert.deepStrictEqual(PaletteTools.inputOf(remove, { ...form, confirmed: true }), { input: { id: 'n1', confirm: true } })
   })
 })

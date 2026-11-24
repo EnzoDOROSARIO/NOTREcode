@@ -6,6 +6,7 @@ import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { recordApprovalIssuer } from './approval-issuer.ts'
 import { defaultExposures, listTools } from './catalog.ts'
+import { harnessExposures } from './harness-exposures.ts'
 import { searchCatalog } from './search.ts'
 import type { ConnectionPool, Lease } from './client.ts'
 import {
@@ -206,7 +207,11 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       const statusOf = (name: string) => leases.find(lease => lease.status.name === name)?.status
       const statuses = Effect.sync(() => leases.map(lease => lease.status))
       const contributions: ReadonlyArray<Contribution> = [
-        contribute(toolsExposed).impl({ name: 'defaults', run: () => Effect.succeed(options.defaultExposures === false ? [] : defaultExposures) }),
+        // `defaultExposures: false` offers only what plugins mark themselves: neither the defaults nor the harness catalog.
+        contribute(toolsExposed).impl({
+          name: 'defaults',
+          run: () => Effect.succeed(options.defaultExposures === false ? [] : [...defaultExposures, ...harnessExposures]),
+        }),
         contribute(toolsList).impl({ name: 'registry', run: listTools }),
         contribute(toolsSearch).impl({ name: 'bm25', run: searchCatalog }),
         contribute(mcpServersList).impl({ name: 'pool', run: () => statuses }),

@@ -98,9 +98,13 @@ A small renderer of our own on `effect/Terminal`, with frames diffed cell by cel
 
 The bundle is how `mao` ships (rolldown + compile cache); running the sources pays for the `effect` barrel and TypeScript stripping. Medians of 7 runs; the machine was loaded, so treat them as upper bounds.
 
+## Palette operations
+
+An exposed operation chosen in the palette opens with its JSON input prefilled from its schema (`@maocode/mcp/schema-fields`, the fields the CLI's flags and the web form come from: each required field with an empty value of its type, the destructive opt-in set), the caret in the first empty string. Its result shows with the exposure's `render` spec (the text `mao <group> <verb>` prints; a formatter spec is one more call), else pretty JSON. Proof: [test/operations.test.ts](test/operations.test.ts).
+
 ## Hook for `mao tui`
 
-The CLI owns `mao tui`. It needs one command entry (`path: 'tui'`, `target: local('Full-screen terminal UI over the kernel operations')`, `repl: false`) whose handler runs:
+The CLI owns `mao tui` (wired 2026-11-24: [apps/cli/src/commands/tui.ts](../cli/src/commands/tui.ts), and `cli.defaultInterface: tui` makes bare `mao` open it). Its command entry (`path: 'tui'`, `target: local('Full-screen terminal UI over the kernel operations')`, `repl: false`) runs:
 
 ```ts
 import { kernelConnection, parseArguments, runTui, usage } from '@maocode/tui'

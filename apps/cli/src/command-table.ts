@@ -15,7 +15,7 @@ export type CommandTarget =
  * Live candidates for the first positional argument, resolved by `mao __complete`. `{ list }`: the ids an exposed list
  * operation returns (generated commands).
  */
-export type ArgumentCompletion = 'operation' | 'thread' | 'run' | 'agent' | 'shell' | 'chapter' | 'group' | { readonly list: string }
+export type ArgumentCompletion = 'operation' | 'thread' | 'run' | 'agent' | 'shell' | 'chapter' | 'group' | { readonly list: string; readonly rows?: string }
 
 export interface CommandEntry {
   /** Words after `mao`, space-separated (`threads list`). The root command is the empty path. */
@@ -99,6 +99,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'repl',
     summary: 'Open the interactive REPL even when stdin is not a terminal (line mode).',
     target: ops(...turnOperations, 'agent.interrupt', 'context.compact', 'agents.list', 'models.list', 'runtime.info'),
+    json: 'not applicable (interactive)',
+    repl: false,
+  },
+  {
+    path: 'tui',
+    summary:
+      'The full-screen terminal UI: threads, the timeline, approvals, the palette of every exposed operation. `cli.defaultInterface: tui` makes bare `mao` open it.',
+    target: local('Full-screen terminal UI over the kernel operations'),
     json: 'not applicable (interactive)',
     repl: false,
   },
@@ -332,12 +340,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     complete: 'run',
   },
   {
-    path: 'runs kinds',
-    summary: 'The run kinds plugins registered, which `runs.start` accepts.',
-    target: ops('runs.kinds'),
-    json: 'RunKindInfo[]',
-  },
-  {
     path: 'wake',
     summary:
       'Wake a thread’s agent when something happens: `mao wake <thread> on timer 30m`, `on pr owner/repo#12 --event merged`, `on script ./check.sh`, `on run <id>`, `on thread <id>`, `on process <name>`, `on tests`, `on event mcp:github`, `on poll "<cmd>"`, `on webhook github --secret secret:GH`.',
@@ -378,23 +380,11 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     repl: false,
   },
   {
-    path: 'agents list',
-    summary: 'The configured agents with their model, approval mode and tools.',
-    target: ops('agents.list'),
-    json: 'AgentInfo[]',
-  },
-  {
     path: 'agents show',
     summary: 'One configured agent: model, system prompt, approval mode and its tools.',
     target: ops('agents.get'),
     json: 'AgentInfo',
     complete: 'agent',
-  },
-  {
-    path: 'models list',
-    summary: 'Language models the installed providers offer, with prices and whether an account is configured.',
-    target: ops('models.list'),
-    json: 'ModelInfo[]',
   },
   {
     path: 'usage',
@@ -586,7 +576,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('packs.export'),
     json: 'PackDocument {format, schema, name, description, plugins, agents, skills, triggers, mcpServers, prompts}',
   },
-  { path: 'skills list', summary: 'Installed and project skills with their description and origin.', target: ops('skills.list'), json: 'SkillSummary[]' },
   {
     path: 'skills show',
     summary: "One skill's instructions (its SKILL.md body) and files.",
@@ -599,12 +588,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: "Guided setup: trust, a model account, a first thread and each plugin's onboarding; --json (or a pipe) prints the steps.",
     target: ops('onboarding.status'),
     json: 'OnboardingReport {complete, steps: [{plugin, id, title, status, optional, hint, command, action}]}',
-  },
-  {
-    path: 'workspaces list',
-    summary: 'Every recorded thread workspace: thread, base revision and directory.',
-    target: ops('workspaces.list'),
-    json: 'ThreadWorkspace[]',
   },
   {
     path: 'workspaces integrate',
@@ -825,7 +808,6 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: '{diagnostics: Diagnostic[], checked, unchecked, truncated}',
   },
   { path: 'memory note', summary: 'Save a durable note.', target: ops('memory.note'), json: 'Note' },
-  { path: 'memory search', summary: 'Search notes by words, ranked by match, recency and kind.', target: ops('memory.search'), json: 'NoteHit[]' },
   {
     path: 'fleet enroll',
     summary: 'Issue a short-lived token and print the `mao worker join` command for the other machine.',
@@ -878,40 +860,10 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'WatchDiff {sinceReportId, sinceAt, sources[], statusChanges[]}',
   },
   {
-    path: 'sessions sources',
-    summary: 'Each archive source: enabled or not, the directories it reads (account profiles too), indexed sessions, what to do next.',
-    target: ops('sessions.sources'),
-    json: '{sources: SourceStatus[], enabledExternal}',
-  },
-  {
     path: 'sessions enable',
     summary: 'Enable a source (claude, codex, opencode, pi, maocode) so its local session files are indexed; --off disables it and drops its sessions.',
     target: ops('sessions.enable'),
     json: 'SourceStatus',
-  },
-  {
-    path: 'sessions index',
-    summary: 'Bring the index up to date: only changed files are read again (by modification time and size); --rebuild reads everything.',
-    target: ops('sessions.index'),
-    json: '{scanned, indexed, unchanged, removed, unsupported, failed[]}',
-  },
-  {
-    path: 'sessions search',
-    summary: 'Full-text search across archived sessions, most query words first, with redacted snippets.',
-    target: ops('sessions.search'),
-    json: '{hits: [{session, snippet, matches, words}], indexing}',
-  },
-  {
-    path: 'sessions show',
-    summary: 'One archived session read from its raw file: its summary and a page of redacted messages.',
-    target: ops('sessions.show'),
-    json: '{session, messages[], next}',
-  },
-  {
-    path: 'sessions import',
-    summary: 'Import an external session as a new maocode thread (threads.import); the raw file is not changed.',
-    target: ops('sessions.import'),
-    json: 'Thread',
   },
   {
     path: 'federation id',

@@ -4,6 +4,7 @@ import { budgetsResume } from '@maocode/budgets/contracts'
 import { reviewsAccept, reviewsReject } from '@maocode/reviews/contracts'
 import { runsApprove, runsReject } from '@maocode/runs/contracts'
 import { ThreadSearchHit, threadsSearch } from '@maocode/threads/contracts'
+import { toolsList } from '@maocode/mcp/contracts'
 import * as UiDialog from '@foldkit/ui/dialog'
 import { Duration, Effect, Match, Option, Schema, Stream } from 'effect'
 import { Command, Subscription } from 'foldkit'
@@ -18,6 +19,7 @@ import { describeError } from './errors.ts'
 import { icon } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 import { PaletteAction, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
+import { PaletteTool, PaletteTools, toolFormFor, ToolResult } from './views/palette-tools.ts'
 import { Picker, pickerInitial, PickerState, pickerView } from './views/picker.ts'
 import { ConfigView } from './views/config.ts'
 import { Onboarding } from './views/onboarding.ts'
@@ -73,6 +75,12 @@ const Shell = Bundle.compose({
     PaletteFoundHits: { hits: Schema.Array(ThreadSearchHit) },
     PaletteAnswered: { state: Schema.String },
     PaletteFailed: { message: Schema.String },
+    PaletteToolsLoaded: { tools: Schema.Array(PaletteTool) },
+    PaletteToolEdited: { key: Schema.String, value: Schema.String },
+    PaletteToolConfirmed: {},
+    PaletteToolSubmitted: {},
+    PaletteToolBack: {},
+    PaletteToolAnswered: { result: ToolResult },
     MovedFocus: {},
   }),
   // Placement order is what an `onOut` may write: run control before the thread view, the thread view before the list.
@@ -157,6 +165,12 @@ const ShellSurface = App.surface('Shell', {
     Shell.Message.PaletteFoundHits,
     Shell.Message.PaletteAnswered,
     Shell.Message.PaletteFailed,
+    Shell.Message.PaletteToolsLoaded,
+    Shell.Message.PaletteToolEdited,
+    Shell.Message.PaletteToolConfirmed,
+    Shell.Message.PaletteToolSubmitted,
+    Shell.Message.PaletteToolBack,
+    Shell.Message.PaletteToolAnswered,
     Shell.Message.MovedFocus,
   ],
 })
@@ -310,6 +324,12 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
                     const outcome = yield* client.invoke(budgetsResume, { id: request.budgetId })
                     return Shell.Message.PaletteAnswered({ state: `${outcome.resumed.length} resumed` })
                   }
+                  case 'RunTool': {
+                    const tools = yield* client.invoke(toolsList, { operations: [request.operation] })
+                    const tool = tools.tools[0]
+                    if (tool === undefined) return Shell.Message.PaletteFailed({ message: `${request.operation} is no longer exposed; reopen the palette` })
+                    return Shell.Message.PaletteToolAnswered({ result: yield* PaletteTools.run({ client, tool, input: request.input }) })
+                  }
                   default:
                     return Shell.Message.PaletteFailed({ message: 'the palette asked for an action this page does not run' })
                 }
@@ -318,6 +338,22 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
                 Effect.map((answer): ReadonlyArray<Message> => (Array.isArray(answer) ? answer : [answer])),
               ),
             ).pipe(Stream.flatMap(Stream.fromIterable)),
+    },
+  ),
+  // Every open reads tools.list again, so an operation a plugin just exposed is an action without a page reload.
+  paletteTools: entry(
+    { open: Schema.Boolean },
+    {
+      modelToDependencies: model => ({ open: model.palette.open }),
+      dependenciesToStream: ({ open }) =>
+        open
+          ? Stream.fromEffect(
+              KernelClient.use(client => client.invoke(toolsList, {})).pipe(
+                Effect.map(result => Shell.Message.PaletteToolsLoaded({ tools: result.tools })),
+                Effect.catch(error => Effect.succeed(Shell.Message.PaletteFailed({ message: describeError(error) }))),
+              ),
+            )
+          : Stream.empty,
     },
   ),
   // Every open reads the catalog again: a plugin reload can add an agent or a model without a page reload.
@@ -760,6 +796,10 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
             onMove: key => Shell.Message.PaletteMoved({ key }),
             onRun: action => Shell.Message.PaletteRan({ action }),
             onClose: Shell.Message.ClosedPalette(),
+            onToolEdit: (key, value) => Shell.Message.PaletteToolEdited({ key, value }),
+            onToolConfirm: Shell.Message.PaletteToolConfirmed(),
+            onToolSubmit: Shell.Message.PaletteToolSubmitted(),
+            onToolBack: Shell.Message.PaletteToolBack(),
           },
           h,
         ),
@@ -870,8 +910,44 @@ export const threadsApplication = placements.runtime({
       PaletteFailed: ({ message }) => ({
         model: { ...model, palette: { ...model.palette, answering: false, loading: false, error: message }, paletteRequest: null },
       }),
+      PaletteToolsLoaded: ({ tools }) => ({ model: { ...model, palette: { ...model.palette, tools } } }),
+      PaletteToolEdited: ({ key, value }) =>
+        model.palette.form === null
+          ? { model }
+          : {
+              model: {
+                ...model,
+                palette: { ...model.palette, form: { ...model.palette.form, values: { ...model.palette.form.values, [key]: value }, error: '' } },
+              },
+            },
+      PaletteToolConfirmed: () =>
+        model.palette.form === null
+          ? { model }
+          : { model: { ...model, palette: { ...model.palette, form: { ...model.palette.form, confirmed: !model.palette.form.confirmed, error: '' } } } },
+      PaletteToolSubmitted: () => {
+        const form = model.palette.form
+        const tool = form === null ? undefined : model.palette.tools.find(each => each.operation === form.operation)
+        if (form === null || tool === undefined) return { model }
+        const built = PaletteTools.inputOf(tool, form)
+        if ('error' in built) return { model: { ...model, palette: { ...model.palette, form: { ...form, error: built.error } } } }
+        const action = { _tag: 'RunTool' as const, operation: tool.operation, input: built.input }
+        return { model: { ...model, paletteRequest: action, palette: { ...model.palette, answering: true, error: '' } } }
+      },
+      PaletteToolBack: () => ({
+        model: { ...model, palette: { ...model.palette, form: null, result: null, error: '' } },
+        commands: [MoveFocus({ selector: '#palette-input' })],
+      }),
+      // The form stays open with its result: the same action can run again with other values.
+      PaletteToolAnswered: ({ result }) => ({ model: { ...model, paletteRequest: null, palette: { ...model.palette, answering: false, result, error: '' } } }),
       PaletteRan: ({ action }) => {
         switch (action._tag) {
+          case 'OpenTool':
+            return {
+              model: { ...model, palette: { ...model.palette, form: toolFormFor(action.operation), result: null, error: '' } },
+              commands: [MoveFocus({ selector: '#tool-form input, #tool-form select, #tool-form textarea, #tool-run' })],
+            }
+          case 'RunTool':
+            return { model: { ...model, paletteRequest: action, palette: { ...model.palette, answering: true, error: '' } } }
           case 'Approve':
           case 'Reject':
           case 'Interrupt':

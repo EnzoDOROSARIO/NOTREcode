@@ -1,0 +1,32 @@
+$ mao setup
+✓ harness/trust	Trust this project
+◻ sessions/session-sources	Choose which agent sessions to search (optional)
+    Enable a source to index that tool's local session files (read only, never sent anywhere), then index them.
+    mao sessions enable claude && mao sessions index
+    operation: sessions.enable {"source":"{{source}}","enabled":true}
+◻ sessions/import-recent	Import your most recent sessions (optional)
+    Index the enabled sources and import the three most recent sessions as maocode threads, to pick up where you left off.
+    mao sessions index && mao sessions import <id>
+    operation: sessions.importRecent {"limit":3}
+◻ ai-accounts/adopt-logins	Use the CLI logins already on this machine (optional)
+    Claude Code, Codex, OpenCode or Copilot CLI profiles were found: adopt them as accounts. maocode runs the official CLI on its own profile and never reads its tokens.
+    mao accounts adopt
+    operation: accounts.adopt {}
+◻ harness/default-model	Pick a default model
+    The cheapest available model is offered first; with no account the offline fallback answers until you add one.
+    mao config set agent-loop.defaultModel <provider/model>
+    operation: config.set {"key":"agent-loop.defaultModel","value":"{{model}}"}
+◻ harness/approvals	Choose what agents may do unasked
+    ask: every change asks; auto-edit: file edits run, commands ask; full-access: nothing asks. A thread or project can tighten it later.
+    mao config set approvals.mode ask
+    operation: config.set {"key":"approvals.mode","value":"{{mode}}"}
+✓ harness/network-sandbox	Network for isolated plugins
+◻ harness/model-account	Add an API-key model account (optional)
+    Add an account for a model provider; its API key stays an environment variable (MAOCODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.
+    mao plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}'
+    operation: plugins.configure {"id":"models","config":{"accounts":[{"id":"{{provider}}","provider":"{{provider}}","apiKey":"secret:{{secret}}"}]}}
+◻ harness/first-thread	Start a first thread (optional)
+    Start a thread: ask the agent something about this project.
+    mao chat new "What does this project do?"
+    operation: threads.create {"title":"{{title}}"}
+setup incomplete: run `mao setup` on a terminal for the guided version, or `mao setup --yes`

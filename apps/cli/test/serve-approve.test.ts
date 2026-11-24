@@ -1,0 +1,49 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@maocode/agent-loop'
+import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { connect } from '@maocode/transport/client'
+import { Effect, FileSystem, Path, type Scope } from 'effect'
+import * as Socket from 'effect/socket/Socket'
+import { runCliIn, scratch, startCli } from './harness.ts'
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+describe('a run started in `mao serve`, answered from a one-shot command', () => {
+  live(
+    '`mao runs approve` wakes a turn `mao serve` parked, on the same plugins (no PlanDrift without plugin files)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const script = path.join(dirs.root, 'turns.json')
+        yield* fs.writeFileString(
+          script,
+          JSON.stringify([{ toolCalls: [{ name: 'fs_write', params: { path: 'out.txt', content: 'hi\n' } }] }, { text: ['Wrote it.'] }]),
+        )
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }], expose: ['@default', 'agent.run'] } }),
+        )
+        const env = { MAOCODE_SECRET_ME: 'me-token', MAOCODE_SCRIPTED_MODEL: script }
+        // No plugin file anywhere: before the fix, `mao serve` pinned the plugin host and the one-shot command had none.
+        const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env })
+        let wsUrl = ''
+        while (!wsUrl.startsWith('ws://')) wsUrl = yield* server.nextLine
+        const client = yield* connect(wsUrl, { token: 'me-token' }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+        const thread = yield* client.invoke(threadsCreate, { title: 'parked in serve' })
+        yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Write out.txt' }] })
+        const parked = yield* client.invoke(agentRun, { threadId: thread.id, wait: true })
+        assert.strictEqual(parked.state, 'waitingApproval')
+
+        const approved = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'approve', parked.runId], env })
+        assert.isTrue(approved.success, approved.output)
+        assert.strictEqual(yield* fs.readFileString(path.join(dirs.project, 'out.txt')), 'hi\n')
+        yield* server.stop
+      }),
+    // `mao serve` and one more CLI runtime boot in this process (SQLite, every capability, the plugin host).
+    20_000,
+  )
+})

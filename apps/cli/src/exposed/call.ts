@@ -1,12 +1,14 @@
+import { renderedFromFormatter, RenderFormatterOutput, renderOutput } from '@maocode/mcp/render'
 import { Effect, Option, Schema } from 'effect'
 import { confirm } from '../confirm.ts'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
+import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
 import type { GeneratedCommand } from './plan.ts'
-import type { FieldSpec } from './schema-fields.ts'
+import type { FieldSpec } from '@maocode/mcp/schema-fields'
 
 const InputObject = Schema.Record(Schema.String, Schema.Unknown)
 type InputObject = typeof InputObject.Type
@@ -98,7 +100,25 @@ export const callGenerated = (options: {
       if (!accepted) return yield* cliErrors.failure(`${operationId} was not called`, 'Nothing changed. Re-run with --yes to confirm.', 'not_applied')
     }
     const final = command.confirmKey === undefined ? input : setAt(input, [command.confirmKey], true)
-    const output = yield* withCliRuntime(({ kernel }) => kernel.invokeEncoded(operationId, final).pipe(Effect.mapError(cliErrors.renderWireError)))
+    const spec = command.exposed.render
+    const { output, rendered } = yield* withCliRuntime(({ kernel }) =>
+      Effect.gen(function* () {
+        const output = yield* kernel.invokeEncoded(operationId, final).pipe(Effect.mapError(cliErrors.renderWireError))
+        if (spec === undefined || (yield* CliSettings).json) return { output, rendered: undefined }
+        if (spec._tag !== 'Formatter') return { output, rendered: renderOutput({ spec, output, input: final }) }
+        const formatted = yield* kernel
+          .invokeEncoded(spec.operation, { operation: operationId, input: final, output })
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)), Effect.mapError(cliErrors.renderError))
+        return { output, rendered: renderedFromFormatter(formatted) }
+      }),
+    )
     const out = yield* Output
-    yield* render(output, typeof output === 'string' ? out.line(output) : Effect.flatMap(formats.prettyJson(output), text => out.line(text)))
+    yield* render(
+      output,
+      rendered !== undefined
+        ? Effect.forEach(rendered.lines, line => (line.status ? out.status(line.text) : out.line(line.text)), { discard: true })
+        : typeof output === 'string'
+          ? out.line(output)
+          : Effect.flatMap(formats.prettyJson(output), text => out.line(text)),
+    )
   })

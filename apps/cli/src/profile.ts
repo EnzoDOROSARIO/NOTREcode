@@ -10,6 +10,7 @@ import {
   ModelsSettings,
   openAiCompatibleProvider,
   openAiProvider,
+  offlineModels,
   openRouterProvider,
   scriptedModels,
   type ScriptedStep,
@@ -22,6 +23,7 @@ import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@maocode
 import { ApprovalMode, approvalOperations, shellMutations } from '@maocode/tools-core/contracts'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import { SessionsSettings } from '@maocode/sessions/contracts'
+import { AiAccountsOptions } from '@maocode/ai-accounts/options'
 import { WatchtowerOptions, WeeklyOptions } from '@maocode/watchtower/options'
 import { watchtowerOperations } from '@maocode/watchtower/contracts'
 import { Effect, type FileSystem, Layer, Option, type Path, Schema } from 'effect'
@@ -45,6 +47,7 @@ export const capabilities = [
   'config',
   'watchtower',
   'sessions',
+  'ai-accounts',
 ] as const
 export type Capability = (typeof capabilities)[number]
 
@@ -137,6 +140,8 @@ const modelsEntry = (options: EntryOptions): BuiltinPlugin =>
       withSetupServices(modelsPlugin(), Layer.succeed(ModelsConfig, config)),
       ...providerPlugins(config),
       ...(options.scriptedTurns === undefined ? [] : [scriptedModels({ turns: options.scriptedTurns })]),
+      // The fallback a fresh installation answers with until an account exists: free, no network, says how to add one.
+      offlineModels(),
     ],
   })
 
@@ -336,12 +341,55 @@ const sessionsEntry = (options: EntryOptions): BuiltinPlugin =>
           },
           command: 'mao sessions enable claude && mao sessions index',
           optional: true,
+          // Reading another tool's session files is the user's call, never an unattended default.
+          unattended: 'leave',
+        },
+        {
+          id: 'import-recent',
+          title: 'Import your most recent sessions',
+          hint: 'Index the enabled sources and import the three most recent sessions as maocode threads, to pick up where you left off.',
+          check: { operation: 'sessions.sources', path: 'importedExternal' },
+          action: { operation: 'sessions.importRecent', input: { limit: 3 }, label: 'Import 3 sessions' },
+          command: 'mao sessions index && mao sessions import <id>',
+          optional: true,
+          unattended: 'leave',
         },
       ],
     },
     load: async config => {
       const { sessionsPlugin } = await import('@maocode/sessions')
       return [withSetupServices<SqlClient.SqlClient, PlatformServices>(sessionsPlugin(config), options.platform)]
+    },
+  })
+
+/**
+ * Several accounts per provider through the official CLIs. Imported only when enabled (`mao setup` and the commands
+ * that route turns turn it on); its onboarding step adopts the CLI logins already on this machine.
+ */
+const aiAccountsEntry = (options: EntryOptions): BuiltinPlugin =>
+  builtin({
+    id: 'ai-accounts',
+    description: 'AI accounts: Claude Code, Codex, OpenCode and Copilot logins (one CLI profile each) and API keys, routed per turn (accounts.*).',
+    enabledByDefault: options.enabled,
+    config: AiAccountsOptions,
+    manifest: {
+      name: 'AI accounts',
+      capabilities: { operations: ['accounts.*'], permissions: ['fs', 'process'] },
+      onboarding: [
+        {
+          id: 'adopt-logins',
+          title: 'Use the CLI logins already on this machine',
+          hint: 'Claude Code, Codex, OpenCode or Copilot CLI profiles were found: adopt them as accounts. maocode runs the official CLI on its own profile and never reads its tokens.',
+          check: { operation: 'accounts.detect', path: 'settled', anyOf: [true] },
+          action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins' },
+          command: 'mao accounts adopt',
+          optional: true,
+        },
+      ],
+    },
+    load: async config => {
+      const { aiAccountsPlugin } = await import('@maocode/ai-accounts')
+      return [withSetupServices<SqlClient.SqlClient, PlatformServices>(aiAccountsPlugin(config), options.platform)]
     },
   })
 
@@ -411,6 +459,7 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
       codemodeEntry({ ...entry, enabled: false }),
       watchtowerEntry({ ...entry, enabled: options.enabled.has('watchtower') }),
       sessionsEntry({ ...entry, enabled: options.enabled.has('sessions') }),
+      aiAccountsEntry({ ...entry, enabled: options.enabled.has('ai-accounts') }),
     ],
     { enabledByDefault: options.enabled.has('config') },
   )
@@ -455,6 +504,9 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
       ...(options.server === undefined ? {} : { server: options.server }),
       ...(platformSqlite === undefined ? {} : { sqlite: platformSqlite }),
+      // Every `mao` process on a home shares live events (a chat in one terminal shows in `mao serve`'s web UI):
+      // one SQLite insert per event and a 100 ms poll, unless the installation sets `events.backend`.
+      eventsBackend: 'sqlite' as const,
     }
     return options.mode === 'server' ? server(profileOptions) : local(profileOptions)
   })

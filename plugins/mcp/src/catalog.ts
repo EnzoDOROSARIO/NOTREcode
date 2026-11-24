@@ -1,16 +1,25 @@
 import { type AnyOperation, isUnaryOperation, Kernel } from '@maocode/kernel'
 import { Effect, Option, Schema } from 'effect'
-import { type Exposure, type ResourceDescriptor, type ToolDescriptor, toolsExposed, type ToolsListInput } from './contracts.ts'
+import { type Exposure, type ResourceDescriptor, type ToolDescriptor, type ToolExposure, toolsExposed, type ToolsListInput } from './contracts.ts'
 
 /**
  * What the harness offers out of the box: reads of its own state, starting a thread and posting to it (what a remote
  * MCP caller needs to drive work), and the live lists as resources. Operations that are not loaded are skipped.
  */
 export const defaultExposures: ReadonlyArray<Exposure> = [
-  ...['runtime.info', 'threads.list', 'threads.get', 'threads.search', 'messages.list', 'runs.list', 'runs.get', 'inbox.list', 'inbox.counts'].map(
-    (operation): Exposure => ({ _tag: 'Tool', operation }),
-  ),
-  ...['tools.list', 'tools.search', 'mcp.servers.list', 'events.recent'].map((operation): Exposure => ({ _tag: 'Tool', operation })),
+  { _tag: 'Tool', operation: 'runtime.info' },
+  { _tag: 'Tool', operation: 'threads.list' },
+  { _tag: 'Tool', operation: 'threads.get' },
+  { _tag: 'Tool', operation: 'threads.search' },
+  { _tag: 'Tool', operation: 'messages.list' },
+  { _tag: 'Tool', operation: 'runs.list' },
+  { _tag: 'Tool', operation: 'runs.get' },
+  { _tag: 'Tool', operation: 'inbox.list' },
+  { _tag: 'Tool', operation: 'inbox.counts' },
+  { _tag: 'Tool', operation: 'tools.list' },
+  { _tag: 'Tool', operation: 'tools.search' },
+  { _tag: 'Tool', operation: 'mcp.servers.list' },
+  { _tag: 'Tool', operation: 'events.recent' },
   { _tag: 'Tool', operation: 'threads.create' },
   { _tag: 'Tool', operation: 'messages.send' },
   {
@@ -63,6 +72,9 @@ const describeTool = (operation: AnyOperation, exposure: Extract<Exposure, { _ta
     destructive: exposure?.destructive ?? false,
     inputSchema: jsonSchemaOf(operation.input),
     outputSchema: jsonSchemaOf(operation.output),
+    ...(exposure?.render === undefined ? {} : { render: exposure.render }),
+    ...(exposure?.positional === undefined ? {} : { positional: exposure.positional }),
+    ...(exposure?.complete === undefined ? {} : { complete: exposure.complete }),
   }
 }
 
@@ -74,7 +86,9 @@ export const listTools = (input: ToolsListInput) =>
     const marked = yield* kernel.invoke(toolsExposed, {})
     const excluded = (id: string) => (input.exclude ?? []).some(pattern => matches(pattern, id))
     const wanted = (id: string) => (input.operations === undefined || input.operations.includes(id)) && !excluded(id)
-    const markedTools = new Map(marked.flatMap(entry => (entry._tag === 'Tool' ? [[entry.operation, entry] as const] : [])))
+    // Two entries for one operation merge, the later one's fields winning: a plugin may add a `render` to a default entry.
+    const markedTools = new Map<string, ToolExposure>()
+    for (const entry of marked) if (entry._tag === 'Tool') markedTools.set(entry.operation, { ...markedTools.get(entry.operation), ...entry })
     const ids =
       input.scope === 'all'
         ? [...registry.keys()]
