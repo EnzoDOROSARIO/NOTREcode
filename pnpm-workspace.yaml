@@ -3,6 +3,7 @@ packages:
   - plugins/*
   - apps/*
   - deploy
+  - acceptance
   - poc/*
 
 saveExact: true

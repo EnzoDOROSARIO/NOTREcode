@@ -318,6 +318,75 @@ importers:
         specifier: 'catalog:'
         version: 5.1.1(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(yaml@2.9.1))
 
+  acceptance:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../plugins/agent-loop
+      '@maocode/agent-runtimes':
+        specifier: workspace:*
+        version: link:../plugins/agent-runtimes
+      '@maocode/cli':
+        specifier: workspace:*
+        version: link:../apps/cli
+      '@maocode/deploy':
+        specifier: workspace:*
+        version: link:../deploy
+      '@maocode/federation':
+        specifier: workspace:*
+        version: link:../plugins/federation
+      '@maocode/fleet':
+        specifier: workspace:*
+        version: link:../plugins/fleet
+      '@maocode/instructions':
+        specifier: workspace:*
+        version: link:../plugins/instructions
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../packages/kernel
+      '@maocode/memory':
+        specifier: workspace:*
+        version: link:../plugins/memory
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../plugins/models
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../plugins/observability
+      '@maocode/plugin-host':
+        specifier: workspace:*
+        version: link:../packages/plugin-host
+      '@maocode/prompt-stash':
+        specifier: workspace:*
+        version: link:../plugins/prompt-stash
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../plugins/runs
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../packages/runtime
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../plugins/storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../plugins/threads
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../plugins/tools-core
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../packages/transport
+      '@maocode/workspace-jj':
+        specifier: workspace:*
+        version: link:../plugins/workspace-jj
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
   apps/cli:
     dependencies:
       '@effect/platform-node':
