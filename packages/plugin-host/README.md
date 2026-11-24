@@ -71,8 +71,11 @@ export default definePlugin({
 6. **Probation is per plugin and event-driven.** Only plugins whose file changed in a reload are on probation (one fiber per plugin id in a `FiberMap`; a newer edit replaces it). The fiber wakes on a defect-count change or when the window closes, never polls. A condemned plugin alone goes back to the version it replaced (a newly added one is removed); plugins changed in the same reload keep their new version. The first load of a process is its baseline and is not on probation.
 7. **Refused contents instead of reverted manifests.** A condemned version, and the on-disk edits a `plugins.revert { restoreFiles: false }` reverted away from, are recorded as `refused` on the entry they left. A reload keeps serving the current version of a file whose disk content is refused (reported as `Kept` until the file changes); `plugins.revert` can still serve it on purpose. Refusals survive restarts.
 8. **Revert.** A version whose modules are in memory, or whose files on disk still match, reverts without touching disk. Otherwise `restoreFiles: true` is required. Restoring is transactional: the current files are snapshotted, the target files written, and if import, `check`, setup or the generation fails, the previous files are written back and the outcome is `Kept`, so a directory never holds a version that did not load. Every failed attempt is a `rejected` entry.
-9. **History reads take the reload lock,** so a caller never sees a swap whose entry is not written yet (the PoC race).
-10. **The recovery operations stay reachable:** if the first load of a process fails, the host still swaps in its own plugin so `plugins.history` and `plugins.revert` work.
+9. **A restart on the same files keeps its entry.** The first load of a process reuses the entry the previous process
+   left `active` when the manifest is the same (one-shot CLI commands load plugins on every start), and settles it as
+   `good` when the files changed, so exactly one entry is `active`.
+10. **History reads take the reload lock,** so a caller never sees a swap whose entry is not written yet (the PoC race).
+11. **The recovery operations stay reachable:** if the first load of a process fails, the host still swaps in its own plugin so `plugins.history` and `plugins.revert` work.
 
 ## Tests
 

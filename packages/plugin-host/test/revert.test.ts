@@ -21,7 +21,7 @@ const dieTimes = (times: number, call: Effect.Effect<unknown, unknown>) =>
     { discard: true },
   )
 
-describe('probation', () => {
+describe.concurrent('probation', () => {
   it.live('a changed plugin that throws during probation is reverted alone; plugins changed with it keep their new version', () =>
     Effect.gen(function* () {
       const ws = yield* workspace
@@ -106,7 +106,7 @@ describe('probation', () => {
   )
 })
 
-describe('plugins.revert', () => {
+describe.concurrent('plugins.revert', () => {
   it.live('reverts in-process to a loaded version and refuses the edits still on disk until they change', () =>
     Effect.gen(function* () {
       const ws = yield* workspace
@@ -150,6 +150,29 @@ describe('plugins.revert', () => {
       assert.strictEqual(yield* after.kernel.invoke(greet, { name: 'a' }), 'v1 a')
       assert.include(yield* ws.read('installation', 'greeter.plugin.ts'), "version: 'v1'", 'the files on disk are v1 again')
       assert.strictEqual((yield* after.host.reload)._tag, 'Unchanged')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a restart serving the same files keeps the active entry; serving other files settles it as good', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'v1' })
+      const first = yield* ws.boot()
+      const v1 = yield* expectTag(yield* first.host.reload, 'Reloaded')
+      const again = yield* ws.boot()
+      yield* expectTag(yield* again.host.reload, 'Reloaded')
+      const unchanged = yield* again.kernel.invoke(pluginsHistory, {})
+      assert.deepStrictEqual(
+        unchanged.map(entry => [entry.id, entry.status]),
+        [[v1.entry, 'active']],
+        'a one-shot command restarting on the same files does not grow the history',
+      )
+
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'v2' })
+      const third = yield* ws.boot()
+      yield* expectTag(yield* third.host.reload, 'Reloaded')
+      const statuses = (yield* third.kernel.invoke(pluginsHistory, {})).map(entry => entry.status)
+      assert.deepStrictEqual(statuses, ['good', 'active'], 'exactly one entry is active after a restart on new files')
     }).pipe(Effect.provide(platform)),
   )
 

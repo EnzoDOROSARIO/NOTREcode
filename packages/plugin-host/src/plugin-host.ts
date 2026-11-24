@@ -221,9 +221,19 @@ export const makePluginHost = (options: PluginHostOptions) =>
         }
         for (const loaded of plugins) cache.set(`${loaded.key}@${loaded.hash}`, loaded)
         const append = { manifest: yield* history.manifestOf(request.files), files: request.files, status: 'active', generation: info.id, changed } as const
-        const entry = yield* history.commit(
-          Option.isSome(current) ? { append, settle: { id: current.value.entry.id, patch: request.settle ?? { status: 'good' } } } : { append },
-        )
+        // A process's first load supersedes the entry the previous process left active; serving the same files again keeps it,
+        // so one-shot commands that load plugins on every start do not grow the history.
+        const restarted = Option.isSome(current) ? undefined : (yield* history.read).findLast(entry => entry.status === 'active')
+        const entry =
+          restarted !== undefined && restarted.manifest === append.manifest
+            ? restarted
+            : yield* history.commit(
+                Option.isSome(current)
+                  ? { append, settle: { id: current.value.entry.id, patch: request.settle ?? { status: 'good' } } }
+                  : restarted === undefined
+                    ? { append }
+                    : { append, settle: { id: restarted.id, patch: { status: 'good' } } },
+              )
         yield* Ref.set(serving, Option.some({ entry, plugins }))
         return { info, entry, changed, imported, before, plugins }
       })

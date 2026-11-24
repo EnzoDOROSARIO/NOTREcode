@@ -4,7 +4,7 @@ import { pluginsHistory, pluginsOutcomes } from '../src/index.ts'
 import { born, gates, greet, ticker } from './fixtures.ts'
 import { expectTag, platform, untilOutcome, workspace } from './workspace.ts'
 
-describe('plugin host reload', () => {
+describe.concurrent('plugin host reload', () => {
   it.live('a saved edit in any watched directory becomes a new generation; in-flight calls and live subscriptions keep working', () =>
     Effect.gen(function* () {
       const ws = yield* workspace
