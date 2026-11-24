@@ -8,25 +8,27 @@ It is a thin boundary. Commands parse argv with `effect/cli`, boot one of two ru
 
 ## Commands
 
-| Command                                          | What it does                                                                                                    |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `mao`                                            | Prints a short `runtime.info` status block, then usage. `--help` renders the generated help.                    |
-| `mao ops [--json]`                               | Lists every operation contract the CLI can reach. Boots a bare kernel: no storage, no model provider, no tools. |
-| `mao op run <id> [json]`                         | One encoded call through `kernel.invokeEncoded`; prints the encoded output as JSON.                             |
-| `mao op watch <id> [json]`                       | Follows a streaming operation with `kernel.streamEncoded`; one compact JSON element per line.                   |
-| `mao threads list`                               | Threads, most recently updated first.                                                                           |
-| `mao threads new <title>`                        | Creates a thread, prints its id and title.                                                                      |
-| `mao threads show <id>`                          | One thread plus its newest 50 messages.                                                                         |
-| `mao chat <threadId\|new> "<text>"`              | Posts the message and runs one agent turn, streaming text to stdout. `--agent`, `--model`, `--yes`.             |
-| `mao runs list`                                  | Runs with state, kind, thread and any pending approval.                                                         |
-| `mao runs show <id>`                             | One run as JSON: state, pending approval, input, output, pin, committed activities.                             |
-| `mao runs approve <id>`                          | Answers the pending approval and resumes the run (drives it in this process).                                   |
-| `mao runs cancel <id>`                           | Cancels a run (a parked run at once, a running one at its next boundary).                                       |
-| `mao serve [--port]`                             | Binds the transport (WebSocket + HTTP) and prints its URL and ws URL, then stays up. Needs `server.tokens`.     |
-| `mao plugins history`                            | Every plugin version this installation tried to load, with status and reason.                                   |
-| `mao plugins revert <id> [--restore-files]`      | Serves a previous plugin version again, optionally restoring its files on disk.                                 |
-| `mao memory note <text> [--scope --kind --tags]` | Saves a durable note (redacted before storage).                                                                 |
-| `mao memory search <query> [--scope --limit]`    | Ranked note search.                                                                                             |
+| Command                                          | What it does                                                                                                       |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `mao`                                            | Prints a short `runtime.info` status block, then usage. `--help` renders the generated help.                       |
+| `mao ops [--json]`                               | Lists every operation contract the CLI can reach. Boots a bare kernel: no storage, no model provider, no tools.    |
+| `mao op run <id> [json]`                         | One encoded call through `kernel.invokeEncoded`; prints the encoded output as JSON.                                |
+| `mao op watch <id> [json]`                       | Follows a streaming operation with `kernel.streamEncoded`; one compact JSON element per line.                      |
+| `mao threads list`                               | Threads, most recently updated first.                                                                              |
+| `mao threads new <title>`                        | Creates a thread, prints its id and title.                                                                         |
+| `mao threads show <id>`                          | One thread plus its newest 50 messages.                                                                            |
+| `mao chat <threadId\|new> "<text>"`              | Posts the message and runs one agent turn, streaming text to stdout. `--agent`, `--model`, `--yes`, `--workspace`. |
+| `mao runs list`                                  | Runs with state, kind, thread and any pending approval.                                                            |
+| `mao runs show <id>`                             | One run as JSON: state, pending approval, input, output, pin, committed activities.                                |
+| `mao runs approve <id>`                          | Answers the pending approval and resumes the run (drives it in this process).                                      |
+| `mao runs cancel <id>`                           | Cancels a run (a parked run at once, a running one at its next boundary).                                          |
+| `mao serve [--port]`                             | Binds the transport (WebSocket + HTTP) and prints its URL and ws URL, then stays up. Needs `server.tokens`.        |
+| `mao plugins history`                            | Every plugin version this installation tried to load, with status and reason.                                      |
+| `mao plugins revert <id> [--restore-files]`      | Serves a previous plugin version again, optionally restoring its files on disk.                                    |
+| `mao memory note <text> [--scope --kind --tags]` | Saves a durable note (redacted before storage).                                                                    |
+| `mao memory search <query> [--scope --limit]`    | Ranked note search.                                                                                                |
+| `mao workspaces list`                            | Every thread's JJ workspace: thread, base revision and directory.                                                  |
+| `mao workspaces integrate <threadId>`            | Rebases the thread's revisions onto its base, advances the base bookmark when clean, prints the result as JSON.    |
 
 Exit code is 0 on success and 1 on a rendered failure or a CLI parse error. **stdout carries results** (JSON, thread
 lines, streamed assistant text); **stderr carries diagnostics** (run lifecycle, tool calls, approval prompts, the final
@@ -43,7 +45,9 @@ Two profiles compose the runtime (`@maocode/runtime`) with the CLI's built-in en
    usage, decisions, `runtime.info`. `threads`, `runs`, `plugins` and the bare `mao` status use it.
 2. **Full** (`src/profile.ts` + `withCliRuntime`): core plus one lazy entry per capability — models (with provider
    plugins and the scripted provider), tools-core + approvals, instructions, memory, workspace-jj, agent-loop. `chat`,
-   `op run/watch`, `serve` and `memory` use it. Capabilities a command does not list stay off by default; a
+   `op run/watch`, `serve`, `memory` and `workspaces` use it. `chat` turns every capability on explicitly: it is the
+   command that benefits from the memory digest, the memory tools, per-thread JJ workspaces and
+   `workspaces.integrate` in the default agent's allowlist. Capabilities a command does not list stay off by default; a
    `plugins.builtin.<id>.enabled` in config still turns one on, and unknown ids still fail.
 3. **Registry only** (`mao ops`): `src/registry.ts` defines the operation contracts and no implementations, and
    `runOps` boots `makeKernel([contractsPlugin])` inside `Effect.scoped`. No SQLite, no model provider, no tools, no
@@ -53,16 +57,23 @@ Each command is a dynamic `import()` from `src/cli.ts`, and `profile.ts` (the on
 is itself imported at run time by `withCliRuntime`. The rolldown bundle keeps those as separate chunks, so the laziness
 survives bundling, not just source execution.
 
-The project directory is threaded through `MAOCODE_PROJECT`; each boot provides one invocation — a human participant
-`local`, scoped to the project, fresh correlation id — so provenance, memory filing and approval-mode resolution see the
-same caller. Commands wait for the runtime's boot `runs.recover` before starting work, so recovery can never resume a
-run this command just created.
+The project directory is threaded through `MAOCODE_PROJECT`; each boot provides one invocation — the installation's
+configured `participant` (default `local`, human), scoped to the project, fresh correlation id — so provenance, memory
+filing and approval-mode resolution see the same caller. Commands wait for the runtime's boot `runs.recover` before
+starting work, so recovery can never resume a run this command just created.
 
 ## Chat and approvals
 
 `mao chat` creates or opens a thread, subscribes to `agent.events` (before starting the turn, so the first delta is not
 lost), posts the message with `messages.send`, then calls `agent.run` with `wait: true`. Text deltas stream to stdout;
 tool and approval notices go to stderr.
+
+`mao chat new "<text>" --workspace` turns on the workspace plugin's `autoWorkspace` for the profile, so `threads.create`
+provisions a real JJ workspace beside the project in the same call and prints its path on stderr. The turn's file and
+shell tools then resolve inside that workspace (`workspace.root`), not the project. If provisioning fails, the thread is
+archived and the command fails with the JJ reason and how to recover. The flag needs `new`: an existing thread's
+workspace is created explicitly (`workspaces.create` through `mao op run`), never retroactively. `mao workspaces list`
+shows thread → base → directory, and `mao workspaces integrate <threadId>` lands the thread's revisions on its base.
 
 When the turn parks (`waitingApproval`), the command reads the run with `runs.get` and either:
 
@@ -151,12 +162,18 @@ Against [the budgets](../../plans/03-harness.md#performance-budgets) (warm < 50 
 
 1. `test/cli.test.ts` (in-process, buffered output, temp home/project): `ops` lists the registry (including contracts
    from capabilities it does not load); malformed JSON and schema-invalid input fail with hints; well-formed input goes
-   through `invokeEncoded`; `threads new/list/show`, an unknown thread id; `memory note/search`; `op run` output.
+   through `invokeEncoded`; local calls run as the configured `participant`; `threads new/list/show`, an unknown thread
+   id; `memory note/search`; `op run` output.
 2. `test/chat.test.ts`: a three-turn scripted session reads and edits a file in the temp workspace with `--yes` (the edit
    parks the run and is approved), streams the deltas; a second message on the same thread continues it; without `--yes`
    and without a terminal the parked approval fails with a recovery hint and the file is unchanged.
 3. `test/cli.system.test.ts` (real processes): runs `apps/cli/build.ts`, asserts the bundle is chunked with the provider
    code outside the entry, then runs `node dist/mao.mjs ops --json` on a temp home and checks the output.
+4. `test/workspace.system.test.ts` (real `jj`): composes threads, runs, workspace-jj, tools-core, the scripted provider
+   and the agent loop on a temporary JJ repository. `threads.create` with `autoWorkspace` leaves a workspace beside the
+   project; the turn writes inside it and not in the project root; the default agent lists `workspaces.integrate`. A
+   second case drives `mao chat new … --workspace`, `mao workspaces list` and `mao workspaces integrate` in-process and
+   checks the integrated repository.
 
 The tests drive the real `Command.runWith` effect with explicit argv, a `ConfigProvider` temp environment and the
 buffered `Output` service — no mocks, no stdout scraping, no server.
@@ -175,23 +192,28 @@ buffered `Output` service — no mocks, no stdout scraping, no server.
    while the binary writes to the real streams, and keep machine-readable results apart from diagnostics.
 5. **Approvals are the runs plugin's, not the CLI's.** The CLI prompts, then calls `runs.approve`/`runs.reject`; the run
    journal records the answer and the resumed turn runs in this process. `--yes` is the only way to bypass an ask.
-6. **One human invocation per boot.** `local`, scoped to the project: provenance, memory `project`, and approval-mode
-   defaults all follow it. A real user id/installation belongs to config (participant ids are an Open item).
-7. **`serve` wires the transport itself when `--port` is given**, because `ProfileOptions` has no port override; the
-   runtime's server profile is used otherwise. `src/exposure.ts` mirrors the runtime's client allowlist for that path;
-   the runtime does not export it yet.
+6. **One invocation per boot, as the configured participant.** The installation's `participant` (default
+   `{ "id": "local", "kind": "human" }`), scoped to the project, via the runtime's `withLocalParticipant`: provenance,
+   memory `project`, and approval-mode defaults all follow it. Server calls keep their token-derived participant.
+7. **`serve` is always the runtime's server profile.** `--port` passes `ProfileOptions.server`, so the runtime owns the
+   transport, its token resolution and the exposure list (`clientOperations` / `exposureOf`); the CLI keeps no copy.
 8. **Bun gets its own SQLite driver.** Detected at runtime, imported dynamically, bundled external so a Node artifact
    never evaluates `bun:sqlite`.
+9. **`--workspace` configures the workspace built-in, it does not bypass it.** The flag reaches `cliRuntimeLayer` and
+   becomes `workspaceJjPlugin({ autoWorkspace: { projectRoot } })`; `threads.create` then composes the two operations.
+   The command verifies the workspace exists afterwards and fails with a hint if the built-in is disabled, instead of
+   running a turn in the project root. `mao workspaces list|integrate` load tools-core alongside workspace-jj because
+   the plugin contributes to `workspace.root`.
 
 ## Open
 
-1. **Participant identity is `local`.** A configurable human id/installation (and a `--participant` flag) would make
-   provenance and multiplayer correct; today every CLI runs as the same local human.
+1. **No `--participant` flag.** The installation's `participant` sets who commands run as; per-command impersonation (or
+   an agent participant for scripted runs) needs a flag and a scope override.
 2. **`mao ops` lists contracts, not the live registry**: hot plugins and config-enabled built-ins are not reflected.
    Listing the live set means booting the profile (slower, and it loads providers if configured). A `--live` flag could
    offer both.
-3. **`serve --port` duplicates the runtime's exposure list** (`src/exposure.ts`). Exporting `clientOperations` /
-   `exposureOf` from `@maocode/runtime` would remove the copy.
+3. **`serve --port` no longer reports which config was overridden**: it prints the bound address, not the file's
+   `server.port` it replaced.
 4. **`plugins history` needs `pluginLoad: 'once'`,** so it pays the plugin-host import; `watch` mode is left to `serve`.
 5. **No pagination or filters on `threads list` / `runs list`** (the contracts support them; the flags do not yet).
 6. **`chat` streams one turn and exits.** Steering (`agent.steer`), interrupting (`agent.interrupt`) and following a
@@ -204,12 +226,8 @@ buffered `Output` service — no mocks, no stdout scraping, no server.
 
 ## Runtime / kernel changes wanted (not made)
 
-1. **Export the server exposure list** (`clientOperations`, `exposureOf`, `defaultExposure`) from `@maocode/runtime`, so
-   the CLI can bind the transport for `--port` without a copy.
-2. **A `ProfileOptions.server` override** (`host`, `port`) would let `serve --port` use the server profile and delete the
-   duplicated wiring.
-3. **Operation contracts for `runs.drive` / `runs.body`** are not exported from `@maocode/runs`, so `mao ops` cannot list
+1. **Operation contracts for `runs.drive` / `runs.body`** are not exported from `@maocode/runs`, so `mao ops` cannot list
    them (they are internal by design; a public `runsInternal` namespace or a `hidden` flag would make the choice
    explicit).
-4. **A config seam for participant identity** (id, installation, per-command override) so every entry point — CLI, web,
-   worker — stamps the same provenance.
+2. **A per-command participant override** (`--participant`, scope flags) so the same installation can act as another
+   identity for one call; the config seam exists, the flag does not.

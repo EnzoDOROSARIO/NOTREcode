@@ -128,7 +128,13 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const modelStep = (step: number, key: string) =>
       Effect.gen(function* () {
         yield* deps.publish({ _tag: 'StepStarted', ...base, step })
-        let assembled = yield* assemblePrompt({ threadId: input.threadId, agent, model: input.model })
+        let assembled = yield* assemblePrompt({
+          threadId: input.threadId,
+          agent,
+          model: input.model,
+          memory: deps.settings.memory,
+          project,
+        })
         const limit = Math.floor(compaction.windowOf(input.model) * compaction.threshold)
         if (compaction.enabled && assembled.prompt.estimatedTokens > limit) {
           const result = yield* kernel
@@ -136,7 +142,13 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             .pipe(withInvocation(as))
           if (result.compacted) {
             yield* deps.publish({ _tag: 'Compacted', ...base, step, pruned: result.pruned.length, summarizedThrough: result.summarizedThrough })
-            assembled = yield* assemblePrompt({ threadId: input.threadId, agent, model: input.model })
+            assembled = yield* assemblePrompt({
+              threadId: input.threadId,
+              agent,
+              model: input.model,
+              memory: deps.settings.memory,
+              project,
+            })
           }
         }
         const { prompt, toolset } = assembled

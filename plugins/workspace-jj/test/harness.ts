@@ -1,6 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { type Invocation, makeKernel } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
+import { threadsPlugin } from '@maocode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { workspaceJjPlugin } from '../src/index.ts'
@@ -26,6 +27,14 @@ export const services = Layer.mergeAll(NodeServices.layer, database, Workspace.l
 
 /** The workspace plugin plus the tools-core default `workspace.root` implementation it falls back to. */
 export const workspaceKernel = () => makeKernel([workspaceJjPlugin({ environment: jjEnvironment }), toolsCorePlugin()])
+
+/** Threads and workspaces in one kernel, with auto-workspace on when `projectRoot` is given. */
+export const autoWorkspaceKernel = (projectRoot?: string) =>
+  makeKernel([
+    threadsPlugin,
+    workspaceJjPlugin(projectRoot === undefined ? { environment: jjEnvironment } : { environment: jjEnvironment, autoWorkspace: { projectRoot } }),
+    toolsCorePlugin(),
+  ])
 
 export const asThread = (thread: string): Invocation => ({ participant: { id: 'alice', kind: 'human' }, scope: { thread }, correlationId: `corr-${thread}` })
 

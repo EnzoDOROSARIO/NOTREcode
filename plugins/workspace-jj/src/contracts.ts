@@ -89,6 +89,7 @@ export class WorkspaceIoFailure extends Schema.TaggedError<WorkspaceIoFailure>()
 }) {}
 
 const CreateError = Schema.Union([WorkspaceExists, WorkspaceProjectNotFound, WorkspaceStorageFailure, WorkspaceIoFailure, JjCommandFailed])
+export type WorkspaceCreateError = typeof CreateError.Type
 const GetError = Schema.Union([WorkspaceNotFound, WorkspaceStorageFailure])
 const CommandError = Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, JjCommandFailed])
 const RemoveError = Schema.Union([

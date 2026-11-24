@@ -2,6 +2,7 @@ import { agentEvents, agentRun } from '@maocode/agent-loop'
 import { type KernelShape } from '@maocode/kernel'
 import { type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs'
 import { messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
+import { workspacesGet } from '@maocode/workspace-jj/contracts'
 import { Prompt } from 'effect/cli'
 import { Deferred, Effect, Fiber, Stdio, Stream } from 'effect'
 import { cliErrors } from '../errors.ts'
@@ -16,6 +17,8 @@ export interface ChatOptions {
   readonly model: string | undefined
   /** Approve every parked tool call without asking (`--yes`). */
   readonly yes: boolean
+  /** `--workspace`: create the thread's JJ workspace when the thread is created. */
+  readonly workspace: boolean
 }
 
 const titleOf = (message: string) => (message.length <= 60 ? message : `${message.slice(0, 57)}...`)
@@ -117,14 +120,36 @@ const driveTurn = (kernel: KernelShape, options: { readonly runId: string; reado
     return run
   })
 
-export const runChat = (options: ChatOptions) =>
-  withCliRuntime(
+export const runChat = (options: ChatOptions) => {
+  if (options.workspace && options.thread !== 'new')
+    return Effect.fail(
+      cliErrors.failure(
+        '--workspace creates a workspace together with a new thread',
+        'Run `mao chat new "<text>" --workspace`, or create the workspace explicitly with `mao workspaces create` from another shell.',
+      ),
+    )
+  return withCliRuntime(
     ({ kernel }) =>
       Effect.gen(function* () {
+        const out = yield* Output
         const threadId =
           options.thread === 'new'
             ? (yield* kernel.invoke(threadsCreate, { title: titleOf(options.message) }).pipe(Effect.mapError(cliErrors.renderError))).id
             : (yield* kernel.invoke(threadsGet, { thread: options.thread }).pipe(Effect.mapError(cliErrors.renderError))).id
+
+        if (options.workspace) {
+          const workspace = yield* kernel
+            .invoke(workspacesGet, { thread: threadId })
+            .pipe(
+              Effect.catch(error =>
+                cliErrors.failure(
+                  `thread ${threadId} was created without a JJ workspace (${error._tag})`,
+                  'Enable the workspace built-in (plugins.builtin.workspace) or create one with `mao workspaces create`. The thread itself exists and is usable.',
+                ),
+              ),
+            )
+          yield* out.status(`workspace ${workspace.path}`)
+        }
 
         // Subscribe before the turn starts, so the first deltas are not lost.
         const subscribed = yield* Deferred.make<void>()
@@ -151,5 +176,10 @@ export const runChat = (options: ChatOptions) =>
         yield* Fiber.interrupt(following)
         yield* Fiber.interrupt(events)
       }),
-    { pluginLoad: 'once' },
+    {
+      pluginLoad: 'once',
+      capabilities: ['models', 'tools', 'instructions', 'memory', 'workspace', 'agent-loop'],
+      autoWorkspace: options.workspace,
+    },
   )
+}

@@ -94,6 +94,8 @@ interface EntryOptions {
   readonly platform: Layer.Layer<PlatformServices>
   readonly project: string
   readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
+  /** `mao chat new --workspace`: provision each new thread's JJ workspace in `threads.create`. */
+  readonly autoWorkspace: boolean
 }
 
 const modelsEntry = (options: EntryOptions): BuiltinPlugin =>
@@ -149,7 +151,12 @@ const workspaceEntry = (options: EntryOptions): BuiltinPlugin =>
     description: 'One JJ workspace per thread; file and shell tools resolve inside it.',
     enabledByDefault: options.enabled,
     config: NoConfig,
-    plugins: () => [withSetupServices<SqlClient.SqlClient, PlatformServices>(workspaceJjPlugin(), options.platform)],
+    plugins: () => [
+      withSetupServices<SqlClient.SqlClient, PlatformServices>(
+        workspaceJjPlugin(options.autoWorkspace ? { autoWorkspace: { projectRoot: options.project } } : {}),
+        options.platform,
+      ),
+    ],
   })
 
 const agentLoopEntry = (options: EntryOptions): BuiltinPlugin =>
@@ -171,6 +178,8 @@ export interface CliBuiltinsOptions {
   readonly enabled: ReadonlySet<Capability>
   readonly platform: Layer.Layer<PlatformServices>
   readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
+  /** Turn on auto-workspace provisioning for the threads this profile creates. */
+  readonly autoWorkspace: boolean
 }
 
 /**
@@ -179,7 +188,12 @@ export interface CliBuiltinsOptions {
  * keeps `mao ops` from loading model providers, the tools and the agent loop.
  */
 export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinPlugin> => {
-  const entry = { platform: options.platform, project: options.project, scriptedTurns: options.scriptedTurns }
+  const entry = {
+    platform: options.platform,
+    project: options.project,
+    scriptedTurns: options.scriptedTurns,
+    autoWorkspace: options.autoWorkspace,
+  }
   return [
     ...builtinPlugins,
     modelsEntry({ ...entry, enabled: options.enabled.has('models') }),
@@ -201,7 +215,11 @@ export interface CliRuntimeOptions {
   readonly pluginLoad?: 'watch' | 'once' | 'off'
   /** Scripted model turns (`MAOCODE_SCRIPTED_MODEL`); turns on the scripted provider. */
   readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
+  /** `chat new --workspace`: new threads get their JJ workspace in `threads.create`. */
+  readonly autoWorkspace?: boolean
   readonly mode?: 'local' | 'server'
+  /** `server.host` / `server.port` override for the transport the server profile binds. */
+  readonly server?: { readonly host?: string; readonly port?: number }
 }
 
 /**
@@ -217,12 +235,14 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
       enabled,
       platform: Layer.succeedContext(platform),
       scriptedTurns: options.scriptedTurns,
+      autoWorkspace: options.autoWorkspace ?? false,
     })
     const profileOptions = {
       project: options.project,
       builtins,
       pluginLoad: options.pluginLoad ?? 'off',
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
+      ...(options.server === undefined ? {} : { server: options.server }),
       ...(platformSqlite === undefined ? {} : { sqlite: platformSqlite }),
     }
     return options.mode === 'server' ? server(profileOptions) : local(profileOptions)

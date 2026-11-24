@@ -19,6 +19,7 @@ export {
   CompactionSettings,
   CompactResult,
   contextCompact,
+  MemorySettings,
   NothingToRun,
   turnRunKind,
 } from './contracts.ts'

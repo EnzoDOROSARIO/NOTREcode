@@ -26,8 +26,9 @@ const usage = [
   '  mao op run <id> [json]           one encoded operation call',
   '  mao op watch <id> [json]         follow a streaming operation',
   '  mao threads list|new|show        threads',
-  '  mao chat <threadId|new> <text>   send a message and run a turn (--agent, --model, --yes)',
+  '  mao chat <threadId|new> <text>   send a message and run a turn (--agent, --model, --yes, --workspace)',
   '  mao runs list|show|approve|cancel',
+  '  mao workspaces list|integrate      thread JJ workspaces',
   '  mao serve [--port]               the transport, prints its URL',
   '  mao plugins history|revert       hot plugin versions',
   '  mao memory note|search           durable notes',
@@ -106,6 +107,10 @@ const chat = Command.make(
     agent: Flag.optional(Flag.String('agent')).pipe(Flag.withDescription('Agent id (default: the configured default agent).')),
     model: Flag.optional(Flag.String('model')).pipe(Flag.withDescription('Model id, e.g. anthropic/claude-sonnet-4-5 or scripted/default.')),
     yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Approve every parked tool call without asking.')),
+    workspace: Flag.Boolean('workspace').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('Create the thread\'s JJ workspace together with the thread (only with "new").'),
+    ),
   },
   config =>
     run(
@@ -117,6 +122,7 @@ const chat = Command.make(
           agent: Option.getOrUndefined(config.agent),
           model: Option.getOrUndefined(config.model),
           yes: config.yes,
+          workspace: config.workspace,
         }),
     ),
 ).pipe(Command.withDescription('Send a message and run the native agent loop, streaming its text deltas; asks before tool calls.'))
@@ -188,6 +194,24 @@ const plugins = Command.make('plugins').pipe(
   ]),
 )
 
+const workspaces = Command.make('workspaces').pipe(
+  Command.withDescription("One JJ workspace per thread: list them, integrate a thread's work onto its base."),
+  Command.withSubcommands([
+    Command.make('list', {}, () =>
+      run(
+        () => import('./commands/workspaces.ts'),
+        module => module.workspaces.list(),
+      ),
+    ).pipe(Command.withDescription('Every recorded thread workspace: thread, base revision and directory.')),
+    Command.make('integrate', { thread: Argument.String('thread').pipe(Argument.withDescription('Thread id whose workspace to integrate.')) }, config =>
+      run(
+        () => import('./commands/workspaces.ts'),
+        module => module.workspaces.integrate(config.thread),
+      ),
+    ).pipe(Command.withDescription('Rebase the workspace onto its base and advance the base bookmark when clean; prints the result as JSON.')),
+  ]),
+)
+
 const memory = Command.make('memory').pipe(
   Command.withDescription('Durable notes and ranked search.'),
   Command.withSubcommands([
@@ -247,7 +271,7 @@ const statusAndHelp = () =>
 export const cli = Command.make('mao', {}).pipe(
   Command.withDescription('maocode: operations, threads, durable runs and a native agent loop.'),
   Command.withHandler(statusAndHelp),
-  Command.withSubcommands([ops, op, threads, chat, runs, serve, plugins, memory]),
+  Command.withSubcommands([ops, op, threads, chat, runs, serve, plugins, workspaces, memory]),
 )
 
 export const runCli = (args: ReadonlyArray<string>) => Command.runWith(cli, { version })(args)

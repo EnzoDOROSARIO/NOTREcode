@@ -6,6 +6,17 @@ export const defaultAgentId = 'default'
 /** The tools-core operations: what a coding agent needs and what the CLI and web call too. */
 export const defaultTools = ['fs.read', 'fs.write', 'fs.edit', 'fs.applyPatch', 'fs.glob', 'fs.grep', 'shell.run', 'shell.output', 'shell.kill']
 
+/**
+ * Operations the default agent gains only when a plugin loaded them: notes it can save and search, and the way to land
+ * a thread workspace. A kernel without memory or workspace-jj offers exactly the tools-core set.
+ */
+export const optionalDefaultTools = ['memory.note', 'memory.search', 'workspaces.integrate'] as const
+
+export interface ResolvedMemory {
+  readonly enabled: boolean
+  readonly maxBytes: number
+}
+
 const defaultSystemPrompt = [
   'You are a coding agent working in the user workspace through tools.',
   'Read files before you change them, keep changes minimal, and verify them when you can.',
@@ -23,6 +34,8 @@ export interface ResolvedAgent {
   readonly isDefault: boolean
   /** The participant the agent acts as: messages it posts and tools it calls carry this id. */
   readonly participantId: string
+  /** The agent was configured without `tools`, so the default allowlist (plus what a plugin loaded) applies. */
+  readonly usesDefaultTools: boolean
 }
 
 export interface ResolvedCompaction {
@@ -51,6 +64,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     maxSteps: definition.maxSteps ?? maxSteps,
     isDefault: definition.id === defaultId,
     participantId: participantIdOf(definition.id),
+    usesDefaultTools: definition.tools === undefined,
   }))
   const byId = new Map(agents.map(agent => [agent.id, agent]))
   const compactionSettings = settings.compaction ?? {}
@@ -62,6 +76,10 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     pruneMinChars: compactionSettings.pruneMinChars ?? 2_000,
     model: compactionSettings.model,
     windowOf: model => compactionSettings.contextWindows?.[model] ?? contextWindow,
+  }
+  const memory: ResolvedMemory = {
+    enabled: settings.memory?.enabled ?? true,
+    maxBytes: settings.memory?.maxBytes ?? 1_200,
   }
 
   const agent = (id: string | undefined) => {
@@ -84,7 +102,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     )
   }
 
-  return { agents, agent, modelFor, compaction }
+  return { agents, agent, modelFor, compaction, memory }
 }
 
 export type Settings = ReturnType<typeof resolveSettings>

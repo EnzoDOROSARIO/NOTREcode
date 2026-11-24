@@ -1,4 +1,5 @@
-import { contribute, CurrentInvocation, type Contribution } from '@maocode/kernel'
+import { contribute, CurrentInvocation, type Contribution, type InvokeError, Kernel } from '@maocode/kernel'
+import { threadsArchive, threadsCreate, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Clock, Effect, type FileSystem, Option, type Path } from 'effect'
 import {
@@ -18,9 +19,17 @@ import {
   workspacesSnapshot,
   workspacesStatus,
   type Workspace,
+  type WorkspaceCreateError,
 } from './contracts.ts'
 import type { Jj } from './jj.ts'
 import type { WorkspaceStore } from './store.ts'
+
+export interface AutoWorkspace {
+  /** Absolute path of the JJ repository new threads get a workspace in. */
+  readonly projectRoot: string
+  /** Revision the workspace branches from; defaults to the plugin's `base`. */
+  readonly base?: string
+}
 
 export interface WorkspaceDependencies {
   readonly store: WorkspaceStore
@@ -31,12 +40,16 @@ export interface WorkspaceDependencies {
   readonly base: string
   /** Where `thread-<id>` directories go; `undefined` means `<project>/../<project name>-threads`. */
   readonly workspacesDirectory: string | undefined
+  /** When set, `threads.create` provisions the thread's workspace; `undefined` keeps creation explicit. */
+  readonly autoWorkspace: AutoWorkspace | undefined
 }
 
 const sanitize = (thread: string): string => {
   const cleaned = thread.replace(/[^A-Za-z0-9._-]+/gu, '-').replace(/^-+|-+$/gu, '')
   return cleaned.length > 0 ? cleaned : 'anonymous'
 }
+
+type ProvisionError = WorkspaceCreateError | InvokeError
 
 /** A JJ workspace name is also a directory name, so the thread id is reduced to path-safe characters. */
 const workspaceName = (thread: string): string => `thread-${sanitize(thread)}`
@@ -53,7 +66,15 @@ const missingDirectory = (workspace: Workspace) =>
  * shell tools at the calling thread's workspace. Every JJ call runs in the directory it applies to, never in the
  * host's own working directory.
  */
-export const workspaceContributions = ({ store, jj, fs, path, base, workspacesDirectory }: WorkspaceDependencies): ReadonlyArray<Contribution> => {
+export const workspaceContributions = ({
+  store,
+  jj,
+  fs,
+  path,
+  base,
+  workspacesDirectory,
+  autoWorkspace,
+}: WorkspaceDependencies): ReadonlyArray<Contribution> => {
   const directoryOf = (project: string, name: string, explicit: string | undefined): string => {
     if (explicit !== undefined) return path.resolve(explicit)
     const parent = workspacesDirectory === undefined ? path.join(path.dirname(project), `${path.basename(project)}-threads`) : path.resolve(workspacesDirectory)
@@ -81,7 +102,71 @@ export const workspaceContributions = ({ store, jj, fs, path, base, workspacesDi
   const revisionsAbove = (workspace: Workspace): Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed> =>
     jj.log(`(${workspace.base})..@`, { cwd: workspace.path })
 
+  /** Why provisioning failed, in one readable clause; the failing operation's error keeps the recovery hint. */
+  const reasonOf = (error: ProvisionError): string => {
+    switch (error._tag) {
+      case 'WorkspaceExists':
+        return `the thread already has a workspace at ${error.path}`
+      case 'WorkspaceProjectNotFound':
+        return `${error.project} is not a JJ repository`
+      case 'WorkspaceStorageFailure':
+        return error.message
+      case 'WorkspaceIoFailure':
+        return `${error.path}: ${error.message}`
+      case 'JjCommandFailed':
+        return `jj ${error.command} failed (exit ${error.exitCode}): ${error.stderr.trim()}`
+      default:
+        return error._tag
+    }
+  }
+
+  const hintOf = (error: ProvisionError): string =>
+    'hint' in error ? error.hint : 'Inspect the repository with `jj workspace list` and `jj status`, then call workspaces.create for the thread.'
+
+  /**
+   * Compensation for `threads.create`: the thread is stored but its workspace is not, so archive the half-created thread
+   * and fail through the only error channel `threads.create` has, with the JJ failure and the way back.
+   */
+  const compensateAutoWorkspace = (error: ProvisionError, thread: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const hint = hintOf(error)
+      const archived = yield* kernel.invoke(threadsArchive, { thread }).pipe(
+        Effect.as(true),
+        Effect.catch(archiveError =>
+          Effect.logWarning(`auto workspace: thread ${thread} could not be archived after its workspace failed`, archiveError).pipe(Effect.as(false)),
+        ),
+      )
+      return yield* new ThreadsStorageFailure({
+        message: `the thread was created but its JJ workspace could not be: ${reasonOf(error)}`,
+        hint: archived
+          ? `Thread ${thread} was archived. Fix the JJ repository (${hint}), then unarchive it (threads.unarchive) and call workspaces.create, or create a new thread without autoWorkspace.`
+          : `Thread ${thread} could not be archived either. Inspect it with threads.get, fix the JJ repository (${hint}), then call workspaces.create for it.`,
+      })
+    })
+
   return [
+    // Opt-in: a thread created with autoWorkspace gets its workspace in the same call, and an archived thread when that
+    // fails, so no caller keeps working in the project root believing it is isolated.
+    ...(autoWorkspace === undefined
+      ? []
+      : [
+          contribute(threadsCreate).around({
+            name: 'auto-workspace',
+            band: 'policy',
+            wrap: next => input =>
+              Effect.gen(function* () {
+                const thread = yield* next(input)
+                const kernel = yield* Kernel
+                const request =
+                  autoWorkspace.base === undefined
+                    ? { thread: thread.id, project: autoWorkspace.projectRoot }
+                    : { thread: thread.id, project: autoWorkspace.projectRoot, base: autoWorkspace.base }
+                yield* kernel.invoke(workspacesCreate, request).pipe(Effect.catch(error => compensateAutoWorkspace(error, thread.id)))
+                return thread
+              }),
+          }),
+        ]),
     contribute(workspacesCreate).impl({
       name: 'jj',
       strength: 'default',

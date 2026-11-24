@@ -24,6 +24,7 @@ import {
 } from './contracts.ts'
 import { Conversation } from './history.ts'
 import { type ResolvedAgent, resolveSettings } from './settings.ts'
+import { toolsFor } from './default-tools.ts'
 import { toolNameOf } from './tools.ts'
 import { hasPending, turnBody, TurnInput, TurnOutput } from './turn.ts'
 
@@ -187,7 +188,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       const describeAgent = (agent: ResolvedAgent) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const tools = yield* Effect.forEach(agent.tools, operationId =>
+          const tools = yield* Effect.forEach(yield* toolsFor(agent), operationId =>
             Effect.map(Effect.option(kernel.operation(operationId)), operation => ({
               operationId,
               toolName: toolNameOf(operationId),
@@ -264,9 +265,17 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
+              const kernel = yield* Kernel
               const agent = yield* settings.agent(input.agent)
               const model = yield* settings.modelFor(agent, input.model)
-              const { prompt } = yield* assemblePrompt({ threadId: input.threadId, agent, model })
+              const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
+              const { prompt } = yield* assemblePrompt({
+                threadId: input.threadId,
+                agent,
+                model,
+                memory: settings.memory,
+                project: thread.project ?? undefined,
+              })
               const { history: _history, ...context } = prompt
               return context
             }).pipe(Effect.catchTag('InstructionsError', dependencyFailure('instructions.resolve'))),
@@ -283,6 +292,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 agent,
                 model,
                 settings: settings.compaction,
+                memory: settings.memory,
                 force: input.force ?? false,
                 idempotencyKey: input.idempotencyKey,
               })

@@ -1,11 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@maocode/kernel'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { threadsCreate, threadsList } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { workspacesCreate, workspacesGet, workspacesList, workspacesRemove } from '../src/contracts.ts'
 import { makeStore } from '../src/store.ts'
-import { asThread, installationRoot, services, workspaceKernel } from './harness.ts'
+import { asThread, autoWorkspaceKernel, installationRoot, services, workspaceKernel } from './harness.ts'
 
 describe('workspace records', () => {
   it.live('queries read what was recorded; a thread without a workspace is WorkspaceNotFound', () =>
@@ -79,6 +80,35 @@ describe('workspace records', () => {
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('workspaces.remove', { thread: 't1' })))._tag, 'InvalidInput')
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('workspaces.snapshot', { thread: 't1', message: '   ' })))._tag, 'InvalidInput')
       assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('workspaces.create', { thread: 't1' })))._tag, 'InvalidInput')
+    }).pipe(Effect.provide(services)),
+  )
+})
+
+describe('auto workspace', () => {
+  it.live('threads.create stays workspace-free unless autoWorkspace names a project', () =>
+    Effect.gen(function* () {
+      const kernel = yield* autoWorkspaceKernel()
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'explicit' })
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesGet, { thread: thread.id })))._tag, 'WorkspaceNotFound')
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.live('a failed provisioning archives the thread and fails with the JJ reason and a recovery hint', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const notARepo = yield* fs.makeTempDirectoryScoped()
+      const kernel = yield* autoWorkspaceKernel(notARepo)
+      const failure = yield* Effect.flip(kernel.invoke(threadsCreate, { title: 'auto' }))
+      assert.strictEqual(failure._tag, 'ThreadsStorageFailure')
+      if (failure._tag === 'ThreadsStorageFailure') {
+        assert.include(failure.message, 'JJ workspace could not be')
+        assert.include(failure.hint, 'threads.unarchive')
+      }
+      const listed = yield* kernel.invoke(threadsList, { includeArchived: true })
+      assert.lengthOf(listed, 1, 'the thread exists so it can be inspected or restored')
+      const thread = listed[0]
+      assert.isNotNull(thread?.archivedAt, 'the half-created thread is archived')
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesGet, { thread: thread?.id ?? '' })))._tag, 'WorkspaceNotFound')
     }).pipe(Effect.provide(services)),
   )
 })

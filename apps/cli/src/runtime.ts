@@ -1,6 +1,6 @@
-import { Kernel, withInvocation, type KernelShape, type Plugin } from '@maocode/kernel'
+import { Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
 import { type DecisionRing, type UsageStore } from '@maocode/observability'
-import { Runtime, RuntimeConfig, Secrets, builtinPlugins, local, type RuntimeServices, type RuntimeShape } from '@maocode/runtime'
+import { Runtime, RuntimeConfig, Secrets, builtinPlugins, local, withLocalParticipant, type RuntimeServices, type RuntimeShape } from '@maocode/runtime'
 import { Effect, type Stdio, type Layer, type Terminal } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { cliErrors } from './errors.ts'
@@ -36,14 +36,7 @@ export interface CoreRuntimeOptions {
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
 }
 
-/** One participant for the whole command: a person, scoped to the project, with a fresh correlation id. */
-const commandInvocation = (project: string) => ({
-  participant: { id: 'local', kind: 'human' as const },
-  scope: { project },
-  correlationId: crypto.randomUUID(),
-})
-
-/** Runs `use` inside `layer`, one invocation, and renders an expected failure as `CliFailure`. */
+/** Runs `use` inside `layer`, under the configured participant, and renders an expected failure as `CliFailure`. */
 const boot = <A, E>(
   layer: ProfileLayer,
   project: string,
@@ -55,8 +48,11 @@ const boot = <A, E>(
       const runtime = yield* Runtime
       // Never race boot recovery: it would see this command's new runs as stranded and resume one mid-flight.
       yield* Effect.ignore(runtime.recovery)
-      return yield* use({ kernel, runtime, project })
-    }).pipe(withInvocation(commandInvocation(project)))
+      // Provenance (thread author, message author, approval mode) is the installation's configured participant.
+      return yield* use({ kernel, runtime, project }).pipe(
+        withLocalParticipant({ participant: runtime.config.participant, project, correlationId: crypto.randomUUID() }),
+      )
+    })
     return yield* program.pipe(
       Effect.provide(layer),
       Effect.catch(error => Effect.fail(cliErrors.renderError(error))),
@@ -89,6 +85,10 @@ export interface CliRuntimeOptions {
   readonly pluginLoad?: 'watch' | 'once' | 'off'
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   readonly mode?: 'local' | 'server'
+  /** New threads get their JJ workspace in `threads.create` (`mao chat new --workspace`). */
+  readonly autoWorkspace?: boolean
+  /** `server.host` / `server.port` override for the transport the server profile binds (`mao serve --port`). */
+  readonly server?: { readonly host?: string; readonly port?: number }
 }
 
 const everyCapability: ReadonlyArray<Capability> = ['models', 'tools', 'instructions', 'memory', 'workspace', 'agent-loop']
@@ -115,6 +115,8 @@ export const withCliRuntime = <A, E>(
       ...(options.pluginLoad === undefined ? {} : { pluginLoad: options.pluginLoad }),
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
       ...(options.mode === undefined ? {} : { mode: options.mode }),
+      autoWorkspace: options.autoWorkspace ?? false,
+      ...(options.server === undefined ? {} : { server: options.server }),
     })
     return yield* boot(layer, project, use)
   })

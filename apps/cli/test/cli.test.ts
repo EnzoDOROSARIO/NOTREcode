@@ -9,6 +9,8 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 const Listed = Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String }))
 
+const Created = Schema.Struct({ id: Schema.String, createdBy: Schema.Struct({ id: Schema.String, kind: Schema.String }) })
+
 describe('ops', () => {
   live(
     'lists the operation registry, including the capabilities it does not load',
@@ -101,6 +103,20 @@ describe('op run', () => {
         assert.isFalse(result.success)
         assert.include(result.failure?.message ?? '', 'invalid input for threads.create')
         assert.include(result.failure?.hint ?? '', 'threads.create input schema')
+      }),
+    10_000,
+  )
+
+  live(
+    'runs local calls as the participant configured in the installation',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeFile(`${dirs.home}/config.json`, JSON.stringify({ participant: { id: 'me', kind: 'human' } }))
+        const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['op', 'run', 'threads.create', '{"title":"who am i"}'] })
+        assert.isTrue(result.success, result.output)
+        const created = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(result.output.trim())
+        assert.deepStrictEqual(created.createdBy, { id: 'me', kind: 'human' }, 'provenance is the configured identity, not the default local human')
       }),
     10_000,
   )

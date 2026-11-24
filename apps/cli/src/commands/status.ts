@@ -14,6 +14,7 @@ export const runStatus = () =>
         const boot = info.bootMillis === null ? '' : ` · boot ${info.bootMillis} ms`
         yield* out.line(`maocode ${info.profile}${boot}`)
         yield* out.line(`home    ${info.home}`)
+        yield* out.line(`who     ${info.participant.id} (${info.participant.kind})`)
         yield* out.line(`project ${info.project ?? '(none)'}`)
         yield* out.line(`sqlite  ${info.sqlite}`)
         yield* out.line(`plugins ${info.plugins.load} · builtins ${info.plugins.builtin.join(', ')}`)

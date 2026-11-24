@@ -1,6 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, type Kernel, type Plugin, Verdict } from '@maocode/kernel'
 import { instructionsPlugin } from '@maocode/instructions'
+import { memoryPlugin, type MemoryOptions } from '@maocode/memory'
 import { modelsInvoke } from '@maocode/models/contracts'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
@@ -45,6 +46,8 @@ export interface SessionOptions {
   readonly agentLoop?: AgentLoopSettings
   /** Loads tools-core's approval guards with these options; omitted means no approval guards. */
   readonly approvals?: ApprovalsOptions
+  /** Loads the memory plugin (notes, search and the prompt digest). */
+  readonly memory?: MemoryOptions | false
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
 }
 
@@ -75,6 +78,13 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       enabledByDefault: true,
       config: NoConfig,
       plugins: () => [instructionsPlugin({ globalRoots: [], home: options.home })],
+    }),
+    builtin({
+      id: 'memory',
+      description: 'Durable notes and the prompt digest.',
+      enabledByDefault: options.memory !== undefined && options.memory !== false,
+      config: NoConfig,
+      plugins: () => [memoryPlugin(typeof options.memory === 'object' ? options.memory : {})],
     }),
     builtin({
       id: 'agent-loop',

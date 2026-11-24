@@ -32,11 +32,17 @@ Every error is a `Schema.TaggedError` with a recovery `hint`: `JjCommandFailed`,
 - `environment`: extra environment for the `jj` child process; set `JJ_USER` / `JJ_EMAIL` on a machine without a JJ
   identity. Merged over the host environment.
 - `command` (default `jj`) and `timeoutMs` (default 60 s) for the child process.
+- `autoWorkspace: { projectRoot, base? }` (off by default): contribute an `around` on `threads.create` that creates the
+  new thread's workspace in the same call, so tools scoped to the thread work in it without a second explicit
+  `workspaces.create`. `base` defaults to the plugin's `base`. If provisioning fails, the around archives the thread it
+  just created and fails with the JJ reason plus the recovery path; a half-created thread never stays usable in the
+  project root.
 
 Setup needs `SqlClient` (the `@maocode/storage-sqlite` layer, whose migrations it applies) and `FileSystem`, `Path`,
 `ChildProcessSpawner` (all in `@effect/platform-node`'s `NodeServices.layer`). There is no service to provide: the
 plugin's setup captures the store and the JJ runner in its contributions. It contributes to `workspace.root`, which
-`@maocode/tools-core` defines, so load both plugins in one kernel.
+`@maocode/tools-core` defines, so load both plugins in one kernel; with `autoWorkspace` it also contributes to
+`threads.create`, which `@maocode/threads` defines, so that plugin must be loaded too.
 
 ```ts
 import { NodeServices } from '@effect/platform-node'
@@ -93,22 +99,34 @@ program.pipe(
 7. **JJ runs as an argv child process, never a shell.** Revsets and descriptions are arguments, so nothing is quoted or
    re-parsed. Environment is the host's plus the plugin's overrides, output is capped at 64 KiB per stream, each
    command has a timeout and its own span, and a failure carries JJ's stderr with a hint to run it in a terminal.
+8. **Automatic workspaces are a composition, not a second create path.** `autoWorkspace` is an `around` on
+   `threads.create`: it calls the next implementation, then `workspaces.create`, so the thread still comes from the
+   threads plugin and the workspace from this one. Compensation is explicit because `threads.create` has no transaction
+   across plugins: on failure the thread is archived (read-only, hidden from lists, restorable) and the error carries
+   the JJ reason. The failure uses `ThreadsStorageFailure`, the only error channel `threads.create` exposes; the message
+   says the thread was created and archived, and the hint names `threads.unarchive`, `workspaces.create` and the
+   no-autoWorkspace escape.
 
 ## Tests
 
 - `test/workspaces.test.ts` (in-process, no `jj`): records and queries, `workspace.root` per thread plus fallback
   (including a record whose folder is gone), create guards before JJ runs, removal needing `confirm` and refusing a
-  missing folder, and boundary validation of the contracts.
+  missing folder, boundary validation of the contracts, and auto-workspace: off by default, and a failed provisioning
+  archives the thread, fails with the reason and a recovery hint, and records no workspace.
 - `test/workspaces.system.test.ts` (real `jj` in a temporary repository, `JJ_USER`/`JJ_EMAIL` set for the children):
   create beside the project, snapshot, status, `workspace.root`; a clean integrate that advances `main` and then
   reports "up to date"; a conflicting rebase that reports conflicts, leaves `main` alone, blocks unforced removal and
   is cleaned up by `force: true`.
+- `apps/cli/test/workspace.system.test.ts` composes this plugin with threads, runs, tools-core, models (scripted) and
+  the agent loop: `threads.create` with `autoWorkspace` leaves a real workspace beside the project, the agent's turn
+  writes inside it and not in the project root, and the default agent lists `workspaces.integrate`.
 
 ## Open
 
 1. A `jj workspace add` that fails after creating its destination, or a record insert that loses a race after the
    workspace was created, can leave a folder or a registered JJ workspace without a row. The error hint points at
-   `jj workspace list`; no automatic cleanup runs.
+   `jj workspace list`; no automatic cleanup runs. `autoWorkspace`'s compensation archives the thread but does not
+   delete such leftovers.
 2. The recorded `base` is a verbatim revset resolved in the project checkout (so `base: '@'` means that checkout's
    working copy). If the bookmark behind it is renamed or deleted, `status`, `integrate` and an unforced `remove` fail
    with `JjCommandFailed`; `integrate`'s note explains how to recover, everything else needs `force: true`.

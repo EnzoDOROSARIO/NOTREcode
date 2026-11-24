@@ -5,7 +5,7 @@ import { assemblePrompt, threadMessages } from './context.ts'
 import type { CompactResult } from './contracts.ts'
 import { callModel, postOnce } from './engine.ts'
 import { type CompactionMarker, Conversation, partKinds } from './history.ts'
-import type { ResolvedAgent, ResolvedCompaction } from './settings.ts'
+import type { ResolvedAgent, ResolvedCompaction, ResolvedMemory } from './settings.ts'
 
 const summarizerSystem = [
   'You summarize the earlier part of a conversation between a user and a coding agent so the agent can continue without it.',
@@ -18,6 +18,7 @@ export interface CompactInput {
   readonly agent: ResolvedAgent
   readonly model: string
   readonly settings: ResolvedCompaction
+  readonly memory: ResolvedMemory
   readonly force: boolean
   readonly idempotencyKey: string | undefined
 }
@@ -54,7 +55,7 @@ export const compactThread = (input: CompactInput) =>
           markerSeq: earlier.seq,
         } satisfies CompactResult
     }
-    const { prompt } = yield* assemblePrompt({ threadId: input.threadId, agent: input.agent, model: input.model, messages })
+    const { prompt } = yield* assemblePrompt({ threadId: input.threadId, agent: input.agent, model: input.model, messages, memory: input.memory })
     const limit = Math.floor(input.settings.windowOf(input.model) * input.settings.threshold)
     const tokensBefore = prompt.estimatedTokens
     const unchanged: CompactResult = { compacted: false, pruned: [], summarizedThrough: null, tokensBefore, tokensAfter: tokensBefore, markerSeq: null }

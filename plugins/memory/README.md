@@ -58,6 +58,14 @@ cannot file a note under another project. `memory.digest` also defaults them fro
 without `confirm: true` fails with `MemoryConfirmRequired` and changes nothing; an unknown id fails with
 `MemoryNoteNotFound`. Both hints say what to do next.
 
+## With the agent loop
+
+The loop is a consumer, not a dependency: `@maocode/agent-loop` checks `kernel.operation('memory.digest')`, so loading
+this plugin is what appends the bounded digest after the system prompt and instructions, and what adds `memory.note` /
+`memory.search` to the default agent's allowlist. Without this plugin both stay off. The loop passes the thread and the
+thread's project explicitly and caps the block with its own `memory.maxBytes` setting (default 1200); a digest failure is
+logged and the turn continues. `agent.context.memory` reports the notes and bytes that were added.
+
 ## Design carried from the prototype
 
 1. **Redaction before storage.** `plugins/memory/src/redaction.ts` ports `@dshfiles/optmem-core`: private keys, JWTs,
@@ -102,4 +110,4 @@ defaults). `redaction.test.ts` and `scoring.test.ts` cover the ported pure logic
 6. `memory.search` filters by note scope, not project or thread; `memory.digest` is the project-aware read.
 7. No retention or archival policy; notes stay until forgotten.
 8. The digest is rebuilt on every call. The prototype cached a frozen block per thread so the provider's prompt prefix
-   stayed stable; the agent loop owns that decision here.
+   stayed stable; the agent loop rebuilds it each step and owns that decision here.

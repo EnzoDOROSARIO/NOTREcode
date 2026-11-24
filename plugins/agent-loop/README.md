@@ -4,13 +4,13 @@ The native agent loop: the first implementation of the `agent.run` contract ([pl
 
 ## What it provides
 
-| Export (`@maocode/agent-loop`)                                                                                                                           | What                                                                                                                                                          |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agentLoopPlugin(settings?)`                                                                                                                             | The plugin (`agent-loop@0.2.0`). Setup needs nothing beyond the kernel; it uses the runs, threads, models and (optionally) tools-core/instructions contracts. |
-| `AgentLoopSettings`, `AgentDefinition`, `CompactionSettings`, `AgentApprovalMode`                                                                        | Config Schemas, decoded at setup; a runtime built-in entry uses `AgentLoopSettings` as its config Schema.                                                     |
-| `agentRun`, `agentSteer`, `agentInterrupt`, `agentsList`, `agentsGet`, `agentContext`, `contextCompact`, `agentEvents`, `turnRunKind`                    | Operation contracts (also `@maocode/agent-loop/contracts`).                                                                                                   |
-| `AgentInfo`, `AgentContext`, `AgentEvent`, `CompactResult`, `AgentNotFound`, `AgentModelMissing`, `NothingToRun`, `AgentRunNotFound`, `AgentLoopFailure` | Schemas and errors; every error carries a `hint` with the next step.                                                                                          |
-| `toolNameOf(operationId)`                                                                                                                                | The tool name a model sees for an operation (`fs.applyPatch` → `fs_applyPatch`).                                                                              |
+| Export (`@maocode/agent-loop`)                                                                                                                           | What                                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agentLoopPlugin(settings?)`                                                                                                                             | The plugin (`agent-loop@0.2.0`). Setup needs nothing beyond the kernel; it uses the runs, threads, models and (optionally) tools-core, instructions, memory and workspace-jj contracts. |
+| `AgentLoopSettings`, `AgentDefinition`, `CompactionSettings`, `AgentApprovalMode`                                                                        | Config Schemas, decoded at setup; a runtime built-in entry uses `AgentLoopSettings` as its config Schema.                                                                               |
+| `agentRun`, `agentSteer`, `agentInterrupt`, `agentsList`, `agentsGet`, `agentContext`, `contextCompact`, `agentEvents`, `turnRunKind`                    | Operation contracts (also `@maocode/agent-loop/contracts`).                                                                                                                             |
+| `AgentInfo`, `AgentContext`, `AgentEvent`, `CompactResult`, `AgentNotFound`, `AgentModelMissing`, `NothingToRun`, `AgentRunNotFound`, `AgentLoopFailure` | Schemas and errors; every error carries a `hint` with the next step.                                                                                                                    |
+| `toolNameOf(operationId)`                                                                                                                                | The tool name a model sees for an operation (`fs.applyPatch` → `fs_applyPatch`).                                                                                                        |
 
 ### Operations
 
@@ -55,10 +55,15 @@ agentLoopPlugin({
   maxSteps: 50,
   agents: [{ id: 'reviewer', model: 'deepseek/deepseek-chat', systemPrompt: 'Review only.', tools: ['fs.read', 'fs.grep'], approvalMode: 'ask' }],
   compaction: { contextWindow: 200_000, contextWindows: { 'deepseek/deepseek-chat': 64_000 }, threshold: 0.8, keepRecentTurns: 2, pruneMinChars: 2_000 },
+  memory: { enabled: true, maxBytes: 1_200 },
 })
 ```
 
-The default agent (`default`, or `defaultAgent`) exists even when `agents` does not list it; its tools are the tools-core operations (`fs.*`, `shell.*`).
+The default agent (`default`, or `defaultAgent`) exists even when `agents` does not list it; its tools are the tools-core operations (`fs.*`, `shell.*`). The allowlist grows with what a plugin loaded, without a hard dependency: `memory.note` and `memory.search` when `@maocode/memory` is registered, and `workspaces.integrate` when `@maocode/workspace-jj` is. A configured `tools` list replaces that default and is used verbatim.
+
+### Memory in the prompt
+
+When the kernel has `memory.digest` (`kernel.operation('memory.digest')`), every prompt ends with that thread's bounded digest after the agent prompt and the instruction files. `memory: { enabled, maxBytes }` controls it: on by default because a loaded memory plugin that never reaches the prompt stores notes nobody reads, bounded at 1200 bytes by default. A digest failure is logged and the turn continues, and `agent.context.memory` reports `{ notes, bytes, truncated }` (or `null`) so a caller can see what was added. Without the memory plugin the prompt and the tool allowlist are exactly the pre-memory ones.
 
 ## Design decisions
 
@@ -82,6 +87,7 @@ The default agent (`default`, or `defaultAgent`) exists even when `agents` does 
 1. `agent-loop.test.ts`: a three-step turn that reads and edits a file (instructions in the system prompt, tool specs, message provenance, streamed deltas, usage per thread, `NothingToRun` after); agents list/get and missing model/agent errors; approval guard → park → approve → continue with the agent as the call's participant (a grant, not the approver); a rejected call reaching the model as an error result while the turn continues; agents denied on `runs.approve`; steer while a tool runs (prompt order) and joining an active turn; interrupt of a model call in flight, then steer starting a new run; restart on the same home resuming without re-running the committed edit (verified to fail when tool calls are not journaled); a denied tool as an error result and `maxSteps`; `approvalMode: 'ask'`.
 2. `compaction.test.ts`: summary of older turns with the recent turn verbatim, the thread unchanged; pruning large old tool results without a summary call.
 3. `history.test.ts`: prompt ordering of steering messages, closing dangling tool calls, marker application, the compaction cut.
+4. `agent-loop.test.ts` (memory cases): with `@maocode/memory` loaded, the digest follows the instructions in the system prompt, `agent.context.memory` counts it, the default allowlist gains `memory_note`/`memory_search`, and the byte budget truncates; with the plugin absent the prompt has no digest and the allowlist is unchanged; a disabled digest keeps the tools.
 
 ## Open
 
@@ -89,7 +95,7 @@ The default agent (`default`, or `defaultAgent`) exists even when `agents` does 
 2. Token estimates are characters / 4; there is no tokenizer and no provider overflow recovery (dshfiles retries after a provider "context too long" error). Context windows are configured, not read from the model catalog (`models.list` has no window).
 3. The summary request itself is not bounded: a summarized span larger than the summarizer's window fails the compaction (dshfiles chunks it).
 4. `postOnce` reconciles against the 50 newest messages; a re-run step behind more than 50 newer messages would post again.
-5. Instructions are resolved for the workspace root only; touched paths (for nested and `applyTo` rules) are not passed yet.
+5. Instructions are resolved for the workspace root only; touched paths (for nested and `applyTo` rules) are not passed yet. The memory digest is rebuilt on every step, so a note can appear mid-turn but the prompt prefix moves; caching a frozen per-thread block (as the memory prototype did) is still open.
 6. Interruption cuts model calls only in the process running the turn; a tool call in flight finishes first.
 7. Follow-up turns (messages that arrived as a turn completed) start only for turns forked by `agent.run` in this process, not for turns resumed by `runs.approve` or recovery.
 8. No images/attachments to the model (attachment refs become text), no per-step model or reasoning-effort choice, no parallel tool calls.

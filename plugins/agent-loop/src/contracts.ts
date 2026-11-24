@@ -47,6 +47,17 @@ export const CompactionSettings = Schema.Struct({
 })
 export type CompactionSettings = typeof CompactionSettings.Type
 
+/**
+ * The memory digest included in every system prompt. On when the memory plugin is loaded: it is bounded, and without it
+ * the agent cannot see notes that a future thread would otherwise have to rediscover.
+ */
+export const MemorySettings = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  /** Byte budget for the digest block. */
+  maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 128, maximum: 8_000 }))),
+})
+export type MemorySettings = typeof MemorySettings.Type
+
 /** Plugin configuration (`plugins.builtin.agent-loop.config` once the runtime lists it). */
 export const AgentLoopSettings = Schema.Struct({
   agents: Schema.optionalKey(Schema.Array(AgentDefinition)),
@@ -57,6 +68,7 @@ export const AgentLoopSettings = Schema.Struct({
   /** Model calls per run before the loop stops; agents may set their own. */
   maxSteps: Schema.optionalKey(PositiveCount),
   compaction: Schema.optionalKey(CompactionSettings),
+  memory: Schema.optionalKey(MemorySettings),
 })
 export type AgentLoopSettings = typeof AgentLoopSettings.Type
 
@@ -162,6 +174,8 @@ export const AgentContext = Schema.Struct({
   through: Count,
   /** Instruction files that were included, in order. */
   instructions: Schema.Array(Schema.String),
+  /** The bounded memory digest appended after the instructions, or null when the memory plugin is not loaded. */
+  memory: Schema.NullOr(Schema.Struct({ notes: Count, bytes: Count, truncated: Schema.Boolean })),
 })
 export type AgentContext = typeof AgentContext.Type
 

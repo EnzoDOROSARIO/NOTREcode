@@ -7,6 +7,7 @@ import { usageReport } from '@maocode/observability'
 import { type RunEventBody, runsApprove, runsGet, runsReject, runsWatch, type RunState } from '@maocode/runs'
 import { Runtime } from '@maocode/runtime'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { memoryNote } from '@maocode/memory/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, type Scope, Stream } from 'effect'
 import { agentContext, agentEvents, agentInterrupt, agentRun, agentsGet, agentsList, agentSteer } from '../src/index.ts'
 import { countEdits, fixtureApproval, fixtureTools, modelHold, type RecordedCall, scratch, session } from './harness.ts'
@@ -113,6 +114,7 @@ describe('agent loop', () => {
           assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
 
           assert.include(requests[0]?.system ?? '', 'Always answer in English.', 'instructions for the workspace are in the system prompt')
+          assert.notInclude(requests[0]?.system ?? '', 'Memory: durable notes', 'no memory plugin means no digest')
           assert.deepStrictEqual(
             requests[0]?.tools?.map(tool => tool.name),
             ['fs_read', 'fs_write', 'fs_edit', 'fs_applyPatch', 'fs_glob', 'fs_grep', 'shell_run', 'shell_output', 'shell_kill'],
@@ -155,6 +157,117 @@ describe('agent loop', () => {
 
           const again = yield* Effect.flip(kernel.invoke(agentRun, { threadId }))
           assert.strictEqual(again._tag, 'NothingToRun', 'nothing pending once the agent answered')
+        }),
+      )
+    }),
+  )
+
+  live('memory in prompts: the bounded digest follows the instructions and memory tools join the default allowlist', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.write('AGENTS.md', 'Always answer in English.')
+      const requests: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          memory: {},
+          agentLoop: { defaultModel: model },
+          turns: [
+            request => {
+              requests.push(request)
+              return { text: ['noted'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('hi')
+          yield* kernel.invoke(memoryNote, { scope: 'personal', kind: 'user', text: 'The user prefers tabs over spaces.' }).pipe(
+            withInvocation({
+              participant: { id: 'local', kind: 'human' },
+              scope: { thread: threadId },
+              correlationId: 'note-1',
+            }),
+          )
+          const context = yield* kernel.invoke(agentContext, { threadId })
+          assert.deepInclude(context.memory, { notes: 1, truncated: false })
+          assert.include(context.system, 'The user prefers tabs over spaces.')
+          assert.isBelow(
+            context.system.indexOf('Always answer in English.'),
+            context.system.indexOf('Memory: durable notes'),
+            'the digest comes after the instruction files',
+          )
+          assert.deepStrictEqual(
+            context.tools.map(tool => tool.name),
+            [
+              'fs_read',
+              'fs_write',
+              'fs_edit',
+              'fs_applyPatch',
+              'fs_glob',
+              'fs_grep',
+              'shell_run',
+              'shell_output',
+              'shell_kill',
+              'memory_note',
+              'memory_search',
+            ],
+            'the default allowlist gains the memory tools only because the plugin is loaded',
+          )
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(run.state, 'completed')
+          assert.include(requests[0]?.system ?? '', 'The user prefers tabs over spaces.')
+        }),
+      )
+    }),
+  )
+
+  live('memory in prompts: the digest respects its byte budget and a disabled digest leaves the prompt alone', () =>
+    Effect.gen(function* () {
+      const long = `Note ${'x'.repeat(600)}`
+      const dirs = yield* scratch
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          memory: {},
+          agentLoop: { defaultModel: model, memory: { maxBytes: 128 }, agents: [] },
+          turns: [() => ({ text: ['ok'] })],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('hi')
+          yield* kernel
+            .invoke(memoryNote, { scope: 'personal', kind: 'user', text: long })
+            .pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { thread: threadId }, correlationId: 'note-long' }))
+          const bounded = yield* kernel.invoke(agentContext, { threadId })
+          assert.isTrue(bounded.memory?.truncated)
+          assert.isAtMost(bounded.memory?.bytes ?? Number.POSITIVE_INFINITY, 128)
+          assert.notInclude(bounded.system, long)
+        }),
+      )
+
+      const off = yield* scratch
+      yield* session(
+        {
+          home: off.home,
+          workspace: off.workspace,
+          memory: {},
+          agentLoop: { defaultModel: model, memory: { enabled: false } },
+          turns: [request => ({ text: [JSON.stringify(request.messages.at(-1))] })],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('hi')
+          const context = yield* kernel.invoke(agentContext, { threadId })
+          assert.isNull(context.memory)
+          assert.notInclude(context.system, 'Memory: durable notes')
+          assert.include(
+            context.tools.map(tool => tool.name),
+            'memory_search',
+            'turning the prompt digest off keeps the memory tools available',
+          )
         }),
       )
     }),
