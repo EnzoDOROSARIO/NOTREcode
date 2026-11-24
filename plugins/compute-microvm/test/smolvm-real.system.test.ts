@@ -18,7 +18,7 @@ const settings = Config.all({
 
 describe('smolvm engine on a real smolvm', () => {
   it.live(
-    'creates a branchable microVM, hands the token over through --secret-env, forks it with the prepared state, destroys both',
+    'creates a branchable microVM, hands the token over through --secret-env, forks it cold, from the warm pool and as a batch, destroys all',
     () =>
       Effect.gen(function* () {
         const env = yield* settings
@@ -43,11 +43,15 @@ describe('smolvm engine on a real smolvm', () => {
           }).pipe(Effect.flatMap(outcome => Shell.requireSuccess(outcome, what, 'see the smolvm output')))
         const guest = (name: string, command: string) =>
           sh(`${Shell.quote(env.smolvm)} machine exec --name ${Shell.quote(name)} -- /bin/sh -c ${Shell.quote(command)}`, `exec in ${name}`)
-        const names = ['maocode-real-1', 'maocode-real-1-f1']
+        const smolvm = Shell.quote(env.smolvm)
+        // Whatever the test left behind in its own state directory: branches first (`--cascade`), then the rest.
         yield* Effect.addFinalizer(() =>
-          Effect.forEach(names, name => Effect.ignore(sh(`${Shell.quote(env.smolvm)} machine delete --name ${name} --force`, `delete ${name}`)), {
-            discard: true,
-          }),
+          Effect.ignore(
+            sh(
+              `for pass in 1 2; do ${smolvm} machine ls | /usr/bin/awk 'NR > 2 { print $1 }' | while read -r name; do ${smolvm} machine delete --name "$name" --force --cascade >/dev/null 2>&1; done; done`,
+              'delete leftovers',
+            ),
+          ),
         )
 
         const created = yield* sh(
@@ -84,28 +88,55 @@ describe('smolvm engine on a real smolvm', () => {
           'token-ok\npid-ok',
         )
 
-        yield* sh(
-          MicrovmScripts.forkSmolvm({ homeRoot: dir, machineId: 'real-1-f1', smolvm: env.smolvm, parent: 'maocode-real-1', name: 'maocode-real-1-f1' }),
-          'fork',
-        )
-        assert.strictEqual(
-          (yield* guest(
-            'maocode-real-1-f1',
-            'cat /root/prepared; if [ -f /tmp/maocode-worker.pid ]; then echo worker-kept; else echo worker-stopped; fi',
-          )).stdout.trim(),
-          'tools-installed\nworker-stopped',
-        )
-        yield* Effect.logInfo(`smolvm-real ${kernel}: created, token via --secret-env, forked with prepared state`)
+        const forked = (machineId: string, poolSize = 1) =>
+          Effect.map(
+            sh(
+              MicrovmScripts.forkSmolvm({ homeRoot: dir, machineId, smolvm: env.smolvm, parent: 'maocode-real-1', name: `maocode-${machineId}`, poolSize }),
+              `fork ${machineId}`,
+            ),
+            outcome => /^vm=(\S+)$/mu.exec(outcome.stdout)?.[1] ?? '',
+          )
+        const inherited = (name: string) =>
+          Effect.map(guest(name, 'cat /root/prepared; if [ -f /tmp/maocode-worker.pid ]; then echo worker-kept; else echo worker-stopped; fi'), outcome =>
+            outcome.stdout.trim(),
+          )
+        // Cold: no held slot yet, so it branches, then fills the pool with one held slot.
+        const cold = yield* forked('real-1-f1')
+        assert.strictEqual(cold, 'maocode-real-1-f1')
+        assert.strictEqual(yield* inherited(cold), 'tools-installed\nworker-stopped')
+        const held = yield* fs.readDirectory(path.join(dir, 'pool', 'maocode-real-1'))
+        assert.strictEqual(held.length, 1)
+        // Warm: handed the held slot (branch-release), which carries the prepared state too.
+        const warmStarted = Date.now()
+        const warm = yield* forked('real-1-f2')
+        const warmMs = Date.now() - warmStarted
+        assert.strictEqual(warm, held[0])
+        assert.strictEqual(yield* inherited(warm), 'tools-installed\nworker-stopped')
+        // Batch: two copies in one `branch --count`.
+        yield* sh(MicrovmScripts.forkBatchSmolvm({ smolvm: env.smolvm, parent: 'maocode-real-1', prefix: 'maocode-real-1-fb', count: 2 }), 'batch fork')
+        // As compute.fork does: each copy's own fork step then finds its batch child (not a pool slot) and stops its worker.
+        for (const machineId of ['real-1-fb-0', 'real-1-fb-1']) {
+          const name = yield* forked(machineId, 0)
+          assert.strictEqual(name, `maocode-${machineId}`)
+          assert.strictEqual(yield* inherited(name), 'tools-installed\nworker-stopped')
+        }
+        yield* Effect.logInfo(`smolvm-real ${kernel}: created, token via --secret-env, cold fork, warm-pool fork (${warmMs} ms incl. refill), batch of 2`)
 
         for (const [name, machineId] of [
           ['maocode-real-1-f1', 'real-1-f1'],
+          [warm, 'real-1-f2'],
+          ['maocode-real-1-fb-0', 'real-1-fb-0'],
+          ['maocode-real-1-fb-1', 'real-1-fb-1'],
           ['maocode-real-1', 'real-1'],
         ] as const)
-          yield* sh(MicrovmScripts.destroySmolvm({ smolvm: env.smolvm, name, home: path.join(dir, machineId) }), `destroy ${name}`)
-        const listed = yield* sh(`${Shell.quote(env.smolvm)} machine ls`, 'list')
-        assert.notInclude(listed.stdout, 'maocode-real')
+          yield* sh(
+            MicrovmScripts.destroySmolvm({ smolvm: env.smolvm, name, home: path.join(dir, machineId), pool: MicrovmScripts.poolDir(dir, name) }),
+            `destroy ${name}`,
+          )
+        const listed = yield* sh(`${smolvm} machine ls`, 'list')
+        assert.notInclude(listed.stdout, 'maocode-')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // 300 s: two real microVM boots (an image pull on first use) and a branch on a heavily loaded Mac.
-    300_000,
+    // 600 s: a real microVM boot (an image pull on first use), four branches and a held refill on a heavily loaded Mac.
+    600_000,
   )
 })

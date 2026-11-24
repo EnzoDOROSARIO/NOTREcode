@@ -3,6 +3,18 @@ import { Effect, Schema } from 'effect'
 
 const Positive = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
+/** How to reach one host over ssh. Adapters that drive a host (compute-ssh, compute-microvm) spread these fields. */
+export const SshTarget = Schema.Struct({
+  /** Stable name machines refer to (`compute.get` shows it in the handle). */
+  name: Schema.NonEmptyString,
+  /** What ssh dials: `user@host` or a `Host` alias from ~/.ssh/config. */
+  target: Schema.NonEmptyString,
+  port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))),
+  /** Absolute path of the private key; omitted uses the ssh agent and ~/.ssh/config. */
+  identityFile: Schema.optionalKey(Schema.String),
+})
+export type SshTarget = typeof SshTarget.Type
+
 /** What a caller asks a provider for. Each adapter says which fields it honours (`compute.providers` → `supports`). */
 export const ComputeSpec = Schema.Struct({
   cpu: Schema.optionalKey(Positive.annotate({ description: 'vCPUs. The local adapter uses it as the worker slot count.' })),
@@ -64,7 +76,7 @@ export const Machine = Schema.Struct({
   costMicrosPerHour: Schema.Number,
   /** Accrued cost in micro-dollars: up to now while it runs, final once released (and recorded with usage.record). */
   costMicros: Schema.Number,
-  /** What isolates it, when its adapter reports it (compute-firecracker does). */
+  /** What isolates it, when its adapter reports it (compute-microvm does). */
   isolation: Schema.optionalKey(Isolation),
   /** The machine it was forked from (`compute.fork`). */
   forkedFrom: Schema.optionalKey(Schema.String),
@@ -81,7 +93,7 @@ export const ProviderInfo = Schema.Struct({
   /** Spec fields this provider honours; the others are ignored. */
   supports: Schema.Array(Schema.String),
   /** Optional abilities beyond create/start/destroy: `fork` copies a running machine (`compute.fork`). */
-  capabilities: Schema.optionalKey(Schema.Array(Schema.Literal('fork'))),
+  capabilities: Schema.optionalKey(Schema.Array(Schema.Literals(['fork', 'fork-batch']))),
 })
 export type ProviderInfo = typeof ProviderInfo.Type
 
@@ -237,6 +249,26 @@ export const computeAdapterFork = defineOperation({
   matchKey: input => input.provider,
 })
 
+/**
+ * Adapter seam (optional capability `fork-batch`): makes all copies of one `compute.fork` in a single engine call
+ * (smolvm `branch --count`, `msb fork --names`), before their durable runs start. Each copy's `compute.adapter.fork`
+ * then finds its machine already there. Best effort: a failure here only means each copy is forked on its own.
+ */
+export const computeAdapterForkBatch = defineOperation({
+  id: 'compute.adapter.forkBatch',
+  kind: 'mutation',
+  description: 'Adapter seam: creates every copy of one compute.fork in a single engine call. Called only by compute.fork; runs only when the user asked.',
+  input: Schema.Struct({
+    provider: Schema.String,
+    from: Schema.Struct({ machineId: Schema.String, handle: Schema.String }),
+    machineIds: Schema.Array(Schema.String),
+    spec: ComputeSpec,
+  }),
+  output: Schema.Struct({}),
+  error: Schema.Union([ComputeNotConfigured, ComputeFailure]),
+  matchKey: input => input.provider,
+})
+
 export const computeFork = defineOperation({
   id: 'compute.fork',
   kind: 'mutation',
@@ -273,6 +305,7 @@ export const operations = [
   computeAdapterStart,
   computeAdapterDestroy,
   computeAdapterFork,
+  computeAdapterForkBatch,
 ] as const
 
 /** What a runtime serves to clients; the adapter seams stay in-process. */

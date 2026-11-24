@@ -31,11 +31,14 @@ export const HostProbe = Schema.Struct({
     curl: Found,
     ip: Found,
     iptables: Found,
+    unshare: Found,
   }),
   /** Docker runtimes, read only when `runsc` is installed (to see whether it is registered). */
   dockerRuntimes: Schema.Array(Schema.String),
   /** Passwordless sudo (`sudo -n true`), checked only when Firecracker is otherwise possible: its tap device needs it. */
   sudo: Schema.NullOr(Schema.Boolean),
+  /** Whether unprivileged user namespaces work (`unshare -rn true`), checked only when Firecracker lacks sudo: rootless networking needs them. */
+  userns: Schema.NullOr(Schema.Boolean),
   kernelImage: Schema.Boolean,
   rootfsImage: Schema.Boolean,
   /** Every engine considered, in preference order. */

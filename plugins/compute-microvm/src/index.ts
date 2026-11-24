@@ -1,5 +1,5 @@
 export { EngineReport, HostProbe, microvmProbe } from './contracts.ts'
 export { microvmExposures } from './exposures.ts'
-export { EngineId, engineIds, FirecrackerComputeOptions, MicrovmHost } from './options.ts'
-export { firecrackerComputePlugin } from './plugin.ts'
+export { EngineId, engineIds, MicrovmComputeOptions, MicrovmHost } from './options.ts'
+export { microvmComputePlugin } from './plugin.ts'
 export { MicrovmScripts } from './scripts.ts'

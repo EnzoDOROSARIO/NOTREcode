@@ -12,6 +12,7 @@ import {
   computeAdapterCreate,
   computeAdapterDestroy,
   computeAdapterFork,
+  computeAdapterForkBatch,
   computeAdapterStart,
   computeGet,
   computeList,
@@ -234,16 +235,24 @@ export const computePlugin = (options: ComputeOptions = {}) =>
             hint: 'Fork needs a provider with the fork capability (`mao compute providers`), such as microvm on a smolvm or microsandbox host.',
           })
         const suffix = (yield* Random.nextIntBetween(0, 0xfff)).toString(16).padStart(3, '0')
-        yield* Effect.annotateCurrentSpan({ machineId: input.machineId, count: input.count ?? 1 })
+        const count = input.count ?? 1
+        yield* Effect.annotateCurrentSpan({ machineId: input.machineId, count })
+        // `<base>-<index>`: the shape engines name batch children with, so a batch fork lands on these ids.
+        const machineIds = Array.from({ length: count }, (_, index) => `${input.machineId.slice(0, 48)}-f${suffix}-${index}`)
+        const from = { machineId: input.machineId, handle }
+        if (count > 1 && (info.capabilities ?? []).includes('fork-batch'))
+          yield* invoke(computeAdapterForkBatch, { provider: parent.machine.provider, from, machineIds, spec: parent.machine.spec }).pipe(
+            Effect.catchCause(cause => Effect.logWarning(`compute could not batch-fork ${input.machineId}; forking each copy on its own`, cause)),
+          )
         return yield* Effect.forEach(
-          Array.from({ length: input.count ?? 1 }, (_, index) => `${input.machineId.slice(0, 50)}-f${suffix}${index}`),
+          machineIds,
           machineId =>
             runProvisioning({
               machineId,
               provider: parent.machine.provider,
               spec: parent.machine.spec,
               costMicrosPerHour: parent.machine.costMicrosPerHour,
-              from: { machineId: input.machineId, handle },
+              from,
             }),
           { concurrency: 4 },
         )

@@ -7,6 +7,8 @@ import { checkpointOperations } from '@maocode/checkpoints/contracts'
 import { codeIntelOperations } from '@maocode/code-intel/contracts'
 import { operations as configOperations } from '@maocode/config/contracts'
 import { operations as federationOperations } from '@maocode/federation/contracts'
+import { computeFork, computeGet, computeList, computeProviders, computeProvision, computeRelease } from '@maocode/compute/contracts'
+import { microvmProbe } from '@maocode/compute-microvm/contracts'
 import { fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '@maocode/fleet/contracts'
 import { operations as inboxOperations } from '@maocode/inbox/contracts'
 import { instructionsList, instructionsResolve } from '@maocode/instructions/contracts'
@@ -20,7 +22,7 @@ import { promptsList, promptsRemove, promptsSave } from '@maocode/prompt-stash/c
 import { operations as relayOperations } from '@maocode/relay/contracts'
 import { operations as skillsOperations } from '@maocode/skills/contracts'
 import { operations as sessionsOperations } from '@maocode/sessions/contracts'
-import { operationsExplain, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '@maocode/runtime'
+import { operationsContracts, operationsExplain, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '@maocode/runtime'
 import {
   runsApprove,
   runsCancel,
@@ -35,10 +37,11 @@ import {
   runsRetry,
   runsStart,
   runsWatch,
-} from '@maocode/runs'
+} from '@maocode/runs/contracts'
 import { operations as threadsOperations } from '@maocode/threads/contracts'
 import { operations as triggersOperations } from '@maocode/triggers/contracts'
 import { operations as delegationOperations } from '@maocode/delegation/contracts'
+import { operations as handoffOperations } from '@maocode/handoff/contracts'
 import { envelopeOperations, reviewOperations } from '@maocode/reviews/contracts'
 import { approvalOperations, toolOperations } from '@maocode/tools-core/contracts'
 import { workspaceOperations } from '@maocode/workspace-jj/contracts'
@@ -55,6 +58,7 @@ const cliContracts = [
   ...configOperations,
   runtimeInfo,
   operationsExplain,
+  operationsContracts,
   trustStatus,
   trustGrant,
   trustRevoke,
@@ -101,10 +105,18 @@ const cliContracts = [
   testsPlan,
   testsRun,
   fleetRun,
+  computeProviders,
+  computeProvision,
+  computeList,
+  computeGet,
+  computeRelease,
+  computeFork,
+  microvmProbe,
   ...watchtowerOperations,
   ...sessionsOperations,
   ...triggersOperations,
   ...delegationOperations,
+  ...handoffOperations,
   ...reviewOperations,
   ...envelopeOperations,
   ...skillsOperations,

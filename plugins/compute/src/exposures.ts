@@ -4,6 +4,7 @@ import {
   computeAdapterCreate,
   computeAdapterDestroy,
   computeAdapterFork,
+  computeAdapterForkBatch,
   computeAdapterStart,
   computeFork,
   computeGet,
@@ -84,6 +85,11 @@ export const computeExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: computeAdapterCreate.id, reason: 'adapter seam: compute.provision calls it inside its durable run' },
   { _tag: 'Internal', operation: computeAdapterStart.id, reason: 'adapter seam: carries the one-time enrollment token, never offered as a tool' },
   { _tag: 'Internal', operation: computeAdapterDestroy.id, reason: 'adapter seam: compute.release is the user-facing path' },
+  {
+    _tag: 'Internal',
+    operation: computeAdapterForkBatch.id,
+    reason: "adapter seam: compute.fork calls it once before the copies' durable runs",
+  },
   { _tag: 'Internal', operation: computeAdapterFork.id, reason: "adapter seam: compute.fork calls it inside each copy's durable run" },
 ]
 

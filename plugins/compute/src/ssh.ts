@@ -1,17 +1,6 @@
-import { Effect, type Redacted, Schema } from 'effect'
+import { Effect, type Redacted } from 'effect'
+import type { SshTarget } from './contracts.ts'
 import { Shell } from './shell.ts'
-
-/** How to reach one host over ssh. Adapters that drive a host (compute-ssh, compute-firecracker) spread these fields. */
-export const SshTarget = Schema.Struct({
-  /** Stable name machines refer to (`compute.get` shows it in the handle). */
-  name: Schema.NonEmptyString,
-  /** What ssh dials: `user@host` or a `Host` alias from ~/.ssh/config. */
-  target: Schema.NonEmptyString,
-  port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))),
-  /** Absolute path of the private key; omitted uses the ssh agent and ~/.ssh/config. */
-  identityFile: Schema.optionalKey(Schema.String),
-})
-export type SshTarget = typeof SshTarget.Type
 
 /** `ssh` arguments for one remote script: BatchMode (never a prompt), a connect timeout, then the script as one word. */
 const args = (input: { readonly host: SshTarget; readonly connectTimeoutSeconds: number; readonly script: string }) => [

@@ -1,4 +1,4 @@
-import { SshTarget } from '@maocode/compute/ssh'
+import { SshTarget } from '@maocode/compute/contracts'
 import { Schema } from 'effect'
 
 const HostPath = Schema.String.check(Schema.isPattern(/^\//)).annotate({ description: 'An absolute path on the host.' })
@@ -35,6 +35,11 @@ export const MicrovmHost = Schema.Struct({
   binaries: Schema.optionalKey(perEngine(HostPath)),
   /** Firecracker: uncompressed guest kernel (`vmlinux`) on the host. */
   kernelImage: Schema.optionalKey(HostPath),
+  /**
+   * Firecracker rootless networking: the relay command on the host, as words (`["node", "/opt/maocode/relay.mjs"]`,
+   * the bundled `@maocode/compute-microvm/relay-main`). Needed only on a host without passwordless sudo.
+   */
+  relayCommand: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
   /** Firecracker: ext4 root filesystem carrying `mao` and `guest/maocode-guest-init.sh`; copied per machine. */
   rootfsImage: Schema.optionalKey(HostPath),
   /** smolvm, microsandbox, gVisor and docker: the OCI image a machine boots; it must contain the worker (`mao`). */
@@ -44,7 +49,7 @@ export const MicrovmHost = Schema.Struct({
 })
 export type MicrovmHost = typeof MicrovmHost.Type
 
-export const FirecrackerComputeOptions = Schema.Struct({
+export const MicrovmComputeOptions = Schema.Struct({
   /** Absolute path of the ssh client (`/usr/bin/ssh`). A bare name is refused: PATH lookups are not trusted here. */
   sshPath: Schema.optionalKey(Schema.String),
   hosts: Schema.optionalKey(Schema.Array(MicrovmHost)),
@@ -57,8 +62,23 @@ export const FirecrackerComputeOptions = Schema.Struct({
   engines: Schema.optionalKey(Schema.Array(EngineId)),
   /** `auto` (default): any engine in `engines`. `microvm`: refuse rather than fall back to a container. `container`: containers only. */
   isolation: Schema.optionalKey(Schema.Literals(['auto', 'microvm', 'container'])),
-  /** Whether the last resort may be a plain docker container (shared kernel). Default true, with a warning on the machine. */
+  /**
+   * Opt in to a plain docker container (shared kernel) as the last resort. Default false: secure by default, a host
+   * with neither a microVM engine nor gVisor refuses with a hint; when true the machine carries a WEAK ISOLATION warning.
+   */
   allowPlainDocker: Schema.optionalKey(Schema.Boolean),
+  /**
+   * smolvm warm pool: already-booted branches (their inherited worker stopped) kept per fork source, so `compute.fork`
+   * hands one out instead of booting a branch. Filled on a source's first fork, refilled after each. Default 0 (off:
+   * each slot holds RAM and its state is the source's at refill time).
+   */
+  warmPool: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 16 }))),
+  /**
+   * Firecracker networking. `sudo`: a tap device and NAT made with `sudo -n` (the guest reaches the network). `rootless`:
+   * the tap lives in a private user and network namespace (`unshare`), and the guest reaches only the coordinator through
+   * the host's relay (`relayCommand`); no sudo, no jailer. `auto` (default): sudo when `sudo -n` works, else rootless.
+   */
+  firecrackerNetwork: Schema.optionalKey(Schema.Literals(['auto', 'sudo', 'rootless'])),
   /** Run Firecracker under its `jailer` (chroot, own uid, cgroups) when the host has it. Default true. */
   jailer: Schema.optionalKey(Schema.Boolean),
   /** The KVM device the probe checks. Default `/dev/kvm`. */
@@ -72,4 +92,4 @@ export const FirecrackerComputeOptions = Schema.Struct({
   /** Tools the worker advertises. Default `node`. */
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
 })
-export type FirecrackerComputeOptions = typeof FirecrackerComputeOptions.Type
+export type MicrovmComputeOptions = typeof MicrovmComputeOptions.Type

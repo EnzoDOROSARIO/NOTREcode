@@ -1,7 +1,7 @@
 import type { Isolation } from '@maocode/compute/contracts'
 import { Shell } from '@maocode/compute/shell'
 import type { EngineReport, HostProbe } from './contracts.ts'
-import { type EngineId, engineIds, type FirecrackerComputeOptions, type MicrovmHost } from './options.ts'
+import { type EngineId, engineIds, type MicrovmComputeOptions, type MicrovmHost } from './options.ts'
 
 const q = Shell.quote
 
@@ -22,6 +22,7 @@ const probeTools = [
   ['curl', 'curl'],
   ['ip', 'ip'],
   ['iptables', 'iptables'],
+  ['unshare', 'unshare'],
 ] as const
 type ProbeKey = (typeof probeTools)[number][0]
 
@@ -50,6 +51,8 @@ const probe = (input: { readonly kvmDevice: string; readonly host: MicrovmHost }
     ...(input.host.rootfsImage === undefined ? [] : [`if [ -f ${q(input.host.rootfsImage)} ]; then echo rootfs=yes; fi`]),
     `if [ -n "$t_runsc" ] && [ -n "$t_docker" ]; then printf 'runtimes=%s\\n' "$("$t_docker" info --format '{{range $name, $_ := .Runtimes}}{{$name}} {{end}}' 2>/dev/null)"; fi`,
     'if [ "$kvm" = yes ] && [ -n "$t_firecracker" ]; then if sudo -n true 2>/dev/null; then echo sudo=yes; else echo sudo=no; fi; fi',
+    // Creates and drops an empty namespace, nothing else: whether rootless networking can work here.
+    'if [ "$kvm" = yes ] && [ -n "$t_firecracker" ] && [ -n "$t_unshare" ]; then if "$t_unshare" -rn true 2>/dev/null; then echo userns=yes; else echo userns=no; fi; fi',
     'exit 0',
   ].join('\n')
 
@@ -86,9 +89,11 @@ const parseProbe = (input: { readonly host: MicrovmHost; readonly stdout: string
       curl: found('curl'),
       ip: found('ip'),
       iptables: found('iptables'),
+      unshare: found('unshare'),
     },
     dockerRuntimes: (values.get('runtimes') ?? '').split(' ').filter(runtime => runtime.length > 0),
     sudo: sudo === undefined ? null : sudo === 'yes',
+    userns: values.get('userns') === undefined ? null : values.get('userns') === 'yes',
     kernelImage: values.get('kernel') === 'yes',
     rootfsImage: values.get('rootfs') === 'yes',
   }
@@ -113,10 +118,36 @@ const libkrunHost = (probe: Probed) => {
   return [probe.kvm === 'denied' ? 'access to /dev/kvm for the user (add it to the kvm group)' : 'KVM (/dev/kvm)']
 }
 
+/**
+ * How a Firecracker guest gets its network here, or what is missing: `sudo` (tap + NAT through `sudo -n`) or `rootless`
+ * (tap in a private user+network namespace, coordinator only, through the host relay).
+ */
+const firecrackerNetwork = (input: { readonly probe: Probed; readonly host: MicrovmHost; readonly options: MicrovmComputeOptions }) => {
+  const probe = input.probe
+  const ip = probe.binaries.ip === null ? ['ip (iproute2, for the tap device)'] : []
+  const sudo = [
+    ...ip,
+    ...(probe.binaries.iptables === null ? ['iptables (NAT for the guest)'] : []),
+    ...(probe.sudo === false ? ['passwordless sudo for the tap device and NAT (sudo -n)'] : []),
+  ]
+  const rootless = [
+    ...ip,
+    ...(probe.binaries.unshare === null ? ['unshare (util-linux)'] : []),
+    ...(probe.userns === false ? ['unprivileged user namespaces (sysctl kernel.unprivileged_userns_clone=1)'] : []),
+    ...(input.host.relayCommand === undefined ? ['relayCommand (the bundled relay on the host)'] : []),
+  ]
+  const mode = input.options.firecrackerNetwork ?? 'auto'
+  if (mode === 'sudo') return { network: 'sudo' as const, missing: sudo }
+  if (mode === 'rootless') return { network: 'rootless' as const, missing: rootless }
+  if (sudo.length === 0) return { network: 'sudo' as const, missing: [] }
+  if (rootless.length === 0) return { network: 'rootless' as const, missing: [] }
+  return { network: 'sudo' as const, missing: [`a network: ${sudo.join(', ')}; or rootless: ${rootless.join(', ')}`] }
+}
+
 /** What each engine still needs on this host, each item phrased as the thing to provide. */
 const missingFor = (
   engine: EngineId,
-  input: { readonly probe: Probed; readonly host: MicrovmHost; readonly options: FirecrackerComputeOptions; readonly image: string | undefined },
+  input: { readonly probe: Probed; readonly host: MicrovmHost; readonly options: MicrovmComputeOptions; readonly image: string | undefined },
 ) => {
   const probe = input.probe
   const image = input.image === undefined ? ['an OCI image with mao (image)'] : []
@@ -137,9 +168,7 @@ const missingFor = (
           ? []
           : [`the rootfs image ${input.host.rootfsImage}`]),
       ...(probe.binaries.curl === null ? ['curl (to hand the token over through MMDS)'] : []),
-      ...(probe.binaries.ip === null ? ['ip (iproute2, for the tap device)'] : []),
-      ...(probe.binaries.iptables === null ? ['iptables (NAT for the guest)'] : []),
-      ...(probe.sudo === false ? ['passwordless sudo for the tap device and NAT (sudo -n)'] : []),
+      ...firecrackerNetwork(input).missing,
     ]
   if (engine === 'smolvm') return [...libkrunHost(probe), ...(probe.binaries.smolvm === null ? ['the smolvm binary'] : []), ...image]
   if (engine === 'microsandbox') return [...libkrunHost(probe), ...(probe.binaries.microsandbox === null ? ['the msb (microsandbox) binary'] : []), ...image]
@@ -156,7 +185,7 @@ const missingFor = (
       ...image,
     ]
   return [
-    ...(input.options.allowPlainDocker === false ? ['allowPlainDocker: true (a shared-kernel container)'] : []),
+    ...(input.options.allowPlainDocker === true ? [] : ['allowPlainDocker: true (opt in to a shared-kernel container)']),
     ...(probe.binaries.docker === null ? ['docker'] : []),
     ...image,
   ]
@@ -168,6 +197,8 @@ export type Decision =
       readonly engine: EngineId
       readonly isolation: Isolation
       readonly jailed: boolean
+      /** Firecracker only: how the guest is networked. */
+      readonly network: 'sudo' | 'rootless'
       readonly reports: ReadonlyArray<EngineReport>
     }
   | { readonly _tag: 'Refused'; readonly reason: string; readonly hint: string; readonly reports: ReadonlyArray<EngineReport> }
@@ -182,7 +213,7 @@ const summary = (reports: ReadonlyArray<EngineReport>) => reports.map(report => 
 const decide = (input: {
   readonly probe: Probed
   readonly host: MicrovmHost
-  readonly options: FirecrackerComputeOptions
+  readonly options: MicrovmComputeOptions
   readonly image: string | undefined
 }): Decision => {
   const mode = input.options.isolation ?? 'auto'
@@ -194,15 +225,27 @@ const decide = (input: {
     return { engine, usable: missing.length === 0, missing }
   })
   const chosen = reports.find(report => report.usable)
-  if (chosen === undefined)
+  if (chosen === undefined) {
+    const dockerOnlyNeedsOptIn = reports.some(
+      report => report.engine === 'docker' && report.missing.length === 1 && report.missing[0]?.startsWith('allowPlainDocker'),
+    )
+    const shortcut = dockerOnlyNeedsOptIn
+      ? ` Quickest: install gVisor on ${input.host.name} (https://gvisor.dev/docs/user_guide/install/, then \`sudo runsc install && sudo systemctl restart docker\`), or accept a shared-kernel container with allowPlainDocker: true.`
+      : ''
     return {
       _tag: 'Refused',
       reports,
       reason: `${input.host.name} can run none of ${order.join(', ')} (isolation: ${mode})`,
-      hint: `Provide one of them on ${input.host.name} — ${summary(reports)} — (see plugins/compute-firecracker/README.md), then retry.`,
+      hint: `Provide one of them on ${input.host.name} — ${summary(reports)} — (see plugins/compute-microvm/README.md), then retry.${shortcut}`,
     }
-  const jailed = chosen.engine === 'firecracker' && input.options.jailer !== false && input.probe.binaries.jailer !== null
-  const base = isolationOf(chosen.engine, jailed)
+  }
+  const network = firecrackerNetwork(input).network
+  // The jailer needs root; a rootless VM runs unjailed inside its user namespace.
+  const jailed = chosen.engine === 'firecracker' && network === 'sudo' && input.options.jailer !== false && input.probe.binaries.jailer !== null
+  const base =
+    chosen.engine === 'firecracker' && network === 'rootless'
+      ? { ...isolationOf('firecracker', false), via: 'firecracker (rootless)' }
+      : isolationOf(chosen.engine, jailed)
   const skipped = reports.filter(report => microvmEngines.includes(report.engine) && !report.usable)
   const why = mode === 'container' ? 'containers were asked for (isolation: container)' : `no microVM engine is usable (${summary(skipped)})`
   if (chosen.engine === 'gvisor')
@@ -210,6 +253,7 @@ const decide = (input: {
       _tag: 'Chosen',
       engine: chosen.engine,
       jailed,
+      network,
       reports,
       isolation: { ...base, warning: mode === 'container' ? null : `${why}; running in a gVisor sandbox instead` },
     }
@@ -219,6 +263,7 @@ const decide = (input: {
       _tag: 'Chosen',
       engine: chosen.engine,
       jailed,
+      network,
       reports,
       isolation: {
         ...base,
@@ -226,7 +271,7 @@ const decide = (input: {
       },
     }
   }
-  return { _tag: 'Chosen', engine: chosen.engine, jailed, reports, isolation: base }
+  return { _tag: 'Chosen', engine: chosen.engine, jailed, network, reports, isolation: base }
 }
 
 /** `printf '%s'` arguments that write `template` with `@SLOT@` and `@MAC@` replaced by the shell variables `$slot` and `$mac`. */
@@ -279,11 +324,11 @@ const createFirecracker = (input: {
   readonly cpu: number
   readonly memoryMb: number
   readonly networkPrefix: string
+  readonly network: 'sudo' | 'rootless'
 }) => {
   const slots = `${input.homeRoot}/slots`
-  return [
-    'set -e',
-    sbinPath,
+  // Rootless: the tap lives in the VM's own network namespace, so every machine can use subnet 0 and tap mvm0.
+  const claimSlot = [
     `/bin/mkdir -p ${q(slots)}`,
     `slots=$(cd ${q(slots)} && pwd)`,
     ...makeHome(input),
@@ -296,12 +341,8 @@ const createFirecracker = (input: {
     'fi',
     `if [ ! -f slot ]; then echo "no free network slot under $slots (249 microVMs)" >&2; exit 1; fi`,
     'read -r slot < slot',
-    `mac=$(printf '06:00:00:00:%02x:02' "$slot")`,
-    `root=${input.jailed ? `"$home/jail/firecracker/"${q(input.machineId)}"/root"` : '"$home/vm"'}`,
-    '/bin/mkdir -p "$root"',
-    `if [ ! -f "$root/vmlinux" ]; then /bin/cp ${q(input.host.kernelImage ?? '')} "$root/vmlinux"; fi`,
-    `if [ ! -f "$root/rootfs.ext4" ]; then /bin/cp ${q(input.host.rootfsImage ?? '')} "$root/rootfs.ext4.partial"; /bin/mv "$root/rootfs.ext4.partial" "$root/rootfs.ext4"; fi`,
-    `printf '%s' ${printfTemplate(vmConfig(input))} > "$root/vm.json"`,
+  ]
+  const tapAndNat = [
     'tap="mvm$slot"',
     'if ! ip link show "$tap" >/dev/null 2>&1; then',
     '  sudo -n ip tuntap add dev "$tap" mode tap user "$(id -un)"',
@@ -310,6 +351,19 @@ const createFirecracker = (input: {
     'fi',
     'sudo -n sysctl -q -w net.ipv4.ip_forward=1 >/dev/null',
     ...natRules(input.networkPrefix).map(rule => `${iptables(rule, '-C')} 2>/dev/null || ${iptables(rule, '-A')}`),
+  ]
+  const sudo = input.network === 'sudo'
+  return [
+    'set -e',
+    sbinPath,
+    ...(sudo ? claimSlot : [...makeHome(input), 'slot=0']),
+    `mac=$(printf '06:00:00:00:%02x:02' "$slot")`,
+    `root=${input.jailed ? `"$home/jail/firecracker/"${q(input.machineId)}"/root"` : '"$home/vm"'}`,
+    '/bin/mkdir -p "$root"',
+    `if [ ! -f "$root/vmlinux" ]; then /bin/cp ${q(input.host.kernelImage ?? '')} "$root/vmlinux"; fi`,
+    `if [ ! -f "$root/rootfs.ext4" ]; then /bin/cp ${q(input.host.rootfsImage ?? '')} "$root/rootfs.ext4.partial"; /bin/mv "$root/rootfs.ext4.partial" "$root/rootfs.ext4"; fi`,
+    `printf '%s' ${printfTemplate(vmConfig(input))} > "$root/vm.json"`,
+    ...(sudo ? tapAndNat : []),
     `printf 'home=%s\\nslot=%s\\n' "$home" "$slot"`,
   ].join('\n')
 }
@@ -342,18 +396,57 @@ const startFirecracker = (input: {
   readonly slots: number
   readonly tools: ReadonlyArray<string>
   readonly labels: ReadonlyArray<string>
+  /** Rootless networking: the host relay and where it forwards; null for the sudo tap + NAT. */
+  readonly rootless: {
+    readonly relay: ReadonlyArray<string>
+    /** `tcp:host:port`: the coordinator as this host reaches it. */
+    readonly coordinator: string
+    /** The tap's address in the VM's namespace; the guest dials the coordinator here, on `port`. */
+    readonly tapAddress: string
+    readonly port: number
+  } | null
 }) => {
+  const rootless = input.rootless
+  const relay = rootless === null ? '' : rootless.relay.map(q).join(' ')
+  // Inside a fresh user + network namespace: we are root there, so the tap needs no sudo; the inner relay is the guest's
+  // only way out, to the outer relay's unix socket (the filesystem is shared).
+  const namespaced =
+    rootless === null
+      ? ''
+      : [
+          'set -e',
+          'ip tuntap add mvm0 mode tap',
+          `ip addr add ${rootless.tapAddress}/24 dev mvm0`,
+          'ip link set mvm0 up',
+          `${relay} --listen tcp:${rootless.tapAddress}:${rootless.port} --connect unix:"$PWD"/relay.sock </dev/null >relay-in.log 2>&1 &`,
+          'echo $! > relay-in.pid',
+          `exec ${q(input.firecracker)} --api-sock fc.sock --config-file vm.json`,
+        ].join('\n')
   const launch =
-    input.jailer === null
-      ? `exec ${q(input.firecracker)} --api-sock fc.sock --config-file vm.json`
-      : `exec sudo -n ${q(input.jailer)} --id ${q(input.machineId)} --exec-file ${q(input.firecracker)} --uid "$(id -u)" --gid "$(id -g)" --chroot-base-dir ${q(`${input.home}/jail`)} -- --api-sock fc.sock --config-file vm.json`
+    rootless !== null
+      ? `exec unshare --user --map-root-user --net /bin/sh -c ${q(namespaced)}`
+      : input.jailer === null
+        ? `exec ${q(input.firecracker)} --api-sock fc.sock --config-file vm.json`
+        : `exec sudo -n ${q(input.jailer)} --id ${q(input.machineId)} --exec-file ${q(input.firecracker)} --uid "$(id -u)" --gid "$(id -g)" --chroot-base-dir ${q(`${input.home}/jail`)} -- --api-sock fc.sock --config-file vm.json`
   const mmds = mmdsDocument(input)
   return [
     sbinPath,
     `cd ${q(input.root)} || exit 1`,
     'if [ -f firecracker.pid ]; then read -r previous < firecracker.pid; kill "$previous" 2>/dev/null || sudo -n kill "$previous" 2>/dev/null; fi',
-    '/bin/rm -f fc.sock',
+    'for relay in relay-in.pid relay-out.pid; do if [ -f "$relay" ]; then read -r previous < "$relay"; kill "$previous" 2>/dev/null; fi; done',
+    '/bin/rm -f fc.sock relay.sock',
     'IFS= read -r token || exit 1',
+    ...(rootless === null
+      ? []
+      : [
+          `( trap '' HUP; exec ${relay} --listen unix:"$PWD"/relay.sock --connect ${q(rootless.coordinator)} ) </dev/null >relay-out.log 2>&1 &`,
+          'echo $! > relay-out.pid',
+          'waited=0',
+          'while [ ! -S relay.sock ]; do',
+          `  waited=$((waited + 1)); if [ "$waited" -gt 300 ]; then echo "the relay did not open relay.sock in 30 s; see ${input.root}/relay-out.log" >&2; exit 1; fi`,
+          '  sleep 0.1',
+          'done',
+        ]),
     `( trap '' HUP; ${launch} ) </dev/null >firecracker.log 2>&1 &`,
     'pid=$!',
     'echo "$pid" > firecracker.pid',
@@ -380,6 +473,8 @@ const destroyFirecracker = (input: {
     sbinPath,
     `if [ ! -d ${q(input.home)} ]; then exit 0; fi`,
     `if [ -f ${q(`${input.root}/firecracker.pid`)} ]; then read -r pid < ${q(`${input.root}/firecracker.pid`)}; kill "$pid" 2>/dev/null || sudo -n kill "$pid" 2>/dev/null; fi`,
+    // Rootless: the namespace (and its tap) goes away with its last process, the inner relay.
+    `for relay in ${q(`${input.root}/relay-in.pid`)} ${q(`${input.root}/relay-out.pid`)}; do if [ -f "$relay" ]; then read -r pid < "$relay"; kill "$pid" 2>/dev/null; fi; done`,
     `if [ -f ${q(`${input.home}/slot`)} ]; then`,
     `  read -r slot < ${q(`${input.home}/slot`)}`,
     '  tap="mvm$slot"',
@@ -426,10 +521,17 @@ const startSmolvm = (input: { readonly smolvm: string; readonly name: string; re
     `exec ${q(input.smolvm)} machine exec --name ${q(input.name)} --detach --secret-env MAOCODE_ENROLLMENT_TOKEN=MAOCODE_ENROLLMENT_TOKEN -- ${guestLaunch(input.command).map(q).join(' ')}`,
   ].join('\n')
 
+/** Where a fork source's held smolvm slots are listed: one empty directory per slot, named after the slot machine. */
+const poolDir = (homeRoot: string, parent: string) => `${homeRoot}/pool/${parent}`
+
 /**
- * smolvm fork: branches the running parent (copy-on-write memory and disks) and stops the worker the child inherited.
- * `--no-wait-ready`: `--wait-ready` waits for the guest to run `smolvm-branch-ready`, which our images never do (it hung
- * a real branch on smolvm 1.37.4); the child accepts `exec` as soon as `branch` returns.
+ * smolvm fork (idempotent): takes a warm-pool slot of the parent when there is one (an already-booted branch whose
+ * inherited worker was stopped when it was made), else branches the running parent (copy-on-write memory and disks)
+ * and stops the worker the child inherited; then tops the parent's pool back up to `poolSize`. Prints `home=` and `vm=`
+ * (the machine name: a pool slot keeps its own).
+ * `--no-wait-ready`: `--wait-ready` waits for the guest workload to run `smolvm-branch-ready`, which an `exec`-started
+ * worker cannot declare (it hung a real branch on smolvm 1.37.4); the child accepts `exec` as soon as `branch` returns.
+ * The same is why the pool is plain branches, not `--hold` slots: `--hold` refuses `--no-wait-ready`.
  */
 const forkSmolvm = (input: {
   readonly homeRoot: string
@@ -437,20 +539,64 @@ const forkSmolvm = (input: {
   readonly smolvm: string
   readonly parent: string
   readonly name: string
+  readonly poolSize: number
 }) =>
   [
     'set -e',
+    `/bin/mkdir -p ${q(poolDir(input.homeRoot, input.parent))}`,
+    `pool=$(cd ${q(poolDir(input.homeRoot, input.parent))} && pwd)`,
     ...makeHome(input),
     `S=${q(input.smolvm)}`,
-    `if ! "$S" machine status --name ${q(input.name)} >/dev/null 2>&1; then "$S" machine branch --from ${q(input.parent)} --name ${q(input.name)} --branchable --no-wait-ready >branch.log 2>&1 || { /bin/cat branch.log >&2; exit 1; }; fi`,
-    `"$S" machine exec --name ${q(input.name)} -- /bin/sh -c ${q(guestStopWorker)}`,
-    `printf 'home=%s\\n' "$home"`,
+    'if [ -f vm-name ]; then read -r vm < vm-name; else',
+    "  vm=''",
+    // A batch fork already made this copy under its own name: use it rather than a pool slot.
+    `  if "$S" machine status --name ${q(input.name)} >/dev/null 2>&1; then vm=${q(input.name)}; fi`,
+    '  /bin/rm -rf slot-claimed',
+    // `mv` of a directory is an atomic rename: two forks never claim the same slot.
+    '  if [ -z "$vm" ]; then for slot in "$pool"/*; do if [ -d "$slot" ] && /bin/mv "$slot" slot-claimed 2>/dev/null; then vm=${slot##*/}; break; fi; done; fi',
+    `  if [ -z "$vm" ]; then vm=${q(input.name)}; if ! "$S" machine status --name "$vm" >/dev/null 2>&1; then "$S" machine branch --from ${q(input.parent)} --name "$vm" --branchable --no-wait-ready >branch.log 2>&1 || { /bin/cat branch.log >&2; exit 1; }; fi; fi`,
+    `  printf '%s\\n' "$vm" > vm-name`,
+    'fi',
+    `"$S" machine exec --name "$vm" -- /bin/sh -c ${q(guestStopWorker)}`,
+    ...(input.poolSize <= 0
+      ? []
+      : [
+          // One refill at a time (`mkdir` is the lock); a failed refill only means the next fork branches cold.
+          'if /bin/mkdir "$pool.lock" 2>/dev/null; then',
+          '  have=0; for slot in "$pool"/*; do if [ -d "$slot" ]; then have=$((have + 1)); fi; done',
+          `  need=$((${input.poolSize} - have))`,
+          `  prefix=${q(`maocode-pool-${input.parent.replace(/^maocode-/, '')}`)}-$(date +%s)$$`,
+          '  i=0',
+          '  while [ "$i" -lt "$need" ]; do',
+          `    if "$S" machine branch --from ${q(input.parent)} --name "$prefix-$i" --branchable --no-wait-ready >pool.log 2>&1 && "$S" machine exec --name "$prefix-$i" -- /bin/sh -c ${q(guestStopWorker)} >/dev/null 2>&1; then /bin/mkdir "$pool/$prefix-$i"; else /bin/cat pool.log >&2; break; fi`,
+          '    i=$((i + 1))',
+          '  done',
+          '  /bin/rmdir "$pool.lock"',
+          'fi',
+        ]),
+    `printf 'home=%s\\nvm=%s\\n' "$home" "$vm"`,
   ].join('\n')
 
-/** smolvm destroy: deletes the machine (stops it when branch children still depend on its disks), then the directory. */
-const destroySmolvm = (input: { readonly smolvm: string; readonly name: string; readonly home: string }) =>
+/**
+ * smolvm batch fork: every copy in one `branch --count` (children `<prefix>-0` … `<prefix>-<n-1>`, which are the
+ * copies' machine names). Skipped when any of them already exists (a retry) — each copy's fork then branches alone.
+ */
+const forkBatchSmolvm = (input: { readonly smolvm: string; readonly parent: string; readonly prefix: string; readonly count: number }) =>
   [
     `S=${q(input.smolvm)}`,
+    `i=0; while [ "$i" -lt ${input.count} ]; do if "$S" machine status --name ${q(input.prefix)}-"$i" >/dev/null 2>&1; then exit 0; fi; i=$((i + 1)); done`,
+    // Batch children cannot be `--branchable` (smolvm 1.37.4): a batch copy is not itself forkable.
+    `exec "$S" machine branch --from ${q(input.parent)} --name-prefix ${q(input.prefix)} --count ${input.count} --no-wait-ready`,
+  ].join('\n')
+
+/**
+ * smolvm destroy: deletes this machine's own warm-pool slots first (they depend on its disks), then the machine (stops
+ * it when other branches still depend on it), then the directory.
+ */
+const destroySmolvm = (input: { readonly smolvm: string; readonly name: string; readonly home: string; readonly pool: string }) =>
+  [
+    `S=${q(input.smolvm)}`,
+    `if [ -d ${q(input.pool)} ]; then for slot in ${q(input.pool)}/*; do if [ -d "$slot" ]; then "$S" machine delete --name "\${slot##*/}" --force >/dev/null 2>&1; /bin/rmdir "$slot"; fi; done; /bin/rm -rf ${q(input.pool)} ${q(`${input.pool}.lock`)}; fi`,
     `if ! "$S" machine delete --name ${q(input.name)} --force >/dev/null 2>&1; then "$S" machine stop --name ${q(input.name)} --force >/dev/null 2>&1; if "$S" machine status --name ${q(input.name)} >/dev/null 2>&1; then echo ${q(`${input.name} is stopped but kept: branched children still use its disks`)} >&2; fi; fi`,
     `/bin/rm -rf ${q(input.home)}`,
     'exit 0',
@@ -511,6 +657,14 @@ const forkMicrosandbox = (input: {
     `printf 'home=%s\\n' "$home"`,
   ].join('\n')
 
+/** microsandbox batch fork: every copy in one `msb fork --names`; skipped when any of them already exists. */
+const forkBatchMicrosandbox = (input: { readonly msb: string; readonly parent: string; readonly names: ReadonlyArray<string> }) =>
+  [
+    `M=${q(input.msb)}`,
+    `for name in ${input.names.map(q).join(' ')}; do if "$M" inspect "$name" >/dev/null 2>&1; then exit 0; fi; done`,
+    `exec "$M" fork ${q(input.parent)} --names ${input.names.map(q).join(' ')}`,
+  ].join('\n')
+
 const destroyMicrosandbox = (input: { readonly msb: string; readonly name: string; readonly home: string }) =>
   [`${q(input.msb)} rm --force ${q(input.name)} >/dev/null 2>&1`, `/bin/rm -rf ${q(input.home)}`, 'exit 0'].join('\n')
 
@@ -544,10 +698,13 @@ export const MicrovmScripts = {
   createSmolvm,
   startSmolvm,
   forkSmolvm,
+  forkBatchSmolvm,
+  poolDir,
   destroySmolvm,
   createMicrosandbox,
   startMicrosandbox,
   forkMicrosandbox,
+  forkBatchMicrosandbox,
   destroyMicrosandbox,
   createContainer,
   startContainer,

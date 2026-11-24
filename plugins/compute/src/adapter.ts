@@ -8,6 +8,7 @@ import {
   computeAdapterCreate,
   computeAdapterDestroy,
   computeAdapterFork,
+  computeAdapterForkBatch,
   computeAdapterStart,
   computeProviders,
   type ProviderInfo,
@@ -43,6 +44,12 @@ export interface ComputeAdapter {
     readonly from: { readonly machineId: string; readonly handle: string }
     readonly spec: ComputeSpec
   }) => Effect.Effect<string | Created, AdapterError>
+  /** Optional capability `fork-batch`: creates every copy of one fork at once; each `fork` call then finds its machine. */
+  readonly forkBatch?: (input: {
+    readonly from: { readonly machineId: string; readonly handle: string }
+    readonly machineIds: ReadonlyArray<string>
+    readonly spec: ComputeSpec
+  }) => Effect.Effect<void, AdapterError>
   /** Stops the worker and removes the machine. Must succeed when it is already gone. */
   readonly destroy: (input: { readonly machineId: string; readonly handle: string | null }) => Effect.Effect<void, AdapterError>
 }
@@ -69,10 +76,12 @@ export const notConfigured = (info: ProviderInfo): ComputeAdapter => {
 export const registerAdapter = (adapter: ComputeAdapter): ReadonlyArray<EachContribution> => {
   const provider = adapter.info.provider
   const fork = adapter.fork
+  const forkBatch = adapter.forkBatch
+  const capabilities = [...(fork === undefined ? [] : ['fork' as const]), ...(forkBatch === undefined ? [] : ['fork-batch' as const])]
   const contributions: ReadonlyArray<Contribution> = [
     contribute(computeProviders).finalize({
       name: `provider-${provider}`,
-      map: providers => Effect.succeed([...providers, fork === undefined ? adapter.info : { ...adapter.info, capabilities: ['fork'] as const }]),
+      map: providers => Effect.succeed([...providers, capabilities.length === 0 ? adapter.info : { ...adapter.info, capabilities }]),
     }),
     contribute(computeAdapterCreate).impl({
       name: provider,
@@ -100,6 +109,15 @@ export const registerAdapter = (adapter: ComputeAdapter): ReadonlyArray<EachCont
             name: provider,
             match: { keys: [provider] },
             run: input => Effect.map(fork({ machineId: input.machineId, from: input.from, spec: input.spec }), toCreated),
+          }),
+        ]),
+    ...(forkBatch === undefined
+      ? []
+      : [
+          contribute(computeAdapterForkBatch).impl({
+            name: provider,
+            match: { keys: [provider] },
+            run: input => Effect.as(forkBatch({ from: input.from, machineIds: input.machineIds, spec: input.spec }), {}),
           }),
         ]),
   ]

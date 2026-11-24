@@ -4,7 +4,7 @@ import { computePlugin, computeProviders, computeProvision } from '@maocode/comp
 import { makeKernel } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Layer, Path } from 'effect'
-import { firecrackerComputePlugin, type FirecrackerComputeOptions, type MicrovmHost, MicrovmScripts, microvmProbe } from '../src/index.ts'
+import { microvmComputePlugin, type MicrovmComputeOptions, type MicrovmHost, MicrovmScripts, microvmProbe } from '../src/index.ts'
 
 const host: MicrovmHost = { name: 'pi', target: 'me@pi', kernelImage: '/srv/vmlinux', rootfsImage: '/srv/rootfs.ext4', image: 'ghcr.io/me/mao:1' }
 
@@ -32,7 +32,7 @@ const complete = MicrovmScripts.parseProbe({
 type Probe = typeof complete
 const noKvm: Probe = { ...complete, kvm: 'no', sudo: null }
 const mac: Probe = { ...noKvm, os: 'Darwin', arch: 'arm64', binaries: { ...noKvm.binaries, firecracker: null, smolvm: '/opt/smolvm/smolvm' } }
-const decide = (probe: Probe, options: FirecrackerComputeOptions = {}, image: string | undefined = host.image) =>
+const decide = (probe: Probe, options: MicrovmComputeOptions = {}, image: string | undefined = host.image) =>
   MicrovmScripts.decide({ probe, host, options, image })
 const chosen = (decision: ReturnType<typeof decide>) =>
   decision._tag === 'Chosen' ? { engine: decision.engine, ...decision.isolation } : { engine: 'refused', kind: '', via: '', warning: decision.hint }
@@ -68,16 +68,19 @@ describe('microvm engine choice', () => {
     assert.include(gvisor.warning ?? '', 'no microVM engine is usable (firecracker: missing KVM')
   })
 
-  it('falls back to plain docker only with a WEAK ISOLATION warning naming the gVisor fix, and refuses with allowPlainDocker: false', () => {
-    const plain = chosen(decide(noKvm))
+  it('refuses plain docker by default with a hint naming gVisor and the opt-in, and runs it only with allowPlainDocker: true and a WEAK ISOLATION warning', () => {
+    const refused = decide(noKvm)
+    assert.strictEqual(refused._tag, 'Refused')
+    const hint = refused._tag === 'Refused' ? refused.hint : ''
+    assert.include(hint, 'docker: missing allowPlainDocker: true')
+    assert.include(hint, 'install gVisor')
+    assert.include(hint, 'allowPlainDocker: true.')
+    const plain = chosen(decide(noKvm, { allowPlainDocker: true }))
     assert.deepStrictEqual([plain.engine, plain.kind], ['docker', 'container'])
     assert.include(plain.warning ?? '', 'WEAK ISOLATION')
     assert.include(plain.warning ?? '', 'gvisor.dev')
-    const unregistered = chosen(decide({ ...noKvm, binaries: { ...noKvm.binaries, runsc: '/usr/bin/runsc' } }))
+    const unregistered = chosen(decide({ ...noKvm, binaries: { ...noKvm.binaries, runsc: '/usr/bin/runsc' } }, { allowPlainDocker: true }))
     assert.include(unregistered.warning ?? '', 'runsc install')
-    const refused = decide(noKvm, { allowPlainDocker: false })
-    assert.strictEqual(refused._tag, 'Refused')
-    assert.include(refused._tag === 'Refused' ? refused.hint : '', 'docker: missing allowPlainDocker: true')
   })
 
   it('names every missing Firecracker piece, refuses with isolation: microvm, keeps to containers with isolation: container, honours engines order', () => {
@@ -99,13 +102,69 @@ describe('microvm engine choice', () => {
       'the firecracker binary',
       'the kernel image /srv/vmlinux',
       'curl (to hand the token over through MMDS)',
-      'iptables (NAT for the guest)',
-      'passwordless sudo for the tap device and NAT (sudo -n)',
+      'a network: iptables (NAT for the guest), passwordless sudo for the tap device and NAT (sudo -n); or rootless: unshare (util-linux), relayCommand (the bundled relay on the host)',
     ])
-    assert.strictEqual(chosen(decide(complete, { isolation: 'container' })).engine, 'docker')
-    assert.strictEqual(chosen(decide(complete, { engines: ['docker', 'firecracker'] })).engine, 'docker')
+    assert.strictEqual(chosen(decide(complete, { isolation: 'container', allowPlainDocker: true })).engine, 'docker')
+    assert.strictEqual(chosen(decide(complete, { engines: ['docker', 'firecracker'], allowPlainDocker: true })).engine, 'docker')
     const imageless = MicrovmScripts.decide({ probe: mac, host, options: {}, image: undefined })
     assert.include(imageless.reports.find(report => report.engine === 'smolvm')?.missing.join() ?? '', 'an OCI image with mao')
+  })
+})
+
+describe('microvm rootless Firecracker', () => {
+  const noSudo: Probe = { ...complete, sudo: false, userns: true, binaries: { ...complete.binaries, iptables: null, unshare: '/usr/bin/unshare' } }
+  const relayHost: MicrovmHost = { ...host, relayCommand: ['/opt/node', '/opt/relay.mjs'] }
+
+  it('without passwordless sudo runs Firecracker rootless (user namespace, no jailer) when unshare, user namespaces and a relay exist', () => {
+    const decision = MicrovmScripts.decide({ probe: noSudo, host: relayHost, options: {}, image: undefined })
+    assert.deepStrictEqual(decision._tag === 'Chosen' && [decision.engine, decision.network, decision.jailed, decision.isolation.via], [
+      'firecracker',
+      'rootless',
+      false,
+      'firecracker (rootless)',
+    ])
+    const sudoOnly = MicrovmScripts.decide({ probe: noSudo, host: relayHost, options: { firecrackerNetwork: 'sudo' }, image: undefined })
+    assert.include(sudoOnly.reports[0]?.missing.join() ?? '', 'passwordless sudo')
+    const neither = MicrovmScripts.decide({ probe: { ...noSudo, userns: false }, host, options: {}, image: undefined })
+    assert.include(
+      neither.reports[0]?.missing.join() ?? '',
+      'or rootless: unprivileged user namespaces (sysctl kernel.unprivileged_userns_clone=1), relayCommand',
+    )
+  })
+
+  it('creates no slot, tap or NAT on the host, and starts firecracker inside unshare with the inner relay as its only way out', () => {
+    const create = MicrovmScripts.createFirecracker({
+      homeRoot: '/h',
+      machineId: 'vm-1',
+      host,
+      jailed: false,
+      cpu: 1,
+      memoryMb: 256,
+      networkPrefix: '172.30',
+      network: 'rootless',
+    })
+    assert.include(create, 'slot=0')
+    assert.notMatch(create, /sudo|iptables|slots/)
+    const start = MicrovmScripts.startFirecracker({
+      root: '/h/vm-1/vm',
+      home: '/h/vm-1',
+      machineId: 'vm-1',
+      firecracker: '/fc/firecracker',
+      jailer: null,
+      curl: '/usr/bin/curl',
+      coordinatorUrl: 'ws://172.30.0.1:7341/fleet',
+      slots: 1,
+      tools: ['node'],
+      labels: [],
+      rootless: { relay: ['/opt/node', '/opt/relay.mjs'], coordinator: 'tcp:192.168.1.44:7341', tapAddress: '172.30.0.1', port: 7341 },
+    })
+    assert.include(start, `exec '/opt/node' '/opt/relay.mjs' --listen unix:"$PWD"/relay.sock --connect 'tcp:192.168.1.44:7341'`)
+    assert.include(start, 'exec unshare --user --map-root-user --net /bin/sh -c')
+    assert.include(start, `--listen tcp:172.30.0.1:7341 --connect unix:"$PWD"/relay.sock`)
+    assert.notInclude(start, 'sudo -n ip')
+    assert.strictEqual(start.split('$token').length, 2)
+    const destroy = MicrovmScripts.destroyFirecracker({ home: '/h/vm-1', root: '/h/vm-1/vm', slots: '/h/slots', jailed: false, networkPrefix: '172.30' })
+    assert.include(destroy, `for relay in '/h/vm-1/vm/relay-in.pid' '/h/vm-1/vm/relay-out.pid'; do`)
   })
 })
 
@@ -133,6 +192,7 @@ describe('microvm host scripts', () => {
       slots: 2,
       tools: ['node'],
       labels: ['a"b'],
+      rootless: null,
     })
     assert.include(script, `cd '/srv/it'"'"'s/vm' || exit 1`)
     assert.include(script, 'IFS= read -r token || exit 1')
@@ -157,9 +217,46 @@ describe('microvm host scripts', () => {
     const start = MicrovmScripts.startSmolvm({ smolvm: '/opt/smolvm', name: 'maocode-m1', command: ['mao', 'worker', 'join', 'ws://h:1'] }).split('\n')
     assert.deepStrictEqual(start.slice(0, 2), ['IFS= read -r MAOCODE_ENROLLMENT_TOKEN || exit 1', 'export MAOCODE_ENROLLMENT_TOKEN'])
     assert.include(start[2] ?? '', `machine exec --name 'maocode-m1' --detach --secret-env MAOCODE_ENROLLMENT_TOKEN=MAOCODE_ENROLLMENT_TOKEN -- '/bin/sh' '-c'`)
-    const fork = MicrovmScripts.forkSmolvm({ homeRoot: '/h', machineId: 'm1-f1', smolvm: '/opt/smolvm', parent: 'maocode-m1', name: 'maocode-m1-f1' })
-    assert.include(fork, `"$S" machine branch --from 'maocode-m1' --name 'maocode-m1-f1' --branchable --no-wait-ready`)
+    const fork = MicrovmScripts.forkSmolvm({
+      homeRoot: '/h',
+      machineId: 'm1-f1',
+      smolvm: '/opt/smolvm',
+      parent: 'maocode-m1',
+      name: 'maocode-m1-f1',
+      poolSize: 0,
+    })
+    assert.include(fork, `"$S" machine branch --from 'maocode-m1' --name "$vm" --branchable --no-wait-ready`)
     assert.include(fork, 'read -r pid < "${MAOCODE_GUEST_RUN:-/tmp}/maocode-worker.pid"; kill "$pid"')
+    assert.notInclude(fork, '--hold')
+  })
+
+  it('smolvm warm pool and batch: a fork claims a pool slot by atomic rename, refills under a mkdir lock with worker-stopped branches; a batch is one branch --count', () => {
+    const fork = MicrovmScripts.forkSmolvm({
+      homeRoot: '/h',
+      machineId: 'm1-f1',
+      smolvm: '/opt/smolvm',
+      parent: 'maocode-m1',
+      name: 'maocode-m1-f1',
+      poolSize: 2,
+    })
+    assert.include(fork, `pool=$(cd '/h/pool/maocode-m1' && pwd)`)
+    assert.include(fork, '/bin/mv "$slot" slot-claimed 2>/dev/null; then vm=${slot##*/}')
+    assert.include(fork, 'if /bin/mkdir "$pool.lock" 2>/dev/null; then')
+    assert.include(fork, 'need=$((2 - have))')
+    assert.include(
+      fork,
+      `machine branch --from 'maocode-m1' --name "$prefix-$i" --branchable --no-wait-ready >pool.log 2>&1 && "$S" machine exec --name "$prefix-$i"`,
+    )
+    assert.strictEqual(
+      MicrovmScripts.forkBatchSmolvm({ smolvm: '/s', parent: 'maocode-m1', prefix: 'maocode-m1-fabc', count: 3 }).split('\n')[2],
+      `exec "$S" machine branch --from 'maocode-m1' --name-prefix 'maocode-m1-fabc' --count 3 --no-wait-ready`,
+    )
+    const destroy = MicrovmScripts.destroySmolvm({ smolvm: '/s', name: 'maocode-m1', home: '/h/m1', pool: '/h/pool/maocode-m1' }).split('\n')
+    assert.isBelow(
+      destroy.findIndex(line => line.includes('/h/pool/maocode-m1')),
+      destroy.findIndex(line => line.includes(`delete --name 'maocode-m1'`)),
+    )
+    assert.include(MicrovmScripts.forkBatchMicrosandbox({ msb: '/m', parent: 'p', names: ['a-0', 'a-1'] }), `exec "$M" fork 'p' --names 'a-0' 'a-1'`)
   })
 
   it('microsandbox: the token goes through msb exec stdin into a 0600 guest file the worker shell reads and removes', () => {
@@ -192,7 +289,7 @@ describe('microvm unconfigured', () => {
       const path = yield* Path.Path
       const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-compute-microvm-' })
       const services = yield* Layer.build(node({ filename: path.join(dir, 'db.sqlite') }))
-      const kernel = yield* makeKernel([computePlugin(), firecrackerComputePlugin({ hosts: [{ name: 'box', target: 'me@box' }] })]).pipe(
+      const kernel = yield* makeKernel([computePlugin(), microvmComputePlugin({ hosts: [{ name: 'box', target: 'me@box' }] })]).pipe(
         Effect.provideContext(services),
       )
       const [info] = yield* kernel.invoke(computeProviders, {})

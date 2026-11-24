@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { firecrackerComputePlugin, type MicrovmHost, microvmExposures, microvmProbe } from '@maocode/compute-firecracker'
+import { microvmComputePlugin, type MicrovmHost, microvmExposures, microvmProbe } from '@maocode/compute-microvm'
 import { makeKernel } from '@maocode/kernel'
 import { renderOutput } from '@maocode/mcp/render'
 import { Config, Effect, FileSystem, Path } from 'effect'
@@ -34,7 +34,7 @@ describe('microvm provider on real hosts', () => {
         if (env.enabled !== '1') return
         const hosts = parseHosts(env.hosts)
         assert.isAbove(hosts.length, 0, 'MAOCODE_VERIFY_MICROVM_HOSTS names at least one name=user@host')
-        const kernel = yield* makeKernel([firecrackerComputePlugin({ sshPath: env.ssh, connectTimeoutSeconds: 5, hosts })])
+        const kernel = yield* makeKernel([microvmComputePlugin({ sshPath: env.ssh, connectTimeoutSeconds: 5, hosts })])
         const probed = yield* kernel.invoke(microvmProbe, {})
         for (const entry of probed)
           yield* Effect.logInfo(

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { firecrackerComputePlugin, type FirecrackerComputeOptions, microvmExposures, microvmProbe } from '@maocode/compute-firecracker'
+import { microvmComputePlugin, type MicrovmComputeOptions, microvmExposures, microvmProbe } from '@maocode/compute-microvm'
 import { fleetEnroll, fleetRun, fleetWorkers } from '@maocode/fleet'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { renderOutput } from '@maocode/mcp/render'
@@ -120,11 +120,13 @@ const fakeHost = (dir: Scratch, input: { readonly runsc: boolean; readonly smolv
           'shift',
           'command=$1',
           'shift',
-          "name=''; from=''; detach=''; secret=''",
+          "name=''; from=''; detach=''; secret=''; prefix=''; count=1",
           'while [ "$#" -gt 0 ]; do',
           '  case "$1" in',
           '    --name) name=$2; shift 2;;',
           '    --from) from=$2; shift 2;;',
+          '    --name-prefix) prefix=$2; shift 2;;',
+          '    --count) count=$2; shift 2;;',
           '    --image|--cpus|--mem) shift 2;;',
           '    --detach) detach=1; shift;;',
           '    --secret-env) secret=$2; shift 2;;',
@@ -132,11 +134,13 @@ const fakeHost = (dir: Scratch, input: { readonly runsc: boolean; readonly smolv
           '    *) shift;;',
           '  esac',
           'done',
+          'clone() { /bin/mkdir -p "$STATE/$1"; if [ -f "$STATE/$from/prepared" ]; then /bin/cp "$STATE/$from/prepared" "$STATE/$1/prepared"; fi; }',
           'case "$command" in',
           '  status) [ -d "$STATE/$name" ]; exit $?;;',
           '  create) /bin/mkdir -p "$STATE/$name"; exit 0;;',
           '  start) exit 0;;',
-          '  branch) /bin/mkdir -p "$STATE/$name"; if [ -f "$STATE/$from/prepared" ]; then /bin/cp "$STATE/$from/prepared" "$STATE/$name/prepared"; fi; exit 0;;',
+          '  branch) if [ -n "$prefix" ]; then i=0; while [ "$i" -lt "$count" ]; do clone "$prefix-$i"; i=$((i + 1)); done; else clone "$name"; fi; exit 0;;',
+          '  branch-release) [ -d "$STATE/$name" ]; exit $?;;',
           '  delete) if [ -f "$STATE/$name/maocode-worker.pid" ]; then read -r pid < "$STATE/$name/maocode-worker.pid"; kill "$pid" 2>/dev/null; fi; /bin/rm -rf "$STATE/$name"; exit 0;;',
           'esac',
           'MAOCODE_GUEST_RUN="$STATE/$name"',
@@ -163,11 +167,7 @@ const fakeHost = (dir: Scratch, input: { readonly runsc: boolean; readonly smolv
     return { ssh, log, sshArgv, kernel, rootfs, kvm, smolvmState, worker, readLog: read(log), readSshArgv: read(sshArgv) }
   })
 
-const hostOptions = (
-  dir: Scratch,
-  host: Effect.Success<ReturnType<typeof fakeHost>>,
-  extra: Partial<FirecrackerComputeOptions>,
-): FirecrackerComputeOptions => ({
+const hostOptions = (dir: Scratch, host: Effect.Success<ReturnType<typeof fakeHost>>, extra: Partial<MicrovmComputeOptions>): MicrovmComputeOptions => ({
   sshPath: host.ssh,
   hosts: [
     {
@@ -200,7 +200,7 @@ const record = (name: string, text: string) =>
     yield* fs.writeFileString(path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'cli', 'artifacts', name), text)
   })
 
-describe('compute-firecracker on a fake host', () => {
+describe('compute-microvm on a fake host', () => {
   it.live(
     'with KVM: a Firecracker microVM gets its token through MMDS, joins, runs a command and is torn down with its tap and NAT',
     () =>
@@ -216,7 +216,7 @@ describe('compute-firecracker on a fake host', () => {
             coordinator: yield* coordinator,
             compute: { enrollTimeoutMs },
             extra: [tokenTap(tokens)],
-            adapters: [firecrackerComputePlugin(hostOptions(dir, host, { kvmDevice: host.kvm }))],
+            adapters: [microvmComputePlugin(hostOptions(dir, host, { kvmDevice: host.kvm }))],
           })
           const probed = yield* kernel.invoke(microvmProbe, {})
           assert.deepStrictEqual(
@@ -285,9 +285,9 @@ describe('compute-firecracker on a fake host', () => {
           )
         }),
       ),
-    // 60 s: six host scripts (each a shell plus fake tools) and one Node worker that joins over a real socket; measured
-    // 34 s at load average 115.
-    60_000,
+    // 90 s: six host scripts (each a shell plus fake tools) and one Node worker that joins over a real socket; measured
+    // 34 s at load average 115, over 60 s when a real microVM boots beside it.
+    90_000,
   )
 
   it.live(
@@ -307,7 +307,7 @@ describe('compute-firecracker on a fake host', () => {
             compute: { idleCheckMs: 100, enrollTimeoutMs },
             extra: [tokenTap(tokens), releaseTap(released)],
             adapters: [
-              firecrackerComputePlugin(hostOptions(dir, host, { kvmDevice: path.join(dir.root, 'no-kvm'), workerHome: path.join(dir.root, 'container-home') })),
+              microvmComputePlugin(hostOptions(dir, host, { kvmDevice: path.join(dir.root, 'no-kvm'), workerHome: path.join(dir.root, 'container-home') })),
             ],
           })
           const provisionInput = { provider: 'microvm', machineId: 'ct-1', spec: { labels: ['sandboxed'], idleTtlMs: 1 } }
@@ -350,7 +350,7 @@ describe('compute-firecracker on a fake host', () => {
             compute: { enrollTimeoutMs },
             extra: [tokenTap(tokens)],
             adapters: [
-              firecrackerComputePlugin(
+              microvmComputePlugin(
                 hostOptions(dir, host, {
                   kvmDevice: host.kvm,
                   // The fake smolvm runs each machine in its own directory: a relative worker home stays per machine.
@@ -385,7 +385,7 @@ describe('compute-firecracker on a fake host', () => {
           assert.deepStrictEqual(yield* fs.readDirectory(host.smolvmState), [])
           const log = yield* host.readLog
           assert.include(log, 'smolvm machine start --name maocode-base --branchable')
-          assert.include(log, 'smolvm machine branch --from maocode-base --name')
+          assert.match(log, /smolvm machine branch --from maocode-base --name-prefix maocode-base-f[0-9a-f]{3} --count 2 --no-wait-ready/)
           assert.include(log, '--secret-env MAOCODE_ENROLLMENT_TOKEN=MAOCODE_ENROLLMENT_TOKEN')
           const issued = yield* Ref.get(tokens)
           assert.strictEqual(issued.length, 3)
@@ -397,6 +397,54 @@ describe('compute-firecracker on a fake host', () => {
         }),
       ),
     // 90 s: three Node workers join over real sockets through a dozen host scripts; the gVisor case took 9 s at load 85.
+    90_000,
+  )
+
+  it.live(
+    'smolvm warm pool: the first fork fills a pre-booted slot, the next fork is handed that slot, and releasing the source deletes the refill',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const dir = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const host = yield* fakeHost(dir, { runsc: false, smolvm: true, firecracker: false })
+          const kernel = yield* boot({
+            dir,
+            coordinator: yield* coordinator,
+            compute: { enrollTimeoutMs },
+            adapters: [
+              microvmComputePlugin(
+                hostOptions(dir, host, {
+                  kvmDevice: host.kvm,
+                  warmPool: 1,
+                  workerHome: 'worker-home',
+                  workerCommand: [process.execPath, host.worker, '--url', '{url}'],
+                }),
+              ),
+            ],
+          })
+          yield* kernel.invoke(computeProvision, { provider: 'microvm', machineId: 'base' })
+          const [cold] = yield* kernel.invoke(computeFork, { machineId: 'base' })
+          const pool = path.join(dir.homes, 'pool', 'maocode-base')
+          const held = yield* fs.readDirectory(pool)
+          assert.strictEqual(held.length, 1)
+          assert.match(held[0] ?? '', /^maocode-pool-base-\d+-0$/)
+          const [warm] = yield* kernel.invoke(computeFork, { machineId: 'base' })
+          assert.deepStrictEqual([cold?.state, warm?.state, warm?.forkedFrom], ['ready', 'ready', 'base'])
+          const log = yield* host.readLog
+          assert.include(log, `smolvm machine branch --from maocode-base --name ${held[0]} --branchable --no-wait-ready`)
+          // The handed-out slot left the pool, and the second fork refilled it.
+          assert.notInclude(yield* fs.readDirectory(pool), held[0])
+          assert.strictEqual((yield* fs.readDirectory(pool)).length, 1)
+
+          for (const machine of [warm, cold]) if (machine !== undefined) yield* kernel.invoke(computeRelease, { machineId: machine.id, confirm: true })
+          yield* kernel.invoke(computeRelease, { machineId: 'base', confirm: true })
+          assert.deepStrictEqual(yield* fs.readDirectory(host.smolvmState), [])
+          assert.isFalse(yield* fs.exists(pool))
+        }),
+      ),
+    // 90 s: three Node workers join over real sockets through the fake host's scripts on a heavily loaded machine.
     90_000,
   )
 })

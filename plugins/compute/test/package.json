@@ -9,8 +9,8 @@
     "@effect/vitest": "catalog:",
     "@maocode/compute": "workspace:*",
     "@maocode/compute-docker": "workspace:*",
-    "@maocode/compute-firecracker": "workspace:*",
     "@maocode/compute-local": "workspace:*",
+    "@maocode/compute-microvm": "workspace:*",
     "@maocode/compute-ssh": "workspace:*",
     "@maocode/tools-core": "workspace:*"
   }

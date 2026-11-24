@@ -55,8 +55,8 @@ export const loadComputePlugins = Effect.fn('runtime compute plugins')(function*
   if (settings.boatdev?.enabled === true) plugins.push((yield* Effect.promise(() => import('@maocode/compute-boatdev'))).boatdevComputePlugin())
   const expose = [...compute.computeClientOperationIds]
   if (settings.microvm?.enabled === true) {
-    const microvm = yield* Effect.promise(() => import('@maocode/compute-firecracker'))
-    plugins.push(microvm.firecrackerComputePlugin(without(settings.microvm)))
+    const microvm = yield* Effect.promise(() => import('@maocode/compute-microvm'))
+    plugins.push(microvm.microvmComputePlugin(without(settings.microvm)))
     expose.push(microvm.microvmProbe.id)
   }
   return { plugins, ids: plugins.map(plugin => plugin.id), expose }

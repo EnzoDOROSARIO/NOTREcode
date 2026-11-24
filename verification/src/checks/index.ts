@@ -3,11 +3,14 @@ import { claudeQuota, codexQuota } from './ai-accounts.ts'
 import { remoteEvents } from './agent-events.ts'
 import { claudeProbe, claudeRuntimeTurn, codexProbe } from './clis.ts'
 import { networkIsolation } from './codemode.ts'
+import { dockerReal, hetznerReal, sshReal } from './compute.ts'
 import { tsrsLsp, typescriptLanguageServer } from './code-intel.ts'
 import { cloudflarePlan, vpsPlan } from './deploy.ts'
 import { loopbackTwoProcesses } from './fleet.ts'
+import { microvmLifecycle, microvmReal } from './microvm.ts'
 import { anthropicHaiku, deepseekFlash } from './models.ts'
 import { browserBundle } from './sdk.ts'
+import { braveSearch, fetchPublic } from './web-tools.ts'
 
 /**
  * Every periodic check, in the order the report lists them: providers, CLIs and accounts, the harness on a real CLI,
@@ -16,6 +19,7 @@ import { browserBundle } from './sdk.ts'
 export const checks: ReadonlyArray<Check> = [
   deepseekFlash,
   anthropicHaiku,
+  braveSearch,
   claudeProbe,
   codexProbe,
   claudeRuntimeTurn,
@@ -26,7 +30,13 @@ export const checks: ReadonlyArray<Check> = [
   typescriptLanguageServer,
   networkIsolation,
   browserBundle,
+  fetchPublic,
   loopbackTwoProcesses,
+  dockerReal,
+  sshReal,
+  hetznerReal,
+  microvmReal,
+  microvmLifecycle,
   cloudflarePlan,
   vpsPlan,
 ]

@@ -8,7 +8,7 @@ import { Effect, Option, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type HostProbe, microvmProbe, operations } from './contracts.ts'
 import { microvmExposures } from './exposures.ts'
-import { EngineId, type FirecrackerComputeOptions, type MicrovmHost } from './options.ts'
+import { EngineId, type MicrovmComputeOptions, type MicrovmHost } from './options.ts'
 import { MicrovmScripts, type Probed } from './scripts.ts'
 
 /** Everything `start`, `fork` and `destroy` need, decided once at create time. */
@@ -28,6 +28,7 @@ const Handle = Schema.fromJsonString(
     jailed: Schema.Boolean,
     curl: Schema.NullOr(Schema.String),
     slots: Schema.NullOr(Schema.String),
+    network: Schema.optionalKey(Schema.NullOr(Schema.Literals(['sudo', 'rootless']))),
   }),
 )
 type Handle = typeof Handle.Type
@@ -41,7 +42,7 @@ const provider = 'microvm'
 const configHint =
   'Set fleet.compute.microvm: { "enabled": true, "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box", "image": "<OCI image with mao>" }] } — or a host with "transport": "local" — (mao config edit), then retry.'
 
-const describeInfo = (options: FirecrackerComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
+const describeInfo = (options: MicrovmComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider,
   description:
     'MicroVMs on a machine you own (this one or one over ssh): Firecracker on Linux with KVM, smolvm or microsandbox (libkrun, also on Apple Silicon), else a gVisor or — with a warning — plain docker container. compute.get shows the isolation chosen; smolvm and microsandbox machines can be forked.',
@@ -58,6 +59,12 @@ const valueOf = (stdout: string, key: string) =>
     .find(line => line.startsWith(`${key}=`))
     ?.slice(key.length + 1)
 
+/** `<prefix>` when the names are exactly `<prefix>-0` … `<prefix>-<n-1>` (how smolvm names a batch), else undefined. */
+const commonBatchPrefix = (names: ReadonlyArray<string>) => {
+  const prefix = names[0]?.replace(/-0$/, '')
+  return prefix !== undefined && names.every((name, index) => name === `${prefix}-${index}`) ? prefix : undefined
+}
+
 const unreachable = (host: MicrovmHost, error: string): HostProbe => ({
   host: host.name,
   transport: host.transport ?? 'ssh',
@@ -66,9 +73,21 @@ const unreachable = (host: MicrovmHost, error: string): HostProbe => ({
   os: null,
   arch: null,
   kvm: 'no',
-  binaries: { firecracker: null, jailer: null, smolvm: null, microsandbox: null, docker: null, runsc: null, curl: null, ip: null, iptables: null },
+  binaries: {
+    firecracker: null,
+    jailer: null,
+    smolvm: null,
+    microsandbox: null,
+    docker: null,
+    runsc: null,
+    curl: null,
+    ip: null,
+    iptables: null,
+    unshare: null,
+  },
   dockerRuntimes: [],
   sudo: null,
+  userns: null,
   kernelImage: false,
   rootfsImage: false,
   engines: [],
@@ -86,9 +105,9 @@ const unreachable = (host: MicrovmHost, error: string): HostProbe => ({
  * the docker CLI's environment. smolvm and microsandbox machines can be forked (`compute.fork`). Durability, idle
  * release and cost accounting come from the compute plugin.
  */
-export const firecrackerComputePlugin = (options: FirecrackerComputeOptions = {}) =>
+export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
   definePlugin({
-    id: 'compute-firecracker',
+    id: 'compute-microvm',
     version: '2.0.0',
     operations,
     setup: Effect.gen(function* () {
@@ -99,7 +118,7 @@ export const firecrackerComputePlugin = (options: FirecrackerComputeOptions = {}
         ...registerAdapter(notConfigured(describeInfo(options, false, hint))),
         contribute(microvmProbe).impl({
           name: 'hosts',
-          run: () => Effect.fail(new ComputeFailure({ message: 'compute-firecracker is not configured', hint })),
+          run: () => Effect.fail(new ComputeFailure({ message: 'compute-microvm is not configured', hint })),
         }),
         ...exposures,
       ]
@@ -117,6 +136,7 @@ export const firecrackerComputePlugin = (options: FirecrackerComputeOptions = {}
       const networkPrefix = options.networkPrefix ?? '172.30'
       const workerCommand = options.workerCommand ?? ['mao', 'worker', 'join', '{url}']
       const workerHome = options.workerHome ?? '/tmp/maocode-worker'
+      const warmPool = options.warmPool ?? 0
 
       /** One script on a host: through ssh, or `/bin/sh -c` here for a local host. Secrets only ever travel on stdin. */
       const exec = (input: { readonly host: MicrovmHost; readonly script: string; readonly what: string; readonly stdin?: Redacted.Redacted<string> }) => {
@@ -165,6 +185,7 @@ export const firecrackerComputePlugin = (options: FirecrackerComputeOptions = {}
           return judged
         }).pipe(Effect.withSpan('microvm host probe', { attributes: { host: host.name } }))
 
+      const homeRootOf = (name: string) => hosts.find(host => host.name === name)?.homeRoot ?? '.maocode-microvm'
       const hostNamed = (name: string) =>
         Option.match(Option.fromUndefinedOr(hosts.find(host => host.name === name)), {
           onNone: () =>
@@ -221,6 +242,7 @@ export const firecrackerComputePlugin = (options: FirecrackerComputeOptions = {}
                 cpu: input.spec.cpu ?? 1,
                 memoryMb: input.spec.memoryMb ?? 1024,
                 networkPrefix,
+                network: decision.network,
               }),
               what: 'create the Firecracker microVM (rootfs copy, tap device, NAT)',
             })
@@ -232,6 +254,7 @@ export const firecrackerComputePlugin = (options: FirecrackerComputeOptions = {}
                 binary: binaries.firecracker ?? 'firecracker',
                 jailer: decision.jailed ? binaries.jailer : null,
                 jailed: decision.jailed,
+                network: decision.network,
                 curl: binaries.curl,
                 slots: `${home.slice(0, home.lastIndexOf('/'))}/slots`,
               },
@@ -277,12 +300,24 @@ export const firecrackerComputePlugin = (options: FirecrackerComputeOptions = {}
           const shared = { homeRoot, machineId: input.machineId, parent: parent.name, name }
           const script =
             parent.engine === 'smolvm'
-              ? MicrovmScripts.forkSmolvm({ ...shared, smolvm: parent.binary })
+              ? MicrovmScripts.forkSmolvm({ ...shared, smolvm: parent.binary, poolSize: warmPool })
               : MicrovmScripts.forkMicrosandbox({ ...shared, msb: parent.binary })
           const outcome = yield* exec({ host, script, what: `fork ${parent.name} with ${parent.engine}` })
-          const handle: Handle = { ...parent, name, home: yield* homeFrom(outcome.stdout, `forking ${parent.name}`) }
+          // A warm-pool slot keeps the name it was held under.
+          const handle: Handle = { ...parent, name: valueOf(outcome.stdout, 'vm') ?? name, home: yield* homeFrom(outcome.stdout, `forking ${parent.name}`) }
           return { handle: encodeHandle(handle), isolation: MicrovmScripts.isolationOf(parent.engine, false) }
         })
+
+      /** Rootless: the guest dials the tap address on the coordinator's port; the host relay forwards to the real one. */
+      const rootlessUrl = (coordinatorUrl: string) => {
+        const url = new URL(coordinatorUrl)
+        const port = url.port === '' ? (url.protocol === 'wss:' ? 443 : 80) : Number(url.port)
+        return {
+          port,
+          relay: `tcp:${url.hostname.replace(/^\[|\]$/g, '')}:${port}`,
+          guest: `${url.protocol}//${networkPrefix}.0.1:${port}${url.pathname}${url.search}`,
+        }
+      }
 
       /** The engine's start script for one machine; the token itself arrives later, on stdin. */
       const startScript = (input: {
@@ -305,7 +340,16 @@ export const firecrackerComputePlugin = (options: FirecrackerComputeOptions = {}
               firecracker: handle.binary,
               jailer: handle.jailer,
               curl: handle.curl ?? 'curl',
-              coordinatorUrl: input.coordinatorUrl,
+              coordinatorUrl: handle.network === 'rootless' ? rootlessUrl(input.coordinatorUrl).guest : input.coordinatorUrl,
+              rootless:
+                handle.network === 'rootless'
+                  ? {
+                      relay: input.host.relayCommand ?? ['mao-microvm-relay'],
+                      coordinator: rootlessUrl(input.coordinatorUrl).relay,
+                      tapAddress: `${networkPrefix}.0.1`,
+                      port: rootlessUrl(input.coordinatorUrl).port,
+                    }
+                  : null,
               slots: input.slots,
               tools,
               labels: input.labels,
@@ -344,7 +388,12 @@ export const firecrackerComputePlugin = (options: FirecrackerComputeOptions = {}
               networkPrefix,
             })
           case 'smolvm':
-            return MicrovmScripts.destroySmolvm({ smolvm: handle.binary, name: handle.name, home: handle.home })
+            return MicrovmScripts.destroySmolvm({
+              smolvm: handle.binary,
+              name: handle.name,
+              home: handle.home,
+              pool: MicrovmScripts.poolDir(homeRootOf(handle.host), handle.name),
+            })
           case 'microsandbox':
             return MicrovmScripts.destroyMicrosandbox({ msb: handle.binary, name: handle.name, home: handle.home })
           case 'gvisor':
@@ -357,6 +406,26 @@ export const firecrackerComputePlugin = (options: FirecrackerComputeOptions = {}
         info: describeInfo(options, true, null),
         create,
         fork,
+        forkBatch: input =>
+          Effect.gen(function* () {
+            const parent = yield* handleOf(input.from.handle)
+            const host = yield* hostNamed(parent.host)
+            const names = input.machineIds.map(vmName)
+            const prefix = commonBatchPrefix(names)
+            // A warm pool hands out held slots one fork at a time; a batch would bypass it.
+            if (parent.engine === 'smolvm' && prefix !== undefined && warmPool === 0)
+              yield* exec({
+                host,
+                script: MicrovmScripts.forkBatchSmolvm({ smolvm: parent.binary, parent: parent.name, prefix, count: names.length }),
+                what: `batch-fork ${parent.name}`,
+              })
+            if (parent.engine === 'microsandbox')
+              yield* exec({
+                host,
+                script: MicrovmScripts.forkBatchMicrosandbox({ msb: parent.binary, parent: parent.name, names }),
+                what: `batch-fork ${parent.name}`,
+              })
+          }),
         start: input =>
           Effect.gen(function* () {
             const handle = yield* handleOf(input.handle)

@@ -98,7 +98,10 @@ export const remoteEvents: Check = {
         return yield* Effect.fail(new CheckFailure({ message: 'no agent event reached the remote client within 60 s' }))
 
       const event = head.value
-      yield* Checks.requireThat(event._tag !== 'Lagged' && event.step >= 0 && event.threadId === thread.id, `the event is not this thread's: ${JSON.stringify(event)}`)
+      yield* Checks.requireThat(
+        event._tag !== 'Lagged' && event.step >= 0 && event.threadId === thread.id,
+        `the event is not this thread's: ${JSON.stringify(event)}`,
+      )
       return Checks.passed(`live ${event._tag} for thread ${thread.id} arrived over the socket`, JSON.stringify(event))
     }),
 }
