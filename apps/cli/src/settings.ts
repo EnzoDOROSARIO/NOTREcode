@@ -27,6 +27,17 @@ const valueOf = (args: ReadonlyArray<string>, name: string): string | undefined 
   return inline?.slice(name.length + 1)
 }
 
+/**
+ * `mao --profile <name> <command>`: the user profile for this invocation (the same as `MAOCODE_PROFILE=<name>`). Only
+ * before the command, so a command's own `--profile` (`mao dsh import --profile`, a DSH profile) keeps its meaning.
+ */
+export const leadingProfile = (args: ReadonlyArray<string>): { readonly profile: string | undefined; readonly args: ReadonlyArray<string> } => {
+  const [first, second, ...rest] = args
+  if (first === '--profile') return { profile: second ?? '', args: rest }
+  if (first?.startsWith('--profile=') === true) return { profile: first.slice('--profile='.length), args: args.slice(1) }
+  return { profile: undefined, args }
+}
+
 export interface SettingsEnvironment {
   readonly stdoutIsTerminal: boolean
   readonly noColor: boolean

@@ -1,4 +1,5 @@
 import { CurrentInvocation } from '@maocode/kernel'
+import { ConfigLayers, InstallationConfigFile, ProjectConfigFile } from '@maocode/runtime'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
   type Applied,
@@ -21,7 +22,7 @@ import {
 } from './contracts.ts'
 import { ConfigShare, SecretReferences } from './portable.ts'
 import { type SettingDefinition, SettingsCatalog, type SettingsRegistry } from './registry.ts'
-import { ConfigDocument, type FileLayer, type Layers, resolveSetting, validateDocument } from './resolve.ts'
+import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from './store.ts'
 
 export interface ConfigServiceOptions {
@@ -46,6 +47,65 @@ export interface ConfigServiceOptions {
 /** Settings that loosen or widen what agents may do: only a person changes them, at any scope. */
 const humanOnlyKeys = new Set(['approvals.mode', 'trust.default', 'trust.reaskOnChange'])
 
+/** Refuses a non-human caller: approval and trust settings (and profiles that carry them) change only for a person. */
+const ensureHuman = (key: string, scope: ConfigScope | 'profile', force = false) =>
+  Effect.gen(function* () {
+    if (!force && !humanOnlyKeys.has(key)) return
+    const invocation = yield* CurrentInvocation
+    if (invocation.participant.kind === 'human') return
+    return yield* new ConfigScopeRefused({
+      key,
+      scope: scope === 'profile' ? 'installation' : scope,
+      message: `${invocation.participant.kind} "${invocation.participant.id}" cannot change ${key}`,
+      hint: `Only a person changes approval and trust settings. Ask the user to run \`mao config set ${key} …\` themselves.`,
+    })
+  })
+
+const JsonRecord = Schema.Record(Schema.String, Schema.Json)
+
+/**
+ * The selected user profile as a file layer, by the runtime's own selection (`ConfigLayers.profile`): `MAOCODE_PROFILE`,
+ * the installation's choice for the project, its default, the project's suggestion. `null` when none is selected.
+ */
+const readProfileLayer = (options: {
+  readonly store: ConfigStoreShape
+  readonly installation: JsonObject
+  readonly project: { readonly path: string; readonly document: JsonObject; readonly active: boolean } | null
+  readonly requested: string | undefined
+}) =>
+  Effect.gen(function* () {
+    const installation = Option.getOrElse(Schema.decodeUnknownOption(InstallationConfigFile)(options.installation), () => ({}))
+    const loaded = options.project !== null && options.project.active ? options.project : null
+    const projectFile = Option.getOrElse(Schema.decodeUnknownOption(ProjectConfigFile)(loaded?.document ?? {}), () => ({}))
+    const resolved = yield* ConfigLayers.profile({
+      store: options.store,
+      project: loaded?.path ?? null,
+      installation,
+      projectFile,
+      requested: options.requested ?? '',
+    }).pipe(
+      Effect.mapError(
+        error =>
+          new ConfigValueInvalid({
+            key: 'profile.default',
+            message: error.message,
+            hint: error._tag === 'InvalidConfig' ? error.hint : 'Check MAOCODE_PROFILE; `mao profiles list` shows the profiles.',
+          }),
+      ),
+    )
+    if (resolved === null || resolved.active.source === 'missing') return { resolved, layer: null }
+    const document = yield* Effect.orDie(Schema.decodeUnknownEffect(JsonRecord)(resolved.config))
+    const chain = resolved.active.chain.length === 0 ? '' : ` (extends ${resolved.active.chain.join(' → ')})`
+    const layer: ProfileLayer = {
+      document,
+      location: `${resolved.active.file ?? `builtin:${resolved.active.name}`}${chain}`,
+      active: true,
+      name: resolved.active.name,
+      suggested: resolved.active.selectedBy === 'project',
+    }
+    return { resolved, layer }
+  })
+
 interface Where {
   readonly project?: string | null | undefined
   readonly thread?: string | undefined
@@ -66,6 +126,12 @@ const pluginIdsOf = (installed: Schema.Json | null): ReadonlyArray<string> =>
 const nonBuiltinRows = (installed: Schema.Json | null): Schema.Json | null => {
   if (installed === null) return null
   return rowsOf(installed).filter(row => !(isObject(row) && row['kind'] === 'builtin'))
+}
+
+/** What `profiles.*` shares with `config.*`: the person-only guard and the profile layer as `config.get` reads it. */
+export class ConfigAccess {
+  static readonly ensureHuman = ensureHuman
+  static readonly readProfileLayer = readProfileLayer
 }
 
 export const makeConfigService = (options: ConfigServiceOptions) =>
@@ -103,7 +169,13 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         thread === undefined
           ? null
           : { document: yield* readTarget({ scope: 'thread', thread }), location: store.location({ scope: 'thread', thread }), active: true }
-      const layers: Layers = { installation, project: projectLayer, thread: threadLayer, env: options.env }
+      const profile = yield* readProfileLayer({
+        store,
+        installation: installation.document,
+        project: project === null || projectLayer === null ? null : { path: project, document: projectLayer.document, active: projectLayer.active },
+        requested: options.env('MAOCODE_PROFILE'),
+      })
+      const layers: Layers = { installation, profile: profile.layer, project: projectLayer, thread: threadLayer, env: options.env }
       return layers
     })
 
@@ -194,20 +266,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
     const applyAfter = (scopes: ReadonlyArray<ConfigScope>) =>
       options.applyLive === undefined || scopes.every(scope => scope === 'thread') ? Effect.succeed(null) : options.applyLive
 
-    const ensureHuman = (key: string, scope: ConfigScope) =>
-      Effect.gen(function* () {
-        if (!humanOnlyKeys.has(key)) return
-        const invocation = yield* CurrentInvocation
-        if (invocation.participant.kind === 'human') return
-        return yield* new ConfigScopeRefused({
-          key,
-          scope,
-          message: `${invocation.participant.kind} "${invocation.participant.id}" cannot change ${key}`,
-          hint: `Only a person changes approval and trust settings. Ask the user to run \`mao config set ${key} …\` themselves.`,
-        })
-      })
-
-    const writeValidated = (target: ConfigTarget, document: JsonObject) =>
+    const writeValidated = (target: Exclude<ConfigTarget, { readonly scope: 'profile' }>, document: JsonObject) =>
       Effect.gen(function* () {
         yield* validateDocument({ registry, scope: target.scope, document })
         yield* store.write(target, document)
@@ -568,6 +627,10 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       write,
       location,
       changes: Stream.fromPubSub(changes),
+      /** For `profiles.*`: the same layers, and the live apply after an installation write. */
+      readLayers,
+      applyLive: applyAfter(['installation']),
+      publish: (change: ConfigChange) => PubSub.publish(changes, change),
     }
   })
 

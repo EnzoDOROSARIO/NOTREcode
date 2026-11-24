@@ -3,9 +3,21 @@ import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, FileSystem, JsonSchema, Option, Path, Schema, SchemaRepresentation } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { DshCompatError, type DshReport, dshImport, dshInspect, dshProfile, dshSync, operations, type SyncRow } from './contracts.ts'
+import {
+  DshCompatError,
+  dshImport,
+  dshInspect,
+  dshPolicies,
+  dshProfile,
+  type DshReport,
+  dshSync,
+  operations,
+  type PolicyConversion,
+  type SyncRow,
+} from './contracts.ts'
 import { describeRunner, runnerPath } from './describe.ts'
 import { type DshPackage, DshPackages, RunnerSpec } from './package.ts'
+import { DshPolicies } from './policies.ts'
 import { DshProfile } from './profile.ts'
 import { buildReport } from './report.ts'
 
@@ -40,7 +52,7 @@ const configSchemaOf = (schema: { readonly [key: string]: Schema.Json }) =>
   )
 
 /** How a report reads on the CLI, the TUI and the palette: mapped rows, skipped rows with their reason, the next step. */
-const reportRender = (prefix: string, extra: ReadonlyArray<string> = []) => ({
+const reportRender = (prefix: string, extra: ReadonlyArray<string | { readonly each: string; readonly lines: ReadonlyArray<string> }> = []) => ({
   _tag: 'Text' as const,
   lines: [
     `{${prefix}package.name} {${prefix}package.version} → {${prefix}pluginId} ({${prefix}state})`,
@@ -175,6 +187,62 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
           )
         })
 
+      /** The profile's `@dshfiles/policies` rules as native rules; `apply` saves each through policies.save (a person only). */
+      const convertPolicies = (input: { readonly profile: string; readonly apply?: boolean | undefined; readonly confirm?: boolean | undefined }) =>
+        Effect.gen(function* () {
+          if (input.apply === true && input.confirm !== true)
+            return yield* failed('saving converted policies needs confirm: true', 'Preview first (`mao dsh policies <profile>`), then add --apply --confirm.')
+          const row = yield* DshProfile.rowFor({ profile: input.profile, packageName: '@dshfiles/policies' })
+          const converted = DshPolicies.convert(Option.match(row, { onNone: () => ({}), onSome: each => each.config }))
+          const enabled = Option.match(row, { onNone: () => true, onSome: each => each.enabled })
+          const saved: Array<string> = []
+          if (input.apply === true) {
+            const kernel = yield* Kernel
+            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one save per rule, in profile order, stopping at the first refusal
+            for (const rule of converted.rules) {
+              yield* kernel
+                .invokeEncoded('policies.save', { name: rule.name, tool: rule.tool, match: rule.match, reason: rule.reason, enabled: rule.enabled && enabled })
+                .pipe(
+                  Effect.mapError(error =>
+                    failed(
+                      `policies.save refused "${rule.name}": ${error.message}`,
+                      'Enable the native plugin first (`mao plugins enable policies`); only a person may save policies.',
+                    ),
+                  ),
+                )
+              saved.push(rule.name)
+            }
+          }
+          const count = converted.rules.length
+          const result: PolicyConversion = {
+            profile: input.profile,
+            rules: converted.rules,
+            unconverted: converted.unconverted,
+            saved,
+            applied: input.apply === true,
+            hint:
+              count === 0
+                ? `The profile configures no @dshfiles/policies rules${Option.isNone(row) ? ' (it has no row for the package)' : ''}: nothing to convert.`
+                : input.apply === true
+                  ? `Saved ${saved.length} native rule(s): \`mao policies list\` shows them, \`mao policies check <tool>\` tries one.`
+                  : `${count} rule(s) would become native policies. Nothing was saved: re-run with --apply --confirm (\`mao plugins enable policies\` first).`,
+          }
+          return result
+        }).pipe(Effect.withSpan('dsh policies convert'))
+
+      /** A native plugin replaces the package: say so on import, and preview the policy conversion when a profile is given. */
+      const nativePortOf = (packageName: string, profile: string | undefined) =>
+        Effect.gen(function* () {
+          const plugin = DshPolicies.nativePorts[packageName]
+          if (plugin === undefined) return undefined
+          const policies = plugin === 'policies' && profile !== undefined ? yield* convertPolicies({ profile }) : null
+          return {
+            plugin,
+            hint: `maocode has a native ${plugin} plugin (\`mao plugins enable ${plugin}\`); this import keeps the DSH version running isolated.${policies === null ? '' : ` ${policies.hint.replace('re-run with --apply --confirm', `run \`mao dsh policies ${profile ?? ''} --apply --confirm\``)}`}`,
+            policies,
+          }
+        })
+
       const importOne = (input: {
         readonly path: string
         readonly profile?: string | undefined
@@ -186,14 +254,16 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
           const grant = input.grant ?? []
           const forwardEvents = grant.includes('trusted') || grant.includes('operation:events.publish') || grant.includes('operation:events.*')
           const inspected = yield* inspect({ ...input, forwardEvents })
-          if (!inspected.report.importable || Option.isNone(inspected.spec)) return { report: inspected.report, installed: null }
+          const nativePort = yield* nativePortOf(inspected.pkg.name, input.profile)
+          const port = nativePort === undefined ? {} : { nativePort }
+          if (!inspected.report.importable || Option.isNone(inspected.spec)) return { report: inspected.report, installed: null, ...port }
           yield* validateConfig(inspected.report, inspected.spec.value)
           const record: ImportRecord = { profile: input.profile ?? null, grant: [...grant], guard: [...(input.guard ?? [])], operations: inspected.served }
           const directory = yield* generate({ pkg: inspected.pkg, spec: inspected.spec.value, record })
-          if (input.dryRun === true) return { report: inspected.report, installed: null }
+          if (input.dryRun === true) return { report: inspected.report, installed: null, ...port }
           const installed = yield* install({ directory, grant, enable: inspected.enabled })
           const hint = `Imported as ${installed.id}: its operations are ${installed.id}.* on every channel (mao ${installed.id} --help); mao plugins disable ${installed.id} turns it off, mao dsh sync re-imports it after an upstream change.`
-          return { report: { ...inspected.report, hint }, installed: { id: installed.id, version: installed.version, directory } }
+          return { report: { ...inspected.report, hint }, installed: { id: installed.id, version: installed.version, directory }, ...port }
         }).pipe(Effect.withSpan('dsh plugin import'))
 
       const readImports = Effect.gen(function* () {
@@ -256,6 +326,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
         }),
         contribute(dshImport).impl({ name: 'cordis', strength: 'default', run: input => services(importOne(input)) }),
         contribute(dshSync).impl({ name: 'cordis', strength: 'default', run: input => services(sync(input)) }),
+        contribute(dshPolicies).impl({ name: 'yaml', strength: 'default', run: input => services(convertPolicies(input)) }),
         contribute(dshProfile).impl({
           name: 'yaml',
           strength: 'default',
@@ -271,8 +342,26 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
                     _tag: 'Tool',
                     operation: 'dsh.import',
                     title: 'Import a DSH plugin',
-                    render: reportRender('report.', ['[[installed {installed.id} {installed.version}: {installed.directory}]]']),
+                    render: reportRender('report.', [
+                      '[[installed {installed.id} {installed.version}: {installed.directory}]]',
+                      { each: 'nativePort.policies.rules', lines: ['  policy   {name}: {from} → {tool}[[ /{match}/]][[ ({note})]]'] },
+                      '[[{nativePort.hint}]]',
+                    ]),
                     cli: { positional: ['path'] },
+                  },
+                  {
+                    _tag: 'Tool',
+                    operation: 'dsh.policies',
+                    title: 'Convert DSH policies',
+                    render: {
+                      _tag: 'Text',
+                      lines: [
+                        { each: 'rules', lines: ['{name}\t{from} → {tool}[[\t/{match}/]][[\t{reason}]]{enabled|no:\t(off)}'] },
+                        { each: 'unconverted', lines: ['not converted: {name} ({tool}): {reason}'] },
+                        { status: '{hint}' },
+                      ],
+                    },
+                    cli: { positional: ['profile'] },
                   },
                   {
                     _tag: 'Tool',

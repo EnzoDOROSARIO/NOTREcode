@@ -1,4 +1,5 @@
-import { contribute, definePlugin, KernelHandle, type KernelHandleShape } from '@maocode/kernel'
+import { contribute, definePlugin, KernelHandle, type KernelHandleShape, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
 import { type BuiltinPlugin, ConfigStore, LiveConfig, RuntimeConfig, Secrets, TrustStore } from '@maocode/runtime'
 import { Config, ConfigProvider, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import {
@@ -16,6 +17,19 @@ import {
   operations,
 } from './contracts.ts'
 import type { Applied } from './contracts.ts'
+import {
+  profileOperations,
+  profilesCreate,
+  profilesDiff,
+  profilesExport,
+  profilesGet,
+  profilesImport,
+  profilesList,
+  profilesRemove,
+  profilesUse,
+} from './profile-contracts.ts'
+import { profileExposures } from './profile-exposures.ts'
+import { makeProfileService } from './profiles.ts'
 import { SettingsCatalog } from './registry.ts'
 import { makeConfigService } from './service.ts'
 import { ConfigStores } from './store.ts'
@@ -27,19 +41,17 @@ export interface ConfigPluginOptions {
   readonly store?: Layer.Layer<ConfigStore>
 }
 
-/** The plugin manager's installed list, when an operation serves it; `null` keeps an export working without one. */
-const installedFrom = (handle: KernelHandleShape) =>
+/** A plugin manager list (`plugins.list`, `packs.list`), when an operation serves it; `null` keeps the caller working without one. */
+const listFrom = (handle: KernelHandleShape, operation: 'plugins.list' | 'packs.list', without: string) =>
   Effect.gen(function* () {
     const kernel = yield* handle.current
     const operations = yield* kernel.operations
-    if (!operations.some(operation => operation.id === 'plugins.list')) return null
-    const listed = yield* kernel.invokeEncoded('plugins.list', {})
+    if (!operations.some(each => each.id === operation)) return null
+    const listed = yield* kernel.invokeEncoded(operation, {})
     return yield* Schema.decodeUnknownEffect(Schema.Json)(listed)
-  }).pipe(
-    Effect.catchCause(cause =>
-      Effect.as(Effect.logWarning('plugins.list failed; the export carries no installed plugin list. Check `mao ops run plugins.list`.', cause), null),
-    ),
-  )
+  }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`${operation} failed; ${without}. Check \`mao ops run ${operation}\`.`, cause), null)))
+
+const installedFrom = (handle: KernelHandleShape) => listFrom(handle, 'plugins.list', 'the export carries no installed plugin list')
 
 /**
  * Settings as operations (`config.*`) over a `ConfigStore`. Reads what the runtime reads at boot, through the same
@@ -49,7 +61,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
   definePlugin({
     id: 'config',
     version: '0.1.0',
-    operations,
+    operations: [...operations, ...profileOperations],
     setup: Effect.gen(function* () {
       const runtime = yield* RuntimeConfig
       const trust = yield* TrustStore
@@ -76,18 +88,19 @@ export const configPlugin = (options: ConfigPluginOptions) =>
       const service = yield* Effect.cached(
         Effect.gen(function* () {
           const registry = SettingsCatalog.make({ builtins: options.builtins })
-          const names = registry.settings.flatMap(definition => (definition.info.env === null ? [] : [definition.info.env]))
+          const names = [...registry.settings.flatMap(definition => (definition.info.env === null ? [] : [definition.info.env])), 'MAOCODE_PROFILE']
           const values = yield* Effect.forEach(names, name => Effect.map(Config.option(Config.String(name)), value => [name, value] as const))
           const env = new Map(values.flatMap(([name, value]) => (Option.isSome(value) ? [[name, value.value] as const] : [])))
-          return yield* makeConfigService({
+          const projectActive = (project: string) =>
+            trust.status(project).pipe(
+              Effect.map(report => report.status === 'trusted'),
+              Effect.orElseSucceed(() => false),
+            )
+          const config = yield* makeConfigService({
             registry,
             store,
             project: runtime.project,
-            projectActive: project =>
-              trust.status(project).pipe(
-                Effect.map(report => report.status === 'trusted'),
-                Effect.orElseSucceed(() => false),
-              ),
+            projectActive,
             env: name => env.get(name),
             secretExists: alias =>
               secrets.resolve(`secret:${alias}`).pipe(
@@ -97,20 +110,42 @@ export const configPlugin = (options: ConfigPluginOptions) =>
             installedPlugins: installedFrom(handle),
             ...(Option.isSome(applyLive) ? { applyLive: applyLive.value } : {}),
           })
+          const profiles = makeProfileService({
+            config,
+            registry,
+            store,
+            project: runtime.project,
+            projectActive,
+            env: name => env.get(name),
+            packs: listFrom(handle, 'packs.list', 'profiles.create cannot read packs'),
+          })
+          return { config, profiles }
         }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, environment), Effect.orDie),
       )
+      const settingsOf = Effect.map(service, each => each.config)
+      const profiles = Effect.map(service, each => each.profiles)
       return [
-        contribute(configSchema).impl({ name: 'registry', run: input => Effect.flatMap(service, config => config.schema(input)) }),
-        contribute(configGet).impl({ name: 'store', run: input => Effect.flatMap(service, config => config.get(input)) }),
-        contribute(configSet).impl({ name: 'store', run: input => Effect.flatMap(service, config => config.set(input)) }),
-        contribute(configUnset).impl({ name: 'store', run: input => Effect.flatMap(service, config => config.unset(input)) }),
-        contribute(configDiff).impl({ name: 'store', run: input => Effect.flatMap(service, config => config.diff(input)) }),
-        contribute(configSearch).impl({ name: 'store', run: input => Effect.flatMap(service, config => config.search(input)) }),
-        contribute(configExport).impl({ name: 'store', run: input => Effect.flatMap(service, config => config.export(input)) }),
-        contribute(configImport).impl({ name: 'store', run: input => Effect.flatMap(service, config => config.import(input)) }),
-        contribute(configWrite).impl({ name: 'store', run: input => Effect.flatMap(service, config => config.write(input)) }),
-        contribute(configLocation).impl({ name: 'store', run: input => Effect.flatMap(service, config => config.location(input)) }),
-        contribute(configChanges).impl({ name: 'pubsub', run: () => Stream.unwrap(Effect.map(service, config => config.changes)) }),
+        contribute(configSchema).impl({ name: 'registry', run: input => Effect.flatMap(settingsOf, config => config.schema(input)) }),
+        contribute(configGet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.get(input)) }),
+        contribute(configSet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.set(input)) }),
+        contribute(configUnset).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.unset(input)) }),
+        contribute(configDiff).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.diff(input)) }),
+        contribute(configSearch).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.search(input)) }),
+        contribute(configExport).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.export(input)) }),
+        contribute(configImport).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.import(input)) }),
+        contribute(configWrite).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.write(input)) }),
+        contribute(configLocation).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.location(input)) }),
+        contribute(configChanges).impl({ name: 'pubsub', run: () => Stream.unwrap(Effect.map(settingsOf, config => config.changes)) }),
+        contribute(profilesList).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.list(input)) }),
+        contribute(profilesGet).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.get(input)) }),
+        contribute(profilesDiff).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.diff(input)) }),
+        contribute(profilesCreate).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.create(input)) }),
+        contribute(profilesUse).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.use(input)) }),
+        contribute(profilesExport).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.export(input)) }),
+        contribute(profilesImport).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.import(input)) }),
+        contribute(profilesRemove).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.remove(input)) }),
+        // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
+        ...[exposeTools({ name: 'profiles', entries: profileExposures })].map(whenLoaded),
       ]
     }),
   })

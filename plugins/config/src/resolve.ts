@@ -1,4 +1,4 @@
-import { InstallationConfigFile, ProjectConfigFile } from '@maocode/runtime'
+import { InstallationConfigFile, ProfileConfig, ProjectConfigFile } from '@maocode/runtime'
 import { Effect, Schema } from 'effect'
 import { type ConfigScope, ConfigValueInvalid, type EffectiveSetting, type LayerValue, type ValueSource } from './contracts.ts'
 import type { SettingDefinition, SettingsRegistry } from './registry.ts'
@@ -11,9 +11,17 @@ export interface FileLayer {
   readonly active: boolean
 }
 
-/** The documents one resolution reads: the installation file always, a project and a thread when asked. */
+/** The selected user profile's settings (its `extends` chain applied), as one more file layer. */
+export interface ProfileLayer extends FileLayer {
+  readonly name: string
+  /** A repository suggested it (`.maocode/config.json` `profile.default`): its approval mode may only tighten. */
+  readonly suggested: boolean
+}
+
+/** The documents one resolution reads: the installation file always, the selected profile, a project and a thread when asked. */
 export interface Layers {
   readonly installation: FileLayer
+  readonly profile: ProfileLayer | null
   readonly project: FileLayer | null
   readonly thread: FileLayer | null
   readonly env: (name: string) => string | undefined
@@ -59,6 +67,8 @@ const fileLayers = (definition: SettingDefinition, layers: Layers): ReadonlyArra
   const scopes = new Set<ConfigScope>(definition.info.scopes)
   return [
     { source: 'installation' as const, layer: layers.installation },
+    // A profile carries what a project may carry, so it sits between them for every project-scoped key.
+    ...(layers.profile !== null && scopes.has('project') ? [{ source: 'profile' as const, layer: layers.profile }] : []),
     ...(layers.project !== null && scopes.has('project') ? [{ source: 'project' as const, layer: layers.project }] : []),
     ...(layers.thread !== null && scopes.has('thread') ? [{ source: 'thread' as const, layer: layers.thread }] : []),
   ]
@@ -92,14 +102,24 @@ export const resolveSetting = (definition: SettingDefinition, layers: Layers): E
       break
     }
     case 'stricter': {
-      const base = active.find(layer => layer.source === 'installation') ?? { value: info.default, source: 'default' as ValueSource }
-      const contenders = [base, ...active.filter(layer => layer.source !== 'installation')]
+      // A profile the person chose replaces the installation's mode; one a repository suggested may only tighten it.
+      const chosen = layers.profile !== null && !layers.profile.suggested
+      const owners = active.filter(layer => layer.source === 'installation' || (chosen && layer.source === 'profile'))
+      const base = owners.at(-1) ?? { value: info.default, source: 'default' as ValueSource }
+      const contenders = [base, ...active.filter(layer => !owners.includes(layer))]
       // Ties go to the strongest layer that sets the value, so the source names who asked for it.
       const winner = contenders.reduce((best, next) => (strictness(next.value) <= strictness(best.value) ? next : best))
       effective = { value: winner.value, source: winner.source }
       const overruled = contenders.filter(layer => strictness(layer.value) > strictness(winner.value))
       if (overruled.length > 0)
         note = `${overruled.map(layer => `${layer.source} asks for ${JSON.stringify(layer.value)}`).join('; ')}; the stricter ${JSON.stringify(winner.value)} wins.`
+      break
+    }
+    case 'installation-first': {
+      const owner = active.find(layer => layer.source === 'installation') ?? active.at(-1)
+      if (owner !== undefined) effective = { value: owner.value, source: owner.source }
+      if (owner?.source === 'installation' && active.some(layer => layer.source === 'project'))
+        note = 'The project suggests another value; your installation choice wins.'
       break
     }
     case 'concat': {
@@ -175,7 +195,8 @@ const invalid = (options: { readonly key: string | null; readonly message: strin
  */
 export const validateDocument = Effect.fn('config validate')(function* (options: {
   readonly registry: SettingsRegistry
-  readonly scope: ConfigScope
+  /** `profile`: a profile's `config` object (what a project may set, without `profile`). */
+  readonly scope: ConfigScope | 'profile'
   readonly document: JsonObject
 }) {
   const document = options.document
@@ -199,7 +220,12 @@ export const validateDocument = Effect.fn('config validate')(function* (options:
         hint: `Thread scope takes ${threadKeys.map(definition => definition.info.key).join(', ')}; set the others at the project or installation scope.`,
       })
   }
-  const decodeFile = options.scope === 'installation' ? Schema.decodeUnknownEffect(InstallationConfigFile) : Schema.decodeUnknownEffect(ProjectConfigFile)
+  const decodeFile =
+    options.scope === 'installation'
+      ? Schema.decodeUnknownEffect(InstallationConfigFile)
+      : options.scope === 'profile'
+        ? Schema.decodeUnknownEffect(ProfileConfig)
+        : Schema.decodeUnknownEffect(ProjectConfigFile)
   yield* decodeFile(document, decodeOptions).pipe(
     Effect.mapError(error =>
       invalid({ key: null, message: error.message, hint: 'Fix the reported keys; `mao config schema` lists every setting and its type.' }),

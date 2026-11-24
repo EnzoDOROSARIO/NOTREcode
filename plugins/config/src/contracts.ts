@@ -15,7 +15,7 @@ export const ConfigScope = Schema.Literals(configScopes)
 export type ConfigScope = typeof ConfigScope.Type
 
 /** Where an effective value came from, weakest first. */
-export const ValueSource = Schema.Literals(['default', 'installation', 'project', 'thread', 'env'])
+export const ValueSource = Schema.Literals(['default', 'installation', 'profile', 'project', 'thread', 'env'])
 export type ValueSource = typeof ValueSource.Type
 
 /**

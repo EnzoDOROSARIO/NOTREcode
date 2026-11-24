@@ -25,9 +25,24 @@ const importInvalid = (problem: string) =>
     hint: 'Pass the JSON `mao config export` printed, or its whole `mao1.` share string; re-export it if it was cut.',
   })
 
-/** `mao1.<base64url(gzip(json))>`: one line to paste into a chat or an issue. */
-const encodeShare = (document: ConfigExport) =>
-  Effect.map(gzip(new TextEncoder().encode(JSON.stringify(document))), compressed => `${sharePrefix}${Base64Url.encode(compressed)}`)
+/** `<prefix><base64url(gzip(json))>`: one line to paste into a chat or an issue. */
+const pack = (prefix: string, document: unknown) =>
+  Effect.map(gzip(new TextEncoder().encode(JSON.stringify(document))), compressed => `${prefix}${Base64Url.encode(compressed)}`)
+
+/** The JSON inside a `pack` string, before any Schema: the caller decodes it against its own format. */
+const unpack = (prefix: string, share: string) =>
+  Effect.gen(function* () {
+    const trimmed = share.trim()
+    if (!trimmed.startsWith(prefix)) return yield* importInvalid(`a share string starts with ${prefix}`)
+    const compressed = Base64Url.decode(trimmed.slice(prefix.length))
+    if (Result.isFailure(compressed)) return yield* importInvalid('the share string is not base64url')
+    const text = new TextDecoder().decode(yield* gunzip(compressed.success))
+    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text).pipe(
+      Effect.mapError(() => importInvalid('the share string holds no JSON')),
+    )
+  })
+
+const encodeShare = (document: ConfigExport) => pack(sharePrefix, document)
 
 const decodeExport = Schema.decodeUnknownEffect(ConfigExport)
 
@@ -49,18 +64,7 @@ const decodeDocument = (input: unknown) =>
     return yield* decodeExport(input).pipe(Effect.mapError(error => importInvalid(`not a ${configExportFormat} document: ${error.message}`)))
   })
 
-const decodeShare = (share: string) =>
-  Effect.gen(function* () {
-    const trimmed = share.trim()
-    if (!trimmed.startsWith(sharePrefix)) return yield* importInvalid(`a share string starts with ${sharePrefix}`)
-    const compressed = Base64Url.decode(trimmed.slice(sharePrefix.length))
-    if (Result.isFailure(compressed)) return yield* importInvalid('the share string is not base64url')
-    const text = new TextDecoder().decode(yield* gunzip(compressed.success))
-    const json = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text).pipe(
-      Effect.mapError(() => importInvalid('the share string holds no JSON')),
-    )
-    return yield* decodeDocument(json)
-  })
+const decodeShare = (share: string) => Effect.flatMap(unpack(sharePrefix, share), decodeDocument)
 
 const secretReference = /^secret:[A-Za-z0-9_]+$/
 const secretReferenceInside = /secret:([A-Za-z0-9_]+)/g
@@ -104,6 +108,8 @@ export class ConfigShare {
   static readonly encode = encodeShare
   static readonly decode = decodeShare
   static readonly decodeDocument = decodeDocument
+  static readonly pack = pack
+  static readonly unpack = unpack
 }
 
 /** Secrets leave an installation only as `secret:ALIAS` references. */

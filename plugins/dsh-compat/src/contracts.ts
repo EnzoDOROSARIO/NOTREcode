@@ -72,10 +72,39 @@ export const dshInspect = defineOperation({
   error: DshCompatError,
 })
 
+/** One `@dshfiles/policies` rule as a native `policies` rule. */
+export const ConvertedPolicy = Schema.Struct({
+  name: Schema.String,
+  /** The DSH tool name it covered. */
+  from: Schema.String,
+  tool: Schema.String,
+  match: Schema.String,
+  reason: Schema.String,
+  enabled: Schema.Boolean,
+  note: Schema.NullOr(Schema.String),
+})
+export type ConvertedPolicy = typeof ConvertedPolicy.Type
+
+export const UnconvertedPolicy = Schema.Struct({ name: Schema.String, tool: Schema.String, reason: Schema.String })
+export type UnconvertedPolicy = typeof UnconvertedPolicy.Type
+
+export const PolicyConversion = Schema.Struct({
+  profile: Schema.String,
+  rules: Schema.Array(ConvertedPolicy),
+  unconverted: Schema.Array(UnconvertedPolicy),
+  /** Rules saved with policies.save (apply), by name. */
+  saved: Schema.Array(Schema.String),
+  applied: Schema.Boolean,
+  hint: Schema.String,
+})
+export type PolicyConversion = typeof PolicyConversion.Type
+
 export const ImportResult = Schema.Struct({
   report: DshReport,
   /** The installed plugin, or null when nothing was installed (dry run, or nothing importable). */
   installed: Schema.NullOr(Schema.Struct({ id: Schema.String, version: Schema.String, directory: Schema.String })),
+  /** A native maocode plugin replaces this package; for policies with a profile, the rules it would convert (preview). */
+  nativePort: Schema.optionalKey(Schema.Struct({ plugin: Schema.String, hint: Schema.String, policies: Schema.NullOr(PolicyConversion) })),
 })
 export type ImportResult = typeof ImportResult.Type
 
@@ -151,4 +180,18 @@ export const dshProfile = defineOperation({
   error: DshCompatError,
 })
 
-export const operations = [dshInspect, dshImport, dshSync, dshProfile]
+export const dshPolicies = defineOperation({
+  id: 'dsh.policies',
+  kind: 'mutation',
+  description:
+    'Convert the deny rules a DSH profile configures for @dshfiles/policies into native maocode policies: renames DSH tools to operation ids (bash → shell.run, apply_patch → fs.applyPatch, mcp__x → mcp.x) and lists rules it cannot convert. Without apply it only previews. `apply: true` needs `confirm: true`, saves each rule with policies.save (a person only) and runs only when the user asked.',
+  input: Schema.Struct({
+    profile: Schema.NonEmptyString,
+    apply: Schema.optionalKey(Schema.Boolean),
+    confirm: Schema.optionalKey(Schema.Boolean),
+  }),
+  output: PolicyConversion,
+  error: DshCompatError,
+})
+
+export const operations = [dshInspect, dshImport, dshSync, dshProfile, dshPolicies]

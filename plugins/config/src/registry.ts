@@ -9,7 +9,8 @@ type JsonSchema = { readonly [key: string]: Schema.Json }
  * `override` (the strongest layer wins), `stricter` (the strictest approval mode wins), `concat` (directories add up),
  * `builtin-config` (the strongest layer holding the plugin's `config` object replaces the others whole).
  */
-export type MergeRule = 'override' | 'stricter' | 'concat' | 'builtin-config'
+/** `installation-first`: the person's own file wins over what a repository suggests (`profile.default`). */
+export type MergeRule = 'override' | 'stricter' | 'concat' | 'builtin-config' | 'installation-first'
 
 export interface SettingDefinition {
   readonly info: SettingInfo
@@ -86,6 +87,19 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     merge: 'stricter',
   },
   {
+    path: ['profile', 'default'],
+    description:
+      'The user profile laid over the installation (`mao profiles list`): minimal, full or a named one. `--profile` and MAOCODE_PROFILE win for one invocation; a repository may only suggest one.',
+    scopes: both,
+    merge: 'installation-first',
+    env: { name: 'MAOCODE_PROFILE', read: raw => (raw === '' ? undefined : raw) },
+  },
+  {
+    path: ['profile', 'projects'],
+    description: 'The profile this installation uses in a given project: absolute project path → profile name (`mao profiles use <name> --this-project`).',
+    default: {},
+  },
+  {
     path: ['participant'],
     description: 'The identity local calls run as: who threads, messages and notes are attributed to.',
     default: { id: 'local', kind: 'human' },
@@ -101,6 +115,12 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     path: ['cli', 'defaultInterface'],
     description: 'What bare `mao` opens on a terminal: the line REPL (repl) or the full-screen terminal UI (tui). `mao repl` and `mao tui` open either.',
     default: 'repl',
+  },
+  {
+    path: ['tui', 'mouse'],
+    description:
+      'Mouse in `mao tui`: clicks and the wheel (on) or none (off). With it on, shift+drag selects text in most terminals. `--mouse` / `--no-mouse` override it.',
+    default: true,
   },
   { path: ['server', 'host'], description: 'The address `mao serve` binds.', default: '127.0.0.1' },
   { path: ['server', 'port'], description: 'The port `mao serve` binds; 0 picks a free one.', default: 7340 },
@@ -166,6 +186,8 @@ const coreDefinition =
  */
 const builtinFieldNotes: Readonly<Record<string, { readonly description: string; readonly default?: Schema.Json }>> = {
   'runs.pollIntervalMillis': { description: 'How often a parked run checks for its approval or cancellation, in milliseconds.' },
+  'runs.retention': { description: 'Prune settled runs daily: older than olderThanDays (30), keeping the keepLatest newest. Unset: nothing is deleted.' },
+  'runs.storageWarning': { description: 'Warn in the inbox once a week when the run journal passes maxRuns (10 000) or maxHeldMegabytes (512).' },
   'inbox.directory': { description: 'Participants @name mentions resolve to before they post in a thread.' },
   'inbox.desktopNotifications': { description: 'OS notifications for inbox rows. Off by default: a popup interrupts and spawns a process.' },
   'mcp.connectTimeoutSeconds': { description: 'How long connecting to an MCP server may take.' },

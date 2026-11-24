@@ -1,0 +1,124 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { UserProfileFile } from '@maocode/runtime'
+import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
+
+const Share = Schema.Struct({ share: Schema.String })
+const ImportPreview = Schema.Struct({
+  applied: Schema.Boolean,
+  unknownBuiltins: Schema.Array(Schema.String),
+  diff: Schema.Array(Schema.Struct({ key: Schema.String })),
+})
+const decode = <A>(schema: Schema.Codec<A, unknown>, text: string) => Schema.decodeUnknownSync(Schema.fromJsonString(schema))(text)
+
+describe('mao profiles', () => {
+  // A dozen one-shot commands, each booting the runtime: longer than the 2 s default on a loaded machine.
+  live(
+    'list, show, the alex profile of this repository, --profile per invocation, a collaborator, use, diff, export/import, remove: one recorded session',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const repoProfile = path.resolve(import.meta.dirname, '..', '..', '..', '.maocode', 'profiles', 'alex.json')
+        const alexText = yield* fs.readFileString(repoProfile)
+        // The committed profile is a valid profile document (unknown keys refused, as boot decodes it).
+        const alex = Schema.decodeUnknownSync(Schema.fromJsonString(UserProfileFile))(alexText, { onExcessProperty: 'error' })
+        assert.strictEqual(alex.name, 'alex')
+        yield* fs.makeDirectory(path.join(dirs.project, '.maocode', 'profiles'), { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.project, '.maocode', 'profiles', 'alex.json'), alexText)
+
+        const transcript: Array<string> = []
+        const env = { MAOCODE_TRUST_ALL: '1' }
+        const mao = (args: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env })
+            const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
+            transcript.push(`$ mao ${args.map(arg => (arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
+            return result
+          })
+
+        const list = yield* mao(['profiles', 'list'])
+        assert.isTrue(list.success, list.output)
+        assert.include(list.stdout, 'active: minimal (defaults)')
+        assert.include(list.stdout, 'alex\tproject')
+        assert.include(list.stdout, 'full\tbuiltin')
+
+        const show = yield* mao(['profiles', 'show', 'alex'])
+        assert.isTrue(show.success, show.output)
+        assert.include(show.stdout, 'extends full')
+        assert.include(show.stdout, 'approvals.mode = "full-access"  [was "ask" · default]')
+        assert.include(show.stdout, 'workspace.autoWorkspace = true')
+
+        // The alex profile validates against every built-in's config Schema of the CLI (workspace included).
+        const exported = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['profiles', 'export', 'alex', '--json'], env })
+        assert.isTrue(exported.success, exported.output)
+        const share = decode(Share, exported.stdout).share
+        const preview = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['profiles', 'import', share, '--name', 'alex-copy', '--place', 'home', '--json'],
+          env,
+        })
+        assert.isTrue(preview.success, preview.output)
+        const previewed = decode(ImportPreview, preview.stdout)
+        assert.isFalse(previewed.applied)
+        assert.deepStrictEqual(previewed.unknownBuiltins, [])
+        assert.isAbove(previewed.diff.length, 5)
+        const shown = yield* mao(['profiles', 'import', share, '--name', 'alex-copy', '--place', 'home'])
+        assert.include(shown.stdout, 'preview alex-copy')
+        const saved = yield* mao(['profiles', 'import', share, '--name', 'alex-copy', '--place', 'home', '--apply', '--confirm'])
+        assert.include(saved.stdout, 'saved alex-copy')
+        const copy = yield* mao(['profiles', 'diff', 'alex-copy', '--against', 'alex'])
+        assert.include(copy.stdout, 'alex-copy vs alex: 0 setting(s)')
+
+        const approvals = yield* mao(['--profile', 'alex', 'config', 'get', 'approvals.mode'])
+        assert.include(approvals.stdout, 'approvals.mode = full-access')
+        assert.include(approvals.stdout, 'source   profile')
+        const defaults = yield* mao(['config', 'get', 'approvals.mode'])
+        assert.include(defaults.stdout, 'source   default')
+
+        // A collaborator adds theirs next to it; selecting bob never brings alex's switches.
+        const bob = yield* mao(['profiles', 'create', 'bob', '--enable', 'prompt-stash', '--description', 'Bob'])
+        assert.isTrue(bob.success, bob.output)
+        assert.include(bob.stdout, 'created bob at')
+        const asBob = yield* mao(['--profile', 'bob', 'config', 'get', 'backlog.enabled'])
+        assert.include(asBob.stdout, 'source   default')
+        const asAlex = yield* mao(['--profile', 'alex', 'config', 'get', 'backlog.enabled'])
+        assert.include(asAlex.stdout, 'source   profile')
+
+        const used = yield* mao(['profiles', 'use', 'alex'])
+        assert.include(used.stdout, 'profile.default = alex')
+        const afterUse = yield* mao(['profiles', 'list'])
+        assert.include(afterUse.stdout, 'active: alex (installation, project)')
+        const diff = yield* mao(['profiles', 'diff', 'alex', '--against', 'full'])
+        assert.include(diff.stdout, 'alex vs full')
+        assert.include(diff.stdout, 'approvals.mode')
+
+        const typo = yield* mao(['--profile', 'nope', 'profiles', 'list'])
+        assert.isFalse(typo.success)
+        assert.include(typo.failure?.message, 'no profile is named nope')
+
+        const removed = yield* mao(['profiles', 'remove', 'bob', '--yes'])
+        assert.isTrue(removed.success, removed.output)
+        const back = yield* mao(['profiles', 'use', '--clear'])
+        assert.include(back.stdout, 'profile.default = (defaults)')
+
+        yield* recordOutput({
+          name: 'profiles-session',
+          command: 'pnpm exec vitest run apps/cli/test/profiles.test.ts  # MAOCODE_SCREENSHOTS=1 refreshes this file',
+          text: transcript.join('\n'),
+          replace: [
+            [share, 'maoprofile1.<share>'],
+            [dirs.home, '<home>'],
+            [dirs.project, '<project>'],
+          ],
+        })
+      }),
+    120_000,
+  )
+})

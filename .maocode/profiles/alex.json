@@ -1,0 +1,98 @@
+{
+  "format": "maocode.profile",
+  "version": 1,
+  "name": "alex",
+  "description": "Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access, every first-party plugin he uses on, one JJ workspace per thread.",
+  "extends": "full",
+  "config": {
+    "plugins": {
+      "builtin": {
+        "backlog": {
+          "enabled": true
+        },
+        "reviews": {
+          "enabled": true
+        },
+        "budgets": {
+          "enabled": true
+        },
+        "goals": {
+          "enabled": true
+        },
+        "self-improve": {
+          "enabled": true
+        },
+        "policies": {
+          "enabled": true
+        },
+        "references": {
+          "enabled": true
+        },
+        "agent-plan": {
+          "enabled": true
+        },
+        "prompt-stash": {
+          "enabled": true
+        },
+        "tracing": {
+          "enabled": true
+        },
+        "workspace": {
+          "config": {
+            "autoWorkspace": true
+          }
+        },
+        "inbox": {
+          "config": {
+            "desktopNotifications": {
+              "enabled": true
+            }
+          }
+        }
+      }
+    },
+    "approvals": {
+      "mode": "full-access"
+    }
+  },
+  "theme": "light",
+  "accounts": [
+    {
+      "provider": "claude",
+      "name": "claude-work",
+      "note": "DSH account claude_work; Claude Code's own login, adopted with `mao accounts adopt`"
+    },
+    {
+      "provider": "codex",
+      "name": "codex-emialex",
+      "note": "Codex CLI profile, adopted with `mao accounts adopt`"
+    },
+    {
+      "provider": "codex",
+      "name": "codex-alex2",
+      "note": "Codex CLI profile, adopted with `mao accounts adopt`"
+    },
+    {
+      "provider": "opencode",
+      "name": "opencode-go-alex",
+      "note": "OpenCode Go; the DSH default model ran on it (deepseek-v4.1-flash, high effort)"
+    },
+    {
+      "provider": "copilot",
+      "name": "copilot",
+      "note": "No Copilot account in the DSH profile: adopt it once `copilot` is logged in"
+    }
+  ],
+  "notes": [
+    "Mapped from ~/.dsh/profiles/web (106 @dshfiles packages, cordis.patch.yml rows); names only, no value copied.",
+    "Approvals: DSH permission preset danger-full-access → approvals.mode full-access.",
+    "jj-integration isolateByDefault → workspace.autoWorkspace; models, tools, the agent loop, memory, checkpoints, processes, sessions and ai-accounts load when a command needs them (not forced on, so one-shot commands stay fast).",
+    "Notifications: DSH thread-sidebar delivers approval-needed, input-needed, turn-finished and failed to the desktop → inbox desktopNotifications on (terminal notifications are on by default).",
+    "Questions: DSH tool-ask-user is timed (300 s); set plugins.builtin.inbox.config.questions.defaultTimeoutSeconds = 300 once the inbox ships that setting (plans/24 §1).",
+    "Policies: @dshfiles/policies is installed but the profile configures no rules; `mao dsh policies ~/.dsh/profiles/web` previews any you add later.",
+    "Not mapped (keep on `mao dsh import` or wait for a port, plans/22): project-checks, test-runs, preview, whiteboard, annotations, html-render, mermaid-diagrams, turn-summary, diffs-review, diff-viewed, git-worktrees, secret-catalog, backlog-jira, backlog-notion, tweet-context, worktree-memory, sidebar-terminal, editor, queue-reorder.",
+    "Not a profile setting: multi-host → fleet and phone-pairing → relay are installation settings (`mao config set fleet.enabled`, `mao plugins enable relay`); the opencode-go-mathias account belongs to someone else and is left out.",
+    "Default model: DSH ran opencode-go-alex / deepseek-v4.1-flash at reasoning effort high (maocode has no per-route default effort yet); set agent-loop.defaultModel after `mao accounts adopt` names that route here.",
+    "Layout: DSH workbench (right panel native, bottom hidden) has no docklayout preset yet; save one in the web app and name it here."
+  ]
+}
