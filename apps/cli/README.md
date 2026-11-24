@@ -23,34 +23,40 @@ Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--n
 
 ## Commands
 
-| Command                                                                                            | Calls                                              | `--json` stdout                                |
-| -------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------- |
-| `mao ops [list] [--kind query\|mutation\|stream\|subscription]`                                    | the contract registry (no runtime boot)            | `[{id, kind, description}]`                    |
-| `mao ops describe <id>`                                                                            | registry + `Schema.toJsonSchemaDocument`           | `{id, kind, version, input, output, error, …}` |
-| `mao ops run <id> ['<json>' \| - \| --input …]`                                                    | `invokeEncoded`                                    | the encoded output                             |
-| `mao ops watch <id> ['<json>' \| -]`                                                               | `streamEncoded`                                    | JSONL elements                                 |
-| `mao ops explain <id> ['<json>']`                                                                  | `operations.explain` (live profile)                | `PlanExplanation`                              |
-| `mao threads list [--limit --cursor]`                                                              | `threads.list`                                     | `{threads, next}`                              |
-| `mao threads new <title>` / `show [<id>]`                                                          | `threads.create` / `threads.get` + `messages.list` | `Thread` / `{thread, messages, next}`          |
-| `mao threads search <q>` / `export [<id>]` / `import <file\|->` / `fork [<id>] [--at-seq]`         | `threads.search/export/import/fork`                | hits / export document / `Thread`              |
-| `mao threads remote list`                                                                          | `capabilities.list`                                | `HeldCapability[]`                             |
-| `mao chat <threadId\|new> "<text>" [--agent --model --yes --workspace]`                            | the turn operations                                | the settled `RunSummary`                       |
-| `mao runs list` / `show [<id>]` / `watch [<id>]`                                                   | `runs.list` / `runs.get` / `runs.watch`            | `RunSummary[]` / `RunDetail` / JSONL           |
-| `mao runs approve [<id>]` / `reject [<id>] [--reason]` / `cancel [<id>]`                           | `runs.approve/reject/cancel`                       | `{recorded, run}`                              |
-| `mao workspaces list` / `integrate [<thread>]` / `recipe [<thread>]`                               | `workspaces.list` / `.integrate` / `.recipe`       | as the operation                               |
-| `mao trust` [`--yes`] / `trust status` / `trust revoke`                                            | `trust.status` + `trust.grant` / `trust.revoke`    | `TrustReport`                                  |
-| `mao checkpoints list [<thread>]` / `diff <id>` / `rewind <id> [--files] [--conversation] [--yes]` | `checkpoints.list/diff/rewind`                     | `Checkpoint[]` / diff / `RewindResult`         |
-| `mao ps`, `mao processes list\|start <name> <cmd…>\|logs <name> [-f]\|stop\|restart`               | `processes.*` (`-f`: `processes.follow`)           | `Process[]` / `Process` / logs (JSONL with -f) |
-| `mao inbox [--all]` / `inbox read <id…> \| --all`                                                  | `inbox.list` / `inbox.markRead/markAllRead`        | `{items}` / `{marked}`                         |
-| `mao code diagnostics <file…> [--timeout-ms]`                                                      | `code.diagnostics`                                 | `{diagnostics, checked, unchecked, truncated}` |
-| `mao plugins history` / `revert <id> [--restore-files]`                                            | `plugins.history` / `plugins.revert`               | as the operation                               |
-| `mao memory note <text> [--scope --kind --tags]` / `search <q>`                                    | `memory.note` / `memory.search`                    | `Note` / `NoteHit[]`                           |
-| `mao serve [--port]`                                                                               | the runtime's server profile                       | (long-running)                                 |
-| `mao fleet enroll\|workers [--url]`, `mao tests run <files…>`                                      | `fleet.*`, `tests.*` over the transport            | as the operation                               |
-| `mao worker join <url> --token <t>`                                                                | `@maocode/fleet` worker daemon                     | (daemon)                                       |
-| `mao federation id`, `mao share <thread> --with <did>`, `mao accept <json>`                        | `installation.info`, `capabilities.*`              | as the operation                               |
-| `mao guide [chapter]`, `mao guide commands [group]`                                                | static chapters / the command table                | `{chapter, text}` / `CommandEntry[]`           |
-| `mao completions bash\|zsh\|fish`                                                                  | script text                                        | —                                              |
+| Command                                                                                            | Calls                                              | `--json` stdout                                    |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------- |
+| `mao ops [list] [--kind query\|mutation\|stream\|subscription]`                                    | the contract registry (no runtime boot)            | `[{id, kind, description}]`                        |
+| `mao ops describe <id>`                                                                            | registry + `Schema.toJsonSchemaDocument`           | `{id, kind, version, input, output, error, …}`     |
+| `mao ops run <id> ['<json>' \| - \| --input …]`                                                    | `invokeEncoded`                                    | the encoded output                                 |
+| `mao ops watch <id> ['<json>' \| -]`                                                               | `streamEncoded`                                    | JSONL elements                                     |
+| `mao ops explain <id> ['<json>']`                                                                  | `operations.explain` (live profile)                | `PlanExplanation`                                  |
+| `mao threads list [--limit --cursor --all]`                                                        | `threads.list`                                     | `{threads, next}`                                  |
+| `mao threads new <title>` / `show [<id>]`                                                          | `threads.create` / `threads.get` + `messages.list` | `Thread` / `{thread, messages, next}`              |
+| `mao threads rename <id> <title>` / `archive <id>` / `unarchive <id>`                              | `threads.rename/archive/unarchive`                 | `Thread`                                           |
+| `mao threads search <q>` / `export [<id>]` / `import <file\|->` / `fork [<id>] [--at-seq]`         | `threads.search/export/import/fork`                | hits / export document / `Thread`                  |
+| `mao threads remote list`                                                                          | `capabilities.list`                                | `HeldCapability[]`                                 |
+| `mao chat <threadId\|new> "<text>" [--agent --model --yes --workspace]`                            | the turn operations                                | the settled `RunSummary`                           |
+| `mao runs list [--state --kind --thread --limit]` / `show [<id>]` / `watch [<id>] [--after]`       | `runs.list` / `runs.get` / `runs.watch`            | `RunSummary[]` / `RunDetail` / JSONL               |
+| `mao runs approve [<id>]` / `reject [<id>] [--reason]` / `cancel [<id>]`                           | `runs.approve/reject/cancel`                       | `{recorded, run}`                                  |
+| `mao runs pause [<id>]` / `resume [<id>] [--re-pin]` / `retry [<id>] [--re-pin]` / `kinds`         | `runs.pause/resume/retry/kinds`                    | `{recorded, run}` / `RunSummary` / `RunKindInfo[]` |
+| `mao agents list` / `agents show <id>`                                                             | `agents.list` / `agents.get`                       | `AgentInfo[]` / `AgentInfo`                        |
+| `mao models list [--provider]`                                                                     | `models.list`                                      | `ModelInfo[]`                                      |
+| `mao usage [report] [--by participant\|thread\|model] [--since 7d\|<date>]`                        | `usage.report`                                     | `{groups: UsageGroup[]}`                           |
+| `mao decisions [--limit]`                                                                          | `decisions.recent`                                 | `{entries: DecisionEntry[]}`                       |
+| `mao workspaces list` / `integrate [<thread>]` / `recipe [<thread>]`                               | `workspaces.list` / `.integrate` / `.recipe`       | as the operation                                   |
+| `mao trust` [`--yes`] / `trust status` / `trust revoke`                                            | `trust.status` + `trust.grant` / `trust.revoke`    | `TrustReport`                                      |
+| `mao checkpoints list [<thread>]` / `diff <id>` / `rewind <id> [--files] [--conversation] [--yes]` | `checkpoints.list/diff/rewind`                     | `Checkpoint[]` / diff / `RewindResult`             |
+| `mao ps`, `mao processes list\|start <name> <cmd…>\|logs <name> [-f]\|stop\|restart`               | `processes.*` (`-f`: `processes.follow`)           | `Process[]` / `Process` / logs (JSONL with -f)     |
+| `mao inbox [--all]` / `inbox read <id…> \| --all`                                                  | `inbox.list` / `inbox.markRead/markAllRead`        | `{items}` / `{marked}`                             |
+| `mao code diagnostics <file…> [--timeout-ms]`                                                      | `code.diagnostics`                                 | `{diagnostics, checked, unchecked, truncated}`     |
+| `mao plugins history` / `revert <id> [--restore-files]`                                            | `plugins.history` / `plugins.revert`               | as the operation                                   |
+| `mao memory note <text> [--scope --kind --tags]` / `search <q>`                                    | `memory.note` / `memory.search`                    | `Note` / `NoteHit[]`                               |
+| `mao serve [--port]`                                                                               | the runtime's server profile                       | (long-running)                                     |
+| `mao fleet enroll\|workers [--url]`, `mao tests run <files…>`                                      | `fleet.*`, `tests.*` over the transport            | as the operation                                   |
+| `mao worker join <url> --token <t>`                                                                | `@maocode/fleet` worker daemon                     | (daemon)                                           |
+| `mao federation id`, `mao share <thread> --with <did>`, `mao accept <json>`                        | `installation.info`, `capabilities.*`              | as the operation                                   |
+| `mao guide [chapter]`, `mao guide commands [group]`                                                | static chapters / the command table                | `{chapter, text}` / `CommandEntry[]`               |
+| `mao completions bash\|zsh\|fish`                                                                  | script text                                        | —                                                  |
 
 `mao op …` still works (`op` is an alias of `ops`). `[<id>]` arguments default to `$MAO_THREAD_ID` / `$MAO_RUN_ID`.
 
@@ -186,7 +192,8 @@ leaves. During a turn, Ctrl-C interrupts the turn and a second one leaves the RE
 
 `mao completions bash|zsh|fish` prints a shim that calls `mao __complete -- <words…>` (the last word is the one being
 completed) and offers its lines; `__complete` is dispatched before `effect/cli` parsing, never listed, and boots the
-core profile only for thread/run ids. Install lines are in the script header and in `mao guide completions`.
+core profile only for thread/run ids (agent ids also boot the agent-loop capability). Install lines are in the script
+header and in `mao guide completions`.
 
 `mao guide [chapter]` explains concepts (overview, threads, runs, agents, models, workspaces, plugins, ops, config,
 serve, fleet, federation, json, headless, repl, env, completions); `mao guide commands [group] [--json]` prints the
@@ -210,9 +217,10 @@ Two profiles compose the runtime (`@maocode/runtime`) with the CLI's built-in en
    provider plugins and the scripted provider), tools-core + approvals, instructions, memory, workspace-jj,
    checkpoints, processes, code-intel, agent-loop. Checkpoints, processes and code-intel are `load` entries: their
    modules are imported only when the command turns them on, so `mao status` and `mao threads list` never evaluate
-   them. `chat`, `-p`, the REPL, `op run/watch`, `serve` and `runs approve|reject|cancel` turn every capability on (one
+   them. `chat`, `-p`, the REPL, `op run/watch`, `serve` and `runs approve|reject|cancel|resume|retry` turn every capability on (one
    plugin set, so a parked turn resumes on the plan it pinned); the other commands list what they need (`ps`: tools +
-   processes; `checkpoints`: tools + workspace + checkpoints; `code`: tools + code-intel). Capabilities a command does
+   processes; `checkpoints`: tools + workspace + checkpoints; `code`: tools + code-intel; `agents`/`runs kinds`: agent-loop;
+   `models`: the providers; `usage`/`decisions`: the core profile only). Capabilities a command does
    not list stay off by default; a `plugins.builtin.<id>.enabled` in config turns one on or off (checkpoints:
    `{ eachTurn? }`; processes: `{ requestTimeoutMs?, spawnTimeoutMs?, followPollMs? }`, supervisor under the runtime's
    home; code-intel: `CodeIntelSettings`, format-on-write and diagnostics on), and unknown ids still fail. The approval
@@ -362,6 +370,12 @@ not all CLI code; the CLI's own additions on that path are the command table (da
 import for `run`/`explain`. The completion script is a separate module (`completion-scripts.ts`), so `completions zsh`
 does not load the registry. Bun bytecode binaries were not rebuilt for this change (`--no-binaries`).
 
+Wave 2 (same sources, hyperfine `-N --warmup 2 --runs 8`, loaded machine, medians): `ops` 542.9 ms, `--help` 474.8 ms,
+`completions zsh` 491.9 ms, `__complete -- threads sh` 515.3 ms — the same band as the W1 rows above, because every new
+command (`agents`, `models`, `usage`, `decisions`) is another dynamic `import()` and the registry gained no contract. Only
+`__complete agents show …` boots the agent-loop capability (agent ids come from its settings); thread/run completions keep
+the core profile.
+
 What keeps it lazy: `src/cli.ts` imports only `effect/cli`, the command table (plain data), `errors.ts`, `output.ts`
 and `settings.ts`; every handler is a dynamic `import()` of its command module; `ops`/`describe`/`guide`/`completions`
 never boot a runtime; `__complete` is dispatched before parsing; the headless, REPL, turn and line-editor modules are
@@ -404,7 +418,8 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
 8. `test/w1.system.test.ts` (a real supervisor, a real `jj`): `processes start`, `logs -f` ending on a process that
    exits, `ps`, idempotent start, `restart` (new pid), `stop`, an unknown name is exit 4; `workspaces recipe` previews
    slot, ports, environment and copied `.env` in a fresh JJ repository.
-9. Unchanged: `test/cli.test.ts`, `test/chat.test.ts`, `test/cli.system.test.ts` (bundle), `test/workspace.system.test.ts`.
+9. `test/w2.test.ts` (scripted model): `agents list/show` JSON and an unknown agent (4); `models list` with `--provider` and the scripted model; `usage` grouped by thread/model/participant, `--since` a duration and an ISO date (a future date is empty), a bad `--since` is exit 2, `usage report` equals `usage`; `decisions` empty in a fresh process and showing the `Ask` a REPL turn recorded in the same one; `runs list` filters (`--state` repeated, `--kind`, `--thread`, `--limit`) and `runs kinds`; `runs retry` replaying a failed turn to completion with a second script, `runs pause`/`resume` refusal and unknown ids; `runs watch` JSONL replay stopped on its first line and `--after` resuming past the cursor (builds an `Output` hook, interrupts on the first line); `threads rename/archive/unarchive` and `--all` including an archived thread.
+10. Unchanged: `test/cli.test.ts`, `test/chat.test.ts`, `test/cli.system.test.ts` (bundle), `test/workspace.system.test.ts`.
 
 ## Design decisions
 
@@ -497,7 +512,13 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
     `changed` until it is trusted again).
 15. **No web inbox badge yet.** `inbox.*` is in the transport's `@default` exposure, so the web shell can add the badge
     and popover over `inbox.list`/`inbox.watch` without a server change.
-16. **82 oxlint warnings** remain (mostly `no-conditional-empty-object-spread`, many pre-existing); 0 errors.
+16. **94 oxlint warnings** remain (mostly `no-conditional-empty-object-spread`, which the optional operation-input
+    spreads follow; many pre-existing); 0 errors.
+17. **`mao decisions` reads the current process's verdict ring.** The ring is in memory (`plugins/observability/src/decisions.ts`),
+    so a one-shot `mao decisions` starts empty; verdicts are visible only where the calls ran (`mao serve`, or the REPL's
+    `/decisions`). Persisting it or adding a `decisions.watch` is an observability-plugin change, not a CLI one.
+18. **`mao models use <id>` is not added.** A model is chosen per turn (`--model`, `/model`); a persisted default is config
+    (`plugins.builtin.agent-loop.config.defaultModel` or an agent's `model`), which `config set` (wave 3) will write.
 
 ## Runtime / kernel changes wanted (not made)
 

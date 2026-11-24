@@ -28,15 +28,15 @@ and the web UI read the same ones.
   runs: `A run is durable work with a journal: an agent turn is a run of kind agent.turn. Runs park when a tool call needs
 approval (waitingApproval) and resume when someone answers, from any process. Closing a terminal never loses a run.
 
-  mao runs list | show <id> | watch [<id>]
-  mao runs approve <id> | reject <id> [--reason] | cancel <id>
-  mao ops run runs.retry '{"runId":"…"}'    retry a failed run`,
+  mao runs list [--state s --kind k --thread t --limit n] | show <id> | watch [<id>] [--after <cursor>]
+  mao runs approve <id> | reject <id> [--reason] | cancel <id> | pause <id> | resume <id> [--re-pin] | retry <id> [--re-pin]
+  mao runs kinds                            the run kinds plugins registered`,
   agents: `An agent is a configured system prompt, model, tool allowlist and approval mode
 (plugins.builtin.agent-loop.config.agents). The default agent always exists. Pick one with --agent (headless,
-chat) or /agent in the REPL. \`mao ops run agents.list\` shows them with the tools each may call.`,
+chat) or /agent in the REPL. \`mao agents list\` and \`mao agents show <id>\` show them with the tools each may call.`,
   models: `Models come from provider accounts in config.json (plugins.builtin.models.config.accounts; every apiKey is a
 secret:ALIAS reference resolved from the environment). Pick one with --model provider/model or /model in the REPL.
-\`mao ops run models.list\` shows what is available. MAOCODE_SCRIPTED_MODEL=<file.json> replays a scripted model
+\`mao models list [--provider <id>]\` shows what is available. MAOCODE_SCRIPTED_MODEL=<file.json> replays a scripted model
 (tests and demos, no API key).`,
   workspaces: `With the workspace built-in, each thread can own a JJ workspace beside the project; its file and shell
 tools then resolve inside it. \`mao chat new "<text>" --workspace\` or \`mao -p --workspace\` creates one with the

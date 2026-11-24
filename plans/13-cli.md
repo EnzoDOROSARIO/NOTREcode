@@ -189,52 +189,52 @@ Status per command: `DECIDED` already ships, `PREFERRED` closes a named gap chea
 | `mao ops watch <id> [--input …] [--json]`                                              | `streamEncoded`                          | `DECIDED`                      | JSONL by default in a pipe                                                                                                   |
 | `mao ops explain <id> [--input …] [--json]`                                            | `operations.explain`                     | `PREFERRED`                    | the winning impl, shadowed impls, guards/decorators with why (plan 01)                                                       |
 | `mao ops example <id>`                                                                 | schema-derived sample                    | `CANDIDATE`                    | sample input generated from the JSON Schema, never hand-maintained                                                           |
-| `mao decisions [--limit] [--json]`                                                     | `decisions.recent`                       | `PREFERRED`                    | "why was this call denied/asked" without `op run`                                                                            |
+| `mao decisions [--limit] [--json]`                                                     | `decisions.recent`                       | `DECIDED`                      | "why was this call denied/asked" without `op run`                                                                            |
 
 #### `mao threads` — threads, messages, sessions (`PREFERRED`)
 
-| Command                                                                 | Operation(s)                                    | Status      |
-| ----------------------------------------------------------------------- | ----------------------------------------------- | ----------- |
-| `mao threads list [--limit --cursor --project --archived --search <q>]` | `threads.list` (+ `threads.search`, new)        | `PREFERRED` |
-| `mao threads new <title>` / `show <id>`                                 | `threads.create`, `threads.get`                 | `DECIDED`   |
-| `mao threads messages <id> [--limit --cursor --order asc\|desc]`        | `messages.list`                                 | `PREFERRED` |
-| `mao threads send <id> <text>` / `--file <path>` / `--stdin`            | `messages.send`                                 | `PREFERRED` |
-| `mao threads tail <id> [--follow] [--types] [--after-seq] [--json]`     | `messages.watch`                                | `PREFERRED` |
-| `mao threads steer <id> <text>`                                         | `agent.steer`                                   | `PREFERRED` |
-| `mao threads interrupt <id>`                                            | `agent.interrupt`                               | `PREFERRED` |
-| `mao threads rename/archive/unarchive <id>`                             | `threads.rename/archive/unarchive`              | `PREFERRED` |
-| `mao threads watch [--json]`                                            | `threads.watch`                                 | `CANDIDATE` |
-| `mao threads export <id> [--format json\|md\|html] [--output -]`        | `threads.export` (new)                          | `CANDIDATE` |
-| `mao threads import <file\|->`                                          | `threads.import` (new)                          | `CANDIDATE` |
-| `mao threads fork <id> [--at-seq n]`, `branch`                          | `threads.fork` (new, G5)                        | `CANDIDATE` |
-| `mao threads digest <id> [--json]`                                      | bounded read composition; `agent.context` reuse | `PREFERRED` |
-| `mao threads presence <id>`                                             | `presence.get`                                  | `CANDIDATE` |
-| `mao threads handoff <id> --to <installation>`                          | `hosting.export`/`hosting.import`               | `CANDIDATE` |
+| Command                                                             | Operation(s)                                    | Status      |
+| ------------------------------------------------------------------- | ----------------------------------------------- | ----------- |
+| `mao threads list [--limit --cursor --all]`                         | `threads.list` (pagination ratified)            | `DECIDED`   |
+| `mao threads new <title>` / `show <id>`                             | `threads.create`, `threads.get`                 | `DECIDED`   |
+| `mao threads messages <id> [--limit --cursor --order asc\|desc]`    | `messages.list`                                 | `PREFERRED` |
+| `mao threads send <id> <text>` / `--file <path>` / `--stdin`        | `messages.send`                                 | `PREFERRED` |
+| `mao threads tail <id> [--follow] [--types] [--after-seq] [--json]` | `messages.watch`                                | `PREFERRED` |
+| `mao threads steer <id> <text>`                                     | `agent.steer`                                   | `PREFERRED` |
+| `mao threads interrupt <id>`                                        | `agent.interrupt`                               | `PREFERRED` |
+| `mao threads rename/archive/unarchive <id>`                         | `threads.rename/archive/unarchive`              | `PREFERRED` |
+| `mao threads watch [--json]`                                        | `threads.watch`                                 | `CANDIDATE` |
+| `mao threads export <id> [--format json\|md\|html] [--output -]`    | `threads.export` (new)                          | `CANDIDATE` |
+| `mao threads import <file\|->`                                      | `threads.import` (new)                          | `CANDIDATE` |
+| `mao threads fork <id> [--at-seq n]`, `branch`                      | `threads.fork` (new, G5)                        | `CANDIDATE` |
+| `mao threads digest <id> [--json]`                                  | bounded read composition; `agent.context` reuse | `PREFERRED` |
+| `mao threads presence <id>`                                         | `presence.get`                                  | `CANDIDATE` |
+| `mao threads handoff <id> --to <installation>`                      | `hosting.export`/`hosting.import`               | `CANDIDATE` |
 
 `threads.digest` is dshx's `sessions digest` ported: state, time since last event, model, turns/steps/tool calls/compactions, token and context use, attention list (pending tool > 2 min, silence > 10 min, trailing failures, repeated call, goal loop, idle with open todos), working directories, goal/todos, last prompts/answers, last N actions with status, files changed, jj revisions, failures. It is the supervisor command an agent-in-a-shell and a human both need.
 
 #### `mao runs` — durable runs (`PREFERRED`)
 
-| Command                                                  | Operation                        | Status                                                           |
-| -------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------- |
-| `mao runs list [--state --kind --thread --limit]`        | `runs.list`                      | `DECIDED`                                                        |
-| `mao runs show <id> [--json]`                            | `runs.get`                       | `DECIDED`                                                        |
-| `mao runs watch <id\|--all> [--after <cursor>] [--json]` | `runs.watch`                     | `PREFERRED`                                                      |
-| `mao runs approve/reject <id> [--key]`                   | `runs.approve/reject`            | `PREFERRED` (`reject` missing today)                             |
-| `mao runs cancel/pause/resume/retry <id>`                | `runs.cancel/pause/resume/retry` | `PREFERRED` (`reject`, `pause`, `resume`, `retry` missing today) |
-| `mao runs recover [--json]`                              | `runs.recover`                   | `CANDIDATE` (boot owns it; a manual trigger helps after a crash) |
-| `mao runs kinds`                                         | `runs.kinds`                     | `PREFERRED`                                                      |
+| Command                                                | Operation                        | Status                                                           |
+| ------------------------------------------------------ | -------------------------------- | ---------------------------------------------------------------- |
+| `mao runs list [--state --kind --thread --limit]`      | `runs.list`                      | `DECIDED`                                                        |
+| `mao runs show <id> [--json]`                          | `runs.get`                       | `DECIDED`                                                        |
+| `mao runs watch [<id>] [--after <cursor>] [--json]`    | `runs.watch`                     | `DECIDED`                                                        |
+| `mao runs approve/reject [<id>] [--reason]`            | `runs.approve/reject`            | `DECIDED`                                                        |
+| `mao runs cancel/pause/resume/retry [<id>] [--re-pin]` | `runs.cancel/pause/resume/retry` | `DECIDED`                                                        |
+| `mao runs recover [--json]`                            | `runs.recover`                   | `CANDIDATE` (boot owns it; a manual trigger helps after a crash) |
+| `mao runs kinds`                                       | `runs.kinds`                     | `DECIDED`                                                        |
 
 #### `mao agents`, `models`, `accounts`, `auth` (`CANDIDATE`)
 
-| Command                                                                                    | Operation(s)                                                  | Status      |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------- | ----------- |
-| `mao agents list [--json]`, `show <id>`                                                    | `agents.list`, `agents.get`                                   | `PREFERRED` |
-| `mao agents create/update/remove`                                                          | `agents.create/update/remove` (new)                           | `CANDIDATE` |
-| `mao models list [--provider --json]`, `mao models use <id>`                               | `models.list`; session default comes from agent/thread config | `PREFERRED` |
-| `mao accounts list`, `mao accounts add <provider> --api-key secret:ALIAS`, `remove`, `use` | `accounts.*` (new)                                            | `CANDIDATE` |
-| `mao auth status\|login\|logout`                                                           | `auth.*` (new) or `accounts.*`                                | `CANDIDATE` |
-| `mao identity` / `mao whoami`                                                              | `installation.info`, `identities.ensure`, `runtime.info`      | `PREFERRED` |
+| Command                                                                                    | Operation(s)                                                  | Status                                |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------- | ------------------------------------- |
+| `mao agents list [--json]`, `show <id>`                                                    | `agents.list`, `agents.get`                                   | `DECIDED`                             |
+| `mao agents create/update/remove`                                                          | `agents.create/update/remove` (new)                           | `CANDIDATE`                           |
+| `mao models list [--provider --json]`, `mao models use <id>`                               | `models.list`; session default comes from agent/thread config | `PREFERRED` (`list` done, `use` open) |
+| `mao accounts list`, `mao accounts add <provider> --api-key secret:ALIAS`, `remove`, `use` | `accounts.*` (new)                                            | `CANDIDATE`                           |
+| `mao auth status\|login\|logout`                                                           | `auth.*` (new) or `accounts.*`                                | `CANDIDATE`                           |
+| `mao identity` / `mao whoami`                                                              | `installation.info`, `identities.ensure`, `runtime.info`      | `PREFERRED`                           |
 
 Secrets rule (`MUST`, [AGENTS.md](../AGENTS.md) "Writing plugins" 6): `accounts add` stores `secret:ALIAS`, resolves server-side, prints the alias and the env-var name, never the value. `auth login` for API keys prints the export line and the config key; OAuth/device flow is `CANDIDATE` per provider.
 
@@ -364,16 +364,16 @@ Ported from dshx's `dev up/doctor/open/shot/keep/down` (state file, parent-death
 
 #### `mao usage` / `stats`, `export` / `import`, `upgrade` / `completions` (`PREFERRED`)
 
-| Command                                                                    | Operation(s) / source                                    | Status      |
-| -------------------------------------------------------------------------- | -------------------------------------------------------- | ----------- |
-| `mao usage report [--by participant\|thread\|model] [--since 7d] [--json]` | `usage.report`                                           | `PREFERRED` |
-| `mao usage record --input -`                                               | `usage.record` (for scripts)                             | `CANDIDATE` |
-| `mao stats [--days --all --models --tools --cost --json]`                  | `usage.report` + `decisions.recent`                      | `CANDIDATE` |
-| `mao export [--thread <id>\|--all] [--output -] [--sanitize]`              | `threads.export`, plugin data via ops                    | `CANDIDATE` |
-| `mao import <file\|->`                                                     | `threads.import`                                         | `CANDIDATE` |
-| `mao upgrade [--check] [--channel stable\|nightly]`                        | `installation.upgrade` (new) or CLI-local shell          | `CANDIDATE` |
-| `mao completions <bash\|zsh\|fish\|elvish>`                                | CLI-local, generated from the command table + schemas    | `PREFERRED` |
-| `mao completions install [shell]`                                          | writes the completion file into the shell's standard dir | `CANDIDATE` |
+| Command                                                                              | Operation(s) / source                                    | Status      |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------- | ----------- |
+| `mao usage [report] [--by participant\|thread\|model] [--since 7d\|<date>] [--json]` | `usage.report`                                           | `DECIDED`   |
+| `mao usage record --input -`                                                         | `usage.record` (for scripts)                             | `CANDIDATE` |
+| `mao stats [--days --all --models --tools --cost --json]`                            | `usage.report` + `decisions.recent`                      | `CANDIDATE` |
+| `mao export [--thread <id>\|--all] [--output -] [--sanitize]`                        | `threads.export`, plugin data via ops                    | `CANDIDATE` |
+| `mao import <file\|->`                                                               | `threads.import`                                         | `CANDIDATE` |
+| `mao upgrade [--check] [--channel stable\|nightly]`                                  | `installation.upgrade` (new) or CLI-local shell          | `CANDIDATE` |
+| `mao completions <bash\|zsh\|fish\|elvish>`                                          | CLI-local, generated from the command table + schemas    | `PREFERRED` |
+| `mao completions install [shell]`                                                    | writes the completion file into the shell's standard dir | `CANDIDATE` |
 
 `mao completions` should emit a thin shim that asks `mao __complete <words…>` for candidates, so thread ids, operation ids and enum literals stay live (a static script generated today would go stale the moment a plugin loads). The `__complete` command is hidden (`Command.unlisted` precedent: t3code's `__service-preflight`), never in `--help`, and must not boot storage unless an id completion requires it.
 
@@ -411,7 +411,7 @@ Waves are ordered by daily-driver value per unit of new contract. Each wave ship
 | 4    | **Integrations:** `mcp serve` (stdio) + `mcp list/add/remove`, skills plugin + `skills list/show/install/remove`, `instructions list/resolve/explain`, memory list/forget/digest, `mao stats`, `threads export/import`                                           | `mcp.serve` (or a `mcp` plugin binding), `skills.*`, `threads.export/import`                                                          | 1. `mao mcp serve` answers `tools/list` containing `threads.list`, and its `inputSchema` is byte-identical to `mao ops describe threads.list --json .input` (one source of truth). 2. `tools/call threads.create` creates a thread as the MCP caller's participant; a guarded op returns the same denial the CLI would. 3. `mao instructions list` and `resolve` agree with `agent.context`'s system prompt on a nested `AGENTS.md` fixture. 4. `mao memory forget <id>` without `--confirm` fails with a hint; with it, search no longer returns the note. 5. `mao threads export <id> --output - \| mao threads import -` round-trips to an equal thread (new ids, same titles/parts).                                                                                                                                                   | `CANDIDATE` |
 | 5    | **Network and ops:** `--remote` for every command, `attach`, `remotes`, `fleet run`, `tests plan`, `share list/revoke`, `deploy plan/apply/status`, `dev up/doctor/open/shot/down`, `upgrade`, `completions install`                                             | `deploy.plan/apply/status`, `dev.*`, `installation.upgrade`, `remotes.*` (config), `plugins.logs` (deferred)                          | 1. `mao --remote http://127.0.0.1:<port> threads list --json` equals local `mao threads list --json` for the same server, with the token from `secret:ALIAS` and no local SQLite file created. 2. Wrong token exits 1 with `401`/`unauthorized` and the token alias, never the value. 3. `mao dev up --json` prints `{url,home,project,pids,state}`; `mao dev shot` writes a PNG plus a console/network summary; `mao dev down` stops only matching processes and is idempotent. 4. `mao deploy plan cloudflare --stage test --json` lists resources and secret aliases without applying; with no credentials it exits 1 with the Alchemy profile hint. 5. `mao share list` shows the capability created by `mao share` and `share revoke` makes the peer's next call fail.                                                                | `CANDIDATE` |
 
-**Resume here (2026-11-24):** waves 0 and 1 are done (command table, JSON/exit contract, `ops describe/explain`, completions, `mao -p`, the REPL; `--dry-run`/`--timeout` and `--input-format stream-json` stay open, see [apps/cli/README.md](../apps/cli/README.md) Open). Wave 2: the threads part is done (`threads list --limit/--cursor`, `search`, `export`, `import`, `fork`); messages/send/tail/steer/digest, runs pause/resume/retry/kinds, agents/models/identity/usage and the remaining workspace commands are next. The W1 plugins are wired as commands outside the wave table: `mao trust [status|revoke] [--yes]`, `mao checkpoints list|diff|rewind` and REPL `/rewind`, `mao ps` / `mao processes start|logs [-f]|stop|restart`, `mao inbox [--all]` / `mao inbox read`, `mao code diagnostics`, `mao workspaces recipe`, and `mao status` with trust and inbox counts (`apps/cli/test/w1.test.ts`, `w1.system.test.ts`). Waves 3–5 have not started; wave 4's `threads export/import` is already done.
+**Resume here (2026-11-24):** waves 0 and 1 are done (command table, JSON/exit contract, `ops describe/explain`, completions, `mao -p`, the REPL; `--dry-run`/`--timeout` and `--input-format stream-json` stay open, see [apps/cli/README.md](../apps/cli/README.md) Open). Wave 2's daily commands now cover: threads (`list --limit/--cursor/--all`, `rename/archive/unarchive`, `search`, `export`, `import`, `fork`), runs (`list --state/--kind/--thread/--limit`, `show`, `watch [<id>] [--after]`, `approve`, `reject --reason`, `cancel`, `pause`, `resume/retry [--re-pin]`, `kinds`), `agents list|show`, `models list [--provider]`, `usage [report] [--by] [--since]` and `decisions [--limit]` (`apps/cli/test/w2.test.ts`, `test/completions.test.ts`). `mao decisions` reads the process's verdict ring, so it shows what happened in the same process (the REPL's `/decisions`); a fresh one-shot invocation starts empty. Still open in wave 2: `threads messages/send/tail/steer/interrupt`, `threads digest` (open question 3: the attention heuristics need a contract or a documented read composition), `mao identity`, and `workspaces create/status/snapshot/path/remove`; `runs pause`'s happy path is the runs engine's own gate test (`plugins/runs/test/runs.test.ts`), the CLI test pins its conflict path and `retry` end to end. The W1 plugins are wired as commands outside the wave table: `mao trust [status|revoke] [--yes]`, `mao checkpoints list|diff|rewind` and REPL `/rewind`, `mao ps` / `mao processes start|logs [-f]|stop|restart`, `mao inbox [--all]` / `mao inbox read`, `mao code diagnostics`, `mao workspaces recipe`, and `mao status` with trust and inbox counts (`apps/cli/test/w1.test.ts`, `w1.system.test.ts`). Waves 3–5 have not started; wave 4's `threads export/import` is already done.
 
 Sequencing constraints:
 

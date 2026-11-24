@@ -12,7 +12,7 @@ export type CommandTarget =
   | { readonly kind: 'local'; readonly action: string }
 
 /** Live candidates for the first positional argument, resolved by `mao __complete`. */
-export type ArgumentCompletion = 'operation' | 'thread' | 'run' | 'shell' | 'chapter' | 'group'
+export type ArgumentCompletion = 'operation' | 'thread' | 'run' | 'agent' | 'shell' | 'chapter' | 'group'
 
 export interface CommandEntry {
   /** Words after `mao`, space-separated (`threads list`). The root command is the empty path. */
@@ -35,7 +35,9 @@ const local = (action: string): CommandTarget => ({ kind: 'local', action })
 export const commandGroups: Readonly<Record<string, string>> = {
   threads: 'Threads and their messages.',
   'threads remote': 'Threads another installation shared with a participant whose key lives here.',
-  runs: 'Durable runs: list, inspect, watch, approve, reject, cancel.',
+  agents: 'Agents: the configured presets with their model, approval mode and tools.',
+  models: 'Language models the installed providers offer.',
+  runs: 'Durable runs: list, inspect, watch, approve, reject, cancel, pause, resume, retry.',
   plugins: 'Hot plugin versions.',
   workspaces: "One JJ workspace per thread: list them, integrate a thread's work onto its base.",
   memory: 'Durable notes and ranked search.',
@@ -129,6 +131,27 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('threads.list'),
     json: '{threads: Thread[], next: string|null}',
   },
+  {
+    path: 'threads rename',
+    summary: 'Rename a thread (default: $MAO_THREAD_ID).',
+    target: ops('threads.rename'),
+    json: 'Thread',
+    complete: 'thread',
+  },
+  {
+    path: 'threads archive',
+    summary: 'Archive a thread: hidden from lists and read-only, nothing deleted; `threads unarchive` reverses it (default: $MAO_THREAD_ID).',
+    target: ops('threads.archive'),
+    json: 'Thread',
+    complete: 'thread',
+  },
+  {
+    path: 'threads unarchive',
+    summary: 'Restore an archived thread (default: $MAO_THREAD_ID).',
+    target: ops('threads.unarchive'),
+    json: 'Thread',
+    complete: 'thread',
+  },
   { path: 'threads new', summary: 'Create a thread and print its id.', target: ops('threads.create'), json: 'Thread' },
   {
     path: 'threads show',
@@ -172,7 +195,12 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     complete: 'thread',
     repl: false,
   },
-  { path: 'runs list', summary: 'List runs, most recently updated first.', target: ops('runs.list'), json: 'RunSummary[]' },
+  {
+    path: 'runs list',
+    summary: 'List runs, most recently updated first; filter by state, kind or thread.',
+    target: ops('runs.list'),
+    json: 'RunSummary[]',
+  },
   {
     path: 'runs show',
     summary: 'Show one run: state, pending approval, input, output, committed activities (default: $MAO_RUN_ID).',
@@ -202,6 +230,70 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('runs.cancel'),
     json: '{recorded, run: RunSummary}',
     complete: 'run',
+  },
+  {
+    path: 'runs pause',
+    summary: 'Pause a running run at its next activity boundary; `runs resume` continues it.',
+    target: ops('runs.pause'),
+    json: '{recorded, run: RunSummary}',
+    complete: 'run',
+  },
+  {
+    path: 'runs resume',
+    summary: 'Resume a paused or stranded run on the plugins it was pinned to (--re-pin to use the current ones).',
+    target: ops('runs.resume'),
+    json: 'RunSummary',
+    complete: 'run',
+  },
+  {
+    path: 'runs retry',
+    summary: 'Retry a failed run: committed activities are skipped, the failed one runs again.',
+    target: ops('runs.retry'),
+    json: 'RunSummary',
+    complete: 'run',
+  },
+  {
+    path: 'runs kinds',
+    summary: 'The run kinds plugins registered, which `runs.start` accepts.',
+    target: ops('runs.kinds'),
+    json: 'RunKindInfo[]',
+  },
+  {
+    path: 'agents list',
+    summary: 'The configured agents with their model, approval mode and tools.',
+    target: ops('agents.list'),
+    json: 'AgentInfo[]',
+  },
+  {
+    path: 'agents show',
+    summary: 'One configured agent: model, system prompt, approval mode and its tools.',
+    target: ops('agents.get'),
+    json: 'AgentInfo',
+    complete: 'agent',
+  },
+  {
+    path: 'models list',
+    summary: 'Language models the installed providers offer, with prices and whether an account is configured.',
+    target: ops('models.list'),
+    json: 'ModelInfo[]',
+  },
+  {
+    path: 'usage',
+    summary: 'Tokens and cost consumed, grouped by participant, thread or model, over an optional time range.',
+    target: ops('usage.report'),
+    json: 'UsageReport {groups: UsageGroup[]}',
+  },
+  {
+    path: 'usage report',
+    summary: 'Tokens and cost consumed, grouped by participant, thread or model, over an optional time range.',
+    target: ops('usage.report'),
+    json: 'UsageReport {groups: UsageGroup[]}',
+  },
+  {
+    path: 'decisions',
+    summary: 'The guard verdicts this process recorded: which call was asked, deferred or denied, and by which contribution.',
+    target: ops('decisions.recent'),
+    json: '{entries: DecisionEntry[]}',
   },
   {
     path: 'serve',

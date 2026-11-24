@@ -1,3 +1,4 @@
+import { agentsList } from '@maocode/agent-loop/contracts'
 import { runsList } from '@maocode/runs'
 import { threadsList } from '@maocode/threads/contracts'
 import { type Command, CommandSpec } from 'effect/cli'
@@ -20,6 +21,12 @@ const runIds = withCliRuntime(({ kernel }) => kernel.invoke(runsList, { limit: 5
   pluginLoad: 'off',
 })
 
+/** Agent ids come from the agent-loop settings; only `mao __complete agents show` boots that one capability. */
+const agentIds = withCliRuntime(({ kernel }) => kernel.invoke(agentsList, {}).pipe(Effect.map(agents => agents.map(agent => agent.id))), {
+  capabilities: ['agent-loop'],
+  pluginLoad: 'off',
+})
+
 const argumentCandidates = (completion: ArgumentCompletion) => {
   switch (completion) {
     case 'operation':
@@ -28,6 +35,8 @@ const argumentCandidates = (completion: ArgumentCompletion) => {
       return threadIds
     case 'run':
       return runIds
+    case 'agent':
+      return agentIds
     case 'shell':
       return Effect.succeed(['bash', 'zsh', 'fish'])
     case 'chapter':

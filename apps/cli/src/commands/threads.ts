@@ -2,13 +2,16 @@ import { capabilitiesList } from '@maocode/federation/contracts'
 import {
   messagesList,
   ThreadExport,
+  threadsArchive,
   threadsCreate,
   threadsExport,
   threadsFork,
   threadsGet,
   threadsImport,
   threadsList,
+  threadsRename,
   threadsSearch,
+  threadsUnarchive,
 } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Schema } from 'effect'
 import { cliErrors } from '../errors.ts'
@@ -20,6 +23,7 @@ import { readInput } from '../stdin.ts'
 export interface ThreadsListOptions {
   readonly limit: number | undefined
   readonly cursor: string | undefined
+  readonly all: boolean
 }
 
 /** Thread commands need no capability: the core profile, plus plugin files when the installation has any. */
@@ -34,6 +38,7 @@ const list = (options: ThreadsListOptions) =>
           .invoke(threadsList, {
             ...(options.limit === undefined ? {} : { limit: options.limit }),
             ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
+            ...(options.all ? { includeArchived: true } : {}),
           })
           .pipe(Effect.mapError(cliErrors.renderError))
         yield* render(
@@ -220,5 +225,40 @@ const fork = (options: { readonly thread: string; readonly atSeq: number | undef
     core,
   )
 
+const rename = (options: { readonly thread: string; readonly title: string }) =>
+  withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const renamed = yield* kernel.invoke(threadsRename, { thread: options.thread, title: options.title }).pipe(Effect.mapError(cliErrors.renderError))
+        yield* render(renamed, out.line(`${renamed.id}\t${renamed.title}`))
+      }),
+    core,
+  )
+
+/** Archiving hides a thread and makes it read-only; nothing is deleted, so `unarchive` is the whole reversal. */
+const archive = (thread: string) =>
+  withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const archived = yield* kernel.invoke(threadsArchive, { thread }).pipe(Effect.mapError(cliErrors.renderError))
+        const since = archived.archivedAt === null ? '' : ` since ${formats.isoTime(archived.archivedAt)}`
+        yield* render(archived, out.line(`archived ${archived.id}${since}\t${archived.title}`))
+      }),
+    core,
+  )
+
+const unarchive = (thread: string) =>
+  withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const restored = yield* kernel.invoke(threadsUnarchive, { thread }).pipe(Effect.mapError(cliErrors.renderError))
+        yield* render(restored, out.line(`unarchived ${restored.id}\t${restored.title}`))
+      }),
+    core,
+  )
+
 /** The thread commands, grouped so the module has one export. */
-export const threads = { list, create, show, search, export: exportThread, import: importThread, fork, remoteList }
+export const threads = { list, create, show, search, export: exportThread, import: importThread, fork, remoteList, rename, archive, unarchive }

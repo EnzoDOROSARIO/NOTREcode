@@ -30,6 +30,10 @@ const operationKinds = ['query', 'mutation', 'stream', 'subscription'] as const
 const outputFormats = ['text', 'json', 'stream-json'] as const
 const permissionModes = ['ask', 'auto-edit', 'full-auto'] as const
 const shells = ['bash', 'zsh', 'fish'] as const
+/** Mirrors `runStates` in `@maocode/runs`; the contract's `RunState` schema stays the source of truth. */
+const runStates = ['queued', 'running', 'waitingApproval', 'paused', 'completed', 'failed', 'cancelled'] as const
+/** Mirrors `UsageGroupBy` in `@maocode/observability`. */
+const usageGroupBys = ['participant', 'thread', 'model'] as const
 
 /** Global settings, accepted before or after any command. Their values are read from argv before parsing (`settings.ts`). */
 const jsonSetting = GlobalFlag.Setting('json')({
@@ -113,11 +117,17 @@ const threads = Command.make('threads').pipe(
       {
         limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Threads per page (1–200).')),
         cursor: Flag.optional(Flag.String('cursor')).pipe(Flag.withDescription('The `next` of the previous page.')),
+        all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Include archived threads.')),
       },
       config =>
         run(
           () => import('./commands/threads.ts'),
-          module => module.threads.list({ limit: Option.getOrUndefined(config.limit), cursor: Option.getOrUndefined(config.cursor) }),
+          module =>
+            module.threads.list({
+              limit: Option.getOrUndefined(config.limit),
+              cursor: Option.getOrUndefined(config.cursor),
+              all: config.all,
+            }),
         ),
     ).pipe(described('threads list')),
     Command.make('new', { title: Argument.String('title').pipe(Argument.withDescription('Thread title.')) }, config =>
@@ -176,6 +186,30 @@ const threads = Command.make('threads').pipe(
         ).pipe(described('threads remote list')),
       ]),
     ),
+    Command.make(
+      'rename',
+      {
+        thread: threadArgument,
+        title: Argument.String('title').pipe(Argument.withDescription('The new title (1–200 characters).')),
+      },
+      config =>
+        run(
+          () => import('./commands/threads.ts'),
+          module => module.threads.rename({ thread: config.thread, title: config.title }),
+        ),
+    ).pipe(described('threads rename')),
+    Command.make('archive', { thread: threadArgument }, config =>
+      run(
+        () => import('./commands/threads.ts'),
+        module => module.threads.archive(config.thread),
+      ),
+    ).pipe(described('threads archive')),
+    Command.make('unarchive', { thread: threadArgument }, config =>
+      run(
+        () => import('./commands/threads.ts'),
+        module => module.threads.unarchive(config.thread),
+      ),
+    ).pipe(described('threads unarchive')),
   ]),
 )
 
@@ -212,11 +246,29 @@ const chat = Command.make(
 const runs = Command.make('runs').pipe(
   described('runs'),
   Command.withSubcommands([
-    Command.make('list', {}, () =>
-      run(
-        () => import('./commands/runs.ts'),
-        module => module.runs.list(),
-      ),
+    Command.make(
+      'list',
+      {
+        state: Flag.optional(Flag.atMost(Flag.Literals('state', runStates), runStates.length)).pipe(
+          Flag.withDescription('Only runs in this state; repeat the flag for several.'),
+        ),
+        kind: Flag.optional(Flag.String('kind')).pipe(Flag.withDescription('Only runs of this kind (`mao runs kinds`).')),
+        thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only runs of this thread.')),
+        limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Maximum runs to show (1–1000).')),
+      },
+      config =>
+        run(
+          () => import('./commands/runs.ts'),
+          module => {
+            const states = Option.getOrUndefined(config.state)
+            return module.runs.list({
+              states: states === undefined || states.length === 0 ? undefined : states,
+              kind: Option.getOrUndefined(config.kind),
+              threadId: Option.getOrUndefined(config.thread),
+              limit: Option.getOrUndefined(config.limit),
+            })
+          },
+        ),
     ).pipe(described('runs list')),
     Command.make('show', { runId: runArgument }, config =>
       run(
@@ -224,11 +276,17 @@ const runs = Command.make('runs').pipe(
         module => module.runs.show(config.runId),
       ),
     ).pipe(described('runs show')),
-    Command.make('watch', { runId: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Run id; omitted follows every run.')) }, config =>
-      run(
-        () => import('./commands/runs.ts'),
-        module => module.runs.watch(Option.getOrUndefined(config.runId)),
-      ),
+    Command.make(
+      'watch',
+      {
+        runId: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Run id; omitted follows every run.')),
+        after: Flag.optional(Flag.Int('after')).pipe(Flag.withDescription('Resume after this cursor (the last `cursor` you saw).')),
+      },
+      config =>
+        run(
+          () => import('./commands/runs.ts'),
+          module => module.runs.watch({ runId: Option.getOrUndefined(config.runId), after: Option.getOrUndefined(config.after) }),
+        ),
     ).pipe(described('runs watch')),
     Command.make('approve', { runId: runArgument }, config =>
       run(
@@ -251,8 +309,109 @@ const runs = Command.make('runs').pipe(
         module => module.runs.cancel(config.runId),
       ),
     ).pipe(described('runs cancel')),
+    Command.make('pause', { runId: runArgument }, config =>
+      run(
+        () => import('./commands/runs.ts'),
+        module => module.runs.pause(config.runId),
+      ),
+    ).pipe(described('runs pause')),
+    Command.make(
+      'resume',
+      {
+        runId: runArgument,
+        rePin: Flag.Boolean('re-pin').pipe(
+          Flag.withDefault(false),
+          Flag.withDescription('Resume on the current plugins even when the run was pinned to versions this installation no longer has.'),
+        ),
+      },
+      config =>
+        run(
+          () => import('./commands/runs.ts'),
+          module => module.runs.resume({ runId: config.runId, rePin: config.rePin }),
+        ),
+    ).pipe(described('runs resume')),
+    Command.make(
+      'retry',
+      {
+        runId: runArgument,
+        rePin: Flag.Boolean('re-pin').pipe(
+          Flag.withDefault(false),
+          Flag.withDescription('Retry on the current plugins even when the run was pinned to versions this installation no longer has.'),
+        ),
+      },
+      config =>
+        run(
+          () => import('./commands/runs.ts'),
+          module => module.runs.retry({ runId: config.runId, rePin: config.rePin }),
+        ),
+    ).pipe(described('runs retry')),
+    Command.make('kinds', {}, () =>
+      run(
+        () => import('./commands/runs.ts'),
+        module => module.runs.kinds(),
+      ),
+    ).pipe(described('runs kinds')),
   ]),
 )
+
+const agents = Command.make('agents').pipe(
+  described('agents'),
+  Command.withSubcommands([
+    Command.make('list', {}, () =>
+      run(
+        () => import('./commands/agents.ts'),
+        module => module.agents.list(),
+      ),
+    ).pipe(described('agents list')),
+    Command.make('show', { id: Argument.String('id').pipe(Argument.withDescription('Agent id (`mao agents list`).')) }, config =>
+      run(
+        () => import('./commands/agents.ts'),
+        module => module.agents.show(config.id),
+      ),
+    ).pipe(described('agents show')),
+  ]),
+)
+
+const models = Command.make('models').pipe(
+  described('models'),
+  Command.withSubcommands([
+    Command.make('list', { provider: Flag.optional(Flag.String('provider')).pipe(Flag.withDescription('Only models from this provider.')) }, config =>
+      run(
+        () => import('./commands/models.ts'),
+        module => module.models.list({ provider: Option.getOrUndefined(config.provider) }),
+      ),
+    ).pipe(described('models list')),
+  ]),
+)
+
+const usageFlags = {
+  by: Flag.optional(Flag.Literals('by', usageGroupBys)).pipe(Flag.withDescription('Group by participant (default), thread or model.')),
+  since: Flag.optional(Flag.String('since')).pipe(
+    Flag.withDescription('Only calls since this moment: a duration (7d, 24h, 90m, 2w) or an ISO date such as 2026-11-01.'),
+  ),
+}
+
+const usageReport = (config: { readonly by: Option.Option<(typeof usageGroupBys)[number]>; readonly since: Option.Option<string> }) =>
+  run(
+    () => import('./commands/usage.ts'),
+    module => module.usage.report({ by: Option.getOrUndefined(config.by), since: Option.getOrUndefined(config.since) }),
+  )
+
+// The handler comes before `withSubcommands` (same rule as `ops`): `mao usage` and `mao usage report` are one command.
+const usage = Command.make('usage', usageFlags, usageReport).pipe(
+  described('usage'),
+  Command.withSubcommands([Command.make('report', usageFlags, usageReport).pipe(described('usage report'))]),
+)
+
+const decisions = Command.make(
+  'decisions',
+  { limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Most recent verdicts to show (default 20, at most the ring capacity).')) },
+  config =>
+    run(
+      () => import('./commands/decisions.ts'),
+      module => module.decisions.recent(Option.getOrUndefined(config.limit)),
+    ),
+).pipe(described('decisions'))
 
 const serve = Command.make(
   'serve',
@@ -796,6 +955,10 @@ export const cli = Command.make('mao', root, rootHandler).pipe(
     threads,
     chat,
     runs,
+    agents,
+    models,
+    usage,
+    decisions,
     repl,
     guide,
     completions,

@@ -41,7 +41,7 @@ describe.concurrent('completions', () => {
     }),
   )
 
-  live('thread and run ids come from live queries', () =>
+  live('thread, run and agent ids come from live queries', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'complete me', '--json'] })
@@ -49,6 +49,8 @@ describe.concurrent('completions', () => {
       assert.deepStrictEqual(yield* complete(dirs, ['threads', 'show', '']), [thread.id])
       assert.deepStrictEqual(yield* complete(dirs, ['-p', '--resume', thread.id.slice(0, 4)]), [thread.id])
       assert.deepStrictEqual(yield* complete(dirs, ['runs', 'show', '']), [])
+      assert.deepStrictEqual(yield* complete(dirs, ['agents', 'show', '']), ['default'])
+      assert.deepStrictEqual(yield* complete(dirs, ['agents', 'show', 'def']), ['default'])
     }),
   )
 })
