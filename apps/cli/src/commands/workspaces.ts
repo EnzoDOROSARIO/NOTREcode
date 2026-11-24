@@ -1,5 +1,5 @@
-import { workspacesIntegrate, workspacesList } from '@maocode/workspace-jj/contracts'
-import { Effect } from 'effect'
+import { workspacesIntegrate, workspacesList, workspacesRecipe } from '@maocode/workspace-jj/contracts'
+import { Config, Effect, Option } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
@@ -36,5 +36,33 @@ const integrate = (thread: string) =>
     { capabilities: ['tools', 'workspace'] },
   )
 
+/**
+ * The effective recipe of a thread's workspace (`.maocode/workspace.json` + `.worktreeinclude`): slot, ports, exported
+ * environment and copied files. Without a thread (or for a thread with no workspace yet) it previews what creating one in
+ * this project would do.
+ */
+const recipe = (thread: string | undefined) =>
+  withCliRuntime(
+    ({ kernel, project }) =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const fromTurn = Option.getOrUndefined(yield* Config.option(Config.String('MAO_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none())))
+        const view = yield* kernel.invoke(workspacesRecipe, { thread: thread ?? fromTurn ?? 'preview', project }).pipe(Effect.mapError(cliErrors.renderError))
+        yield* render(
+          view,
+          Effect.gen(function* () {
+            yield* out.line(
+              `${view.applied ? 'applied to' : 'preview for'} ${view.workspace ?? view.project} · slot ${view.slot} · ${view.source ?? 'no recipe file (defaults)'}`,
+            )
+            for (const command of view.setup) yield* out.line(`setup  ${command}`)
+            for (const [name, port] of Object.entries(view.ports)) yield* out.line(`port   ${name}=${port}`)
+            for (const file of view.files) yield* out.line(`copy   ${file}`)
+            for (const [name, value] of Object.entries(view.environment)) yield* out.line(`env    ${name}=${value}`)
+          }),
+        )
+      }),
+    { capabilities: ['tools', 'workspace'] },
+  )
+
 /** The workspace commands, grouped so the module has one export. */
-export const workspaces = { integrate, list }
+export const workspaces = { integrate, list, recipe }

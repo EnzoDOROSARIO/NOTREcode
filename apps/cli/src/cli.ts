@@ -306,6 +306,188 @@ const workspaces = Command.make('workspaces').pipe(
         module => module.workspaces.integrate(config.thread),
       ),
     ).pipe(described('workspaces integrate')),
+    Command.make(
+      'recipe',
+      {
+        thread: Argument.optional(Argument.String('thread')).pipe(
+          Argument.withDescription('Thread id (default: $MAO_THREAD_ID; none previews a new workspace of this project).'),
+        ),
+      },
+      config =>
+        run(
+          () => import('./commands/workspaces.ts'),
+          module => module.workspaces.recipe(Option.getOrUndefined(config.thread)),
+        ),
+    ).pipe(described('workspaces recipe')),
+  ]),
+)
+
+const yesTrustFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Trust without asking (scripts, CI).'))
+
+const trust = Command.make('trust', { yes: yesTrustFlag }, config =>
+  run(
+    () => import('./commands/trust.ts'),
+    module => module.trust.grant({ yes: config.yes }),
+  ),
+).pipe(
+  described('trust'),
+  Command.withSubcommands([
+    Command.make('status', {}, () =>
+      run(
+        () => import('./commands/trust.ts'),
+        module => module.trust.status(),
+      ),
+    ).pipe(described('trust status')),
+    Command.make('revoke', {}, () =>
+      run(
+        () => import('./commands/trust.ts'),
+        module => module.trust.revoke(),
+      ),
+    ).pipe(described('trust revoke')),
+  ]),
+)
+
+const checkpointArgument = Argument.String('checkpoint').pipe(Argument.withDescription('Checkpoint id from `mao checkpoints list`.'))
+
+const checkpoints = Command.make('checkpoints').pipe(
+  described('checkpoints'),
+  Command.withSubcommands([
+    Command.make(
+      'list',
+      { thread: threadArgument, limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Most recent checkpoints to show (1–500).')) },
+      config =>
+        run(
+          () => import('./commands/checkpoints.ts'),
+          module => module.checkpoints.list({ thread: config.thread, limit: Option.getOrUndefined(config.limit) }),
+        ),
+    ).pipe(described('checkpoints list')),
+    Command.make('diff', { checkpoint: checkpointArgument }, config =>
+      run(
+        () => import('./commands/checkpoints.ts'),
+        module => module.checkpoints.diff(config.checkpoint),
+      ),
+    ).pipe(described('checkpoints diff')),
+    Command.make(
+      'rewind',
+      {
+        checkpoint: checkpointArgument,
+        files: Flag.Boolean('files').pipe(Flag.withDefault(false), Flag.withDescription('Restore the files only (default: files and conversation).')),
+        conversation: Flag.Boolean('conversation').pipe(
+          Flag.withDefault(false),
+          Flag.withDescription('Fork the thread at the checkpoint only (default: files and conversation).'),
+        ),
+        yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Rewind without asking; required without a terminal.')),
+      },
+      config =>
+        run(
+          () => import('./commands/checkpoints.ts'),
+          module => module.checkpoints.rewind({ checkpointId: config.checkpoint, files: config.files, conversation: config.conversation, yes: config.yes }),
+        ),
+    ).pipe(described('checkpoints rewind')),
+  ]),
+)
+
+const processName = Argument.String('name').pipe(Argument.withDescription('Process name (`mao ps` lists them).'))
+
+const ps = Command.make('ps', {}, () =>
+  run(
+    () => import('./commands/processes.ts'),
+    module => module.processes.list(),
+  ),
+).pipe(described('ps'))
+
+const processes = Command.make('processes').pipe(
+  described('processes'),
+  Command.withSubcommands([
+    Command.make('list', {}, () =>
+      run(
+        () => import('./commands/processes.ts'),
+        module => module.processes.list(),
+      ),
+    ).pipe(described('processes list')),
+    Command.make(
+      'start',
+      {
+        name: processName,
+        command: Argument.variadic(Argument.String('command')).pipe(Argument.withDescription('The command line, run with /bin/sh -c (quote it).')),
+        cwd: Flag.optional(Flag.String('cwd')).pipe(Flag.withDescription('Working directory (default: the project).')),
+      },
+      config =>
+        run(
+          () => import('./commands/processes.ts'),
+          module => module.processes.start({ name: config.name, command: config.command.join(' '), cwd: Option.getOrUndefined(config.cwd) }),
+        ),
+    ).pipe(described('processes start')),
+    Command.make(
+      'logs',
+      {
+        name: processName,
+        follow: Flag.Boolean('follow').pipe(
+          Flag.withAlias('f'),
+          Flag.withDefault(false),
+          Flag.withDescription('Keep printing new output until the process stops.'),
+        ),
+        tail: Flag.optional(Flag.Int('tail')).pipe(Flag.withDescription('Lines from the end (default 200).')),
+      },
+      config =>
+        run(
+          () => import('./commands/processes.ts'),
+          module => module.processes.logs({ name: config.name, follow: config.follow, tail: Option.getOrUndefined(config.tail) }),
+        ),
+    ).pipe(described('processes logs')),
+    Command.make('stop', { name: processName }, config =>
+      run(
+        () => import('./commands/processes.ts'),
+        module => module.processes.stop(config.name),
+      ),
+    ).pipe(described('processes stop')),
+    Command.make('restart', { name: processName }, config =>
+      run(
+        () => import('./commands/processes.ts'),
+        module => module.processes.restart(config.name),
+      ),
+    ).pipe(described('processes restart')),
+  ]),
+)
+
+const inbox = Command.make('inbox', { all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Include read items.')) }, config =>
+  run(
+    () => import('./commands/inbox.ts'),
+    module => module.inbox.list({ all: config.all }),
+  ),
+).pipe(
+  described('inbox'),
+  Command.withSubcommands([
+    Command.make(
+      'read',
+      {
+        ids: Argument.variadic(Argument.String('id')).pipe(Argument.withDescription('Item ids from `mao inbox`.')),
+        all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Mark every unread item read.')),
+      },
+      config =>
+        run(
+          () => import('./commands/inbox.ts'),
+          module => module.inbox.read({ ids: config.ids, all: config.all }),
+        ),
+    ).pipe(described('inbox read')),
+  ]),
+)
+
+const code = Command.make('code').pipe(
+  described('code'),
+  Command.withSubcommands([
+    Command.make(
+      'diagnostics',
+      {
+        paths: Argument.variadic(Argument.String('paths')).pipe(Argument.withDescription('Files to check, relative to the project.')),
+        timeoutMs: Flag.optional(Flag.Int('timeout-ms')).pipe(Flag.withDescription('Wait per file for the language server (default 3000).')),
+      },
+      config =>
+        run(
+          () => import('./commands/code.ts'),
+          module => module.code.diagnostics({ paths: config.paths, timeoutMs: Option.getOrUndefined(config.timeoutMs) }),
+        ),
+    ).pipe(described('code diagnostics')),
   ]),
 )
 
@@ -620,6 +802,12 @@ export const cli = Command.make('mao', root, rootHandler).pipe(
     serve,
     plugins,
     workspaces,
+    trust,
+    checkpoints,
+    ps,
+    processes,
+    inbox,
+    code,
     memory,
     fleet,
     worker,

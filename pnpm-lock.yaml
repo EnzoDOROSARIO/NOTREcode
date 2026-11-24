@@ -398,12 +398,21 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop
+      '@maocode/checkpoints':
+        specifier: workspace:*
+        version: link:../../plugins/checkpoints
+      '@maocode/code-intel':
+        specifier: workspace:*
+        version: link:../../plugins/code-intel
       '@maocode/federation':
         specifier: workspace:*
         version: link:../../plugins/federation
       '@maocode/fleet':
         specifier: workspace:*
         version: link:../../plugins/fleet
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../../plugins/inbox
       '@maocode/instructions':
         specifier: workspace:*
         version: link:../../plugins/instructions
@@ -422,6 +431,9 @@ importers:
       '@maocode/plugin-host':
         specifier: workspace:*
         version: link:../../packages/plugin-host
+      '@maocode/processes':
+        specifier: workspace:*
+        version: link:../../plugins/processes
       '@maocode/runs':
         specifier: workspace:*
         version: link:../../plugins/runs
@@ -603,6 +615,9 @@ importers:
       '@maocode/fleet':
         specifier: workspace:*
         version: link:../../plugins/fleet
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../../plugins/inbox
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../kernel

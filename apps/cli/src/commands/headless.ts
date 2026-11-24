@@ -297,7 +297,8 @@ export const runHeadless = (options: HeadlessOptions) => {
           if (failure !== undefined) return yield* failure
           return yield* stateFailure(outcome)
         }),
-      { capabilities: ['models', 'tools', 'instructions', 'memory', 'workspace', 'agent-loop'], autoWorkspace: options.workspace },
+      // Every capability (the full profile), like `chat`: a parked turn resumes on the same plugin set it pinned.
+      { autoWorkspace: options.workspace },
     )
   })
 }

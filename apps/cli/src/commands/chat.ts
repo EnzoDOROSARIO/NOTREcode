@@ -77,9 +77,7 @@ export const runChat = (options: ChatOptions) => {
           )
         yield* render(run, Effect.void)
       }),
-    {
-      capabilities: ['models', 'tools', 'instructions', 'memory', 'workspace', 'agent-loop'],
-      autoWorkspace: options.workspace,
-    },
+    // Every capability (the full profile): `mao runs approve` resumes the turn on the same plugin set it pinned.
+    { autoWorkspace: options.workspace },
   )
 }

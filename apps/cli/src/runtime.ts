@@ -6,12 +6,16 @@ import {
   Secrets,
   builtinPlugins,
   loadConfig,
+  loadInstallation,
   local,
+  makeProjectTrust,
+  runtimePaths,
   withLocalParticipant,
   type RuntimeServices,
   type RuntimeShape,
 } from '@maocode/runtime'
 import { Context, Effect, FileSystem, type Stdio, type Layer, type Terminal } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
 import type { HttpClient } from 'effect/http'
 import type { SqlClient } from 'effect/sql'
 import { cliErrors } from './errors.ts'
@@ -70,11 +74,20 @@ export interface CoreRuntimeOptions {
  * A one-shot command loads plugin files once (never watches), so an installation or project plugin that replaces or
  * decorates an operation serves the CLI exactly as it serves the server. When no source directory holds a
  * `*.plugin.ts` file, or `plugins.load` is `off`, the plugin host is not imported at all, which keeps the fast path fast.
+ * Trust is asked first, like the runtime does at boot: an untrusted project's `.maocode/config.json` is never read (a
+ * broken one cannot fail the command) and its plugin directories never count.
  */
 const oneShotPluginLoad = (project: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const config = yield* loadConfig({ project })
+    const paths = yield* runtimePaths({ project })
+    const installation = yield* loadInstallation({ home: paths.home })
+    const trust = yield* makeProjectTrust({
+      home: paths.home,
+      policy: { default: installation.value.trust?.default ?? 'ask', reaskOnChange: installation.value.trust?.reaskOnChange ?? true },
+    }).pipe(Effect.provide(Digest.layerWebCrypto))
+    const report = paths.project === null ? null : yield* trust.status(paths.project)
+    const config = yield* loadConfig({ project, installation, includeProject: report === null || report.status === 'trusted' })
     if (config.plugins.load === 'off') return 'off' as const
     const holdsPlugins = yield* Effect.forEach(
       config.plugins.sources,
@@ -147,7 +160,17 @@ export interface CliRuntimeOptions {
   readonly server?: { readonly host?: string; readonly port?: number }
 }
 
-const everyCapability: ReadonlyArray<Capability> = ['models', 'tools', 'instructions', 'memory', 'workspace', 'agent-loop']
+const everyCapability: ReadonlyArray<Capability> = [
+  'models',
+  'tools',
+  'instructions',
+  'memory',
+  'workspace',
+  'checkpoints',
+  'processes',
+  'code-intel',
+  'agent-loop',
+]
 
 /**
  * The full profile: the runtime, the CLI's capability built-ins, and the scripted provider when `MAOCODE_SCRIPTED_MODEL`

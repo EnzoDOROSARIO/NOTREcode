@@ -14,9 +14,10 @@ import {
   scriptedModels,
   type ScriptedStep,
 } from '@maocode/models'
+import { CodeIntelSettings } from '@maocode/code-intel/contracts'
 import { builtin, builtinPlugins, local, RuntimeConfig, server, type BuiltinPlugin, type RuntimeServices } from '@maocode/runtime'
 import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { approvalOperations } from '@maocode/tools-core/contracts'
+import { approvalOperations, shellMutations } from '@maocode/tools-core/contracts'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import { Effect, type FileSystem, Layer, type Path, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
@@ -26,7 +27,7 @@ import type { ChildProcessSpawner } from 'effect/process'
 import { contextEnvPlugin } from './context-env.ts'
 
 /** Optional capabilities, each a built-in entry the CLI can turn on. Runs/threads/usage/decisions always come from the runtime. */
-export const capabilities = ['models', 'tools', 'instructions', 'memory', 'workspace', 'agent-loop'] as const
+export const capabilities = ['models', 'tools', 'instructions', 'memory', 'workspace', 'checkpoints', 'processes', 'code-intel', 'agent-loop'] as const
 export type Capability = (typeof capabilities)[number]
 
 const NoConfig = Schema.Struct({})
@@ -53,6 +54,9 @@ const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.La
     setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
   })
 
+/** Starting or stopping a long-running process is a command like `shell.run`: only `full-auto` lets an agent do it unasked. */
+const commandOperations = [...shellMutations.map(operation => operation.id), 'processes.start', 'processes.stop', 'processes.restart']
+
 /**
  * The default approval policy, with its default mode read from the installation's `approvals.mode` (a project may
  * tighten it). The tools plugin itself stays policy-free, so a different policy can replace this entry.
@@ -63,7 +67,7 @@ const configApprovals = definePlugin({
   operations: approvalOperations,
   setup: Effect.gen(function* () {
     const config = yield* RuntimeConfig
-    return yield* approvalsPlugin({ defaultMode: config.approvals.mode }).setup
+    return yield* approvalsPlugin({ defaultMode: config.approvals.mode, commands: commandOperations }).setup
   }),
 })
 
@@ -161,6 +165,65 @@ const workspaceEntry = (options: EntryOptions): BuiltinPlugin =>
     ],
   })
 
+const CheckpointsConfig = Schema.Struct({
+  /** `false` keeps manual `checkpoints.create` and skips the automatic checkpoint at every turn start. */
+  eachTurn: Schema.optionalKey(Schema.Boolean),
+})
+
+/** After runs, threads (runtime) and workspace-jj (above): its turn seam wraps `runs.start`, its rewind reads the JJ workspace. */
+const checkpointsEntry = (options: EntryOptions): BuiltinPlugin =>
+  builtin({
+    id: 'checkpoints',
+    description: 'A checkpoint at every agent turn start; rewind files and conversation together.',
+    enabledByDefault: options.enabled,
+    config: CheckpointsConfig,
+    load: async config => {
+      const { checkpointsPlugin } = await import('@maocode/checkpoints')
+      return [withSetupServices<SqlClient.SqlClient, PlatformServices>(checkpointsPlugin(config), options.platform)]
+    },
+  })
+
+const ProcessesConfig = Schema.Struct({
+  requestTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 120_000 }))),
+  spawnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 120_000 }))),
+  followPollMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 10_000 }))),
+})
+
+const processesEntry = (options: EntryOptions): BuiltinPlugin =>
+  builtin({
+    id: 'processes',
+    description: 'Long-running processes (dev servers, watchers) under a detached supervisor that survives restarts.',
+    enabledByDefault: options.enabled,
+    config: ProcessesConfig,
+    load: async config => {
+      const { processesPlugin } = await import('@maocode/processes')
+      const { processOperations } = await import('@maocode/processes/contracts')
+      // The supervisor lives under the installation home the runtime resolved, not a second reading of the environment.
+      const plugin = definePlugin({
+        id: 'processes',
+        version: '0.1.0',
+        operations: processOperations,
+        setup: Effect.gen(function* () {
+          const runtimeConfig = yield* RuntimeConfig
+          return yield* processesPlugin({ ...config, home: runtimeConfig.home }).setup
+        }),
+      })
+      return [withSetupServices<RuntimeConfig, PlatformServices>(plugin, options.platform)]
+    },
+  })
+
+const codeIntelEntry = (options: EntryOptions): BuiltinPlugin =>
+  builtin({
+    id: 'code-intel',
+    description: 'Format-on-write and language-server diagnostics on file edits; code.diagnostics and code.symbols.',
+    enabledByDefault: options.enabled,
+    config: CodeIntelSettings,
+    load: async config => {
+      const { codeIntelPlugin } = await import('@maocode/code-intel')
+      return [withSetupServices<never, PlatformServices>(codeIntelPlugin(config), options.platform)]
+    },
+  })
+
 const agentLoopEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'agent-loop',
@@ -203,6 +266,9 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
     instructionsEntry({ ...entry, enabled: options.enabled.has('instructions') }),
     memoryEntry({ ...entry, enabled: options.enabled.has('memory') }),
     workspaceEntry({ ...entry, enabled: options.enabled.has('workspace') }),
+    checkpointsEntry({ ...entry, enabled: options.enabled.has('checkpoints') }),
+    processesEntry({ ...entry, enabled: options.enabled.has('processes') }),
+    codeIntelEntry({ ...entry, enabled: options.enabled.has('code-intel') }),
     agentLoopEntry({ ...entry, enabled: options.enabled.has('agent-loop') }),
   ]
 }

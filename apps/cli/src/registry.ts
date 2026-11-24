@@ -1,12 +1,16 @@
 import { definePlugin } from '@maocode/kernel'
 import { operations as agentLoopOperations } from '@maocode/agent-loop/contracts'
+import { checkpointOperations } from '@maocode/checkpoints/contracts'
+import { codeIntelOperations } from '@maocode/code-intel/contracts'
 import { operations as federationOperations } from '@maocode/federation/contracts'
 import { fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '@maocode/fleet/contracts'
+import { operations as inboxOperations } from '@maocode/inbox/contracts'
 import { instructionsList, instructionsResolve } from '@maocode/instructions/contracts'
 import { operations as memoryOperations } from '@maocode/memory/contracts'
 import { modelsInvoke, modelsList } from '@maocode/models/contracts'
 import { decisionsRecent, usageRecord, usageReport } from '@maocode/observability'
-import { operationsExplain, runtimeInfo } from '@maocode/runtime'
+import { processOperations } from '@maocode/processes/contracts'
+import { operationsExplain, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '@maocode/runtime'
 import {
   runsApprove,
   runsCancel,
@@ -35,6 +39,9 @@ import { Effect } from 'effect'
 const cliContracts = [
   runtimeInfo,
   operationsExplain,
+  trustStatus,
+  trustGrant,
+  trustRevoke,
   ...threadsOperations,
   runsStart,
   runsResume,
@@ -59,6 +66,10 @@ const cliContracts = [
   instructionsList,
   ...memoryOperations,
   ...workspaceOperations,
+  ...inboxOperations,
+  ...checkpointOperations,
+  ...processOperations,
+  ...codeIntelOperations,
   ...agentLoopOperations,
   ...federationOperations,
   fleetEnroll,

@@ -1,4 +1,5 @@
 import { agentInterrupt, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
+import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contracts'
 import { type Kernel } from '@maocode/kernel'
 import { modelsList } from '@maocode/models/contracts'
 import { runsGet } from '@maocode/runs'
@@ -15,6 +16,7 @@ import { type CliRequirements, SharedRuntime, type SharedRuntimeShape, withCliRu
 import { turns, type TurnOutcome } from '../turn.ts'
 import { turnRender } from '../turn-render.ts'
 import { titleOf } from './chat.ts'
+import { rewindLines } from './checkpoints.ts'
 
 export interface ReplOptions {
   readonly agent: string | undefined
@@ -365,6 +367,30 @@ export const runRepl = (options: ReplOptions) =>
                   yield* out.status(`[run ${stopped.runId}: ${stopped.state}]`)
                 }
                 return false
+              case 'rewind': {
+                if (current.threadId === null) {
+                  yield* out.status('no thread yet; send a message first.')
+                  return false
+                }
+                if (argument.length === 0) {
+                  const list = yield* kernel.invoke(checkpointsList, { threadId: current.threadId, limit: 20 }).pipe(Effect.mapError(cliErrors.renderError))
+                  yield* pickFrom(
+                    'checkpoints in this thread yet (one is taken at every turn start)',
+                    list,
+                    checkpoint => `${checkpoint.id}\tseq ${checkpoint.messageSeq}\t${new Date(checkpoint.createdAt).toISOString()}`,
+                  )
+                  if (list.length > 0) yield* out.status('/rewind <id> restores the files and continues in a fork at that point.')
+                  return false
+                }
+                // Typing the id is the confirmation: the source thread keeps its history, so the conversation half is reversible.
+                const result = yield* kernel
+                  .invoke(checkpointsRewind, { checkpointId: argument, files: true, conversation: true, confirm: true })
+                  .pipe(Effect.mapError(cliErrors.renderError))
+                for (const line of rewindLines(result)) yield* out.status(`[${line}]`)
+                const forked = result.conversation
+                if (forked !== null) yield* Ref.update(session, state => ({ ...state, threadId: forked.threadId, runId: null }))
+                return false
+              }
               case 'compact':
                 if (current.threadId === null) yield* out.status('no thread yet; send a message first.')
                 else {
