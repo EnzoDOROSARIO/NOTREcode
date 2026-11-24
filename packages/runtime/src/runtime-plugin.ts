@@ -1,6 +1,7 @@
 import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, ResolutionError } from '@maocode/kernel'
 import { Effect, Ref, Schema } from 'effect'
 import { ApprovalMode, ConfiguredParticipant, PluginLoad, PluginSourceConfig } from './config.ts'
+import { TrustError, TrustInfo, trustGrant, trustRevoke, TrustStore, trustStatus } from './trust.ts'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
 export type Profile = typeof Profile.Type
@@ -14,6 +15,8 @@ export const RuntimeInfo = Schema.Struct({
   sqlite: Schema.String,
   plugins: Schema.Struct({ load: PluginLoad, sources: Schema.Array(PluginSourceConfig), builtin: Schema.Array(Schema.String) }),
   approvals: ApprovalMode,
+  /** Project trust: `null` without a project. */
+  trust: Schema.NullOr(TrustInfo),
   /** Milliseconds from loading config to a ready kernel with storage, plugins and recovery started. `null` while booting. */
   bootMillis: Schema.NullOr(Schema.Number),
   server: Schema.NullOr(Schema.Struct({ url: Schema.String, wsUrl: Schema.String })),
@@ -24,7 +27,7 @@ export const runtimeInfo = defineOperation({
   id: 'runtime.info',
   kind: 'query',
   description:
-    'Describes the running installation: profile, home, project, the participant local calls run as, database file, plugin sources, enabled built-ins, approval mode, boot time and server address.',
+    'Describes the running installation: profile, home, project, the participant local calls run as, database file, plugin sources, enabled built-ins, approval mode, project trust, boot time and server address.',
   input: Schema.Struct({}),
   output: RuntimeInfo,
 })
@@ -64,22 +67,45 @@ export const operationsExplain = defineOperation({
 })
 
 /** The runtime's own plugin; always loaded, like the plugin host's. */
-export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>) =>
+export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null = null) =>
   definePlugin({
     id: 'runtime',
     version: '0.1.0',
-    operations: [runtimeInfo, operationsExplain],
-    setup: Effect.succeed([
-      contribute(runtimeInfo).impl({ name: 'runtime', run: () => Ref.get(info) }),
-      contribute(operationsExplain).impl({
-        name: 'runtime',
-        run: request =>
-          Effect.gen(function* () {
-            const kernel = yield* Kernel
-            const operation = yield* kernel.operation(request.operation)
-            // Explained for the caller: participant-matched contributions (an agent-only redaction) show as applied or skipped.
-            return yield* kernel.explain(operation, yield* CurrentInvocation, request.input)
-          }),
-      }),
-    ]),
+    operations: [runtimeInfo, operationsExplain, trustStatus, trustGrant, trustRevoke],
+    setup: Effect.gen(function* () {
+      const trust = yield* TrustStore
+      const projectOf = (requested: string | undefined): Effect.Effect<string, TrustError> =>
+        requested !== undefined
+          ? Effect.succeed(requested)
+          : project === null
+            ? Effect.fail(
+                new TrustError({
+                  reason: 'this runtime has no project, so trust needs an explicit project path',
+                  hint: 'Pass { "project": "/path/to/repo" }, or run the runtime from the project directory.',
+                }),
+              )
+            : Effect.succeed(project)
+      return [
+        contribute(runtimeInfo).impl({ name: 'runtime', run: () => Ref.get(info) }),
+        contribute(operationsExplain).impl({
+          name: 'runtime',
+          run: request =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const operation = yield* kernel.operation(request.operation)
+              // Explained for the caller: participant-matched contributions (an agent-only redaction) show as applied or skipped.
+              return yield* kernel.explain(operation, yield* CurrentInvocation, request.input)
+            }),
+        }),
+        contribute(trustStatus).impl({
+          name: 'store',
+          run: input => Effect.flatMap(projectOf(input.project), next => trust.status(next)),
+        }),
+        contribute(trustGrant).impl({
+          name: 'store',
+          run: input => Effect.flatMap(projectOf(input.project), next => trust.grant({ project: next, confirm: input.confirm })),
+        }),
+        contribute(trustRevoke).impl({ name: 'store', run: input => Effect.flatMap(projectOf(input.project), next => trust.revoke({ project: next })) }),
+      ]
+    }),
   })

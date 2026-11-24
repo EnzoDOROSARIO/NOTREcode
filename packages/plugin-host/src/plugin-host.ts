@@ -30,6 +30,11 @@ export interface PluginHostOptions {
   readonly base: ReadonlyArray<Plugin<unknown>>
   /** A changed plugin version that throws `maxDefects` defects within `window` is reverted to its previous version. Off when omitted. */
   readonly probation?: { readonly window: Duration.Input; readonly maxDefects: number }
+  /**
+   * Which sources may load and be watched. Consulted before every reload and before a watcher starts; a source it
+   * rejects is never read, hashed, watched or created. Default: every source is trusted. A failure counts as untrusted.
+   */
+  readonly sourceTrust?: (source: PluginSource) => Effect.Effect<boolean, unknown>
   /** How long a module's `check` export may run before the version is kept out. Default 10 seconds. */
   readonly checkTimeout?: Duration.Input
   /** Coalesces the several events one editor save fires. Default 30 millis. */
@@ -96,7 +101,18 @@ export const makePluginHost = (options: PluginHostOptions) =>
     const names = new Set(options.sources.map(source => source.name))
     if (names.size !== options.sources.length || [...names].some(name => name === '' || name.includes('/')))
       return yield* Effect.die(new Error('plugin sources need unique names without "/"'))
-    const history = yield* makePluginHistory({ root: options.historyDirectory, sources: options.sources })
+    /** The sources the caller offers; the trusted subset is what loads and is watched. */
+    const candidates = yield* Ref.make<ReadonlyArray<PluginSource>>(options.sources)
+    const trustOf = options.sourceTrust ?? (() => Effect.succeed(true))
+    const evaluate = Effect.gen(function* () {
+      const all = yield* Ref.get(candidates)
+      const flags = yield* Effect.forEach(all, source => trustOf(source).pipe(Effect.catchCause(() => Effect.succeed(false))), {
+        concurrency: 'unbounded',
+      })
+      return all.filter((_, index) => flags[index] === true)
+    })
+    const active = yield* evaluate
+    const history = yield* makePluginHistory({ root: options.historyDirectory, sources: active })
     const kernel = options.kernel
     const meter = yield* makeDefectMeter
     const lock = yield* Semaphore.make(1)
@@ -104,6 +120,8 @@ export const makePluginHost = (options: PluginHostOptions) =>
     /** Imported modules by `key@hash`. Node never unloads them, so serving one again costs no import. */
     const cache = new Map<string, LoadedPlugin>()
     const probations = yield* FiberMap.make<string>()
+    /** The active sources, so `watch` can start and stop a watcher per source when trust changes. */
+    const watching = yield* SubscriptionRef.make<ReadonlyArray<PluginSource>>(active)
     const live = yield* PubSub.unbounded<ReloadOutcome>()
     /** Replays recent outcomes to `plugins.outcomes` subscribers, which restart on every generation change. */
     const recent = yield* PubSub.unbounded<PluginEvent>({ replay: 16 })
@@ -302,7 +320,28 @@ export const makePluginHost = (options: PluginHostOptions) =>
       return installed._tag === 'Failure' ? [`plugins.history and plugins.revert are unavailable: ${installed.failure.message}`] : []
     })
 
+    /** One source's plugin-file events, reloading the host on each. Merged by `watch`, one stream per active source. */
+    const watchSource = (source: PluginSource) =>
+      fs.watch(source.directory).pipe(
+        Stream.filter(event => isPluginFile(path.basename(event.path))),
+        Stream.debounce(options.debounce ?? '30 millis'),
+        Stream.mapEffect(() => reload),
+      )
+
+    const sameSources = (left: ReadonlyArray<PluginSource>, right: ReadonlyArray<PluginSource>) =>
+      left.length === right.length && left.every((source, index) => source.name === right[index]?.name && source.directory === right[index]?.directory)
+
+    /** Re-reads the trust gate; a source that is no longer trusted stops loading and stops being watched. */
+    const activate = Effect.gen(function* () {
+      const next = yield* evaluate
+      if (sameSources(yield* history.available, next)) return false
+      yield* history.setSources(next)
+      yield* SubscriptionRef.set(watching, next)
+      return true
+    })
+
     const reloadNow = Effect.gen(function* () {
+      yield* activate
       const started = yield* Clock.currentTimeMillis
       const disk = yield* history.snapshot
       const current = yield* Ref.get(serving)
@@ -349,18 +388,31 @@ export const makePluginHost = (options: PluginHostOptions) =>
       } satisfies ReloadOutcome
     })
 
+    /** Runs under the reload lock, then reports the outcome and never fails. */
+    const settle = <E>(program: Effect.Effect<ReloadOutcome, E>) =>
+      program.pipe(
+        Effect.catch(error =>
+          Effect.map(kernel.generation, (info): ReloadOutcome => ({
+            _tag: 'Kept',
+            generation: info.id,
+            reason: `reload failed: ${messageOf(error)}; fix the cause and save again`,
+          })),
+        ),
+        Effect.flatMap(publish),
+        Effect.withSpan('plugins reload'),
+      )
+
     /** Loads the plugin files as they are on disk now. Never fails: a version that does not load is reported as Kept. */
-    const reload: Effect.Effect<ReloadOutcome> = lock.withPermit(reloadNow).pipe(
-      Effect.catch(error =>
-        Effect.map(kernel.generation, (info): ReloadOutcome => ({
-          _tag: 'Kept',
-          generation: info.id,
-          reason: `reload failed: ${error.message}; fix the cause and save again`,
-        })),
-      ),
-      Effect.flatMap(publish),
-      Effect.withSpan('plugins reload'),
-    )
+    const reload: Effect.Effect<ReloadOutcome> = settle(lock.withPermit(reloadNow))
+
+    /** Re-evaluates source trust and reloads, so a grant applies to this host without a restart. */
+    const refreshSources: Effect.Effect<ReloadOutcome> = settle(lock.withPermit(reloadNow))
+
+    /** Replaces the sources the host might load from; `refreshSources` then serves the trusted subset. */
+    const setSources = (next: ReadonlyArray<PluginSource>) =>
+      lock
+        .withPermit(Effect.asVoid(Effect.andThen(Ref.set(candidates, next), activate)))
+        .pipe(Effect.catch(error => Effect.logWarning(`plugin sources were not updated: ${messageOf(error)}; check the directory permissions and retry`)))
 
     const revertNow = (input: { readonly to: number; readonly restoreFiles: boolean }) =>
       Effect.gen(function* () {
@@ -428,20 +480,23 @@ export const makePluginHost = (options: PluginHostOptions) =>
         Effect.withSpan('plugins revert', { attributes: { to: input.to, restoreFiles: input.restoreFiles } }),
       )
 
-    /** Reloads on every plugin file change in any source until interrupted. */
-    const watch = Stream.mergeAll(
-      options.sources.map(source => fs.watch(source.directory)),
-      { concurrency: 'unbounded' },
-    ).pipe(
-      Stream.filter(event => isPluginFile(path.basename(event.path))),
-      Stream.debounce(options.debounce ?? '30 millis'),
-      Stream.mapEffect(() => reload),
+    /**
+     * Watches every active source until interrupted. Trust changes publish a new active list, so switchMap starts a
+     * watcher for a newly trusted source and stops a revoked one without recreating the host.
+     */
+    const watch: Effect.Effect<void> = SubscriptionRef.changes(watching).pipe(
+      Stream.switchMap(sources => Stream.mergeAll(sources.map(watchSource), { concurrency: 'unbounded' })),
       Stream.runDrain,
+      Effect.catch(error => Effect.logWarning(`plugin watching stopped: ${messageOf(error)}. Fix the source directory, then restart the runtime.`)),
     )
 
     return {
       reload,
       watch,
+      refreshSources,
+      setSources,
+      /** The sources currently trusted and served, in candidate order. */
+      sources: history.available,
       /** Every outcome from now on (reloads, reverts, automatic reverts). Subscribe before acting to never miss one. */
       subscribe: PubSub.subscribe(live),
       history: lockedHistory,

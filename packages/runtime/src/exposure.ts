@@ -7,6 +7,7 @@ import { defaultExposure } from './config.ts'
 export const clientOperations: ReadonlyArray<string> = [
   'runtime.info',
   'operations.explain',
+  'trust.status',
   'threads.create',
   'threads.get',
   'threads.list',

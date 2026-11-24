@@ -34,6 +34,8 @@ describe('local profile', () => {
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           const runtime = yield* Runtime
+          // Await the boot recovery before starting any work: otherwise this test's own run could be listed as stranded.
+          assert.deepStrictEqual(yield* runtime.recovery, Option.some({ resumed: [], drifted: [], failed: [] }), 'recovery ran at boot, with nothing to resume')
           const info = yield* kernel.invoke(runtimeInfo, {})
           assert.deepInclude(info, {
             profile: 'local',
@@ -66,7 +68,6 @@ describe('local profile', () => {
             [['fixture.step', 'deny-shout/no-secrets']],
             'the root provides the decision ring as the kernel DecisionLog',
           )
-          assert.deepStrictEqual(yield* runtime.recovery, Option.some({ resumed: [], drifted: [], failed: [] }), 'recovery ran at boot, with nothing to resume')
         }),
       })
     }).pipe(Effect.provide(platform)),

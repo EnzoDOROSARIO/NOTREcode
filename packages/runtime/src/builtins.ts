@@ -7,9 +7,19 @@ import type { SqlClient } from 'effect/sql'
 import { invalidConfig, type MaocodeConfig, type RuntimeConfig } from './config.ts'
 import type { FederationMount } from './federation-mount.ts'
 import type { Secrets } from './secrets.ts'
+import type { TrustStore } from './trust.ts'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
-export type RuntimeServices = SqlClient.SqlClient | FileSystem.FileSystem | Path.Path | UsageStore | DecisionRing | Secrets | RuntimeConfig | FederationMount
+export type RuntimeServices =
+  | SqlClient.SqlClient
+  | FileSystem.FileSystem
+  | Path.Path
+  | UsageStore
+  | DecisionRing
+  | Secrets
+  | RuntimeConfig
+  | FederationMount
+  | TrustStore
 
 /** A built-in plugin as data: its config Schema is decoded once at boot, from `plugins.builtin.<id>.config`. */
 export interface BuiltinPlugin {

@@ -77,10 +77,20 @@ export const ProjectConfigFile = Schema.Struct({
 })
 export type ProjectConfigFile = typeof ProjectConfigFile.Type
 
+/** `trust` in the installation file: whether a project's `.maocode/` loads before a human grant. */
+export const TrustSettings = Schema.Struct({
+  /** `ask` (default) waits for `trust.grant`; `trusted` loads every project's `.maocode/` without asking. */
+  default: Schema.optionalKey(Schema.Literals(['ask', 'trusted'])),
+  /** Ask again when the project's config, hooks or plugin files changed. Default true. */
+  reaskOnChange: Schema.optionalKey(Schema.Boolean),
+})
+export type TrustSettings = typeof TrustSettings.Type
+
 /** `<home>/config.json`: everything a project file may set, plus the settings only the installation owner may set. */
 export const InstallationConfigFile = Schema.Struct({
   ...ProjectConfigFile.fields,
   participant: Schema.optionalKey(ConfiguredParticipant),
+  trust: Schema.optionalKey(TrustSettings),
   fleet: Schema.optionalKey(FleetSettings),
   federation: Schema.optionalKey(FederationSettings),
   plugins: Schema.optionalKey(Schema.Struct({ ...ProjectPlugins.fields, probation: Schema.optionalKey(Schema.NullOr(Probation)) })),
@@ -99,7 +109,7 @@ export const InstallationConfigFile = Schema.Struct({
 export type InstallationConfigFile = typeof InstallationConfigFile.Type
 
 /** Keys a project file may not set: they decide who the installation is, where data lives, who may connect, and where credentials come from. */
-const installationOnly = ['participant', 'dataDir', 'sqlite', 'server', 'secrets', 'fleet', 'federation'] as const
+const installationOnly = ['participant', 'dataDir', 'sqlite', 'server', 'secrets', 'fleet', 'federation', 'trust'] as const
 
 export const PluginSourceConfig = Schema.Struct({ name: Schema.String, directory: Schema.String })
 
@@ -126,6 +136,7 @@ export const MaocodeConfig = Schema.Struct({
     heartbeatMs: Schema.Int,
   }),
   federation: Schema.Struct({ enabled: Schema.Boolean, publicUrl: Schema.NullOr(Schema.String) }),
+  trust: Schema.Struct({ default: Schema.Literals(['ask', 'trusted']), reaskOnChange: Schema.Boolean }),
   approvals: Schema.Struct({ mode: ApprovalMode }),
   secrets: Schema.Record(Schema.String, Schema.String),
 })
@@ -151,7 +162,10 @@ const defaultProbation = { windowSeconds: 120, maxDefects: 3 }
 
 const strictness = (mode: ApprovalMode) => approvalModes.indexOf(mode)
 
-const sourceName = (directory: string) => `dir-${directory.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
+/** The source name of an extra plugin directory: stable, so the plugin history keeps its file keys across restarts. */
+export class PluginSourceName {
+  static readonly of = (directory: string) => `dir-${directory.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
+}
 
 /**
  * Merges the installation file and the project file. Pure, so the rules are testable on their own:
@@ -176,7 +190,7 @@ export const mergeConfig = (options: {
   const dataDir = options.resolve(options.home, installation.dataDir ?? 'data')
   const root = options.project
   const extra = (base: string, list: ReadonlyArray<string> | undefined) =>
-    (list ?? []).map(directory => options.resolve(base, directory)).map(directory => ({ name: sourceName(directory), directory }))
+    (list ?? []).map(directory => options.resolve(base, directory)).map(directory => ({ name: PluginSourceName.of(directory), directory }))
   const directories = [
     { name: 'installation', directory: options.join(options.home, 'plugins') },
     ...(root === null ? [] : [{ name: 'project', directory: options.join(root, '.maocode', 'plugins') }]),
@@ -215,6 +229,7 @@ export const mergeConfig = (options: {
       heartbeatMs: installation.fleet?.heartbeatMs ?? 1_000,
     },
     federation: { enabled: installation.federation?.enabled ?? false, publicUrl: installation.federation?.publicUrl ?? null },
+    trust: { default: installation.trust?.default ?? 'ask', reaskOnChange: installation.trust?.reaskOnChange ?? true },
     approvals: { mode: strictness(projectMode) < strictness(installationMode) ? projectMode : installationMode },
     secrets: { ...installation.secrets },
   }
@@ -252,11 +267,8 @@ const readFile = <S extends Schema.Codec<unknown, unknown>>(options: {
     return Option.some(decoded)
   })
 
-/**
- * Reads `<home>/config.json` and `<project>/.maocode/config.json`, decodes each once and merges them (`mergeConfig`).
- * The home is `MAOCODE_HOME`, else `$HOME/.maocode`. A missing file means defaults.
- */
-export const loadConfig = Effect.fn('runtime config load')(function* (options: { readonly project?: string | null | undefined } = {}) {
+/** Where this process keeps its installation data and which project it acts on. The home is `MAOCODE_HOME`, else `$HOME/.maocode`. */
+export const runtimePaths = Effect.fn('runtime paths')(function* (options: { readonly project?: string | null | undefined } = {}) {
   const path = yield* Path.Path
   const explicit = yield* Config.option(Config.String('MAOCODE_HOME'))
   const userHome = yield* Config.option(Config.String('HOME'))
@@ -269,26 +281,60 @@ export const loadConfig = Effect.fn('runtime config load')(function* (options: {
           problem: 'neither MAOCODE_HOME nor HOME is set',
           hint: 'Set MAOCODE_HOME to the directory maocode should keep its data in.',
         })
-  const project = options.project === null ? null : path.resolve(options.project ?? '.')
-  const installationFile = path.join(home, 'config.json')
-  const installation = yield* readFile({ file: installationFile, schema: InstallationConfigFile, forbidden: [], hint: '' })
+  return { home, project: options.project === null ? null : path.resolve(options.project ?? '.') }
+})
+
+/**
+ * Decodes `<home>/config.json` once. The runtime reads it before deciding whether the project file may load, so it can
+ * pass the decoded value to `loadConfig` instead of reading the file twice.
+ */
+export const loadInstallation = Effect.fn('runtime installation config')(function* (options: { readonly home: string }) {
+  const path = yield* Path.Path
+  const file = path.join(options.home, 'config.json')
+  const decoded = yield* readFile({ file, schema: InstallationConfigFile, forbidden: [], hint: '' })
+  return { file, value: Option.getOrElse(decoded, (): InstallationConfigFile => ({})) }
+})
+
+/**
+ * Reads `<home>/config.json` and `<project>/.maocode/config.json`, decodes each once and merges them (`mergeConfig`).
+ * A missing file means defaults. `includeProject: false` never reads the project file (its `.maocode/` is untrusted); the
+ * resulting config still names the project, but carries installation settings only.
+ */
+export const loadConfig = Effect.fn('runtime config load')(function* (
+  options: {
+    readonly project?: string | null | undefined
+    /** A preloaded installation file: the runtime decodes it once to resolve project trust before `.maocode/` may load. */
+    readonly installation?: { readonly file: string; readonly value: InstallationConfigFile }
+    /** Default true. False skips the project file entirely. */
+    readonly includeProject?: boolean
+  } = {},
+) {
+  const path = yield* Path.Path
+  const paths = yield* runtimePaths({ project: options.project })
+  const loaded = options.installation ?? (yield* loadInstallation({ home: paths.home }))
+  const installationFile = loaded.file
+  const installation = Option.some(loaded.value)
+  const includeProject = options.includeProject ?? true
   const projectFile =
-    project === null
+    paths.project === null || !includeProject
       ? Option.none<ProjectConfigFile>()
       : yield* readFile({
-          file: path.join(project, '.maocode', 'config.json'),
+          file: path.join(paths.project, '.maocode', 'config.json'),
           schema: ProjectConfigFile,
           forbidden: installationOnly,
           hint: `Move them to ${installationFile}: where data lives, who may connect and where secrets come from belong to the installation owner.`,
         })
-  const merged = mergeConfig({
-    home,
-    project,
-    installation: Option.getOrElse(installation, () => ({})),
-    projectFile: Option.getOrElse(projectFile, () => ({})),
-    join: (...segments) => path.join(...segments),
-    resolve: (base, target) => path.resolve(base, target),
-  })
+  const merged = {
+    ...mergeConfig({
+      home: paths.home,
+      project: includeProject ? paths.project : null,
+      installation: Option.getOrElse(installation, () => ({})),
+      projectFile: Option.getOrElse(projectFile, () => ({})),
+      join: (...segments) => path.join(...segments),
+      resolve: (base, target) => path.resolve(base, target),
+    }),
+    project: paths.project,
+  }
   // Peers reach a federated installation by the URL in its host records: a moving port would make every record wrong.
   if (
     merged.federation.enabled &&

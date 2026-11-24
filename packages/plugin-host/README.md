@@ -4,7 +4,7 @@ Hot plugin loading for the kernel, with a safety net: every version is kept by c
 
 ## What it provides
 
-1. `makePluginHost(options)` watches several directories (`sources`, for example the installation's and the project's). Each `*.plugin.ts` file is one plugin module: its default export is a `definePlugin(...)` plugin, and an optional `check` export is an Effect run before the swap.
+1. `makePluginHost(options)` watches several directories (`sources`, for example the installation's and the project's). Each `*.plugin.ts` file is one plugin module: its default export is a `definePlugin(...)` plugin, and an optional `check` export is an Effect run before the swap. `sourceTrust` gates a source: while it answers `false` (or fails), that directory is not read, hashed, watched or created; nothing about it loads.
 2. Operations, contributed by the host's own `plugin-host` plugin, so agents, the CLI and the UI all get them:
 
    | Operation          | Kind         | What it does                                                                                                                                                                                     |
@@ -13,7 +13,7 @@ Hot plugin loading for the kernel, with a safety net: every version is kept by c
    | `plugins.revert`   | mutation     | `{ to, restoreFiles }` (both required). Serves an earlier entry again. Returns `Reverted` or `Kept`; fails with `RevertUnavailable` (unknown entry, or not in memory and `restoreFiles: false`). |
    | `plugins.outcomes` | subscription | `{ seq, outcome }` for every `Reloaded` / `Unchanged` / `Kept` / `Reverted`. Restarts on each generation and replays the recent ones: deduplicate by `seq`.                                      |
 
-3. The host handle: `reload` (load the files as they are now; never fails, a bad version is `Kept`), `watch` (reload on every change until interrupted), `subscribe` (scoped, lossless outcome subscription; subscribe before acting), `history`, `defects` (count per `pluginId@version`).
+3. The host handle: `reload` (load the files as they are now; never fails, a bad version is `Kept`), `watch` (reload on every change of a trusted source until interrupted), `refreshSources` (re-evaluate `sourceTrust` and reload, so a newly trusted source loads and a revoked one drops without recreating the host), `setSources` (replace the candidate list the runtime offers; pair it with `refreshSources`), `sources` (the trusted sources served now), `subscribe` (scoped, lossless outcome subscription; subscribe before acting), `history`, `defects` (count per `pluginId@version`).
 4. Schemas: `ReloadOutcome` (`Reloaded` with the kernel's `GenerationInfo.changes` and the imported file keys, `Unchanged`, `Kept` with a reason, `Reverted`), `PluginEvent`, `HistoryEntry`, `EntryStatus`, and the `RevertUnavailable` error.
 
 ## Use
@@ -34,11 +34,15 @@ const program = Effect.gen(function* () {
       { name: 'installation', directory: '/home/me/.maocode/plugins' },
       { name: 'project', directory: '/work/app/.maocode/plugins' },
     ],
+    // Wire this to the runtime's trust.status: the project source loads only after a human granted trust.
+    sourceTrust: source => (source.name === 'project' ? Effect.succeed(false) : Effect.succeed(true)),
     historyDirectory: '/home/me/.maocode/plugin-history',
     probation: { window: '2 minutes', maxDefects: 3 },
   })
   yield* host.reload
   yield* Effect.forkScoped(host.watch)
+  // Later, after `trust.grant`: serve and watch the newly trusted project source in this same host.
+  yield* host.refreshSources
 })
 
 Effect.runFork(Effect.scoped(program).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, Digest.layerWebCrypto))))
@@ -76,10 +80,11 @@ export default definePlugin({
    `good` when the files changed, so exactly one entry is `active`.
 10. **History reads take the reload lock,** so a caller never sees a swap whose entry is not written yet (the PoC race).
 11. **The recovery operations stay reachable:** if the first load of a process fails, the host still swaps in its own plugin so `plugins.history` and `plugins.revert` work.
+12. **Sources are trust-gated, fail closed.** `sourceTrust` is consulted before the history is created, before every reload and before a watcher starts; a rejection (or a failure) drops the source from the history's file list, so it is never read, hashed, watched or created. `setSources` replaces the candidates without I/O and `refreshSources` applies the trusted subset, then reloads; `watch` switches on a `SubscriptionRef` of active sources, so a newly trusted source gets its own `fs.watch` stream and a revoked one stops being watched — how a `trust.grant` in the runtime takes effect without a restart. A source that stops being trusted stops serving: its plugins leave the generation and a revert to an entry that needs its files is refused.
 
 ## Tests
 
-`pnpm exec vitest run packages/plugin-host`: 13 in-process tests. The watcher test re-applies its edit until an outcome arrives (skipping `Unchanged`), because `fs.watch` gives no ready signal. Mutation checks done while porting: removing the history lock, the version stamp, the transactional write-back, the module cache, the foreign marking, the claim deduplication, or restricting probation to changed plugins each makes at least one test fail.
+`pnpm exec vitest run packages/plugin-host`: 16 in-process tests. The watcher test re-applies its edit until an outcome arrives (skipping `Unchanged`), because `fs.watch` gives no ready signal; its ticker fixture is a live subscription (one element plus a never-ending tail), since the kernel completes a restart subscription whose stream ends. Mutation checks done while porting: removing the history lock, the version stamp, the transactional write-back, the module cache, the foreign marking, the claim deduplication, or restricting probation to changed plugins each makes at least one test fail. `test/trust.test.ts` covers an untrusted source never loading or watching, a grant loading and watching it live, a revoke dropping it, and a failing trust predicate counting as untrusted.
 
 ## Open
 

@@ -802,6 +802,27 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
 
+  plugins/inbox:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
   plugins/instructions:
     dependencies:
       '@effect/platform-node':

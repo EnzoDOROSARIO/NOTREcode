@@ -56,14 +56,25 @@ export const makePluginHistory = (options: { readonly root: string; readonly sou
     const digest = yield* Digest.Digest
     const blobs = path.join(options.root, 'blobs')
     const historyPath = path.join(options.root, 'history.json')
+    /** The sources this history serves. The plugin host replaces them when a project becomes trusted or untrusted. */
+    let sources = options.sources
     yield* fs.makeDirectory(blobs, { recursive: true })
     yield* Effect.forEach(options.sources, source => fs.makeDirectory(source.directory, { recursive: true }), { discard: true })
 
     const encoder = new TextEncoder()
     const hash = (text: string) => digest.digestHex(Digest.sha256, encoder.encode(text))
 
-    const sourceOf = (key: string) => Option.fromNullishOr(options.sources.find(source => key.startsWith(`${source.name}/`)))
+    const sourceOf = (key: string) => Option.fromNullishOr(sources.find(source => key.startsWith(`${source.name}/`)))
     const fileOf = (key: string) => Option.map(sourceOf(key), source => path.join(source.directory, key.slice(source.name.length + 1)))
+
+    /** Replaces the served sources; new directories are created so a reload can list them. Callers serialize with the reload lock. */
+    const setSources = (next: ReadonlyArray<PluginSource>) =>
+      Effect.gen(function* () {
+        sources = next
+        yield* Effect.forEach(next, source => fs.makeDirectory(source.directory, { recursive: true }), { discard: true })
+      })
+
+    const available = Effect.sync(() => sources)
 
     const read = Effect.gen(function* () {
       if (!(yield* fs.exists(historyPath))) return []
@@ -92,16 +103,17 @@ export const makePluginHistory = (options: { readonly root: string; readonly sou
         return contentHash
       })
 
-    const listed = Effect.map(
-      Effect.forEach(options.sources, source =>
-        Effect.map(fs.readDirectory(source.directory), names => names.filter(isPluginFile).map(name => `${source.name}/${name}`)),
-      ),
-      keys => keys.flat(),
-    )
+    const listed = () =>
+      Effect.map(
+        Effect.forEach(sources, source =>
+          Effect.map(fs.readDirectory(source.directory), names => names.filter(isPluginFile).map(name => `${source.name}/${name}`)),
+        ),
+        keys => keys.flat(),
+      )
 
     /** Hashes and stores the current plugin files of every source. */
     const snapshot = Effect.gen(function* () {
-      const keys = yield* listed
+      const keys = yield* listed()
       const hashes = yield* Effect.forEach(keys, key => store(Option.getOrThrow(fileOf(key))), { concurrency: 'unbounded' })
       const files = Object.fromEntries(keys.map((key, index) => [key, hashes[index] ?? '']))
       return { manifest: yield* manifestOf(files), files } satisfies Snapshot
@@ -110,7 +122,7 @@ export const makePluginHistory = (options: { readonly root: string; readonly sou
     /** Makes the source directories hold exactly `files`: writes their blobs back and removes other plugin files. */
     const restore = (files: FileHashes) =>
       Effect.gen(function* () {
-        const present = yield* listed
+        const present = yield* listed()
         yield* Effect.forEach(
           present.filter(key => !(key in files)),
           key => fs.remove(Option.getOrThrow(fileOf(key))),
@@ -146,7 +158,7 @@ export const makePluginHistory = (options: { readonly root: string; readonly sou
       return refused
     })
 
-    return { read, snapshot, restore, commit, find, refusals, manifestOf, store, fileOf }
+    return { read, snapshot, restore, commit, find, refusals, manifestOf, store, fileOf, setSources, available }
   })
 
 export type PluginHistory = Effect.Success<ReturnType<typeof makePluginHistory>>

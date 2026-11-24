@@ -137,6 +137,22 @@ describe('config merge', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.effect('trust is an installation setting: defaults, values and a project file that tries to set it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const load = loadConfig({ project: dirs.project }).pipe(Effect.provide(environment({ MAOCODE_HOME: dirs.home })))
+      assert.deepStrictEqual((yield* load).trust, { default: 'ask', reaskOnChange: true })
+
+      yield* dirs.writeJson(dirs.installationFile, { trust: { default: 'trusted', reaskOnChange: false } })
+      assert.deepStrictEqual((yield* load).trust, { default: 'trusted', reaskOnChange: false })
+
+      yield* dirs.writeJson(dirs.projectFile, { trust: { default: 'ask' } })
+      const misplaced = expectInvalid(failure(yield* Effect.exit(load)))
+      assert.include(misplaced.message, 'trust cannot be set by a project')
+      assert.include(misplaced.hint, `Move them to ${dirs.installationFile}`)
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.effect('built-in plugin config is decoded at boot: unknown ids and invalid configs fail before anything opens', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

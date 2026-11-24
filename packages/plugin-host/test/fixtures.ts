@@ -46,7 +46,8 @@ export const basePlugin = definePlugin({
   operations: [greet, ticker, born, explode, crash],
   setup: Effect.succeed([
     contribute(greet).impl({ name: 'default', strength: 'default', run: input => Effect.succeed(`hello ${input.name}`) }),
-    contribute(ticker).impl({ name: 'default', strength: 'default', run: () => Stream.make('tick') }),
+    // One element plus a never-ending tail: the kernel completes a restart subscription whose stream ends, so a live one is needed to test the restart.
+    contribute(ticker).impl({ name: 'default', strength: 'default', run: () => Stream.concat(Stream.make('tick'), Stream.never) }),
     contribute(born).impl({ name: 'default', strength: 'default', run: () => Effect.succeed(0) }),
     contribute(explode).impl({ name: 'default', strength: 'default', run: () => Effect.succeed('calm') }),
     contribute(crash).impl({ name: 'default', strength: 'default', run: () => Effect.die(new Error('base bug')) }),

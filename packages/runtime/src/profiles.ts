@@ -1,18 +1,19 @@
 import { definePlugin, Kernel, layer as kernelLayer, type Plugin } from '@maocode/kernel'
 import { decisionRing, sqlUsageStore } from '@maocode/observability'
 import { recoverRuns, type RecoveryReport, runsRecover } from '@maocode/runs'
-import type { PluginHostOptions } from '@maocode/plugin-host'
+import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugin-host'
 import type { RunningServer } from '@maocode/transport'
 import { Clock, Context, Effect, Fiber, FileSystem, Layer, Option, Ref } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
-import { loadConfig, type MaocodeConfig, type PluginLoad, RuntimeConfig } from './config.ts'
+import { loadConfig, loadInstallation, type MaocodeConfig, type PluginLoad, RuntimeConfig, runtimePaths } from './config.ts'
 import { FederationMount, makeFederationMount } from './federation-mount.ts'
 import { withLocalParticipant } from './participant.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets } from './secrets.ts'
+import { makeProjectTrust, type TrustChange, type TrustInfo, type TrustReport, TrustStore } from './trust.ts'
 
 interface HostedExtras {
   /** Built-in ids to list in `runtime.info`, in load order. */
@@ -24,6 +25,21 @@ interface HostedExtras {
 }
 
 const federationUrl = (config: MaocodeConfig) => config.federation.publicUrl ?? `http://${config.server.host}:${config.server.port}`
+
+const trustInfoOf = (report: TrustReport): TrustInfo => ({
+  project: report.project,
+  status: report.status,
+  source: report.source,
+  fingerprint: report.fingerprint,
+  hint: report.hint,
+})
+
+/** The plugin sources a project contributes: `.maocode/plugins` plus the directories its config declares, when they exist. */
+const projectSourcesOf = (report: TrustReport): ReadonlyArray<PluginSource> =>
+  report.loads.directories.filter(directory => directory.exists).map(directory => ({ name: directory.name, directory: directory.directory }))
+
+const dedupeSources = (sources: ReadonlyArray<PluginSource>) =>
+  sources.filter((source, index) => sources.findIndex(other => other.directory === source.directory) === index)
 
 type FederationModule = typeof import('@maocode/federation')
 type FederationNodeModule = typeof import('@maocode/federation/node')
@@ -121,20 +137,33 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const started = yield* Clock.currentTimeMillis
-      const loaded = yield* loadConfig({ project: options.project })
+      const paths = yield* runtimePaths({ project: options.project })
+      const installation = yield* loadInstallation({ home: paths.home })
+      // Trust is decided before the project file is read: an untrusted repository cannot even make boot fail through it.
+      const trust = yield* makeProjectTrust({
+        home: paths.home,
+        policy: { default: installation.value.trust?.default ?? 'ask', reaskOnChange: installation.value.trust?.reaskOnChange ?? true },
+      }).pipe(Effect.provide(Digest.layerWebCrypto))
+      const bootTrust = paths.project === null ? null : yield* trust.status(paths.project)
+      const includeProject = bootTrust === null || bootTrust.status === 'trusted'
+      const loaded = yield* loadConfig({ project: options.project, installation, includeProject })
+      // Project sources are installation sources plus what a (trusted) project contributes; the plugin host gates the latter.
+      const installationConfig = yield* loadConfig({ project: null, installation })
+      const projectSources = bootTrust === null ? [] : projectSourcesOf(bootTrust)
+      const candidates = dedupeSources([...installationConfig.plugins.sources, ...projectSources])
+      const trustedNow = bootTrust === null || bootTrust.status === 'trusted'
+      const activeSources = trustedNow ? candidates : installationConfig.plugins.sources
       // A worker serves what its coordinator pins; it never picks up plugin files on its own.
       const load: PluginLoad = profile === 'worker' ? 'off' : (options.pluginLoad ?? loaded.plugins.load)
-      // Only the project directory is optional: creating `.maocode/plugins` in every repository opened would litter them.
-      const projectSource = loaded.plugins.sources.find(source => source.name === 'project')
-      const keepProject = projectSource !== undefined && (yield* fs.exists(projectSource.directory))
       const config: MaocodeConfig = {
         ...loaded,
+        project: paths.project,
         server: {
           ...loaded.server,
           ...(options.server?.host === undefined ? {} : { host: options.server.host }),
           ...(options.server?.port === undefined ? {} : { port: options.server.port }),
         },
-        plugins: { ...loaded.plugins, load, sources: loaded.plugins.sources.filter(source => source.name !== 'project' || keepProject) },
+        plugins: { ...loaded.plugins, load, sources: load === 'off' ? [] : activeSources },
       }
       const builtins = yield* resolveBuiltins({ builtins: options.builtins ?? builtinPlugins, config })
       const hosted = yield* loadHostedExtras({ profile, config })
@@ -146,22 +175,30 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         project: config.project,
         participant: config.participant,
         sqlite: config.sqlite,
-        plugins: { load, sources: load === 'off' ? [] : config.plugins.sources, builtin: [...builtins.ids, ...hosted.ids] },
+        plugins: { load, sources: load === 'off' ? [] : activeSources, builtin: [...builtins.ids, ...hosted.ids] },
         approvals: config.approvals.mode,
+        trust: bootTrust === null ? null : trustInfoOf(bootTrust),
         bootMillis: null,
         server: null,
       })
       const base: ReadonlyArray<Plugin<RuntimeServices | ChildProcessSpawner.ChildProcessSpawner>> = [
-        runtimePlugin(info),
+        runtimePlugin(info, paths.project),
         ...builtins.plugins,
         ...hosted.plugins,
         ...(options.plugins ?? []),
       ]
 
+      // Trust state the plugin host gates on, and the report the running info shows. Both change only through `trust.*`.
+      const trustReport = yield* Ref.make<Option.Option<TrustReport>>(Option.fromNullishOr(bootTrust))
+      const projectDirectories = yield* Ref.make<ReadonlySet<string>>(new Set(projectSources.map(source => source.directory)))
+      const hostRef = yield* Ref.make<Option.Option<PluginHost>>(Option.none())
+      const canonicalProject = bootTrust === null ? null : bootTrust.project
+
       // Storage is provided to the kernel layer, so one connection lives exactly as long as the runtime.
       const storage = (options.sqlite ?? nodeSqlite)(config.sqlite)
       const services = Layer.mergeAll(
         Layer.succeed(RuntimeConfig, config),
+        Layer.succeed(TrustStore, trust),
         layerEnvSecrets({ mapping: config.secrets }),
         decisionRing(),
         sqlUsageStore,
@@ -175,18 +212,55 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         const federation = factory === undefined ? undefined : factory(shape)
         if (load !== 'off') {
           const { makePluginHost } = yield* Effect.promise(() => import('@maocode/plugin-host'))
-          const hostOptions: PluginHostOptions = { kernel: shape, base, sources: config.plugins.sources, historyDirectory: config.plugins.historyDirectory }
+          const sourceTrust = (source: PluginSource) =>
+            Effect.gen(function* () {
+              const directories = yield* Ref.get(projectDirectories)
+              if (!directories.has(source.directory)) return true
+              return Option.exists(yield* Ref.get(trustReport), report => report.status === 'trusted')
+            })
+          const hostOptions: PluginHostOptions = {
+            kernel: shape,
+            base,
+            sources: candidates,
+            sourceTrust,
+            historyDirectory: config.plugins.historyDirectory,
+          }
           const probation = config.plugins.probation
           const host = yield* makePluginHost(
             probation === null
               ? hostOptions
               : { ...hostOptions, probation: { window: `${probation.windowSeconds} seconds`, maxDefects: probation.maxDefects } },
           ).pipe(Effect.provide(Digest.layerWebCrypto))
+          yield* Ref.set(hostRef, Option.some(host))
           const outcome = yield* host.reload
           if (outcome._tag === 'Kept')
             yield* Effect.logWarning(`plugin files were not loaded: ${outcome.reason}. Fix the plugin file, or inspect plugins.history and use plugins.revert.`)
           if (load === 'watch') yield* Effect.forkScoped(host.watch)
         }
+        /** Applies a grant or revoke in this process: the project sources load or drop without a restart. */
+        const applyTrust = (change: TrustChange) =>
+          Effect.gen(function* () {
+            if (canonicalProject === null || change.report.project !== canonicalProject) return
+            const nextProjectSources = projectSourcesOf(change.report)
+            yield* Ref.set(trustReport, Option.some(change.report))
+            yield* Ref.set(projectDirectories, new Set(nextProjectSources.map(source => source.directory)))
+            const hosting = yield* Ref.get(hostRef)
+            if (Option.isSome(hosting)) {
+              yield* hosting.value.setSources(dedupeSources([...installationConfig.plugins.sources, ...nextProjectSources]))
+              const outcome = yield* hosting.value.refreshSources
+              if (outcome._tag === 'Kept')
+                yield* Effect.logWarning(
+                  `project trust changed, but its plugins were not loaded: ${outcome.reason}. Fix the plugin file, then grant trust again.`,
+                )
+            }
+            const sources = Option.isSome(hosting) ? yield* hosting.value.sources : activeSources
+            yield* Ref.update(info, current => ({
+              ...current,
+              trust: trustInfoOf(change.report),
+              plugins: { ...current.plugins, sources: load === 'off' ? [] : sources },
+            }))
+          })
+        yield* trust.setReaction(applyTrust)
         // After the first plugin load: runs pinned on hot plugins resume on the same plan identity.
         const operations = yield* shape.operations
         const recover = profile !== 'worker' && operations.some(operation => operation.id === runsRecover.id)

@@ -1,0 +1,226 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Kernel, withInvocation } from '@maocode/kernel'
+import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { local, type ProfileOptions, Runtime, runtimeInfo, TrustError, trustGrant, trustRevoke, trustStatus } from '../src/index.ts'
+import { environment, platform } from './harness.ts'
+
+/** The project lives inside this package so its plugin files resolve `@maocode/kernel` from `node_modules`. */
+const fixture = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const home = path.join(root, 'home')
+  const project = path.join(root, 'project')
+  const pluginDirectory = path.join(project, '.maocode', 'plugins')
+  const pluginFile = path.join(pluginDirectory, 'hello.plugin.ts')
+  yield* fs.makeDirectory(pluginDirectory, { recursive: true })
+  yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+  const writeJson = (file: string, value: Schema.Json) =>
+    Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, JSON.stringify(value)))
+  const plugin = (greeting: string) =>
+    fs.writeFileString(
+      pluginFile,
+      `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+const say = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })
+export default definePlugin({ id: 'hello', version: '1.0.0', operations: [say], setup: Effect.succeed([contribute(say).impl({ name: 'hi', run: () => Effect.succeed('${greeting}') })]) })
+`,
+    )
+  return {
+    home,
+    project,
+    pluginDirectory,
+    pluginFile,
+    plugin,
+    installation: (value: Schema.Json) => writeJson(path.join(home, 'config.json'), value),
+    projectConfig: (value: Schema.Json) => writeJson(path.join(project, '.maocode', 'config.json'), value),
+  }
+})
+
+/** One process lifetime on `home`, as an entry point runs it. */
+const session = <A, E>(options: {
+  readonly home: string
+  readonly profile: ProfileOptions
+  readonly variables?: Record<string, string>
+  readonly use: Effect.Effect<A, E, Kernel | Runtime>
+}) => options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home, ...options.variables })))))
+
+const operationIds = Effect.map(
+  Effect.flatMap(Effect.service(Kernel), kernel => kernel.operations),
+  operations => operations.map(operation => operation.id),
+)
+
+const agent = { participant: { id: 'helper', kind: 'agent' } as const, scope: {}, correlationId: 'trust-test' }
+
+describe('project trust', () => {
+  it.live('an untrusted project loads neither its plugins nor its config; a human grant loads them live and revoke drops them', () =>
+    Effect.gen(function* () {
+      const dirs = yield* fixture
+      yield* dirs.plugin('hi')
+      yield* dirs.projectConfig({ plugins: { builtin: { tracing: { enabled: true } } } })
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'once' },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const info = yield* kernel.invoke(runtimeInfo, {})
+          assert.deepInclude(info.trust, { status: 'untrusted', source: 'none', hint: 'Run `mao trust` to load .maocode/ from this project.' })
+          assert.notInclude(yield* operationIds, 'hello.say')
+          assert.notInclude(info.plugins.builtin, 'tracing', 'project config is skipped, not merged')
+          assert.notInclude(
+            info.plugins.sources.map(source => source.name),
+            'project',
+          )
+
+          const status = yield* kernel.invoke(trustStatus, {})
+          assert.deepInclude(status, { status: 'untrusted', trustedFingerprint: null, reaskOnChange: true })
+          assert.deepStrictEqual(status.loads.config?.keys, ['plugins'])
+          assert.deepStrictEqual(status.loads.files, ['config.json', 'plugins/hello.plugin.ts'])
+          assert.deepStrictEqual(status.loads.plugins, [dirs.pluginFile])
+          assert.deepStrictEqual(status.loads.directories, [{ name: 'project', directory: dirs.pluginDirectory, exists: true }])
+
+          const unconfirmed = yield* Effect.flip(kernel.invoke(trustGrant, { confirm: false }))
+          assert.instanceOf(unconfirmed, TrustError)
+          assert.include(unconfirmed.reason, 'confirm: true')
+
+          const agentGrant = yield* Effect.flip(withInvocation(agent)(kernel.invoke(trustGrant, { confirm: true })))
+          assert.instanceOf(agentGrant, TrustError)
+          assert.include(agentGrant.reason, 'only a human')
+          assert.strictEqual((yield* kernel.invoke(trustStatus, {})).status, 'untrusted', 'an agent cannot grant trust')
+
+          const granted = yield* kernel.invoke(trustGrant, { confirm: true })
+          assert.strictEqual(granted.status, 'trusted')
+          assert.isNotNull(granted.trustedFingerprint)
+          assert.strictEqual(yield* kernel.invokeEncoded('hello.say', {}), 'hi', 'a grant loads the project plugin without a restart')
+          const afterGrant = yield* kernel.invoke(runtimeInfo, {})
+          assert.deepInclude(afterGrant.trust, { status: 'trusted', hint: null })
+          assert.include(
+            afterGrant.plugins.sources.map(source => source.name),
+            'project',
+          )
+
+          const revoked = yield* kernel.invoke(trustRevoke, {})
+          assert.strictEqual(revoked.status, 'untrusted')
+          assert.notInclude(yield* operationIds, 'hello.say', 'a revoke unloads the project plugin without a restart')
+          assert.strictEqual((yield* kernel.invoke(runtimeInfo, {})).trust?.status, 'untrusted')
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a changed plugin file reports changed at the next boot and loads only after a new grant; with reaskOnChange off it keeps loading', () =>
+    Effect.gen(function* () {
+      const dirs = yield* fixture
+      yield* dirs.plugin('v1')
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'once' },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(trustGrant, { confirm: true })
+          assert.strictEqual(yield* kernel.invokeEncoded('hello.say', {}), 'v1')
+          assert.strictEqual((yield* kernel.invoke(runtimeInfo, {})).trust?.status, 'trusted')
+        }),
+      })
+
+      yield* dirs.plugin('v2')
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'once' },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const info = yield* kernel.invoke(runtimeInfo, {})
+          assert.strictEqual(info.trust?.status, 'changed')
+          assert.include(info.trust?.hint ?? '', 'mao trust')
+          assert.notInclude(yield* operationIds, 'hello.say', 'a changed project does not load until it is trusted again')
+          const regranted = yield* kernel.invoke(trustGrant, { confirm: true })
+          assert.strictEqual(regranted.status, 'trusted')
+          assert.strictEqual(yield* kernel.invokeEncoded('hello.say', {}), 'v2')
+        }),
+      })
+
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'once' },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.strictEqual(yield* kernel.invokeEncoded('hello.say', {}), 'v2', 'a regranted project loads at boot')
+          assert.strictEqual((yield* kernel.invoke(runtimeInfo, {})).trust?.status, 'trusted')
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('reaskOnChange: false keeps a trusted project trusted when its plugin files change', () =>
+    Effect.gen(function* () {
+      const dirs = yield* fixture
+      yield* dirs.installation({ trust: { reaskOnChange: false } })
+      yield* dirs.plugin('v1')
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'once' },
+        use: Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(trustGrant, { confirm: true })),
+      })
+      yield* dirs.plugin('v2')
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'once' },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.strictEqual((yield* kernel.invoke(runtimeInfo, {})).trust?.status, 'trusted')
+          assert.strictEqual(yield* kernel.invokeEncoded('hello.say', {}), 'v2')
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('MAOCODE_TRUST_ALL=1 and trust.default: "trusted" load a project without a grant and say why', () =>
+    Effect.gen(function* () {
+      const byEnvironment = yield* fixture
+      yield* byEnvironment.plugin('env')
+      yield* session({
+        home: byEnvironment.home,
+        profile: { project: byEnvironment.project, pluginLoad: 'once' },
+        variables: { MAOCODE_TRUST_ALL: '1' },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.deepInclude((yield* kernel.invoke(runtimeInfo, {})).trust, { status: 'trusted', source: 'environment' })
+          assert.strictEqual(yield* kernel.invokeEncoded('hello.say', {}), 'env')
+        }),
+      })
+
+      const bySetting = yield* fixture
+      yield* bySetting.installation({ trust: { default: 'trusted' } })
+      yield* bySetting.plugin('setting')
+      yield* session({
+        home: bySetting.home,
+        profile: { project: bySetting.project, pluginLoad: 'once' },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.deepInclude((yield* kernel.invoke(runtimeInfo, {})).trust, { status: 'trusted', source: 'default' })
+          assert.strictEqual(yield* kernel.invokeEncoded('hello.say', {}), 'setting')
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a trusted project’s config applies at boot', () =>
+    Effect.gen(function* () {
+      const dirs = yield* fixture
+      yield* dirs.plugin('config')
+      yield* dirs.projectConfig({ plugins: { builtin: { tracing: { enabled: true } } } })
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'once' },
+        use: Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(trustGrant, { confirm: true })),
+      })
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'once' },
+        use: Effect.flatMap(Effect.service(Kernel), kernel =>
+          Effect.map(kernel.invoke(runtimeInfo, {}), info => assert.include(info.plugins.builtin, 'tracing')),
+        ),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+})

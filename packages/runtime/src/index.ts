@@ -9,17 +9,42 @@ export {
   InstallationConfigFile,
   InvalidConfig,
   loadConfig,
+  loadInstallation,
   MaocodeConfig,
   mergeConfig,
+  PluginSourceName,
   ProjectConfigFile,
   RuntimeConfig,
+  runtimePaths,
   SecretRef,
   ServerToken,
+  TrustSettings,
 } from './config.ts'
 export { clientOperations, exposureOf } from './exposure.ts'
 export type { MountedApp, MountedRoute } from './server.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
 export { operationsExplain, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
+export {
+  makeProjectTrust,
+  type TrustChange,
+  TrustConfigFile,
+  TrustError,
+  TrustGrantInput,
+  trustGrant,
+  TrustInfo,
+  TrustLevel,
+  TrustLoadDirectory,
+  TrustLoads,
+  type TrustPolicy,
+  TrustReport,
+  trustRevoke,
+  TrustRevokeInput,
+  TrustSource,
+  trustStatus,
+  TrustStatusInput,
+  TrustStore,
+  type TrustStoreShape,
+} from './trust.ts'
 export { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from './secrets.ts'
 export { Runtime, runtimeLayer, type ProfileOptions, type RuntimeShape } from './profiles.ts'
 
