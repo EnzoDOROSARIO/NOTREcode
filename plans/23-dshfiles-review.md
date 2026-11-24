@@ -1,0 +1,325 @@
+# 23 — dshfiles review: everything it has, and what maocode takes
+
+Review date 2026-11-25. Reference: `~/dev/dshfiles` at `c1d7c1701e` (read-only; MIT, author is the user). Scope: every
+plugin, app, tool, script, skill, CI workflow, doc and plan in that checkout, compared with [VISION.md](../VISION.md),
+[14-gap-audit.md](14-gap-audit.md), [22-dsh-ports.md](22-dsh-ports.md), [COMPARISON.md](../COMPARISON.md) and the
+plugin READMEs. Method: the `adopt-from-reference` skill. [22-dsh-ports.md](22-dsh-ports.md) already ranks the 121
+plugin packages by port cost. This plan adds what 22 does not cover (the setup app, tooling, scripts, skills, docs and
+the UI features inside plugins) and gives one product verdict per item.
+
+Verdicts:
+
+1. **ADOPT**: take the behavior as it is, landing on an existing maocode plugin or seam.
+2. **ADAPT**: keep the intent and reshape it to maocode (an operation, a Foldkit view, a docs page).
+3. **REJECT**: not taken. The reason is one of: DSH-specific, already covered (named), or it only adds more. The user
+   wants one polished, unified product, so a second way to do something maocode already does is rejected even when
+   dshfiles does it well.
+
+Filter: the [PRINCIPLES.md](../PRINCIPLES.md) decision test. In particular: no parallel concept, a seam rather than a
+fork, free when unused, every channel when it is a capability, and a real problem behind it (questions 9–11).
+
+Status column: **covered** by `<plugin>`, **partial** (what is absent), **missing**.
+
+## 1. The "setup from outside" app: `dshx setup`
+
+The user remembered right: dshfiles has it. On 2026-11-11 (backlog `b:qrmm`) the user asked for "a visual,
+interactive way to discover and toggle plugins, even made externally (… in the dshx cli serving a vite app maybe?) so
+it can even help to setup the dshfiles initially". It shipped as step S1 of
+`plans/onboarding/calm-onboarding.md`.
+
+**What it is.** `dshx setup` (alias `dshx init --ui`) runs from a checkout before DSH is set up. It starts a loopback
+server and opens a Vite + React page (`tooling/dshx/packages/setup-ui`, at most 250 KB gzipped, no baked data: packs,
+presets and checks come from `/api/state`). The flow is **Check → Preset → Review → Apply → Done**:
+
+1. **Check** reads the machine:
+   1. Node must match the checkout's `.node-version` exactly and must not be a Nix build; fnm, pnpm and an installed
+      checkout must be present.
+   2. The DSH binary's version is compared with the pin.
+   3. Profiles are listed: seeded, chosen by setup, or served by a running DSH.
+   4. The GitHub CLI login, jj and git are reported by presence only, never a value.
+   5. A failing check blocks Apply; the others only inform.
+2. **Preset** names the profile (default `main`) and picks an editable pack list: `essentials` (Core), `daily`
+   (default), `team`, `everything`. For an existing profile it offers "Keep its other plugins".
+3. **Review** opens with one sentence ("Creates the main profile with 4 packs, 50 plugins."), then lists packs that
+   open to plugins by their feature title. Plugins pulled in only as dependencies sit in one quiet row. Package ids
+   and the exact command stay behind **Show details**, with **Copy**. A seeded or served profile is refused, with the
+   fix.
+4. **Apply** re-plans and refuses if anything changed since Review, then streams each step. It never removes a plugin,
+   never writes a credential and never installs anything globally.
+5. **Done** prints the build command if a plugin has no build yet, then the exact start command, each with **Copy**.
+   **Close setup** stops the server.
+6. `--yes --preset <id> [--json]` runs the same plan without a browser.
+7. Security: binds `127.0.0.1` only, a one-time 256-bit token in the URL fragment traded for an `HttpOnly` cookie,
+   Host and Origin checked, 64 KB JSON bodies, a strict CSP, and it stops after 30 minutes idle.
+8. A marker file `dshfiles-setup.json` records the chosen packs, so in-app onboarding shows them as chosen instead of
+   revealing them progressively.
+
+Sources: `tooling/dshx/packages/dshx/src/setup/{setup-server,setup-plan,setup-checks}.ts`,
+`tooling/dshx/packages/setup-ui/src/{app.tsx,check-model.ts,review-model.ts,selection.ts}`, screenshots in
+`tooling/dshx/packages/setup-ui/docs/screenshots/`, `tooling/dshx/docs/cli-reference.md` ("dshx setup"),
+`plans/onboarding/research/5-configurator-design.md`.
+
+Still open there: S2 (filtered build and launch handoff), S3 (project and account detection), S4 (reconfigure an
+existing install against the live profile) and S5 (an `npm create dshfiles` bootstrapper).
+
+What feeds it: packs as data (`plugins/@dshfiles/onboarding/src/packs.ts`: id, title, summary, core, plugins,
+prerequisites, key settings) and a **feature catalog**. Each plugin declares `dshx.features.json`: title, user-benefit
+summary, destination, `reach` click steps and a phone variant, and an onboarding block. These are generated into one
+catalog of 571 features (`onboarding/src/generated/feature-catalog.ts`, schema in `onboarding/src/catalog-model.ts`).
+The same catalog drives the in-app gallery, "Show me where" walks, `docs/packs/*.md` (`scripts/pack-docs.ts --check`)
+and the browser e2e journeys.
+
+| Piece                                                                    | maocode status                                                                                    | Verdict | Why                                                                                                                              |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Discover plugins and features from outside the product                   | partial: docs site has a plugin catalog and a profile builder in progress (`docs/src/catalog.ts`) | ADAPT   | Fold it into the docs site (static, deployable, no server). A third UI next to the web app and the docs would be a frankenstein. |
+| Feature catalog per plugin (title, benefit, where it lives, screenshot)  | missing: the catalog lists plugins and settings, not features                                     | ADOPT   | Users choose features, not packages. One declaration per plugin feeds docs, onboarding, "try it" and e2e reach checks.           |
+| Presets over packs (essentials / daily / team / everything)              | partial: packs exist; named profiles in progress                                                  | ADOPT   | The "minimal by default → main / alex" path the user asked for is a preset plus overrides.                                       |
+| Review screen: one sentence, packs, quiet dependency row, details folded | partial: `packs.preview` returns the exact plan; no calm summary                                  | ADOPT   | Same copy rules in docs, web and `mao setup`.                                                                                    |
+| Apply re-plans and refuses on drift since review (plan hash)             | partial: pack apply previews; no plan hash                                                        | ADOPT   | A cheap guard that makes the preview honest.                                                                                     |
+| Machine checks (Node, binary version, VCS, CLI logins by presence)       | covered: `mao setup` detects CLI logins; a doctor command is missing (VISION 10.5)                | ADAPT   | One `doctor` query on every channel, used by setup, docs and web. Not a setup-only check list.                                   |
+| Loopback server + React SPA + token handshake                            | n/a                                                                                               | REJECT  | maocode already has a web app with transport auth and a docs site. The page belongs in one of those.                             |
+| Setup marker (packs chosen outside the app)                              | missing                                                                                           | ADAPT   | A profile records its origin (preset, packs), so onboarding knows what the user already chose.                                   |
+| Bootstrapper for a fresh machine (`npm create …`)                        | covered: `mao` ships as a binary with `mao upgrade`                                               | REJECT  | A published binary already starts from zero. Nothing needs cloning.                                                              |
+
+Sent to the agents building these now (2026-11-25): **h-catalog** (docs catalog and "build your profile") got items
+1–7 of the borrow list in §7. **h-profiles** (named profiles) got items 1–8.
+
+## 2. Plugins (121 packages)
+
+Port cost and value are in [22-dsh-ports.md](22-dsh-ports.md). This table gives the product verdict. For a covered
+package it names what is still worth taking.
+
+### 2.1 Agent, tools and context
+
+| Package                                  | What it is                                                                                          | maocode status                                                              | Verdict | Why                                                                                          |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------- |
+| `agents`                                 | Persistent, mentionable agents with identity, instructions, model route and tool preset             | partial: agent-loop named agents; presets as data and tool policies missing | ADOPT   | Closes VISION 3.3; `@agent` in the composer starts that agent.                               |
+| `agent-plan`                             | Plan card, step N of M, pinned step, live strip of running tools/jobs/subagents, Retry / Ask to fix | partial: agent-plan ported (card, pinned step); strip and retry missing     | ADAPT   | The live strip and "Ask to fix" on a failed turn fold into the timeline.                     |
+| `goal-stall-guard`                       | Stops no-progress goal loops; bounded, justified continuation                                       | missing                                                                     | ADOPT   | Goals run unattended and spend tokens: a safety property (22 #4).                            |
+| `goal-tool`                              | Fork of DSH goal tools                                                                              | covered: goals                                                              | REJECT  | Native fork.                                                                                 |
+| `agent-questions`                        | Durable parent-scoped questions from subagents                                                      | partial: inbox and approvals; no question tool                              | ADAPT   | One "ask the user" operation; subagent questions route to the parent thread.                 |
+| `user-questions`, `tool-ask-user`        | Markdown questions with sandboxed HTML previews, answer forms                                       | missing (VISION 3.12)                                                       | ADAPT   | Same ask operation, with options and an optional HTML preview card.                          |
+| `agent-communication`                    | Topic/direct inbox between agents                                                                   | covered: agent-mail                                                         | REJECT  | Covered.                                                                                     |
+| `agent-toolkit`                          | Page: the tools, plugins, MCP servers, skills and memory an agent can use in this thread            | partial: `tools.list`, context inspector                                    | ADAPT   | One "what this agent can use" section in the thread's context sheet, rather than a new page. |
+| `capabilities-hub`                       | Launch point for skills, MCP servers and plugins                                                    | covered: settings Plugins tab                                               | REJECT  | It would be a third hub.                                                                     |
+| `context-compaction`                     | Chunked compaction within the window                                                                | covered: agent-loop                                                         | REJECT  | Covered.                                                                                     |
+| `tool-search`                            | Per-agent progressive tool discovery                                                                | covered: tool search                                                        | REJECT  | Covered.                                                                                     |
+| `apply-patch`                            | Atomic patch tool with tolerant anchors                                                             | covered: tools-core                                                         | REJECT  | Covered.                                                                                     |
+| `fff-search`                             | Resident file/content index for grep and glob                                                       | covered: tools-core grep/glob                                               | REJECT  | Unmeasured win. Revisit with a benchmark (`scripts/fff-bench.ts` exists there).              |
+| `web-fetch-readable`, `web-search-brave` | Readable fetch with SSRF re-checks; Brave search                                                    | covered: web-tools                                                          | REJECT  | Covered.                                                                                     |
+| `tweet-context`                          | X posts as agent context                                                                            | missing                                                                     | REJECT  | Niche; installable through compat if wanted.                                                 |
+| `references`, `policies`, `prompt-stash` | Reference dirs, deny rules, snippets                                                                | covered: ported                                                             | REJECT  | Done.                                                                                        |
+| `memory`, `optmem-core`                  | Cross-thread memory, digests, frozen block                                                          | covered: memory                                                             | REJECT  | Covered.                                                                                     |
+| `opencode-compat`                        | Load OpenCode server plugins                                                                        | missing (VISION 1.23)                                                       | REJECT  | Waits for the ecosystem decision. The VISION line stays.                                     |
+| `resource-packs`                         | Typed property packs on resources                                                                   | missing                                                                     | REJECT  | No user workflow asks for it.                                                                |
+
+### 2.2 Threads, workspaces and review
+
+| Package                              | What it is                                                                                                        | maocode status                                                 | Verdict | Why                                                                                                       |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------- |
+| `jj-integration`                     | Workspace per thread, integration control center, integrate from the end of a turn, checks-gated auto-integration | partial: workspace-jj; integration is immediate, no queue view | ADAPT   | "Land this" on the finished turn, plus one list of ready, blocked and conflicted workspaces (VISION 5.6). |
+| `jujutsu`                            | Revision graph and confirmed source-control actions                                                               | missing (no graph view)                                        | ADAPT   | A read-only change graph inside the review panel; actions stay workspace operations.                      |
+| `git-worktrees`, `vcs-provider-port` | Git worktree isolation for non-jj repos                                                                           | missing (VISION 5.7)                                           | ADOPT   | Git-only users get the same per-thread isolation.                                                         |
+| `session-undo`                       | Undo/redo last turn (conversation + files)                                                                        | covered: checkpoints                                           | REJECT  | Covered.                                                                                                  |
+| `diffs-review`, `diff-viewed`        | One scrollable diff by review scope, files marked viewed with per-turn progress                                   | partial: reviews has the diff and line comments                | ADOPT   | Viewed marks and per-turn scopes. These are the only tools the user calls repeatedly (22 usage sample).   |
+| `deliverables`, `image-preview`      | Changed-files card; changed images preview instead of binary placeholders                                         | partial: reviews diff                                          | ADAPT   | Image previews in the review diff. No separate card.                                                      |
+| `project-checks`                     | Trusted project actions, completion receipts, hook results                                                        | missing                                                        | ADOPT   | "Done means checks passed" receipts, and a gate for auto-landing (22 #5).                                 |
+| `test-runs`                          | Vitest results card with diffs, code frames, "Ask to fix"                                                         | missing                                                        | ADOPT   | Core coding UX. Rides on project checks' results.                                                         |
+| `pull-requests`                      | Link PRs to threads, watch status, settle threads                                                                 | partial: pr-steward                                            | ADAPT   | Show the PR's state on the thread.                                                                        |
+| `session-search`                     | FTS index over session logs                                                                                       | covered: threads search                                        | REJECT  | Covered.                                                                                                  |
+| `thread-transfer`                    | Export/import a thread bundle                                                                                     | covered: threads export/import                                 | REJECT  | Covered.                                                                                                  |
+| `thread-share`                       | Read-only live or snapshot link, passphrase, expiry, revoke, view counts                                          | partial: member sharing, federation; no public link            | ADOPT   | Sharing a thread with someone outside the installation is a common ask (22 #12).                          |
+| `conversation-cleanup`               | Preview and purge cold threads                                                                                    | partial: archive only                                          | ADAPT   | A destructive purge with a preview and an explicit opt-in.                                                |
+| `btw`                                | Side chat: a cache-friendly fork in a side panel, archived on close                                               | partial: fork exists                                           | ADAPT   | Fork the thread into a docked side panel. It reuses fork and the dock, so no new concept.                 |
+| `queue-reorder`                      | Reorder queued messages                                                                                           | partial: steer/queue                                           | REJECT  | Queues rarely hold more than one message. It only adds controls.                                          |
+| `agentsview`                         | Read other CLIs' session logs with token totals                                                                   | covered: sessions                                              | REJECT  | Covered.                                                                                                  |
+| `background-jobs`                    | Every job of every thread on one page                                                                             | partial: processes has no web view                             | ADAPT   | A processes view in the web app (dev servers, jobs, logs). Already a gap in the apps/web README.          |
+| `worktree-memory`                    | Process memory per workspace                                                                                      | missing                                                        | REJECT  | No user need yet; processes can add it later.                                                             |
+| `activity-timeline`                  | Cross-agent activity feed                                                                                         | covered: inbox and run inspector                               | REJECT  | A third feed would duplicate them.                                                                        |
+
+### 2.3 Transcript and composer
+
+| Package                                                                     | What it is                                                          | maocode status            | Verdict | Why                                                                                           |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------- | ------- | --------------------------------------------------------------------------------------------- |
+| `turn-summary`                                                              | One line under each turn: commands (failed ones), edits, reads      | missing                   | ADOPT   | Scanning a long thread. Cheap fold over stored tool calls (22 #6).                            |
+| `tool-meta`                                                                 | Start time and live duration per tool call                          | missing                   | ADOPT   | The data is already in the run journal.                                                       |
+| `mermaid-diagrams`                                                          | Mermaid fences render, renderer loaded lazily                       | missing                   | ADOPT   | Agents explain with diagrams; free until a diagram shows.                                     |
+| `html-render`                                                               | Self-contained HTML shown as a sandboxed card                       | missing (VISION 4.12)     | ADOPT   | Same sandboxed frame serves ask-user previews and reports.                                    |
+| `mentions`, `input-trigger`, `rich-composer`                                | One ranked `@` menu (files, threads), `/` commands, reference paste | missing in web composer   | ADOPT   | `@file`, `@thread`, `@agent` and `/command` in every composer (web and TUI, see feedback 11). |
+| `attachment-gallery`                                                        | Keyboard-navigable image gallery                                    | partial: attachments tray | REJECT  | The thumbnail tray suffices.                                                                  |
+| `annotations`                                                               | Pick a UI element, get its source, note in the draft                | missing                   | REJECT  | Large (source maps), niche until browser preview exists.                                      |
+| `chat`                                                                      | Mounts only transcript rows near the viewport                       | missing (VISION 10.13)    | ADAPT   | Timeline virtualization for the 50 ms switch budget; take the technique, not the fork.        |
+| `agent-preset`, `model-selection`, `model-effort-picker`, `settings-models` | Model/effort pickers, Fast mode                                     | covered: models picker    | REJECT  | Covered; native forks.                                                                        |
+
+### 2.4 Shell, layout and settings
+
+| Package                             | What it is                                                                                            | maocode status                                                    | Verdict                           | Why                                                                                              |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `thread-sidebar`                    | Project-scoped thread groups, customizable navigation                                                 | partial: flat thread list                                         | ADOPT                             | Feedback 5: an icon rail plus a list sidebar, both docklayout areas; threads grouped by project. |
+| `main-tabs`, `workbench`            | Browser-like tabs (pin, reorder, preview), docking that never remounts                                | covered: docklayout                                               | ADAPT                             | Pin and preview tabs; drag anything anywhere (feedback 4).                                       |
+| `frame-layout` (zen mode)           | Zen mode hides everything but thread and composer; chord and Escape                                   | missing                                                           | ADOPT                             | Focus without losing the layout; cheap in docklayout.                                            |
+| `settings-shell`                    | VS Code-style settings: search, plugin settings, release notices                                      | partial: settings dialog with generated forms                     | ADAPT                             | Feedback 8–9: dialog that expands into a tab, typed controls per setting.                        |
+| `shortcuts`                         | Layered shortcuts (chords, sequences) and a `?` sheet                                                 | partial: ⌘K only                                                  | ADOPT                             | Discoverable keyboard use (AGENTS keyboard-only rule).                                           |
+| `command-palette`, `dialogs`        | Palette and action registry; confirm/alert/toast                                                      | covered: apps/web                                                 | REJECT                            | Covered.                                                                                         |
+| `ui-styles` (Appearance)            | Theme presets, light/dark                                                                             | partial: light and dark tokens; no follow-system switch or themes | ADAPT                             | Feedback 6: follow the system, a switch, a few themes as token sets.                             |
+| `workspace-folder-picker`           | Browse folders, offer jj init before adding                                                           | missing in web                                                    | ADAPT                             | Add a project from the web or phone.                                                             |
+| `editor`, `sidebar-terminal`        | Monaco editor; terminal with selection excerpts                                                       | missing                                                           | REJECT (editor), ADAPT (terminal) | Not an IDE. Attaching to a process's terminal is VISION 4.10.                                    |
+| `whiteboard`                        | Excalidraw boards with agent tools                                                                    | missing                                                           | REJECT                            | Mermaid and HTML cards cover agent diagrams; a canvas only adds more.                            |
+| `plugin-guide`, `component-gallery` | Extension-surface catalog; UI kit gallery                                                             | covered: docs site, `/?gallery`                                   | REJECT                            | Covered.                                                                                         |
+| `onboarding`                        | Getting started: checklist, packs, features, What's new, Show me where, Try it, starter tasks, wizard | partial: first-run checklist                                      | ADAPT                             | See §5 (calm onboarding).                                                                        |
+| `secret-catalog`, `credential-port` | Browse and manage secret aliases, no values to the client                                             | missing                                                           | ADOPT                             | Secrets are references with no UI (22 #13).                                                      |
+
+### 2.5 Accounts, observability and access
+
+| Package                                                   | What it is                                                       | maocode status                          | Verdict | Why                                                                        |
+| --------------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------- | ------- | -------------------------------------------------------------------------- |
+| `ai-accounts`                                             | Per-account providers, Cursor quota                              | covered: ai-accounts                    | REJECT  | Covered; more providers come on request.                                   |
+| `agent-telemetry`                                         | OpenTelemetry GenAI spans for turns, steps, model and tool calls | missing (VISION 14.2)                   | ADOPT   | Standard export of the spans we already emit.                              |
+| `traces`                                                  | Local OTLP receiver, waterfall, operation stats, error groups    | partial: spans, no view (VISION 14.4)   | ADAPT   | A traces view in the run inspector, fed by the same spans.                 |
+| `usage`                                                   | Request log, cost/token/cache/latency charts                     | partial: usage per thread and model     | ADAPT   | Add latency and cache hit columns (VISION 14.3), not a second view.        |
+| `mcp-endpoint`, `mcp-servers`                             | Threads driven from Claude Code/Codex over MCP; manage servers   | covered: mcp                            | REJECT  | Covered.                                                                   |
+| `multi-host`                                              | Threads on other machines via SSH or pairing code; host chip     | covered: fleet, remote agent run        | ADAPT   | A host chip on the thread so the user sees and picks where the agent runs. |
+| `phone-pairing`, `phone-access`, `pwa`, `loopback-access` | Phone pairing, QR, PWA, loopback                                 | covered: relay, PWA                     | REJECT  | Covered.                                                                   |
+| `project-automations`, `schedule`                         | Cron/webhook threads per project; tasks page                     | covered: triggers                       | REJECT  | Covered.                                                                   |
+| `backlog`, `backlog-jira`, `backlog-notion`               | Capture feed and board; Jira, Notion sync                        | partial: backlog with GitHub and Linear | ADAPT   | Jira and Notion as backlog sources when a user asks (VISION 8.3 stays).    |
+
+### 2.6 DSH infrastructure (all REJECT)
+
+`agent-loop`, `chat` (as code), `cordis-cards`, `cordis-client-runner`, `deliverables` (as code), `frame-layout` (as
+code), `input-trigger` (as code), `rich-composer` (as code), `schedule` (as code), `session-controller`,
+`session-persistence-jsonl`, `settings-subagent`, `settings-web-search`, `sidebar-right`, `storage-domain`,
+`storage-json`, `subprocess-local`, `tool-bash`, `tool-fs`, `tool-subagent`, `workspace-nav`: native DSH forks, which
+exist because DSH lacked a seam. `git-cli`, `jj-cli`, `jev`, `sqlite-store`, `session-source-port`,
+`session-log-window`, `request-messages`: libraries and ports between DSH plugins. `plugin-ui`, `shared-runtime`,
+`shared-streams`, `hmr-gate`: React/Tailwind/EventSource/HMR plumbing that Foldkit, the transport and make-before-break
+reload replace. `pulls-review`, `send-after-upload`: empty directories.
+
+## 3. dshx CLI and tooling
+
+| Item                                              | What it is                                                                                             | maocode status                                       | Verdict | Why                                                                                               |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `dshx setup` / `dshx init`                        | §1                                                                                                     | partial                                              | ADAPT   | §1.                                                                                               |
+| `dshx add/update/remove`                          | Plugin lifecycle into a profile                                                                        | covered: plugin-manager                              | REJECT  | Covered.                                                                                          |
+| `dshx create` (templates)                         | Plugin scaffold                                                                                        | covered: plugins create                              | REJECT  | Covered.                                                                                          |
+| `dshx check [--runtime] [--fix]`                  | Offline plugin check: manifest, compatibility, typecheck; deterministic repairs                        | covered: conformance                                 | REJECT  | Covered.                                                                                          |
+| `dshx inspect slots --explain`                    | Why a UI slot renders what it does                                                                     | covered: `explain` for operations                    | REJECT  | Covered for operations; UI placement is docklayout state.                                         |
+| `dshx status`                                     | What the running instance is: launch revision, whether the checkout moved, stale builds, plugin counts | partial: status command                              | ADOPT   | "Is what I'm running what I built?" answered in one command; the content hashes already exist.    |
+| `dshx dev up/doctor/open/shot/down`               | Scratch instance for verification, screenshots, cleanup                                                | partial: Playwright system tests start a dev process | ADAPT   | One scripted scratch-instance command for agents verifying UI (verification skill).               |
+| `dshx sessions` / `comm`                          | Supervise and message threads from a shell                                                             | covered: every operation is a `mao` command          | REJECT  | Covered.                                                                                          |
+| `dshx publish --dry-run`                          | Checks a plugin package is installable from a registry                                                 | missing                                              | ADOPT   | Third-party plugin authors need it before marketplaces (VISION 15.4); fits `plugins conformance`. |
+| `dshx registry add/search/build`                  | Static plugin registry index                                                                           | partial: install from npm/git; discovery             | REJECT  | npm, git and discovery already cover it; a fourth index only adds more.                           |
+| `create-dshx`, dshx SDK (`defineHost/Client/Api`) | Typed plugin authoring for DSH                                                                         | covered: kernel contracts                            | REJECT  | DSH-specific.                                                                                     |
+
+## 4. Scripts, checks and CI
+
+| Item                                                                                                                                                                                                                                         | What it is                                                                     | maocode status                                | Verdict | Why                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------- | ------- | -------------------------------------------------------------------------------------------- |
+| `safe-mode.mjs`                                                                                                                                                                                                                              | Boot a `<profile>-safe` sibling with core plugins only                         | partial: auto-revert of a bad plugin version  | ADOPT   | One recovery switch when the UI will not load; pairs with named profiles.                    |
+| `dsh-lkg/` + `dsh-recover`                                                                                                                                                                                                                   | Snapshot and restore a known-good runtime                                      | covered: content-hash revert, backup, upgrade | REJECT  | Covered.                                                                                     |
+| `launch-dsh`, `supervise-dsh`, `install-launcher`                                                                                                                                                                                            | Supervised launcher, restart when idle to apply updates                        | covered: hot reload                           | REJECT  | Make-before-break reload removes the restart dance.                                          |
+| `profile-sync.ts`, `verify-web-profile-contract.mjs`                                                                                                                                                                                         | Reconcile a profile from a checked-in seed before each start; seed drift check | missing                                       | ADAPT   | Named profiles as files in a repo, reconciled and checked (h-profiles).                      |
+| `test-selection.mjs` (`test:changed`, `test:related`)                                                                                                                                                                                        | JJ-aware changed and related test selection, with a mutation benchmark         | missing                                       | ADOPT   | Faster inner loop for agents; measured there (`bench:selection`).                            |
+| `check-diff.mjs`                                                                                                                                                                                                                             | Lint and format only the paths a revision touches                              | missing                                       | ADOPT   | Same, for lint.                                                                              |
+| `copy-check.ts`                                                                                                                                                                                                                              | Glossary and no-plugin-name ratchet on user-facing labels                      | missing                                       | ADOPT   | A polished, unified product needs one vocabulary in its UI copy.                             |
+| `design-token-check.ts`                                                                                                                                                                                                                      | Off-scale styling ratchet per plugin                                           | partial: tokens-only rule, no check           | ADOPT   | Enforces the YumCSS tokens-only rule.                                                        |
+| `plugin-screenshots.mjs` + `check:screenshots`                                                                                                                                                                                               | Capture each UI feature; fail a UI plugin without one                          | partial: `MAOCODE_SCREENSHOTS=1` per test     | ADOPT   | The check, so golden rule 9 cannot silently rot; the images feed the catalog.                |
+| `pack-docs.ts`, `feature-coverage.mjs`                                                                                                                                                                                                       | Generated pack pages; every UI plugin has features and a pack                  | missing                                       | ADAPT   | Generated catalog pages with a staleness check in the docs build.                            |
+| `lint-ratchet.ts`, `effect-native-audit`, `check-effect-antislop`, `effect-schema-codemod`                                                                                                                                                   | Ratchets and codemods                                                          | covered: antislop, audit                      | REJECT  | Covered (skill worked example `dshfiles-lint`).                                              |
+| `check-zod-imports.mjs`                                                                                                                                                                                                                      | Zod only at bridges                                                            | n/a                                           | REJECT  | maocode has no zod.                                                                          |
+| `workspace-cycles.mjs`                                                                                                                                                                                                                       | Dependency cycle check                                                         | covered: tooling/workspace-cycles             | REJECT  | Covered.                                                                                     |
+| `check-api-spans.mjs`                                                                                                                                                                                                                        | Live proof of exactly one span per API call                                    | partial: span rule in AGENTS                  | ADAPT   | A conformance case: one span per exposed operation call.                                     |
+| `tool-schema-cost.ts`, docs `tool-diet.md`                                                                                                                                                                                                   | Tokens every request carries before the conversation                           | partial: context inspector                    | ADAPT   | Show tool-schema tokens in the context sheet; a budget in evals.                             |
+| `self-improve-*.ts`                                                                                                                                                                                                                          | Mine session logs, ledger, review                                              | covered: self-improve                         | REJECT  | Covered.                                                                                     |
+| `running-hosts.mjs`, `jj-state.mjs`                                                                                                                                                                                                          | Which instances run; one-shot jj state for agents                              | covered: status, workspace inspect            | REJECT  | Covered.                                                                                     |
+| `fork-audit`, `native-fork-diff`, `ade-migration-map`, `prepare-manuel-source`, `verify-manuel-candidate`, `network-startup-patch`, `superagent`, `turbo*`, `fff-bench*`, `probe-cold-reads`, `profile-boot`, `pwa-probe`, `ci/plugin-shard` | DSH fork upkeep, Turbo, one-off probes                                         | n/a                                           | REJECT  | Specific to the DSH fork or its build.                                                       |
+| `.github/workflows/check.yml`, `plugin-e2e-coverage.yml`, `loopback-access.yml`                                                                                                                                                              | Required checks, e2e coverage, loopback                                        | missing: maocode has no CI workflow           | ADAPT   | One required-checks workflow when the repo is pushed; e2e coverage from the feature catalog. |
+
+## 5. In-app onboarding and calm UX (`plans/onboarding/calm-onboarding.md`)
+
+| Item                                                                                                 | maocode status                        | Verdict | Why                                                                                  |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------- | ------- | ------------------------------------------------------------------------------------ |
+| Principles: show less, detect first, one thing at a time, no stacked modals, at most one nudge a day | partial: onboarding checklist         | ADOPT   | Answers feedback 3 (first view too big, onboarding hides earlier steps).             |
+| Non-modal setup card that resumes at its step                                                        | partial: checklist above the composer | ADAPT   | Show completed steps collapsed; keep the composer above the fold.                    |
+| Empty thread: one sentence and 3 starter tasks, inserted unsent                                      | missing                               | ADOPT   | Teaches at the moment of need; cheap.                                                |
+| Empty states carry one next action                                                                   | partial                               | ADOPT   | 66 of 81 dshfiles empty states had none; the rule applies to every view.             |
+| Progressive tiers on packs (Core → Daily → Power → Fleet)                                            | missing                               | ADAPT   | Expressed as presets of named profiles, not a hidden-but-loaded mode.                |
+| What's new (plugin changes since last visit, in user terms)                                          | missing                               | ADAPT   | From plugin version history (content hashes and READMEs), shown once in settings.    |
+| "Show me where" step walks, "Try it" (prompt into a new thread)                                      | missing                               | ADAPT   | "Try it" in the docs catalog and palette; walks wait until the shell layout settles. |
+| Usage-based feature suggestions                                                                      | missing                               | REJECT  | Nudges are the noise the user complained about.                                      |
+| Zen mode                                                                                             | missing                               | ADOPT   | §2.4.                                                                                |
+| Measure first-thread-done, then keep or demote the card                                              | missing                               | ADOPT   | Local only; decides whether onboarding stays on by default.                          |
+
+## 6. Skills, docs and plans
+
+| Item                                                                                                                                                                            | What it is                                                                 | maocode status                                 | Verdict                 | Why                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------- |
+| skill `afk-thread-supervision`                                                                                                                                                  | Supervise threads while the user is away, land finished work               | partial: goals, agent-mail                     | ADAPT                   | A maocode skill over goals, inbox and review.                             |
+| skill `traces-first`                                                                                                                                                            | Read traces before code when something is slow or failing                  | missing                                        | ADAPT                   | Once traces are queryable (§2.5).                                         |
+| skill `live-performance-audit`                                                                                                                                                  | Measure a slow interaction on the live app                                 | covered: performance-optimization skill        | REJECT                  | Covered.                                                                  |
+| skills `verify-dsh`, `maintain-verify-dsh`, `dsh-plugin-verify`, `dsh-sessions`                                                                                                 | Scratch instance, plugin verify, shell supervision                         | covered: verification-skill, conformance, CLI  | REJECT                  | Covered; the scratch-instance command is §3.                              |
+| skills `complete-plan`, `self-improve`, `plugin-research-plan`, `plugin-state`                                                                                                  | Plan closing, retro, research, client state                                | covered: same-named or equivalent skills       | REJECT                  | Covered.                                                                  |
+| skills `plugin-ui`, `dsh-upstream-pr`, `dsh-upstream-sync`, `bro`                                                                                                               | React kit, fork upkeep, personal                                           | n/a                                            | REJECT                  | Specific to DSH or personal.                                              |
+| docs `orphan-cleanup.md`                                                                                                                                                        | Nothing an agent, test or scratch run starts outlives its owner            | partial: processes survive restarts on purpose | ADOPT                   | Reap orphaned workspaces, jobs and scratch instances with a visible list. |
+| docs `recovery.md`                                                                                                                                                              | Recovering a broken install, step by step                                  | partial                                        | ADAPT                   | One recovery page: safe mode, revert, backup restore.                     |
+| docs `feature-controls.md`, `agent-tool-parity.md`, `secret-references.md`, `personal-configuration.md`                                                                         | Switches, parity, secrets, personal vs shared config                       | covered: AGENTS golden rules                   | ADAPT (personal config) | A shared profile seed never carries accounts, models, aliases or paths.   |
+| docs `session-reminders.md`, `computer-use.md`, `remote-project-checks.md`, `superagent.md`                                                                                     | Reminders, desktop control via MCP, checks on a peer, proactive repo agent | covered: triggers, mcp, fleet; checks missing  | REJECT                  | Covered or waits for project checks.                                      |
+| docs `ram-usage`, `performance`, `startup-request-audit`, `plugin-performance`, `host-stall-profile`                                                                            | Measured performance passes                                                | covered: performance budgets                   | REJECT                  | Covered by budgets; their numbers are DSH's.                              |
+| plans `browser-preview-panel`                                                                                                                                                   | Dev server and the page the agent drives, beside the thread                | missing (VISION 3.18)                          | ADOPT                   | Agents verify UI; the most-requested competitor feature (22 #11).         |
+| plans `phone-push-notifications`, `real-phone-verification`, `phone-ux`                                                                                                         | Push when a thread needs you; checks on a real phone                       | partial: desktop notifications, relay          | ADOPT (push)            | Phone is a first-class client (VISION 6.5).                               |
+| plans `t3code-parity`, `competitor-releases-*`, `reference-feature-additions`                                                                                                   | Competitor gap lists                                                       | covered: watchtower, COMPARISON                | REJECT                  | Covered.                                                                  |
+| plans `ultra-fast`, `performance-optimization`, `data-fetching`, `native-fork-waste`, `dsh-0.2.2-upgrade`, `effect-native-follow-ups`, `lint-cleanup`, `fleet-dx`, `multi-host` | DSH-specific upkeep                                                        | n/a                                            | REJECT                  | Specific to the DSH fork.                                                 |
+
+## 7. Borrow lists sent (2026-11-25)
+
+**h-catalog** (docs site catalog and "build your profile"):
+
+1. A per-plugin feature catalog: title, one-line benefit, where it lives, phone variant, prerequisites, first action
+   (`dshx.features.json`, `onboarding/src/catalog-model.ts`, generated `feature-catalog.ts`). A coverage check fails a
+   UI plugin with no features (`tooling/dshx/scripts/feature-coverage.mjs`).
+2. Packs as data and generated pack pages with `--check` (`onboarding/src/packs.ts`, `scripts/pack-docs.ts`,
+   `docs/packs/*.md`), plus an "In no pack" list where each entry has a reason.
+3. Presets essentials / daily / team / everything over packs (`setup/setup-plan.ts`, `setup-ui/src/selection.ts`).
+4. Review copy: one sentence, packs that open to features, a quiet "Needed by another plugin" row, ids and the command
+   behind Show details with Copy (`setup-ui/src/review-model.ts`, screenshots).
+5. Copy rules: no plugin names or ids in labels, benefit over surface (`scripts/copy-check.ts`), and no baked data.
+6. A screenshot per feature as the card image (`scripts/plugin-screenshots.mjs`, `docs/plugin-screenshots.md`).
+7. Don't borrow the React kit or the loopback server and token: a static page that outputs a profile file or command
+   is enough.
+
+**h-profiles** (named profiles):
+
+1. Compose from packs (`profile/init-profile.ts`, `setup/setup-plan.ts`):
+   1. It never removes a plugin.
+   2. `--extend` keeps the other plugins.
+   3. `--dry-run` prints the exact plan.
+   4. `--yes` is required when stdin is not a TTY.
+   5. Errors use a JSON envelope; exit codes are 0/1/2.
+   6. Apply re-plans and refuses on drift.
+2. Presets, default name `main`, seeded and served profiles refused.
+3. A setup marker recording the chosen packs.
+4. A seed carries plugins and generic behavior, never a person's accounts, models, aliases or paths
+   (`docs/personal-configuration.md`).
+5. The "alex" profile basis: `profiles/web/{package.json,cordis.patch.yml}` and `~/.dsh/profiles/web` (104 of 121
+   packages, 18 disabled rows), mapped through [22-dsh-ports.md](22-dsh-ports.md). Names only.
+6. Seed sync and a contract check (`scripts/profile-sync.ts`, `scripts/verify-web-profile-contract.mjs`).
+7. Safe mode (`scripts/safe-mode.mjs`, `docs/recovery.md`).
+8. Tiers Core → Daily → Power → Fleet riding on packs.
+
+## 8. Top 10 ADOPT, ranked by value
+
+| #   | Item                                                                               | Lands on                             | Closes                           |
+| --- | ---------------------------------------------------------------------------------- | ------------------------------------ | -------------------------------- |
+| 1   | Feature catalog per plugin, feeding the docs catalog, onboarding and "try it"      | docs site, plugin manifests          | feedback 12; VISION 15.3, 2.7    |
+| 2   | Presets and a calm review/apply for named profiles, plus safe mode                 | plugin-manager packs, profiles       | feedback 13                      |
+| 3   | Browser preview: dev server and agent-driven page beside the thread                | new browser plugin, docklayout panel | VISION 3.18; COMPARISON G23      |
+| 4   | Project checks with completion receipts, and the test-results card                 | reviews, workspace-jj landing        | "done means checks passed"       |
+| 5   | Diff review: viewed marks, per-turn scopes, image previews, land from the turn     | reviews, workspace-jj                | VISION 5.6                       |
+| 6   | Goal stall guard                                                                   | goals                                | unattended token spend           |
+| 7   | Ask-the-user tool with options and an HTML preview card (also mermaid, HTML cards) | agent-loop, inbox, timeline          | VISION 3.12, 4.12                |
+| 8   | Composer `@file` / `@thread` / `@agent` / `/command`, and agent presets            | apps/web, apps/tui, agent-loop       | VISION 3.3; feedback 11          |
+| 9   | Turn summary and per-tool timing in the timeline                                   | apps/web timeline, runs journal      | scanning long threads            |
+| 10  | Read-only thread share links (passphrase, expiry, revoke)                          | members, relay                       | sharing outside the installation |
+
+Next after these: git worktrees, the secrets view, OpenTelemetry export, zen mode, the shortcut sheet, push
+notifications, the copy and design-token checks, test selection, and `status` showing whether the running build is
+current.
