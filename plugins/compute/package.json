@@ -9,6 +9,7 @@
     "./contracts": "./src/contracts.ts",
     "./adapter": "./src/adapter.ts",
     "./shell": "./src/shell.ts",
+    "./ssh": "./src/ssh.ts",
     "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
@@ -20,13 +21,5 @@
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
-  },
-  "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "@effect/vitest": "catalog:",
-    "@maocode/compute-docker": "workspace:*",
-    "@maocode/compute-local": "workspace:*",
-    "@maocode/compute-ssh": "workspace:*",
-    "@maocode/tools-core": "workspace:*"
   }
 }

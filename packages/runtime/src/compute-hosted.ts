@@ -1,8 +1,9 @@
-import type { Plugin } from '@maocode/kernel'
+import { definePlugin, type Plugin } from '@maocode/kernel'
 import type { ChildProcessSpawner } from 'effect/process'
 import { Effect } from 'effect'
 import type { RuntimeServices } from './builtins.ts'
 import type { ComputeSettings } from './config.ts'
+import { Secrets } from './secrets.ts'
 
 const without = <T extends { readonly enabled?: boolean | undefined }>(settings: T) => {
   const { enabled: _enabled, ...rest } = settings
@@ -36,7 +37,27 @@ export const loadComputePlugins = Effect.fn('runtime compute plugins')(function*
     const docker = yield* Effect.promise(() => import('@maocode/compute-docker'))
     plugins.push(docker.dockerComputePlugin(without(settings.docker)))
   }
+  if (settings.hetzner?.enabled === true) {
+    const { hetznerComputePlugin } = yield* Effect.promise(() => import('@maocode/compute-hetzner'))
+    const options = without(settings.hetzner)
+    // The API token stays a `secret:ALIAS` resolved here, per call, by the runtime's Secrets.
+    plugins.push(
+      definePlugin({
+        id: 'compute-hetzner',
+        version: '1.0.0',
+        setup: Effect.gen(function* () {
+          const secrets = yield* Secrets
+          return yield* hetznerComputePlugin({ ...options, resolveSecret: ref => secrets.resolve(ref) }).setup
+        }),
+      }),
+    )
+  }
   if (settings.boatdev?.enabled === true) plugins.push((yield* Effect.promise(() => import('@maocode/compute-boatdev'))).boatdevComputePlugin())
-  if (settings.firecracker?.enabled === true) plugins.push((yield* Effect.promise(() => import('@maocode/compute-firecracker'))).firecrackerComputePlugin())
-  return { plugins, ids: plugins.map(plugin => plugin.id), expose: compute.computeClientOperationIds }
+  const expose = [...compute.computeClientOperationIds]
+  if (settings.microvm?.enabled === true) {
+    const microvm = yield* Effect.promise(() => import('@maocode/compute-firecracker'))
+    plugins.push(microvm.firecrackerComputePlugin(without(settings.microvm)))
+    expose.push(microvm.microvmProbe.id)
+  }
+  return { plugins, ids: plugins.map(plugin => plugin.id), expose }
 })

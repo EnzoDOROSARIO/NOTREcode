@@ -27,6 +27,37 @@ const workerFlags = (input: {
   ...(input.labels === undefined || input.labels.length === 0 ? [] : ['--labels', input.labels.join(',')]),
 ]
 
+/**
+ * `docker run` arguments for one machine's worker container. The token is passed as `--env MAOCODE_ENROLLMENT_TOKEN`
+ * with no value: docker copies it from its own environment, so it is never on a command line (`ps`, docker events).
+ * `extra` goes before the resource flags and the image (`--runtime runsc`, `--add-host`, user `runArgs`).
+ */
+const containerRun = (input: {
+  readonly name: string
+  readonly machineId: string
+  readonly cpu: number | undefined
+  readonly memoryMb: number | undefined
+  readonly extra: ReadonlyArray<string>
+  readonly image: string
+  readonly command: ReadonlyArray<string>
+  readonly flags: ReadonlyArray<string>
+}) => [
+  'run',
+  '--detach',
+  '--name',
+  input.name,
+  '--label',
+  `maocode.compute=${input.machineId}`,
+  '--env',
+  'MAOCODE_ENROLLMENT_TOKEN',
+  ...input.extra,
+  ...(input.cpu === undefined ? [] : ['--cpus', String(input.cpu)]),
+  ...(input.memoryMb === undefined ? [] : ['--memory', `${input.memoryMb}m`]),
+  input.image,
+  ...input.command,
+  ...input.flags,
+]
+
 export interface CliOutcome {
   readonly exitCode: number
   readonly stdout: string
@@ -81,4 +112,4 @@ const requireSuccess = (outcome: CliOutcome, what: string, hint: string) =>
       )
 
 /** Helpers the CLI-driven adapters (ssh, docker) share. */
-export const Shell = { quote, withUrl, workerFlags, run, requireSuccess }
+export const Shell = { quote, withUrl, workerFlags, containerRun, run, requireSuccess }

@@ -1,0 +1,17 @@
+{
+  "name": "@maocode/compute-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/compute": "workspace:*",
+    "@maocode/compute-docker": "workspace:*",
+    "@maocode/compute-firecracker": "workspace:*",
+    "@maocode/compute-local": "workspace:*",
+    "@maocode/compute-ssh": "workspace:*",
+    "@maocode/tools-core": "workspace:*"
+  }
+}

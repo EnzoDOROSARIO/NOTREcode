@@ -1,11 +1,13 @@
-import { type Contribution, contribute, contributeEach, type EachContribution } from '@maocode/kernel'
+import { type Contribution, contribute, type EachContribution, whenLoaded } from '@maocode/kernel'
 import { Effect, type Redacted } from 'effect'
 import {
   type ComputeFailure,
   ComputeNotConfigured,
   type ComputeSpec,
+  type Created,
   computeAdapterCreate,
   computeAdapterDestroy,
+  computeAdapterFork,
   computeAdapterStart,
   computeProviders,
   type ProviderInfo,
@@ -16,8 +18,11 @@ type AdapterError = ComputeNotConfigured | ComputeFailure
 /** What one provider does. Each step runs inside the durable provisioning run, so it must be safe to repeat. */
 export interface ComputeAdapter {
   readonly info: ProviderInfo
-  /** Creates the machine (idempotent on `machineId`) and answers a handle `start` and `destroy` get back. */
-  readonly create: (input: { readonly machineId: string; readonly spec: ComputeSpec }) => Effect.Effect<string, AdapterError>
+  /**
+   * Creates the machine (idempotent on `machineId`) and answers a handle `start` and `destroy` get back, or the handle
+   * with the isolation it chose (`compute.get` shows it).
+   */
+  readonly create: (input: { readonly machineId: string; readonly spec: ComputeSpec }) => Effect.Effect<string | Created, AdapterError>
   /**
    * Starts (or restarts) the fleet worker with `--id <machineId>`. The token is one-time and bound to the machine id;
    * hand it to the worker through its environment or stdin, never argv or a log line.
@@ -29,9 +34,20 @@ export interface ComputeAdapter {
     readonly coordinatorUrl: string
     readonly token: Redacted.Redacted<string>
   }) => Effect.Effect<void, AdapterError>
+  /**
+   * Optional capability `fork`: creates `machineId` as a copy of the running machine `from` (idempotent), stopping the
+   * worker the copy inherited; `start` then enrolls it. Answers like `create`.
+   */
+  readonly fork?: (input: {
+    readonly machineId: string
+    readonly from: { readonly machineId: string; readonly handle: string }
+    readonly spec: ComputeSpec
+  }) => Effect.Effect<string | Created, AdapterError>
   /** Stops the worker and removes the machine. Must succeed when it is already gone. */
   readonly destroy: (input: { readonly machineId: string; readonly handle: string | null }) => Effect.Effect<void, AdapterError>
 }
+
+const toCreated = (created: string | Created): Created => (typeof created === 'string' ? { handle: created } : created)
 
 /** An adapter that is loaded but cannot provision: every step fails with the hint `info` carries. */
 export const notConfigured = (info: ProviderInfo): ComputeAdapter => {
@@ -52,12 +68,16 @@ export const notConfigured = (info: ProviderInfo): ComputeAdapter => {
  */
 export const registerAdapter = (adapter: ComputeAdapter): ReadonlyArray<EachContribution> => {
   const provider = adapter.info.provider
+  const fork = adapter.fork
   const contributions: ReadonlyArray<Contribution> = [
-    contribute(computeProviders).finalize({ name: `provider-${provider}`, map: providers => Effect.succeed([...providers, adapter.info]) }),
+    contribute(computeProviders).finalize({
+      name: `provider-${provider}`,
+      map: providers => Effect.succeed([...providers, fork === undefined ? adapter.info : { ...adapter.info, capabilities: ['fork'] as const }]),
+    }),
     contribute(computeAdapterCreate).impl({
       name: provider,
       match: { keys: [provider] },
-      run: input => Effect.map(adapter.create({ machineId: input.machineId, spec: input.spec }), handle => ({ handle })),
+      run: input => Effect.map(adapter.create({ machineId: input.machineId, spec: input.spec }), toCreated),
     }),
     contribute(computeAdapterStart).impl({
       name: provider,
@@ -73,6 +93,15 @@ export const registerAdapter = (adapter: ComputeAdapter): ReadonlyArray<EachCont
       match: { keys: [provider] },
       run: input => Effect.as(adapter.destroy({ machineId: input.machineId, handle: input.handle }), {}),
     }),
+    ...(fork === undefined
+      ? []
+      : [
+          contribute(computeAdapterFork).impl({
+            name: provider,
+            match: { keys: [provider] },
+            run: input => Effect.map(fork({ machineId: input.machineId, from: input.from, spec: input.spec }), toCreated),
+          }),
+        ]),
   ]
-  return contributions.map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec }))
+  return contributions.map(whenLoaded)
 }

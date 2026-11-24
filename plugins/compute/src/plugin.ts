@@ -1,4 +1,4 @@
-import { contribute, contributeEach, definePlugin, invoke, Kernel, KernelHandle, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, invoke, Kernel, KernelHandle, withInvocation, whenLoaded } from '@maocode/kernel'
 import { fleetAcquire, fleetAwaitWorker, fleetDrain, FleetFailure, fleetEnroll, fleetRun, fleetWorkers, testsRun } from '@maocode/fleet/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { usageRecord } from '@maocode/observability/contracts'
@@ -11,11 +11,13 @@ import {
   ComputeSpec,
   computeAdapterCreate,
   computeAdapterDestroy,
+  computeAdapterFork,
   computeAdapterStart,
   computeGet,
   computeList,
   computeProviders,
   computeProvision,
+  computeFork,
   computeRelease,
   Created,
   type Machine,
@@ -41,7 +43,13 @@ export interface ComputeOptions {
 
 export const provisionKind = 'compute.provision'
 
-const ProvisionInput = Schema.Struct({ machineId: Schema.String, provider: Schema.String, spec: ComputeSpec })
+const ProvisionInput = Schema.Struct({
+  machineId: Schema.String,
+  provider: Schema.String,
+  spec: ComputeSpec,
+  /** Set for a fork: the machine it copies; `create` is then the adapter's `fork`. */
+  from: Schema.optionalKey(Schema.Struct({ machineId: Schema.String, handle: Schema.String })),
+})
 const Joined = Schema.Struct({ workerId: Schema.String })
 
 /** Who the idle reaper acts as: a service, so budgets and audits never mistake it for a person. */
@@ -121,7 +129,12 @@ export const computePlugin = (options: ComputeOptions = {}) =>
       const provisionBody = (input: typeof ProvisionInput.Type) =>
         Effect.gen(function* () {
           yield* step(input.machineId, { type: 'boot' })
-          const created = yield* activity('create', invoke(computeAdapterCreate, { provider: input.provider, machineId: input.machineId, spec: input.spec }), {
+          const from = input.from
+          const createOrFork =
+            from === undefined
+              ? invoke(computeAdapterCreate, { provider: input.provider, machineId: input.machineId, spec: input.spec })
+              : invoke(computeAdapterFork, { provider: input.provider, machineId: input.machineId, from, spec: input.spec })
+          const created = yield* activity('create', createOrFork, {
             output: Created,
             // The saga undo of a failed or cancelled provisioning: the machine must not outlive the run.
             compensate: result =>
@@ -130,6 +143,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
                 destroy(input.machineId, input.provider, result.handle),
               ),
           })
+          if (created.isolation !== undefined) yield* store.setIsolation(input.machineId, created.isolation)
           yield* step(input.machineId, { type: 'booted', handle: created.handle })
           const joined = yield* activity('enroll', enroll(input, created.handle), { output: Joined })
           yield* step(input.machineId, { type: 'joined', workerId: joined.workerId })
@@ -146,30 +160,33 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           Effect.withSpan('compute provision', { attributes: { machineId: input.machineId, provider: input.provider } }),
         )
 
-      const provision = Effect.fn('compute provision-request')(function* (input: typeof computeProvision.input.Type) {
-        const providers = yield* invoke(computeProviders, {})
-        const info = providers.find(candidate => candidate.provider === input.provider)
-        if (info === undefined) return yield* new ComputeProviderUnknown({ provider: input.provider, known: providers.map(candidate => candidate.provider) })
-        if (!info.configured)
-          return yield* new ComputeNotConfigured({
-            provider: info.provider,
-            message: `${info.provider} is not configured`,
-            hint: info.hint ?? `Configure the ${info.provider} adapter (mao config edit), then retry.`,
-          })
-        const machineId = input.machineId ?? `${info.provider}-${(yield* Random.nextIntBetween(0, 0xffffff)).toString(16).padStart(6, '0')}`
-        const spec = input.spec ?? {}
+      /** Records the machine, runs its durable provisioning to the end, and answers it ready or fails with the reason. */
+      const runProvisioning = Effect.fn('compute provisioning')(function* (input: {
+        readonly machineId: string
+        readonly provider: string
+        readonly spec: ComputeSpec
+        readonly costMicrosPerHour: number
+        readonly from?: { readonly machineId: string; readonly handle: string } | undefined
+      }) {
+        const machineId = input.machineId
+        const spec = input.spec
         const runId = `compute-provision-${machineId}`
         yield* store.insert({
           id: machineId,
-          provider: info.provider,
+          provider: input.provider,
           spec,
           at: yield* Clock.currentTimeMillis,
           idleTtlMs: spec.idleTtlMs ?? idleTtlMs,
-          costMicrosPerHour: info.costMicrosPerHour,
+          costMicrosPerHour: input.costMicrosPerHour,
+          forkedFrom: input.from?.machineId,
         })
         yield* store.setRun(machineId, runId)
-        yield* Effect.annotateCurrentSpan({ machineId, provider: info.provider })
-        const run = yield* invoke(runsStart, { kind: provisionKind, input: { machineId, provider: info.provider, spec }, runId }).pipe(
+        yield* Effect.annotateCurrentSpan({ machineId, provider: input.provider, forkedFrom: input.from?.machineId ?? '' })
+        const run = yield* invoke(runsStart, {
+          kind: provisionKind,
+          input: { machineId, provider: input.provider, spec, ...(input.from === undefined ? {} : { from: input.from }) },
+          runId,
+        }).pipe(
           Effect.mapError(
             error =>
               new ComputeFailure({
@@ -184,6 +201,52 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           message: `machine ${machineId} is ${machine.state}: ${machine.reason ?? run.reason ?? 'provisioning did not finish'}`,
           hint: `\`mao runs timeline ${runId}\` shows the failing step; fix the provider (mao compute providers) and provision again. A failed machine was cleaned up.`,
         })
+      })
+
+      const provision = Effect.fn('compute provision-request')(function* (input: typeof computeProvision.input.Type) {
+        const providers = yield* invoke(computeProviders, {})
+        const info = providers.find(candidate => candidate.provider === input.provider)
+        if (info === undefined) return yield* new ComputeProviderUnknown({ provider: input.provider, known: providers.map(candidate => candidate.provider) })
+        if (!info.configured)
+          return yield* new ComputeNotConfigured({
+            provider: info.provider,
+            message: `${info.provider} is not configured`,
+            hint: info.hint ?? `Configure the ${info.provider} adapter (mao config edit), then retry.`,
+          })
+        const machineId = input.machineId ?? `${info.provider}-${(yield* Random.nextIntBetween(0, 0xffffff)).toString(16).padStart(6, '0')}`
+        return yield* runProvisioning({ machineId, provider: info.provider, spec: input.spec ?? {}, costMicrosPerHour: info.costMicrosPerHour })
+      })
+
+      /** Copies a ready machine `count` times; each copy is its own durable provisioning run (fork → enroll), concurrently. */
+      const fork = Effect.fn('compute fork')(function* (input: typeof computeFork.input.Type) {
+        const parent = yield* machineOf(input.machineId)
+        if (parent.machine.state !== 'ready' || parent.handle === null)
+          return yield* new ComputeFailure({
+            message: `machine ${input.machineId} is ${parent.machine.state}, not ready`,
+            hint: 'Fork a ready machine (mao compute list --states ready), or provision one first.',
+          })
+        const handle = parent.handle
+        const info = (yield* invoke(computeProviders, {})).find(candidate => candidate.provider === parent.machine.provider)
+        if (info === undefined || !(info.capabilities ?? []).includes('fork'))
+          return yield* new ComputeNotConfigured({
+            provider: parent.machine.provider,
+            message: `${parent.machine.provider} cannot fork machines`,
+            hint: 'Fork needs a provider with the fork capability (`mao compute providers`), such as microvm on a smolvm or microsandbox host.',
+          })
+        const suffix = (yield* Random.nextIntBetween(0, 0xfff)).toString(16).padStart(3, '0')
+        yield* Effect.annotateCurrentSpan({ machineId: input.machineId, count: input.count ?? 1 })
+        return yield* Effect.forEach(
+          Array.from({ length: input.count ?? 1 }, (_, index) => `${input.machineId.slice(0, 50)}-f${suffix}${index}`),
+          machineId =>
+            runProvisioning({
+              machineId,
+              provider: parent.machine.provider,
+              spec: parent.machine.spec,
+              costMicrosPerHour: parent.machine.costMicrosPerHour,
+              from: { machineId: input.machineId, handle },
+            }),
+          { concurrency: 4 },
+        )
       })
 
       const release = Effect.fn('compute release')(function* (input: { readonly machineId: string; readonly reason: string }) {
@@ -290,6 +353,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           run: input => Effect.flatMap(Clock.currentTimeMillis, now => Effect.map(store.list(input, now), rows => rows.map(row => row.machine))),
         }),
         contribute(computeGet).impl({ name: 'store', run: input => Effect.map(machineOf(input.machineId), stored => stored.machine) }),
+        contribute(computeFork).impl({ name: 'store', run: fork }),
         contribute(computeRelease).impl({
           name: 'store',
           run: input => release({ machineId: input.machineId, reason: input.reason ?? 'released on request' }),
@@ -317,7 +381,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
           }),
           // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
           exposeTools({ name: 'compute', entries: computeExposures }),
-        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+        ].map(whenLoaded),
       ]
     }),
   })

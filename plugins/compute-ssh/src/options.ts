@@ -1,13 +1,8 @@
+import { SshTarget } from '@maocode/compute/ssh'
 import { Schema } from 'effect'
 
 export const SshHost = Schema.Struct({
-  /** Stable name machines refer to (`compute.get` shows it in the handle). */
-  name: Schema.NonEmptyString,
-  /** What ssh dials: `user@host` or a `Host` alias from ~/.ssh/config. */
-  target: Schema.NonEmptyString,
-  port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))),
-  /** Absolute path of the private key; omitted uses the ssh agent and ~/.ssh/config. */
-  identityFile: Schema.optionalKey(Schema.String),
+  ...SshTarget.fields,
   /** `spec.region` picks hosts with this region. */
   region: Schema.optionalKey(Schema.String),
   /**

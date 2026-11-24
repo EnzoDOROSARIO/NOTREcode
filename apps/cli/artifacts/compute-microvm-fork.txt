@@ -1,0 +1,8 @@
+$ mao compute microvm probe
+host  via  reachable  os            kvm  engine  isolation  fork
+box   ssh  yes        Linux x86_64  yes  smolvm  microvm    yes
+
+$ mao compute fork base --count 2
+machine     forked from  state  isolation  worker
+base-f2870  base         ready  microvm    base-f2870
+base-f2871  base         ready  microvm    base-f2871

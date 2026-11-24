@@ -5,11 +5,14 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./options": "./src/options.ts",
+    "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
     "@maocode/compute": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -1,6 +1,7 @@
 import { type ComputeAdapter, notConfigured, registerAdapter } from '@maocode/compute/adapter'
 import { ComputeFailure, type ProviderInfo } from '@maocode/compute/contracts'
 import { Shell } from '@maocode/compute/shell'
+import { Ssh } from '@maocode/compute/ssh'
 import { definePlugin } from '@maocode/kernel'
 import { Effect, Option, type Redacted, Schema } from 'effect'
 import type { SshComputeOptions, SshHost } from './options.ts'
@@ -64,32 +65,15 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
       const tools = options.tools ?? ['node']
 
       const ssh = (host: SshHost, script: string, what: string, stdin?: Redacted.Redacted<string>) =>
-        Shell.run({
-          command: sshPath,
-          args: [
-            '-o',
-            'BatchMode=yes',
-            '-o',
-            `ConnectTimeout=${timeoutSeconds}`,
-            ...(host.port === undefined ? [] : ['-p', String(host.port)]),
-            ...(host.identityFile === undefined ? [] : ['-i', host.identityFile]),
-            host.target,
-            script,
-          ],
+        Ssh.run({
+          sshPath,
+          connectTimeoutSeconds: timeoutSeconds,
+          host,
+          script,
+          what,
           stdin,
-          timeoutMs: (timeoutSeconds + 60) * 1_000,
-          what: `ssh ${host.name}: ${what}`,
-          hint: `Check that \`${sshPath} ${host.target}\` logs in without a prompt (key in the agent or identityFile), then retry.`,
-        }).pipe(
-          Effect.flatMap(outcome =>
-            Shell.requireSuccess(
-              outcome,
-              `ssh ${host.name}: ${what}`,
-              `Run it by hand on ${host.target} to see the failure; worker.log in the machine directory has the worker's output.`,
-            ),
-          ),
-          Effect.provideContext(services),
-        )
+          failureHint: `Run it by hand on ${host.target} to see the failure; worker.log in the machine directory has the worker's output.`,
+        }).pipe(Effect.provideContext(services))
 
       const hostOf = (name: string) =>
         Option.match(Option.fromUndefinedOr(hosts.find(host => host.name === name)), {

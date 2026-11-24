@@ -32,6 +32,17 @@ export const machineStates = ['requested', 'booting', 'enrolling', 'ready', 'dra
 export const MachineState = Schema.Literals(machineStates)
 export type MachineState = typeof MachineState.Type
 
+/** How strongly a machine is isolated from its host, as the adapter chose it at create time. */
+export const Isolation = Schema.Struct({
+  /** `microvm` (own kernel), `gvisor` (user-space kernel), `container` (shared kernel), `process` or `directory` (none). */
+  kind: Schema.Literals(['microvm', 'gvisor', 'container', 'process', 'directory']),
+  /** The mechanism: `firecracker`, `firecracker+jailer`, `docker+runsc`, `docker`. */
+  via: Schema.String,
+  /** Set when a weaker isolation than asked for was chosen: why, and what to install to get the stronger one. */
+  warning: Schema.NullOr(Schema.String),
+})
+export type Isolation = typeof Isolation.Type
+
 /** One provisioned machine and the worker it runs. */
 export const Machine = Schema.Struct({
   id: Schema.String,
@@ -53,6 +64,10 @@ export const Machine = Schema.Struct({
   costMicrosPerHour: Schema.Number,
   /** Accrued cost in micro-dollars: up to now while it runs, final once released (and recorded with usage.record). */
   costMicros: Schema.Number,
+  /** What isolates it, when its adapter reports it (compute-firecracker does). */
+  isolation: Schema.optionalKey(Isolation),
+  /** The machine it was forked from (`compute.fork`). */
+  forkedFrom: Schema.optionalKey(Schema.String),
 })
 export type Machine = typeof Machine.Type
 
@@ -65,6 +80,8 @@ export const ProviderInfo = Schema.Struct({
   costMicrosPerHour: Schema.Number,
   /** Spec fields this provider honours; the others are ignored. */
   supports: Schema.Array(Schema.String),
+  /** Optional abilities beyond create/start/destroy: `fork` copies a running machine (`compute.fork`). */
+  capabilities: Schema.optionalKey(Schema.Array(Schema.Literal('fork'))),
 })
 export type ProviderInfo = typeof ProviderInfo.Type
 
@@ -159,15 +176,19 @@ export const computeRelease = defineOperation({
   error: ComputeError,
 })
 
-/** What an adapter's `create` answers: an opaque handle its `start` and `destroy` get back (a directory, a container name, a host). */
-export const Created = Schema.Struct({ handle: Schema.String })
+/**
+ * What an adapter's `create` answers: an opaque handle its `start` and `destroy` get back (a directory, a container
+ * name, a host), and optionally the isolation it chose.
+ */
+export const Created = Schema.Struct({ handle: Schema.String, isolation: Schema.optionalKey(Isolation) })
 export type Created = typeof Created.Type
 
 /** Adapter seam: create the machine. One impl per provider, matched on `provider`. */
 export const computeAdapterCreate = defineOperation({
   id: 'compute.adapter.create',
   kind: 'mutation',
-  description: 'Adapter seam: creates the machine for compute.provision. Idempotent on machineId. Called only by compute.provision; runs only when the user asked.',
+  description:
+    'Adapter seam: creates the machine for compute.provision. Idempotent on machineId. Called only by compute.provision; runs only when the user asked.',
   input: Schema.Struct({ provider: Schema.String, machineId: Schema.String, spec: ComputeSpec }),
   output: Created,
   error: Schema.Union([ComputeNotConfigured, ComputeFailure]),
@@ -181,7 +202,8 @@ export const computeAdapterCreate = defineOperation({
 export const computeAdapterStart = defineOperation({
   id: 'compute.adapter.start',
   kind: 'mutation',
-  description: 'Adapter seam: starts the fleet worker on a created machine with a one-time enrollment token. Called only by compute.provision; runs only when the user asked.',
+  description:
+    'Adapter seam: starts the fleet worker on a created machine with a one-time enrollment token. Called only by compute.provision; runs only when the user asked.',
   input: Schema.Struct({
     provider: Schema.String,
     machineId: Schema.String,
@@ -195,11 +217,45 @@ export const computeAdapterStart = defineOperation({
   matchKey: input => input.provider,
 })
 
+/**
+ * Adapter seam (optional capability `fork`): create a machine as a copy of a running one (copy-on-write memory and
+ * disk where the engine has it), stopping the worker the copy inherited. `compute.adapter.start` then enrolls it.
+ */
+export const computeAdapterFork = defineOperation({
+  id: 'compute.adapter.fork',
+  kind: 'mutation',
+  description:
+    'Adapter seam: creates a machine as a copy of a running one for compute.fork. Idempotent on machineId. Called only by compute.fork; runs only when the user asked.',
+  input: Schema.Struct({
+    provider: Schema.String,
+    machineId: Schema.String,
+    from: Schema.Struct({ machineId: Schema.String, handle: Schema.String }),
+    spec: ComputeSpec,
+  }),
+  output: Created,
+  error: Schema.Union([ComputeNotConfigured, ComputeFailure]),
+  matchKey: input => input.provider,
+})
+
+export const computeFork = defineOperation({
+  id: 'compute.fork',
+  kind: 'mutation',
+  description:
+    'Forks a ready machine into count copies (its prepared state: installed tools, caches, checkouts), each a new machine with its own fleet worker, enrolled like compute.provision and released like any machine. Only providers with the fork capability (compute.providers). Spends money or machine time: runs only when the user asked.',
+  input: Schema.Struct({
+    machineId: Schema.String.annotate({ description: 'The ready machine to copy.' }),
+    count: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16 })).annotate({ description: 'How many copies. Default 1.' })),
+  }),
+  output: Schema.Array(Machine),
+  error: ComputeError,
+})
+
 /** Adapter seam: destroy the machine. Idempotent: destroying a machine that is already gone succeeds. */
 export const computeAdapterDestroy = defineOperation({
   id: 'compute.adapter.destroy',
   kind: 'mutation',
-  description: 'Adapter seam: destroys a machine (stops its worker, removes its files). Idempotent. Called only by compute.release (confirm: true) or a failed provision; runs only when the user asked.',
+  description:
+    'Adapter seam: destroys a machine (stops its worker, removes its files). Idempotent. Called only by compute.release (confirm: true) or a failed provision; runs only when the user asked.',
   input: Schema.Struct({ provider: Schema.String, machineId: Schema.String, handle: Schema.NullOr(Schema.String) }),
   output: Schema.Struct({}),
   error: Schema.Union([ComputeNotConfigured, ComputeFailure]),
@@ -212,12 +268,14 @@ export const operations = [
   computeList,
   computeGet,
   computeRelease,
+  computeFork,
   computeAdapterCreate,
   computeAdapterStart,
   computeAdapterDestroy,
+  computeAdapterFork,
 ] as const
 
 /** What a runtime serves to clients; the adapter seams stay in-process. */
-export const computeClientOperationIds: ReadonlyArray<string> = [computeProviders, computeProvision, computeList, computeGet, computeRelease].map(
+export const computeClientOperationIds: ReadonlyArray<string> = [computeProviders, computeProvision, computeList, computeGet, computeRelease, computeFork].map(
   operation => operation.id,
 )

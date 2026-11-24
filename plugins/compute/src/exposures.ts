@@ -3,7 +3,9 @@ import type { RenderSpec } from '@maocode/mcp/render'
 import {
   computeAdapterCreate,
   computeAdapterDestroy,
+  computeAdapterFork,
   computeAdapterStart,
+  computeFork,
   computeGet,
   computeList,
   computeProviders,
@@ -33,6 +35,9 @@ const machineText = (title: string): RenderSpec => ({
     `${title} {id} on {provider}: {state}`,
     '[[worker {workerId}]]',
     '[[reason: {reason}]]',
+    '[[forked from {forkedFrom}]]',
+    '[[isolation {isolation.kind} ({isolation.via})]]',
+    '[[warning: {isolation.warning}]]',
     '[[labels {spec.labels|join:,}]]',
     'cost {costMicros|dollars} at {costMicrosPerHour|dollars}/h, idle TTL {idleTtlMs} ms',
     { status: '[[provisioning run {runId} (mao runs timeline {runId})]]' },
@@ -51,6 +56,7 @@ export const computeExposures: ReadonlyArray<Exposure> = [
         { label: 'ready', value: '{configured|map:true=yes,*=no}' },
         { label: 'per hour', value: '{costMicrosPerHour|dollars}' },
         { label: 'supports', value: '{supports|join:,|default:-}' },
+        { label: 'can', value: '{capabilities|join:,|default:-}' },
         { label: 'hint', value: '{hint|default:}' },
       ],
       empty: 'no compute provider is loaded; enable compute-local, compute-ssh or compute-docker',
@@ -60,9 +66,25 @@ export const computeExposures: ReadonlyArray<Exposure> = [
   machineColumns,
   { _tag: 'Tool', operation: computeGet.id, render: machineText('machine') },
   { _tag: 'Tool', operation: computeRelease.id, destructive: true, render: machineText('released') },
+  {
+    _tag: 'Tool',
+    operation: computeFork.id,
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'machine', value: '{id}' },
+        { label: 'forked from', value: '{forkedFrom}' },
+        { label: 'state', value: '{state}' },
+        { label: 'isolation', value: '{isolation.kind|default:-}' },
+        { label: 'worker', value: '{workerId|default:-}' },
+      ],
+      empty: 'no copies were made',
+    },
+  },
   { _tag: 'Internal', operation: computeAdapterCreate.id, reason: 'adapter seam: compute.provision calls it inside its durable run' },
   { _tag: 'Internal', operation: computeAdapterStart.id, reason: 'adapter seam: carries the one-time enrollment token, never offered as a tool' },
   { _tag: 'Internal', operation: computeAdapterDestroy.id, reason: 'adapter seam: compute.release is the user-facing path' },
+  { _tag: 'Internal', operation: computeAdapterFork.id, reason: "adapter seam: compute.fork calls it inside each copy's durable run" },
 ]
 
 /** The text rendering a channel uses for a compute operation's output (the hand-written `mao compute` commands too). */

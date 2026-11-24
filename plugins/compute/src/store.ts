@@ -1,7 +1,7 @@
 import { type Migration, migrate, transaction } from '@maocode/storage-sqlite'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { ComputeFailure, ComputeSpec, type Machine, MachineNotFound, MachineState } from './contracts.ts'
+import { ComputeFailure, ComputeSpec, Isolation, type Machine, MachineNotFound, MachineState } from './contracts.ts'
 import { type LifecycleEvent, MachineLifecycle } from './machine.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -36,6 +36,14 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-compute-machines-isolation-fork',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all([sql`ALTER TABLE compute_machines ADD COLUMN isolation TEXT`, sql`ALTER TABLE compute_machines ADD COLUMN forked_from TEXT`], {
+        discard: true,
+      }),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -56,11 +64,14 @@ const Row = Schema.Struct({
   cost_rate: Schema.Number,
   cost_micros: Schema.Number,
   cost_recorded: Schema.Number,
+  isolation: Schema.NullOr(Schema.fromJsonString(Isolation)),
+  forked_from: Schema.NullOr(Schema.String),
 })
 type Row = typeof Row.Type
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const encodeSpec = Schema.encodeEffect(Schema.fromJsonString(ComputeSpec))
+const encodeIsolation = Schema.encodeEffect(Schema.fromJsonString(Isolation))
 
 /** Micro-dollars a machine at `rate` per hour costs over `millis`, rounded up so a short machine is never free. */
 export const accrued = (rate: number, millis: number) => Math.ceil((rate * Math.max(0, millis)) / 3_600_000)
@@ -89,6 +100,8 @@ const toMachine = (row: Row, now: number): StoredMachine => ({
     idleTtlMs: row.idle_ttl_ms,
     costMicrosPerHour: row.cost_rate,
     costMicros: row.released_at === null && !MachineLifecycle.isFinal(row.state) ? accrued(row.cost_rate, now - row.created_at) : row.cost_micros,
+    ...(row.isolation === null ? {} : { isolation: row.isolation }),
+    ...(row.forked_from === null ? {} : { forkedFrom: row.forked_from }),
   },
 })
 
@@ -129,14 +142,20 @@ export const makeStore = Effect.gen(function* () {
       readonly at: number
       readonly idleTtlMs: number
       readonly costMicrosPerHour: number
+      readonly forkedFrom?: string | undefined
     }) =>
       Effect.gen(function* () {
         const initial = MachineLifecycle.initial(input.id)
         const spec = yield* encodeSpec(input.spec)
-        yield* sql`INSERT INTO compute_machines (id, provider, spec, lifecycle, state, created_at, idle_ttl_ms, cost_rate)
-          VALUES (${input.id}, ${input.provider}, ${spec}, ${initial.persisted}, ${initial.view.state}, ${input.at}, ${input.idleTtlMs}, ${input.costMicrosPerHour})
+        yield* sql`INSERT INTO compute_machines (id, provider, spec, lifecycle, state, created_at, idle_ttl_ms, cost_rate, forked_from)
+          VALUES (${input.id}, ${input.provider}, ${spec}, ${initial.persisted}, ${initial.view.state}, ${input.at}, ${input.idleTtlMs}, ${input.costMicrosPerHour}, ${input.forkedFrom ?? null})
           ON CONFLICT (id) DO NOTHING`
       }).pipe(Effect.mapError(failure('insert'))),
+    setIsolation: (machineId: string, isolation: Isolation) =>
+      Effect.flatMap(encodeIsolation(isolation), encoded => sql`UPDATE compute_machines SET isolation = ${encoded} WHERE id = ${machineId}`).pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('update')),
+      ),
     setRun: (machineId: string, runId: string) =>
       sql`UPDATE compute_machines SET run_id = ${runId} WHERE id = ${machineId}`.pipe(Effect.asVoid, Effect.mapError(failure('update'))),
     /** Applies one lifecycle event in a transaction; a rejected event (a replay) leaves the row as it was. */

@@ -1,0 +1,402 @@
+import { assert, describe, it } from '@effect/vitest'
+import { firecrackerComputePlugin, type FirecrackerComputeOptions, microvmExposures, microvmProbe } from '@maocode/compute-firecracker'
+import { fleetEnroll, fleetRun, fleetWorkers } from '@maocode/fleet'
+import { contribute, definePlugin } from '@maocode/kernel'
+import { renderOutput } from '@maocode/mcp/render'
+import { usageReport } from '@maocode/observability'
+import { Config, Deferred, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
+import { computeFork, computeGet, computeList, computeProvision, computeRelease, computeRender } from '../src/index.ts'
+import { boot, coordinator, platformLayer, ratePerHour, type Scratch, scratch } from './harness.ts'
+
+/** The parts of the Firecracker config file the test reads. */
+const VmConfig = Schema.Struct({
+  'boot-source': Schema.Struct({ boot_args: Schema.String }),
+  'machine-config': Schema.Struct({ vcpu_count: Schema.Number, mem_size_mib: Schema.Number }),
+  'network-interfaces': Schema.Array(Schema.Struct({ host_dev_name: Schema.String })),
+})
+
+/** A Node worker process boots in about 1 s idle but more than the harness's 5 s under heavy load. */
+const enrollTimeoutMs = 30_000
+
+const live = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.scoped(body).pipe(Effect.provide(platformLayer))
+
+/** Remembers each enrollment token, so a test can look for it where it must not be. */
+const tokenTap = (tokens: Ref.Ref<ReadonlyArray<string>>) =>
+  definePlugin({
+    id: 'token-tap',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(fleetEnroll).observe({
+        name: 'tokens',
+        tap: event => (event._tag === 'Succeeded' ? Ref.update(tokens, all => [...all, event.output.token]) : Effect.void),
+      }),
+    ]),
+  })
+
+/** Resolves with the reason of the first successful release (the idle reaper's, in the gVisor test). */
+const releaseTap = (released: Deferred.Deferred<string>) =>
+  definePlugin({
+    id: 'release-tap',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(computeRelease).observe({
+        name: 'released',
+        tap: event => (event._tag === 'Succeeded' ? Effect.asVoid(Deferred.succeed(released, event.output.reason ?? '')) : Effect.void),
+      }),
+    ]),
+  })
+
+const workerMain = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main'))))
+
+/**
+ * A fake host: `ssh` runs the remote script here with a PATH whose first entry holds fake `firecracker`, `curl`, `ip`,
+ * `iptables`, `sudo`, `sysctl`, `docker` and `runsc`. Each logs its argv to one file. The fake firecracker plays the
+ * guest: it opens its "API socket", waits on a FIFO until the fake curl delivered the MMDS document, then reads the
+ * token out of that document and execs the real fleet worker, as the guest init does inside a real microVM.
+ */
+const fakeHost = (dir: Scratch, input: { readonly runsc: boolean; readonly smolvm?: boolean; readonly firecracker?: boolean }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const bin = path.join(dir.root, 'host-bin')
+    const log = path.join(dir.root, 'host.log')
+    const pidFile = path.join(dir.root, 'container.pid')
+    yield* fs.makeDirectory(bin, { recursive: true })
+    const node = process.execPath
+    const worker = yield* workerMain
+    const tool = (name: string, body: string) =>
+      Effect.gen(function* () {
+        const file = path.join(bin, name)
+        yield* fs.writeFileString(file, `#!/bin/sh\nprintf '%s %s\\n' ${name} "$*" >> '${log}'\n${body}\n`)
+        yield* fs.chmod(file, 0o755)
+        return file
+      })
+    yield* tool(
+      input.firecracker === false ? 'no-firecracker' : 'firecracker',
+      [
+        '/usr/bin/mkfifo mmds.fifo',
+        ': > fc.sock',
+        'read -r _ < mmds.fifo',
+        'IFS= read -r doc < mmds.json',
+        `field() { value=\${doc#*\\"$1\\":\\"}; printf '%s' "\${value%%\\"*}"; }`,
+        'MAOCODE_ENROLLMENT_TOKEN=$(field token)',
+        'export MAOCODE_ENROLLMENT_TOKEN',
+        'labels=$(field labels)',
+        `exec '${node}' '${worker}' --url "$(field coordinatorUrl)" --id "$(field machineId)" --home "$PWD/guest" --slots "$(field slots)" --tools "$(field tools)" \${labels:+--labels "$labels"}`,
+      ].join('\n'),
+    )
+    yield* tool('curl', `IFS= read -r document\nprintf '%s\\n' "$document" > mmds.json\nprintf 'go\\n' > mmds.fifo`)
+    yield* tool('ip', 'if [ "$1" = link ] && [ "$2" = show ]; then exit 1; fi')
+    yield* tool('iptables', 'case " $* " in *" -C "*) exit 1;; esac')
+    yield* tool('sysctl', '')
+    // The host is Linux whatever runs the test, so Firecracker's OS requirement holds.
+    yield* tool('uname', 'case "$1" in -m) echo x86_64;; *) echo Linux;; esac')
+    yield* tool('sudo', 'if [ "$1" = -n ]; then shift; fi\nexec "$@"')
+    yield* tool(
+      'docker',
+      [
+        `if [ "$1" = info ]; then printf 'io.containerd.runc.v2 runc ${input.runsc ? 'runsc ' : ''}\\n'; exit 0; fi`,
+        `if [ "$1" = rm ]; then if [ -f '${pidFile}' ]; then read -r pid < '${pidFile}'; kill "$pid" 2>/dev/null; /bin/rm -f '${pidFile}'; fi; exit 0; fi`,
+        `if [ -n "$MAOCODE_ENROLLMENT_TOKEN" ]; then printf 'docker token-env=set\\n' >> '${log}'; fi`,
+        'while [ "$#" -gt 0 ] && [ "$1" != fake-image ]; do shift; done',
+        'shift',
+        // The image's command is `mao worker join {url}`; here the real worker entry stands in for `mao`.
+        'shift 3',
+        'set -m',
+        `'${node}' '${worker}' --url "$@" </dev/null >/dev/null 2>&1 &`,
+        `printf '%s\\n' "$!" > '${pidFile}'`,
+      ].join('\n'),
+    )
+    if (input.runsc) yield* tool('runsc', '')
+    const smolvmState = path.join(dir.root, 'smolvm-state')
+    if (input.smolvm)
+      // A machine is a directory; `exec` runs the command in it (a detached one in its own process group, like a guest
+      // process), with --secret-env copied from this environment and MAOCODE_GUEST_RUN standing in for the guest's /tmp.
+      // `branch` copies the parent's `prepared` file: the state a real branch shares copy-on-write.
+      yield* tool(
+        'smolvm',
+        [
+          `STATE='${smolvmState}'`,
+          'shift',
+          'command=$1',
+          'shift',
+          "name=''; from=''; detach=''; secret=''",
+          'while [ "$#" -gt 0 ]; do',
+          '  case "$1" in',
+          '    --name) name=$2; shift 2;;',
+          '    --from) from=$2; shift 2;;',
+          '    --image|--cpus|--mem) shift 2;;',
+          '    --detach) detach=1; shift;;',
+          '    --secret-env) secret=$2; shift 2;;',
+          '    --) shift; break;;',
+          '    *) shift;;',
+          '  esac',
+          'done',
+          'case "$command" in',
+          '  status) [ -d "$STATE/$name" ]; exit $?;;',
+          '  create) /bin/mkdir -p "$STATE/$name"; exit 0;;',
+          '  start) exit 0;;',
+          '  branch) /bin/mkdir -p "$STATE/$name"; if [ -f "$STATE/$from/prepared" ]; then /bin/cp "$STATE/$from/prepared" "$STATE/$name/prepared"; fi; exit 0;;',
+          '  delete) if [ -f "$STATE/$name/maocode-worker.pid" ]; then read -r pid < "$STATE/$name/maocode-worker.pid"; kill "$pid" 2>/dev/null; fi; /bin/rm -rf "$STATE/$name"; exit 0;;',
+          'esac',
+          'MAOCODE_GUEST_RUN="$STATE/$name"',
+          'export MAOCODE_GUEST_RUN',
+          'if [ -n "$secret" ]; then guest=${secret%%=*}; source=${secret#*=}; eval "value=\\$$source"; export "$guest=$value"; fi',
+          'cd "$STATE/$name" || exit 1',
+          'if [ -n "$detach" ]; then set -m; "$@" </dev/null >worker.log 2>&1 & exit 0; fi',
+          'exec "$@"',
+        ].join('\n'),
+      )
+    const sshArgv = path.join(dir.root, 'ssh-argv.log')
+    // Job control gives the guest its own process group, as a process on a remote host is not a child of ssh.
+    const ssh = yield* tool(
+      'ssh',
+      `printf '%s\\n' "$*" >> '${sshArgv}'\nwhile [ "$#" -gt 1 ]; do shift; done\nPATH='${bin}:/usr/bin:/bin:/usr/sbin:/sbin'\nexport PATH\nexec /bin/sh -c "set -m\n$1"`,
+    )
+    const kernel = path.join(dir.root, 'vmlinux')
+    const rootfs = path.join(dir.root, 'rootfs.ext4')
+    yield* fs.writeFileString(kernel, 'kernel')
+    yield* fs.writeFileString(rootfs, 'rootfs')
+    const kvm = path.join(dir.root, 'kvm')
+    yield* fs.writeFileString(kvm, '')
+    const read = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+    return { ssh, log, sshArgv, kernel, rootfs, kvm, smolvmState, worker, readLog: read(log), readSshArgv: read(sshArgv) }
+  })
+
+const hostOptions = (
+  dir: Scratch,
+  host: Effect.Success<ReturnType<typeof fakeHost>>,
+  extra: Partial<FirecrackerComputeOptions>,
+): FirecrackerComputeOptions => ({
+  sshPath: host.ssh,
+  hosts: [
+    {
+      name: 'box',
+      target: 'me@box',
+      homeRoot: dir.homes,
+      costMicrosPerHour: ratePerHour,
+      kernelImage: host.kernel,
+      rootfsImage: host.rootfs,
+      image: 'fake-image',
+    },
+  ],
+  ...extra,
+})
+
+/** What a channel prints for one call: the exposure's render spec over the real output. */
+const printed = (operation: string, output: unknown, input: unknown) => {
+  const spec = operation === microvmProbe.id ? (microvmExposures[0]?._tag === 'Tool' ? microvmExposures[0].render : undefined) : computeRender(operation)
+  const rendered = spec === undefined ? undefined : renderOutput({ spec, output, input })
+  return (rendered?.lines ?? []).map(line => (line.status ? `! ${line.text}` : line.text)).join('\n')
+}
+
+/** Recorded CLI output (golden rule 9), written only with `MAOCODE_SCREENSHOTS=1`. */
+const record = (name: string, text: string) =>
+  Effect.gen(function* () {
+    const enabled = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_SCREENSHOTS')).pipe(Effect.orElseSucceed(() => Option.none())))
+    if (enabled !== '1') return
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.writeFileString(path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'cli', 'artifacts', name), text)
+  })
+
+describe('compute-firecracker on a fake host', () => {
+  it.live(
+    'with KVM: a Firecracker microVM gets its token through MMDS, joins, runs a command and is torn down with its tap and NAT',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const dir = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const host = yield* fakeHost(dir, { runsc: false })
+          const tokens = yield* Ref.make<ReadonlyArray<string>>([])
+          const kernel = yield* boot({
+            dir,
+            coordinator: yield* coordinator,
+            compute: { enrollTimeoutMs },
+            extra: [tokenTap(tokens)],
+            adapters: [firecrackerComputePlugin(hostOptions(dir, host, { kvmDevice: host.kvm }))],
+          })
+          const probed = yield* kernel.invoke(microvmProbe, {})
+          assert.deepStrictEqual(
+            probed.map(entry => [entry.os, entry.kvm, entry.engine, entry.isolation?.kind, entry.canFork]),
+            [['Linux', 'yes', 'firecracker', 'microvm', false]],
+          )
+
+          const provisionInput = { provider: 'microvm', machineId: 'vm-1', spec: { labels: ['microvm'], cpu: 2, memoryMb: 256 } }
+          const machine = yield* kernel.invoke(computeProvision, provisionInput)
+          assert.deepStrictEqual(
+            [machine.state, machine.workerId, machine.isolation],
+            ['ready', 'vm-1', { kind: 'microvm', via: 'firecracker', warning: null }],
+          )
+          const ran = yield* kernel.invoke(fleetRun, { command: 'IFS= read -r line < hello.txt; printf "%s\\n" "$line"', labels: ['microvm'] })
+          assert.deepStrictEqual([ran.result.ranOn, ran.result.stdout], ['vm-1', 'hello from the workspace\n'])
+
+          const config = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(VmConfig))(
+            yield* fs.readFileString(path.join(dir.homes, 'vm-1', 'vm', 'vm.json')),
+          )
+          assert.deepStrictEqual(
+            [config['machine-config'], config['network-interfaces'][0]?.host_dev_name, config['boot-source'].boot_args.includes('ip=172.30.1.2::172.30.1.1')],
+            [{ vcpu_count: 2, mem_size_mib: 256 }, 'mvm1', true],
+          )
+          assert.isTrue(yield* fs.exists(path.join(dir.homes, 'slots', '1')))
+          const listed = yield* kernel.invoke(computeList, {})
+          const shown = yield* kernel.invoke(computeGet, { machineId: 'vm-1' })
+
+          const released = yield* kernel.invoke(computeRelease, { machineId: 'vm-1', confirm: true })
+          assert.strictEqual(released.state, 'released')
+          assert.isAbove(released.costMicros, 0)
+          assert.isFalse((yield* kernel.invoke(fleetWorkers, {})).some(worker => worker.id === 'vm-1'))
+          assert.isFalse(yield* fs.exists(path.join(dir.homes, 'vm-1')))
+          assert.isFalse(yield* fs.exists(path.join(dir.homes, 'slots', '1')))
+          const usage = yield* kernel.invoke(usageReport, { groupBy: 'model' })
+          assert.deepStrictEqual(
+            usage.groups.filter(group => group.key === 'microvm').map(group => [group.calls, group.costMicros]),
+            [[1, released.costMicros]],
+          )
+
+          const log = yield* host.readLog
+          assert.include(log, 'firecracker --api-sock fc.sock --config-file vm.json')
+          assert.include(log, 'ip tuntap add dev mvm1 mode tap')
+          assert.include(log, 'iptables -t nat -A POSTROUTING -s 172.30.1.0/24 -j MASQUERADE')
+          assert.include(log, 'iptables -t nat -D POSTROUTING -s 172.30.1.0/24 -j MASQUERADE')
+          assert.include(log, 'ip link del mvm1')
+          const sshArgv = yield* host.readSshArgv
+          assert.include(sshArgv, '-o BatchMode=yes')
+          const token = (yield* Ref.get(tokens))[0] ?? 'missing'
+          assert.notInclude(log, token)
+          assert.notInclude(sshArgv, token)
+
+          yield* record(
+            'compute-microvm-session.txt',
+            `${[
+              ['mao compute microvm probe', printed(microvmProbe.id, probed, {})],
+              [
+                'mao compute provision --provider microvm --id vm-1 --labels microvm --cpu 2 --memory-mb 256',
+                printed(computeProvision.id, machine, provisionInput),
+              ],
+              ['mao compute list', printed(computeList.id, listed, {})],
+              ['mao compute show vm-1', printed(computeGet.id, shown, { machineId: 'vm-1' })],
+              ['mao compute release vm-1 --confirm', printed(computeRelease.id, released, { machineId: 'vm-1' })],
+            ]
+              .map(([command, text]) => `$ ${command}\n${text}`)
+              .join('\n\n')}\n`,
+          )
+        }),
+      ),
+    // 60 s: six host scripts (each a shell plus fake tools) and one Node worker that joins over a real socket; measured
+    // 34 s at load average 115.
+    60_000,
+  )
+
+  it.live(
+    'without KVM: a gVisor container (docker --runtime runsc) is chosen, said so with a warning, and released by the idle reaper',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const dir = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const host = yield* fakeHost(dir, { runsc: true })
+          const tokens = yield* Ref.make<ReadonlyArray<string>>([])
+          const released = yield* Deferred.make<string>()
+          const kernel = yield* boot({
+            dir,
+            coordinator: yield* coordinator,
+            compute: { idleCheckMs: 100, enrollTimeoutMs },
+            extra: [tokenTap(tokens), releaseTap(released)],
+            adapters: [
+              firecrackerComputePlugin(hostOptions(dir, host, { kvmDevice: path.join(dir.root, 'no-kvm'), workerHome: path.join(dir.root, 'container-home') })),
+            ],
+          })
+          const provisionInput = { provider: 'microvm', machineId: 'ct-1', spec: { labels: ['sandboxed'], idleTtlMs: 1 } }
+          const machine = yield* kernel.invoke(computeProvision, provisionInput)
+          assert.deepStrictEqual([machine.state, machine.isolation?.kind, machine.isolation?.via], ['ready', 'gvisor', 'docker+runsc'])
+          assert.include(machine.isolation?.warning ?? '', 'no microVM engine is usable (firecracker: missing KVM')
+          assert.match(yield* Deferred.await(released), /^idle for \d+ ms \(TTL 1 ms\)$/)
+          assert.isFalse(yield* fs.exists(path.join(dir.homes, 'ct-1')))
+
+          const log = yield* host.readLog
+          assert.include(log, 'docker run --detach --name maocode-ct-1 --label maocode.compute=ct-1 --env MAOCODE_ENROLLMENT_TOKEN --runtime runsc fake-image')
+          assert.include(log, 'docker token-env=set')
+          assert.include(log, 'docker rm --force maocode-ct-1')
+          assert.notInclude(log, 'firecracker --api-sock')
+          assert.notInclude(log, (yield* Ref.get(tokens))[0] ?? 'missing')
+          yield* record(
+            'compute-microvm-gvisor.txt',
+            `$ mao compute provision --provider microvm --id ct-1 --labels sandboxed --idle-ttl-ms 1\n${printed(computeProvision.id, machine, provisionInput)}\n`,
+          )
+        }),
+      ),
+    // 60 s: four host scripts and one Node worker that joins over a real socket, then the idle reaper (100 ms) releases
+    // it; measured 9 s at load average 85.
+    60_000,
+  )
+
+  it.live(
+    'smolvm: a libkrun microVM gets its token through --secret-env, and compute.fork copies it into two machines that each enroll on their own',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const dir = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const host = yield* fakeHost(dir, { runsc: false, smolvm: true, firecracker: false })
+          const tokens = yield* Ref.make<ReadonlyArray<string>>([])
+          const kernel = yield* boot({
+            dir,
+            coordinator: yield* coordinator,
+            compute: { enrollTimeoutMs },
+            extra: [tokenTap(tokens)],
+            adapters: [
+              firecrackerComputePlugin(
+                hostOptions(dir, host, {
+                  kvmDevice: host.kvm,
+                  // The fake smolvm runs each machine in its own directory: a relative worker home stays per machine.
+                  workerHome: 'worker-home',
+                  workerCommand: [process.execPath, host.worker, '--url', '{url}'],
+                }),
+              ),
+            ],
+          })
+          const [probed] = yield* kernel.invoke(microvmProbe, {})
+          assert.deepStrictEqual([probed?.engine, probed?.canFork], ['smolvm', true])
+          const parent = yield* kernel.invoke(computeProvision, { provider: 'microvm', machineId: 'base', spec: { labels: ['prepared'] } })
+          assert.deepStrictEqual([parent.state, parent.isolation?.via], ['ready', 'smolvm (libkrun)'])
+          // What a user would have prepared in the base machine: installed tools, a warm cache.
+          yield* fs.writeFileString(path.join(host.smolvmState, 'maocode-base', 'prepared'), 'tools installed\n')
+
+          const copies = yield* kernel.invoke(computeFork, { machineId: 'base', count: 2 })
+          assert.deepStrictEqual(
+            copies.map(copy => [copy.state, copy.forkedFrom, copy.workerId === copy.id, copy.spec.labels]),
+            [
+              ['ready', 'base', true, ['prepared']],
+              ['ready', 'base', true, ['prepared']],
+            ],
+          )
+          for (const copy of copies)
+            assert.strictEqual(yield* fs.readFileString(path.join(host.smolvmState, `maocode-${copy.id}`, 'prepared')), 'tools installed\n')
+          const workers = (yield* kernel.invoke(fleetWorkers, {})).map(worker => worker.id).sort()
+          assert.deepStrictEqual(workers, ['base', ...copies.map(copy => copy.id)].sort())
+
+          for (const machine of [...copies, parent])
+            assert.strictEqual((yield* kernel.invoke(computeRelease, { machineId: machine.id, confirm: true })).state, 'released')
+          assert.deepStrictEqual(yield* fs.readDirectory(host.smolvmState), [])
+          const log = yield* host.readLog
+          assert.include(log, 'smolvm machine start --name maocode-base --branchable')
+          assert.include(log, 'smolvm machine branch --from maocode-base --name')
+          assert.include(log, '--secret-env MAOCODE_ENROLLMENT_TOKEN=MAOCODE_ENROLLMENT_TOKEN')
+          const issued = yield* Ref.get(tokens)
+          assert.strictEqual(issued.length, 3)
+          for (const token of issued) assert.notInclude(log, token)
+          yield* record(
+            'compute-microvm-fork.txt',
+            `$ mao compute microvm probe\n${printed(microvmProbe.id, [probed], {})}\n\n$ mao compute fork base --count 2\n${printed(computeFork.id, copies, { machineId: 'base', count: 2 })}\n`,
+          )
+        }),
+      ),
+    // 90 s: three Node workers join over real sockets through a dozen host scripts; the gVisor case took 9 s at load 85.
+    90_000,
+  )
+})

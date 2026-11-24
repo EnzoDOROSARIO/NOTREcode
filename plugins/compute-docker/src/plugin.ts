@@ -24,10 +24,7 @@ const containerName = (machineId: string) => `maocode-compute-${machineId}`
 const containerUrl = (url: string, alias: string | null) =>
   alias === null ? url : url.replace(/^(wss?:\/\/)(127\.0\.0\.1|0\.0\.0\.0|localhost|\[::1\])(?=[:/]|$)/, `$1${alias}`)
 
-/**
- * `docker run` arguments for one machine. The token is passed as `-e MAOCODE_ENROLLMENT_TOKEN` with no value: docker
- * copies it from the CLI's environment, so it never appears on a command line (`ps`, docker events, shell history).
- */
+/** `docker run` arguments for one machine (`Shell.containerRun`: the token travels by name only). */
 const runArguments = (input: {
   readonly machineId: string
   readonly spec: ComputeSpec
@@ -37,29 +34,22 @@ const runArguments = (input: {
 }) => {
   const alias = input.options.hostAlias === undefined ? 'host.docker.internal' : input.options.hostAlias
   const url = containerUrl(input.url, alias)
-  return [
-    'run',
-    '--detach',
-    '--name',
-    containerName(input.machineId),
-    '--label',
-    `maocode.compute=${input.machineId}`,
-    '--env',
-    'MAOCODE_ENROLLMENT_TOKEN',
-    ...(alias === null || url === input.url ? [] : ['--add-host', `${alias}:host-gateway`]),
-    ...(input.spec.cpu === undefined ? [] : ['--cpus', String(input.spec.cpu)]),
-    ...(input.spec.memoryMb === undefined ? [] : ['--memory', `${input.spec.memoryMb}m`]),
-    ...(input.options.runArgs ?? []),
-    input.image,
-    ...Shell.withUrl(input.options.command ?? ['mao', 'worker', 'join', '{url}'], url),
-    ...Shell.workerFlags({
+  return Shell.containerRun({
+    name: containerName(input.machineId),
+    machineId: input.machineId,
+    cpu: input.spec.cpu,
+    memoryMb: input.spec.memoryMb,
+    extra: [...(alias === null || url === input.url ? [] : ['--add-host', `${alias}:host-gateway`]), ...(input.options.runArgs ?? [])],
+    image: input.image,
+    command: Shell.withUrl(input.options.command ?? ['mao', 'worker', 'join', '{url}'], url),
+    flags: Shell.workerFlags({
       machineId: input.machineId,
       home: input.options.workerHome ?? '/tmp/maocode-worker',
       slots: input.spec.cpu ?? 1,
       tools: input.options.tools ?? ['node'],
       labels: input.spec.labels,
     }),
-  ]
+  })
 }
 
 /** How a machine maps to docker: its container name, the URL it dials, its `docker run` arguments. */

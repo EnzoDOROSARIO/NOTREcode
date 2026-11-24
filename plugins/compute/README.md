@@ -10,18 +10,20 @@ Answers `MUST` VT17 / L8 / L9 in [plans/14-gap-audit.md](../../plans/14-gap-audi
 
 ## Operations
 
-| Id                         | Kind     | What                                                                                                                                                                                                  |
-| -------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `compute.providers`        | query    | Providers the loaded adapters offer: `configured` (or the `hint` that fixes it), cost per hour, spec fields honoured.                                                                                |
-| `compute.provision`        | mutation | Create a machine, start its fleet worker with a one-time token, wait until it joined. Idempotent on `machineId`. Spends money: runs only when the user asked.                                          |
-| `compute.list`             | query    | Machines, newest first, filterable by `states` and `provider`. Released and failed ones stay for the record.                                                                                          |
-| `compute.get`              | query    | One machine: state, worker, provisioning run id, reason, accrued cost.                                                                                                                                |
-| `compute.release`          | mutation | Drain the worker (`fleet.drain`), destroy the machine, record its cost. A machine still provisioning has its run cancelled and is cleaned up. `confirm: true` is required (no default).             |
-| `compute.adapter.create`   | mutation | Adapter seam (internal): create the machine, answer an opaque handle. Idempotent on `machineId`.                                                                                                     |
-| `compute.adapter.start`    | mutation | Adapter seam (internal): start the worker with `token: Redacted`, handed over through the environment or stdin, never argv or a log.                                                                |
-| `compute.adapter.destroy`  | mutation | Adapter seam (internal): stop the worker, remove the machine. Succeeds when it is already gone.                                                                                                      |
+| Id                        | Kind     | What                                                                                                                                                                                                                                                                           |
+| ------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `compute.providers`       | query    | Providers the loaded adapters offer: `configured` (or the `hint` that fixes it), cost per hour, spec fields honoured.                                                                                                                                                          |
+| `compute.provision`       | mutation | Create a machine, start its fleet worker with a one-time token, wait until it joined. Idempotent on `machineId`. Spends money: runs only when the user asked.                                                                                                                  |
+| `compute.list`            | query    | Machines, newest first, filterable by `states` and `provider`. Released and failed ones stay for the record.                                                                                                                                                                   |
+| `compute.get`             | query    | One machine: state, worker, provisioning run id, reason, accrued cost.                                                                                                                                                                                                         |
+| `compute.fork`            | mutation | Copy a ready machine `count` times (prepared tools, caches, checkouts). Each copy is a new machine with its own worker and token, enrolled by its own durable run (`create` is the adapter's `fork`). Only providers with the `fork` capability (`compute.providers` → `can`). |
+| `compute.release`         | mutation | Drain the worker (`fleet.drain`), destroy the machine, record its cost. A machine still provisioning has its run cancelled and is cleaned up. `confirm: true` is required (no default).                                                                                        |
+| `compute.adapter.create`  | mutation | Adapter seam (internal): create the machine, answer an opaque handle. Idempotent on `machineId`.                                                                                                                                                                               |
+| `compute.adapter.start`   | mutation | Adapter seam (internal): start the worker with `token: Redacted`, handed over through the environment or stdin, never argv or a log.                                                                                                                                           |
+| `compute.adapter.destroy` | mutation | Adapter seam (internal): stop the worker, remove the machine. Succeeds when it is already gone.                                                                                                                                                                                |
+| `compute.adapter.fork`    | mutation | Optional adapter seam (internal): create a machine as a copy of a running one, stopping the worker it inherited. Registered only by adapters with a `fork`.                                                                                                                    |
 
-The five user-facing operations are exposed on every channel through `exposeTools` (applied only while the mcp plugin's
+The six user-facing operations are exposed on every channel through `exposeTools` (applied only while the mcp plugin's
 `tools.exposed` is loaded) with render specs: agent tool, MCP tool, generated `mao compute …` commands (the hand-written
 ones in `apps/cli/src/commands/compute.ts` print the same render specs), and web palette actions. `compute.release` is
 marked `destructive`. The adapter seams are `Internal` exposures: the token never reaches a tool caller.
@@ -58,17 +60,18 @@ marked `destructive`. The adapter seams are `Internal` exposures: the token neve
 
 ## Adapters
 
-| Plugin                                                | Provider      | State                                                                                                   |
-| ----------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------- |
-| [`@maocode/compute-local`](../compute-local)          | `local`       | A `worker-main.ts` OS process per machine (`localComputePlugin`), or an in-process fiber (`inProcessComputePlugin`, tests). |
-| [`@maocode/compute-ssh`](../compute-ssh)              | `ssh`         | A directory and a worker on a configured host, through an absolute `ssh` path in BatchMode.             |
-| [`@maocode/compute-docker`](../compute-docker)        | `docker`      | A container per machine; loopback coordinator URLs rewritten to `host.docker.internal`.                |
-| [`@maocode/compute-boatdev`](../compute-boatdev)      | `boatdev`     | Stub: listed as not configured; provisioning fails with `ComputeNotConfigured` and a hint.              |
-| [`@maocode/compute-firecracker`](../compute-firecracker) | `firecracker` | Stub, same as boatdev.                                                                               |
+| Plugin                                                   | Provider  | State                                                                                                                                                                              |
+| -------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@maocode/compute-local`](../compute-local)             | `local`   | A `worker-main.ts` OS process per machine (`localComputePlugin`), or an in-process fiber (`inProcessComputePlugin`, tests).                                                        |
+| [`@maocode/compute-ssh`](../compute-ssh)                 | `ssh`     | A directory and a worker on a configured host, through an absolute `ssh` path in BatchMode.                                                                                        |
+| [`@maocode/compute-docker`](../compute-docker)           | `docker`  | A container per machine; loopback coordinator URLs rewritten to `host.docker.internal`.                                                                                            |
+| [`@maocode/compute-hetzner`](../compute-hetzner)         | `hetzner` | A Hetzner Cloud server per machine; cloud-init starts the worker with the token; release deletes it.                                                                               |
+| [`@maocode/compute-boatdev`](../compute-boatdev)         | `boatdev` | Stub: listed as not configured; provisioning fails with `ComputeNotConfigured` and a hint.                                                                                         |
+| [`@maocode/compute-firecracker`](../compute-firecracker) | `microvm` | MicroVMs on hosts you own (local or ssh): Firecracker, smolvm or microsandbox, else gVisor or (warned) docker; `Machine.isolation` says which; forks smolvm/microsandbox machines. |
 
 A new provider is a plugin returning `registerAdapter(adapter)` with a `ComputeAdapter` (`info`, `create`, `start`,
-`destroy`); every step must be safe to repeat. `notConfigured(info)` makes a listed-but-refusing provider.
-`@maocode/compute/shell` (`Shell.run`, `Shell.quote`, `Shell.workerFlags`, …) runs CLIs by absolute path, never through
+`destroy`); every step must be safe to repeat. `notConfigured(info)` makes a listed-but-refusing provider. An optional `fork` gives the adapter the `fork` capability; `create` and `fork` may answer `{ handle, isolation }` so the machine records what isolates it.
+`@maocode/compute/ssh` (`SshTarget`, `Ssh.run`) is the ssh layer compute-ssh and compute-firecracker share; `@maocode/compute/shell` (`Shell.run`, `Shell.quote`, `Shell.workerFlags`, `Shell.containerRun`, …) runs CLIs by absolute path, never through
 a local shell.
 
 ## Configuration
@@ -108,7 +111,7 @@ list | show | release` against `mao serve` ([recorded session](../../apps/cli/ar
    bound to `m1` cannot enroll `intruder`.
 5. **On demand is off by default** (AGENTS.md writing plugins 1: it spends money); it is a separate switch from
    `fleet.compute.enabled`.
-6. **Stubs, not absence**, for boatdev and firecracker: `compute.providers` lists them with a recovery hint instead of
+6. **Stubs, not absence**, for boatdev: `compute.providers` lists them with a recovery hint instead of
    an unknown-provider error.
 
 ## Tests
@@ -121,19 +124,25 @@ list | show | release` against `mao serve` ([recorded session](../../apps/cli/ar
 2. `test/adapters.system.test.ts` (real OS processes): compute-local's worker process gets the token from its
    environment and is gone after release; compute-ssh through a fake `ssh` script that runs the remote script here,
    the token on stdin and never on any command line; compute-docker through a fake `docker` CLI.
-3. `test/docker.system.test.ts`: a real container worker; runs only from `pnpm run verify:periodic --only
+3. `test/microvm.system.test.ts` (fake hosts behind a fake ssh): the `microvm` provider's Firecracker branch (token
+   through MMDS, tap/NAT torn down), its gVisor fallback (released by the idle reaper) and smolvm with `compute.fork`
+   (two copies, each its own worker and token); `test/microvm-real.system.test.ts` is the read-only real-host probe.
+4. `test/docker.system.test.ts`: a real container worker; runs only from `pnpm run verify:periodic --only
    compute/docker-real` (`verification/src/checks/compute.ts`, ledger CP1).
-4. `test/render.test.ts`: every render spec over a real session; `MAOCODE_SCREENSHOTS=1` rewrites
+   `test/ssh.system.test.ts`: a real host over ssh; runs only from `--only compute/ssh-real` (ledger CP2, passed on
+   a Raspberry Pi 2026-11-25).
+5. `test/render.test.ts`: every render spec over a real session; `MAOCODE_SCREENSHOTS=1` rewrites
    `apps/cli/artifacts/compute-session.txt`.
-5. Adapter packages: `compute-ssh/test/ssh.test.ts` (script quoting), `compute-docker/test/docker.test.ts` (run
-   arguments, URL rewrite), `compute-boatdev/test/stubs.test.ts` (boatdev, firecracker and an unconfigured ssh are
+6. Adapter packages: `compute-ssh/test/ssh.test.ts` (script quoting), `compute-docker/test/docker.test.ts` (run
+   arguments, URL rewrite), `compute-boatdev/test/stubs.test.ts` (boatdev and an unconfigured ssh are
    listed with hints and refuse with `ComputeNotConfigured`).
 
 ## Open
 
-1. **No real remote host or cloud VM is exercised.** ssh is proven against a fake client; docker against a real daemon
-   only in the periodic check. Cloud VM adapters (EC2, Hetzner, Fly) and a real boat.dev/firecracker client are not
-   written ([plans/17](../../plans/17-verification-debt.md) CP2–CP3).
+1. **No cloud VM has run for real.** ssh is proven on a real Raspberry Pi and docker on a real daemon, both in periodic
+   checks (`compute/ssh-real`, `compute/docker-real`); `compute-hetzner` is proven against a local API stub, and its
+   real check needs `MAOCODE_VERIFY_SPEND=1` and a token. A hosted boat.dev client, a real Firecracker run (CP6) and other clouds (EC2, Fly) are
+   not written ([plans/17](../../plans/17-verification-debt.md) CP3).
 2. **Images and bootstrap** are the operator's: the docker image or the ssh host must already have `mao` (or Node plus
    the fleet package); `installCommand` is a hook, not a managed bootstrap.
 3. **Cost is a flat rate** per provider (or per ssh host), not a provider bill.
