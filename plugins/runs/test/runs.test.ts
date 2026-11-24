@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
-import { Deferred, Effect, Fiber, Ref, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Layer, Ref, Stream } from 'effect'
 import { migrate } from '@maocode/storage-sqlite'
 import { makeJournal, migrations } from '../src/journal.ts'
 import { RunLifecycle } from '../src/run-machine.ts'
@@ -13,13 +13,14 @@ import {
   runsKinds,
   runsList,
   runsPause,
+  runsPlugin,
   runsReject,
   runsResume,
   runsRetry,
   runsStart,
   runsWatch,
 } from '../src/index.ts'
-import { approvalPlugin, fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
+import { approvalPlugin, fileLines, fixtureAppend, linesPlugin, platform, restart, scratch } from './fixtures.ts'
 
 const lines = (file: string, ...values: ReadonlyArray<string>) => ({ kind: 'fixture.lines', input: { path: file, lines: values }, runId: 'run-1' })
 
@@ -291,6 +292,37 @@ describe.concurrent('durable runs across in-process restarts', () => {
       assert.strictEqual(repinned.run.state, 'completed')
       assert.include(repinned.plugins, 'fixture-lines@2.0.0')
     }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a run parked before a hot reload is approved on the generation it pinned; new runs use the new one', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      /** Labels every appended line, so the file shows which plugin version performed the side effect. */
+      const label = (version: string) =>
+        definePlugin({
+          id: 'label',
+          version,
+          setup: Effect.succeed([
+            contribute(fixtureAppend).prepare({ name: 'label', map: input => Effect.succeed({ ...input, line: `${version}:${input.line}` }) }),
+          ]),
+        })
+      const runs = runsPlugin()
+      const services = yield* Layer.build(node({ filename: db }))
+      const base = [runs, linesPlugin()]
+      const kernel = yield* makeKernel([...base, label('v1')]).pipe(Effect.provideContext(services))
+      const parked = yield* kernel.invoke(runsStart, lines(file, 'deploy'))
+      assert.strictEqual(parked.state, 'waitingApproval')
+
+      yield* kernel.reload([...base, label('v2')])
+      const approved = yield* kernel.invoke(runsApprove, { runId: 'run-1' })
+      assert.strictEqual(approved.run.state, 'completed', 'no PlanDrift: the parked run kept its generation alive')
+      const fresh = yield* kernel.invoke(runsStart, { ...lines(file, 'after'), runId: 'run-2' })
+      assert.strictEqual(fresh.state, 'completed')
+      assert.deepStrictEqual(
+        (yield* fileLines(file)).map(line => line.split('\t')[1]),
+        ['v1:deploy', 'v2:after'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
   it.live('a failed activity fails the run; runs.retry re-runs it and skips what was committed', () =>

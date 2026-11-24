@@ -73,6 +73,12 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
 5. **At-least-once activities.** A crash between a side effect and its commit re-runs it with the same idempotency key; side effects must reconcile on it (the system test proves `A:reconciled`, no duplicate line).
 6. **Signals are rows.** Approve/reject/cancel/pause are recorded with a deterministic id (`approve:<key>:<wait number>`, `cancel`) and applied at activity boundaries, at a wait, or at once when the run is parked. `awaitApproval` drains signals right after persisting the wait, so an approval racing the suspension is not lost. An approval, and a rejection the body asked to handle (`onReject: 'return'`), are journaled as an activity under the wait key: a replay returns the same decision instead of asking again, and a redelivered signal settles nothing twice. A rejection the body did not ask to handle still fails the run, and `runs.retry` asks again.
 7. **One driver per run in a process** (a semaphore per run); across processes the claim epoch fences a superseded driver.
+8. **A parked run keeps its generation alive.** `runs.start` holds the kernel `Pin` while the run waits for approval or
+   is paused, and releases it when the run moves on (completed, failed, cancelled, or driven again). A hot reload while
+   a run waits therefore does not turn its approval into `PlanDrift`: the approval drives it on the plugins it started
+   with, and new calls use the new generation. Across a restart the old generation is gone, so `PlanDrift` and
+   `runs.resume { rePin: true }` remain the path there. The held pins outlive generations (they belong to the
+   `runsPlugin()` value, not to one setup).
 
 Tests: `test/runs.test.ts` restarts in-process (new kernel, same sqlite file): skip-committed with boot recovery, approval across restart, reject + retry, a returned rejection that continues the run (with and without a reason, replayed by `runs.retry`), cancel (in flight and parked), pause/resume, PlanDrift/rePin, retry of a failed activity, watch with cursor resume, kind validation and the encoded boundary, epoch fencing. `test/crash.system.test.ts` shares one child process (`test/run-worker.ts`) killed with SIGKILL at two crash points.
 

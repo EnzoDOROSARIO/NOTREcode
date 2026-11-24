@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, type PinRef } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Pin, type PinRef } from '@maocode/kernel'
 import { migrate } from '@maocode/storage-sqlite'
 import { type Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { ApprovalDecision } from './approval.ts'
@@ -56,7 +56,25 @@ const lifecycleEvent = (view: LifecycleView) => ({ _tag: 'Lifecycle' as const, s
 
 const conflict = (runId: string, state: RunSummary['state'], message: string) => new RunStateConflict({ runId, state, message })
 
-const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: Duration.Input) => {
+/**
+ * Kernel pins of runs started in this process and parked since (waiting for approval, paused). Holding the pin keeps
+ * the pinned generation alive, so a hot reload while a run waits does not turn its approval into `PlanDrift`: the run
+ * resumes on the plugins it started with. Outlives generations (the runs plugin's own setup runs again on each one).
+ */
+type ParkedPins = Map<string, Pin>
+
+const isParked = (state: RunSummary['state']) => state === 'waitingApproval' || state === 'paused'
+
+const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: Duration.Input, parkedPins: ParkedPins) => {
+  const releasePin = (runId: string) =>
+    Effect.suspend(() => {
+      const pin = parkedPins.get(runId)
+      parkedPins.delete(runId)
+      return pin === undefined ? Effect.void : pin.release
+    })
+  /** Keeps a parked run's pin; a run that moved on (completed, failed, cancelled, running elsewhere) lets its generation close. */
+  const settlePin = (row: RunRow) => (isParked(RunLifecycle.read(row.snapshot).state) ? Effect.void : releasePin(row.run_id))
+
   const load = (runId: string) =>
     Effect.flatMap(
       journal.loadRun(runId),
@@ -218,7 +236,9 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
         if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
         yield* kernel.invoke(runsDrive, { runId, epoch }, { pin: { identity: pin.identity, plugins: pin.plugins } })
       }
-      return summary(yield* load(runId))
+      const after = yield* load(runId)
+      yield* settlePin(after)
+      return summary(after)
     }).pipe(Effect.scoped)
 
   /** After a signal: applies it at once to a parked run; a running run applies it at its next activity boundary. */
@@ -320,7 +340,7 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
         })
       }
       const runId = input.runId ?? crypto.randomUUID()
-      const pin = yield* Effect.acquireRelease(kernel.pin, held => held.release)
+      const pin = yield* kernel.pin
       const initial = RunLifecycle.initial(runId)
       const created = yield* journal.createRun({
         runId,
@@ -330,10 +350,12 @@ const makeEngine = (journal: Journal, wake: PubSub.PubSub<void>, pollInterval: D
         snapshot: initial.persisted,
         pin: { identity: pin.identity, plugins: pin.plugins },
       })
-      if (!created) return yield* kick(runId)
-      yield* journal.appendEvent(runId, lifecycleEvent(initial.view))
-      return yield* exclusive(runId, advance(runId, { rePin: false, steal: true }))
-    }).pipe(Effect.scoped, Effect.withSpan('run start', { attributes: { kind: input.kind } }))
+      if (!created) return yield* Effect.andThen(pin.release, kick(runId))
+      parkedPins.set(runId, pin)
+      yield* journal.appendEvent(runId, lifecycleEvent(initial.view)).pipe(Effect.onError(() => releasePin(runId)))
+      // `advance` keeps the pin when the run parks and releases it otherwise; a failed or interrupted start releases it here.
+      return yield* exclusive(runId, advance(runId, { rePin: false, steal: true })).pipe(Effect.onError(() => releasePin(runId)))
+    }).pipe(Effect.withSpan('run start', { attributes: { kind: input.kind } }))
 
   const get = (runId: string) =>
     Effect.gen(function* () {
@@ -359,8 +381,9 @@ export interface RunsOptions {
 }
 
 /** The durable runs engine. Its setup needs a `SqlClient` (see `@maocode/storage-sqlite`) and migrates its own tables. */
-export const runsPlugin = (options: RunsOptions = {}) =>
-  definePlugin({
+export const runsPlugin = (options: RunsOptions = {}) => {
+  const parkedPins: ParkedPins = new Map()
+  return definePlugin({
     id: 'runs',
     version: options.version ?? '0.2.0',
     operations: [
@@ -383,7 +406,7 @@ export const runsPlugin = (options: RunsOptions = {}) =>
       yield* migrate({ plugin: 'runs', migrations })
       const wake = yield* PubSub.sliding<void>(1)
       const journal = yield* makeJournal({ onEvent: Effect.asVoid(PubSub.publish(wake, undefined)) })
-      const engine = makeEngine(journal, wake, options.pollInterval ?? '1 second')
+      const engine = makeEngine(journal, wake, options.pollInterval ?? '1 second', parkedPins)
       return [
         contribute(runsKinds).impl({ name: 'registry', run: () => Effect.succeed([]) }),
         contribute(runsStart).impl({ name: 'journal', run: engine.start }),
@@ -443,3 +466,4 @@ export const runsPlugin = (options: RunsOptions = {}) =>
       ]
     }),
   })
+}
