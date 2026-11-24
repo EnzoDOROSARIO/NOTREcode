@@ -68,6 +68,10 @@ export interface Jj {
   readonly log: (revset: string, options: JjRunOptions) => Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed>
   /** The full change id of one revision. */
   readonly changeId: (revset: string, options: JjRunOptions) => Effect.Effect<string, JjCommandFailed>
+  /** Files tracked in a revision (`jj file list`), as repository-root-relative POSIX paths. */
+  readonly files: (revset: string, options: JjRunOptions) => Effect.Effect<ReadonlyArray<string>, JjCommandFailed>
+  /** The repository root that contains a working copy: the base every tracked path is relative to. */
+  readonly root: (options: JjRunOptions) => Effect.Effect<string, JjCommandFailed>
 }
 
 /**
@@ -145,5 +149,15 @@ export const makeJj = (options: JjOptions = {}) =>
 
     const changeId = (revset: string, runOptions: JjRunOptions) => text(['log', '--no-graph', '-r', revset, '-T', changeIdTemplate], runOptions)
 
-    return { text, log, changeId } satisfies Jj
+    const files = (revset: string, runOptions: JjRunOptions) =>
+      Effect.map(text(['file', 'list', '-r', revset], runOptions), output =>
+        output
+          .split('\n')
+          .map(line => line.trim())
+          .filter(line => line.length > 0),
+      )
+
+    const root = (runOptions: JjRunOptions) => text(['root'], runOptions)
+
+    return { text, log, changeId, files, root } satisfies Jj
   })

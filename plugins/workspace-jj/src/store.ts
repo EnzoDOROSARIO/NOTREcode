@@ -2,6 +2,7 @@ import type { Migration } from '@maocode/storage-sqlite'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Workspace, WorkspaceExists, WorkspaceNotFound, WorkspaceStorageFailure } from './contracts.ts'
+import type { RecipeDefinition } from './recipe.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -19,6 +20,22 @@ export const migrations: ReadonlyArray<Migration> = [
           )`,
           sql`CREATE INDEX jj_workspaces_by_project ON jj_workspaces (project)`,
         ]),
+      ),
+    ),
+  },
+  {
+    id: '002-jj-workspace-recipes',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE jj_workspace_recipes (
+          thread_id TEXT PRIMARY KEY,
+          project TEXT NOT NULL,
+          slot INTEGER NOT NULL,
+          definition TEXT NOT NULL,
+          files TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          UNIQUE (project, slot)
+        )`,
       ),
     ),
   },
@@ -109,5 +126,92 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     remove: (thread: string) => sql`DELETE FROM jj_workspaces WHERE thread_id = ${thread}`.pipe(Effect.catchTag('SqlError', failStorage), Effect.asVoid),
   }
 }
+
+const RecipeRow = Schema.Struct({
+  thread_id: Schema.String,
+  project: Schema.String,
+  slot: Schema.Number,
+  definition: Schema.String,
+  files: Schema.String,
+  created_at: Schema.Number,
+})
+type RecipeRow = typeof RecipeRow.Type
+
+const RecipeDefinitionJson = Schema.Struct({
+  setup: Schema.Array(Schema.String),
+  copy: Schema.Array(Schema.String),
+  ports: Schema.Record(Schema.String, Schema.Number),
+  env: Schema.Record(Schema.String, Schema.String),
+})
+
+const decodeRecipes = Schema.decodeUnknownEffect(Schema.Array(RecipeRow))
+
+/** The recipe a workspace was provisioned with, so a later `workspaces.recipe` reports what actually ran. */
+export interface StoredRecipe {
+  readonly thread: string
+  readonly project: string
+  readonly slot: number
+  readonly definition: RecipeDefinition
+  readonly files: ReadonlyArray<string>
+  readonly createdAt: number
+}
+
+const toStoredRecipe = (row: RecipeRow): Effect.Effect<StoredRecipe, WorkspaceStorageFailure> =>
+  Effect.gen(function* () {
+    const definition = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(RecipeDefinitionJson))(row.definition), storageFailure)
+    const files = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(row.files), storageFailure)
+    return {
+      thread: row.thread_id,
+      project: row.project,
+      slot: Math.trunc(row.slot),
+      definition,
+      files,
+      createdAt: Math.trunc(row.created_at),
+    }
+  })
+
+/** Recipes for recorded workspaces: the port slot per project and what creation copied. */
+export const makeRecipeStore = (sql: SqlClient.SqlClient) => {
+  const recipes = (query: Effect.Effect<ReadonlyArray<unknown>, { readonly message: string }>) =>
+    Effect.flatMap(
+      Effect.mapError(
+        Effect.flatMap(query, rows => decodeRecipes(rows)),
+        storageFailure,
+      ),
+      decoded => Effect.forEach(decoded, toStoredRecipe, { concurrency: 'unbounded' }),
+    )
+
+  return {
+    find: (thread: string) =>
+      Effect.map(recipes(sql`SELECT thread_id, project, slot, definition, files, created_at FROM jj_workspace_recipes WHERE thread_id = ${thread}`), rows =>
+        Option.fromIterable(rows),
+      ),
+    usedSlots: (project: string) =>
+      recipes(sql`SELECT thread_id, project, slot, definition, files, created_at FROM jj_workspace_recipes WHERE project = ${project}`).pipe(
+        Effect.map(rows => rows.map(recipe => recipe.slot)),
+      ),
+    /** Records a provisioned workspace; a slot another process took at the same time is a storage failure, not a retry. */
+    insert: (record: StoredRecipe) =>
+      recipes(
+        sql`INSERT INTO jj_workspace_recipes (thread_id, project, slot, definition, files, created_at)
+          VALUES (${record.thread}, ${record.project}, ${record.slot}, ${JSON.stringify(record.definition)}, ${JSON.stringify(record.files)}, ${record.createdAt})
+          RETURNING thread_id, project, slot, definition, files, created_at`,
+      ).pipe(
+        Effect.flatMap(rows => {
+          const [stored] = rows
+          return stored === undefined
+            ? Effect.fail(
+                storageFailure({
+                  message: `slot ${record.slot} of ${record.project} was taken while provisioning thread ${record.thread}`,
+                }),
+              )
+            : Effect.succeed(stored)
+        }),
+      ),
+    remove: (thread: string) => sql`DELETE FROM jj_workspace_recipes WHERE thread_id = ${thread}`.pipe(Effect.catchTag('SqlError', failStorage), Effect.asVoid),
+  }
+}
+
+export type RecipeStore = ReturnType<typeof makeRecipeStore>
 
 export type WorkspaceStore = ReturnType<typeof makeStore>

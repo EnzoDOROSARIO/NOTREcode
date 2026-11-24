@@ -2,8 +2,10 @@ import { contribute, CurrentInvocation, type Contribution, type InvokeError, Ker
 import { threadsArchive, threadsCreate, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Clock, Effect, type FileSystem, Option, type Path } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
 import {
   JjCommandFailed,
+  WorkspaceStorageFailure,
   type Revision,
   WorkspaceExists,
   WorkspaceHasChanges,
@@ -15,6 +17,8 @@ import {
   workspacesGet,
   workspacesIntegrate,
   workspacesList,
+  WorkspaceRecipeInvalid,
+  workspacesRecipe,
   workspacesRemove,
   workspacesSnapshot,
   workspacesStatus,
@@ -22,7 +26,9 @@ import {
   type WorkspaceCreateError,
 } from './contracts.ts'
 import type { Jj } from './jj.ts'
-import type { WorkspaceStore } from './store.ts'
+import { WorkspaceRecipes, type RecipeDefinition } from './recipe.ts'
+import { runSetupCommands } from './provision.ts'
+import type { RecipeStore, WorkspaceStore } from './store.ts'
 
 export interface AutoWorkspace {
   /** Absolute path of the JJ repository new threads get a workspace in. */
@@ -33,7 +39,10 @@ export interface AutoWorkspace {
 
 export interface WorkspaceDependencies {
   readonly store: WorkspaceStore
+  readonly recipes: RecipeStore
   readonly jj: Jj
+  /** Provided by the plugin setup, so a setup command spawns without asking the kernel for another service. */
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   /** Revision a new workspace branches from unless the caller names one. */
@@ -42,6 +51,8 @@ export interface WorkspaceDependencies {
   readonly workspacesDirectory: string | undefined
   /** When set, `threads.create` provisions the thread's workspace; `undefined` keeps creation explicit. */
   readonly autoWorkspace: AutoWorkspace | undefined
+  /** A setup command still running after this long is killed. Default 10 min. */
+  readonly setupTimeoutMs: number
 }
 
 const sanitize = (thread: string): string => {
@@ -68,12 +79,15 @@ const missingDirectory = (workspace: Workspace) =>
  */
 export const workspaceContributions = ({
   store,
+  recipes,
   jj,
+  spawner,
   fs,
   path,
   base,
   workspacesDirectory,
   autoWorkspace,
+  setupTimeoutMs,
 }: WorkspaceDependencies): ReadonlyArray<Contribution> => {
   const directoryOf = (project: string, name: string, explicit: string | undefined): string => {
     if (explicit !== undefined) return path.resolve(explicit)
@@ -115,6 +129,10 @@ export const workspaceContributions = ({
         return `${error.path}: ${error.message}`
       case 'JjCommandFailed':
         return `jj ${error.command} failed (exit ${error.exitCode}): ${error.stderr.trim()}`
+      case 'WorkspaceRecipeInvalid':
+        return `${error.file ?? 'the recipe'}: ${error.problem}`
+      case 'WorkspaceSetupFailed':
+        return `setup command \`${error.command}\` exited ${error.exitCode}${error.output.trim() === '' ? '' : `: ${error.output.trim().split('\n').slice(-3).join(' | ')}`}`
       default:
         return error._tag
     }
@@ -122,6 +140,90 @@ export const workspaceContributions = ({
 
   const hintOf = (error: ProvisionError): string =>
     'hint' in error ? error.hint : 'Inspect the repository with `jj workspace list` and `jj status`, then call workspaces.create for the thread.'
+
+  /** Tracked paths as the project's repository root sees them, so a copy glob never overwrites a versioned file. */
+  const trackedFiles = (project: string) =>
+    Effect.gen(function* () {
+      const root = yield* jj.root({ cwd: project })
+      const files = yield* jj.files('@', { cwd: project })
+      return { root, tracked: new Set(files) }
+    })
+
+  interface CopyPlan {
+    readonly root: string | undefined
+    readonly files: ReadonlyArray<string>
+  }
+
+  interface RecipePlan {
+    readonly definition: RecipeDefinition
+    readonly source: string | undefined
+    readonly slot: number
+    /** Repository root the copy globs resolve against; `undefined` when there is nothing to copy. */
+    readonly root: string | undefined
+    /** Paths relative to `root` that creation will copy. */
+    readonly files: ReadonlyArray<string>
+  }
+
+  /**
+   * What creating a workspace will provision: the project's recipe, the lowest free slot, and the untracked files its
+   * copy globs match. Shared by `workspaces.create` and `workspaces.recipe`, so a preview and the real run agree.
+   */
+  const planRecipe = (project: string): Effect.Effect<RecipePlan, WorkspaceRecipeInvalid | WorkspaceIoFailure | WorkspaceStorageFailure | JjCommandFailed> =>
+    Effect.gen(function* () {
+      const loaded = yield* WorkspaceRecipes.load({ fs, path, project })
+      const slot = WorkspaceRecipes.nextSlot(yield* recipes.usedSlots(project))
+      // With nothing to copy there is no reason to spawn two `jj` commands: a plain create stays as fast as before.
+      const copy: CopyPlan =
+        loaded.definition.copy.length === 0
+          ? { root: undefined, files: [] }
+          : yield* Effect.gen(function* () {
+              const { root, tracked } = yield* trackedFiles(project)
+              return { root, files: yield* WorkspaceRecipes.matchCopy({ fs, path, project: root, patterns: loaded.definition.copy, tracked }) }
+            })
+      return { definition: loaded.definition, source: loaded.source, slot, root: copy.root, files: copy.files }
+    })
+
+  /** Discards a workspace whose provisioning failed: forget it in JJ, delete the folder, drop the records. */
+  const discard = (workspace: Workspace) =>
+    Effect.gen(function* () {
+      yield* jj.text(['workspace', 'forget', workspace.name], { cwd: workspace.project }).pipe(Effect.ignore)
+      yield* fs.remove(workspace.path, { recursive: true, force: true }).pipe(Effect.ignore)
+      yield* store.remove(workspace.thread).pipe(Effect.ignore)
+      yield* recipes.remove(workspace.thread).pipe(Effect.ignore)
+    })
+
+  /**
+   * Everything after `jj workspace add`: copy the recipe's untracked files, export the ports, run setup, then record the
+   * slot. A failure at any step discards the workspace, so the caller either gets a ready workspace or an error with
+   * nothing left behind.
+   */
+  const provision = (workspace: Workspace, plan: RecipePlan) =>
+    Effect.gen(function* () {
+      const environment = WorkspaceRecipes.environment({
+        definition: plan.definition,
+        slot: plan.slot,
+        workspacePath: workspace.path,
+        thread: workspace.thread,
+      })
+      yield* WorkspaceRecipes.copyInto({ fs, path, project: yield* jj.root({ cwd: workspace.project }), workspacePath: workspace.path, files: plan.files })
+      yield* runSetupCommands({
+        spawner,
+        thread: workspace.thread,
+        commands: plan.definition.setup,
+        cwd: workspace.path,
+        environment,
+        timeoutMs: setupTimeoutMs,
+      })
+      yield* recipes.insert({
+        thread: workspace.thread,
+        project: workspace.project,
+        slot: plan.slot,
+        definition: plan.definition,
+        files: plan.files,
+        createdAt: yield* Clock.currentTimeMillis,
+      })
+      return { ...workspace, slot: plan.slot, definition: plan.definition, files: plan.files }
+    }).pipe(Effect.tapError(() => discard(workspace)))
 
   /**
    * Compensation for `threads.create`: the thread is stored but its workspace is not, so archive the half-created thread
@@ -188,10 +290,12 @@ export const workspaceContributions = ({
               project,
               hint: 'Pass `project` as the absolute path of a JJ repository (a directory that contains `.jj`, or a folder inside one).',
             })
+          // The recipe is read before JJ runs, so a broken `.maocode/workspace.json` fails without leaving a workspace.
+          const plan = yield* planRecipe(project)
           yield* fs.makeDirectory(path.dirname(directory), { recursive: true }).pipe(Effect.mapError(ioFailure(directory)))
           // JJ creates the destination itself and only needs its parent to exist.
           yield* jj.text(['workspace', 'add', directory, '--name', name, '-r', from], { cwd: project })
-          return yield* store.insert({
+          const workspace = yield* store.insert({
             thread: input.thread,
             project,
             name,
@@ -199,6 +303,8 @@ export const workspaceContributions = ({
             base: from,
             createdAt: yield* Clock.currentTimeMillis,
           })
+          yield* provision(workspace, plan)
+          return workspace
         }),
     }),
 
@@ -306,7 +412,76 @@ export const workspaceContributions = ({
           yield* jj.text(['workspace', 'forget', workspace.name], { cwd: workspace.project })
           if (exists) yield* fs.remove(workspace.path, { recursive: true, force: true }).pipe(Effect.mapError(ioFailure(workspace.path)))
           yield* store.remove(workspace.thread)
+          // The slot goes with the workspace: the next one of this project may reuse it.
+          yield* recipes.remove(workspace.thread)
           return { thread: workspace.thread, name: workspace.name, path: workspace.path }
+        }),
+    }),
+
+    contribute(workspacesRecipe).impl({
+      name: 'recipe',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const existing = yield* store.find(input.thread)
+          const recorded = yield* recipes.find(input.thread)
+          const project = Option.isSome(existing) ? existing.value.project : input.project === undefined ? undefined : path.resolve(input.project)
+          if (project === undefined)
+            return yield* Effect.fail(
+              new WorkspaceProjectNotFound({
+                project: '(none)',
+                hint: 'This thread has no workspace yet, so pass `project` (the absolute path of its JJ repository) to see the recipe that creating one would apply.',
+              }),
+            )
+          if (input.project !== undefined && !(yield* directoryExists(project)))
+            return yield* Effect.fail(
+              new WorkspaceProjectNotFound({
+                project,
+                hint: 'Pass `project` as the absolute path of a JJ repository (a directory that contains `.jj`, or a folder inside one).',
+              }),
+            )
+          // A recorded workspace reports what creation really did; a preview reports what it would do.
+          if (Option.isSome(recorded) && Option.isSome(existing)) {
+            const stored = recorded.value
+            const workspace = existing.value
+            return {
+              thread: stored.thread,
+              project: stored.project,
+              workspace: workspace.path,
+              slot: stored.slot,
+              source: (yield* WorkspaceRecipes.load({ fs, path, project: stored.project })).source ?? null,
+              setup: stored.definition.setup,
+              copy: stored.definition.copy,
+              ports: WorkspaceRecipes.resolvedPorts(stored.definition.ports, stored.slot),
+              environment: WorkspaceRecipes.environment({
+                definition: stored.definition,
+                slot: stored.slot,
+                workspacePath: workspace.path,
+                thread: stored.thread,
+              }),
+              files: stored.files,
+              applied: true,
+            }
+          }
+          const plan = yield* planRecipe(project)
+          return {
+            thread: input.thread,
+            project,
+            workspace: Option.isSome(existing) ? existing.value.path : null,
+            slot: plan.slot,
+            source: plan.source ?? null,
+            setup: plan.definition.setup,
+            copy: plan.definition.copy,
+            ports: WorkspaceRecipes.resolvedPorts(plan.definition.ports, plan.slot),
+            environment: WorkspaceRecipes.environment({
+              definition: plan.definition,
+              slot: plan.slot,
+              workspacePath: Option.isSome(existing) ? existing.value.path : '',
+              thread: input.thread,
+            }),
+            files: plan.files,
+            applied: false,
+          }
         }),
     }),
 

@@ -88,7 +88,33 @@ export class WorkspaceIoFailure extends Schema.TaggedError<WorkspaceIoFailure>()
   hint: Schema.String,
 }) {}
 
-const CreateError = Schema.Union([WorkspaceExists, WorkspaceProjectNotFound, WorkspaceStorageFailure, WorkspaceIoFailure, JjCommandFailed])
+/** `.maocode/workspace.json` is unreadable, not JSON, or has a key the recipe does not define. */
+export class WorkspaceRecipeInvalid extends Schema.TaggedError<WorkspaceRecipeInvalid>()('WorkspaceRecipeInvalid', {
+  file: Schema.NullOr(Schema.String),
+  problem: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A setup command failed; the workspace was discarded, so nothing is left half provisioned. */
+export class WorkspaceSetupFailed extends Schema.TaggedError<WorkspaceSetupFailed>()('WorkspaceSetupFailed', {
+  thread: Schema.String,
+  command: Schema.String,
+  /** `-1` when the command could not start or ran past the timeout. */
+  exitCode: Schema.Int,
+  /** The tail of the command's combined output, so the reason is in the error itself. */
+  output: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const CreateError = Schema.Union([
+  WorkspaceExists,
+  WorkspaceProjectNotFound,
+  WorkspaceStorageFailure,
+  WorkspaceIoFailure,
+  WorkspaceRecipeInvalid,
+  WorkspaceSetupFailed,
+  JjCommandFailed,
+])
 export type WorkspaceCreateError = typeof CreateError.Type
 const GetError = Schema.Union([WorkspaceNotFound, WorkspaceStorageFailure])
 const CommandError = Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, JjCommandFailed])
@@ -197,6 +223,53 @@ export const workspacesRemove = defineOperation({
   error: RemoveError,
 })
 
+/** What a workspace recipe allocates and exports. `applied` says whether a workspace was provisioned with it. */
+export const WorkspaceRecipeView = Schema.Struct({
+  thread: Schema.String,
+  project: Schema.String,
+  /** The workspace directory, when the thread already has one. */
+  workspace: Schema.NullOr(Schema.String),
+  /** The project's per-workspace offset; the same slot is reused for as long as the workspace exists. */
+  slot: Schema.Int,
+  /** The `.maocode/workspace.json` that was read, or `null` when the defaults apply. */
+  source: Schema.NullOr(Schema.String),
+  setup: Schema.Array(Schema.String),
+  /** Effective copy globs: the recipe's plus `.worktreeinclude` patterns. */
+  copy: Schema.Array(Schema.String),
+  /** Ports resolved for this slot (`base + slot`). */
+  ports: Schema.Record(Schema.String, Schema.Int),
+  /** Environment exported to setup commands and to processes: slot, workspace path, named ports and `PORT`. */
+  environment: Schema.Record(Schema.String, Schema.String),
+  /** Project files the recipe matches and copies; only untracked ones are listed. */
+  files: Schema.Array(Schema.String),
+  /** `true` when the workspace was created with this recipe (so `files` are what was copied). */
+  applied: Schema.Boolean,
+})
+export type WorkspaceRecipeView = typeof WorkspaceRecipeView.Type
+
+const RecipeError = Schema.Union([
+  WorkspaceNotFound,
+  WorkspaceProjectNotFound,
+  WorkspaceRecipeInvalid,
+  WorkspaceStorageFailure,
+  WorkspaceIoFailure,
+  JjCommandFailed,
+])
+
+export const workspacesRecipe = defineOperation({
+  id: 'workspaces.recipe',
+  kind: 'query',
+  description:
+    "The effective workspace recipe of a thread: the project's `.maocode/workspace.json` (plus `.worktreeinclude` copy patterns), the workspace's port slot with resolved ports, the environment to export to setup commands and to `processes.start`, and the untracked files the recipe copies. Works before the workspace exists when `project` is given, so a caller can inspect what creation will do. Read-only.",
+  input: Schema.Struct({
+    thread: ThreadId,
+    /** Project repository, needed only when the thread has no workspace yet. */
+    project: Schema.optionalKey(Schema.String).annotate({ description: 'Absolute path of the project repository, for a preview before workspaces.create.' }),
+  }),
+  output: WorkspaceRecipeView,
+  error: RecipeError,
+})
+
 export const workspaceOperations = [
   workspacesCreate,
   workspacesGet,
@@ -205,4 +278,5 @@ export const workspaceOperations = [
   workspacesSnapshot,
   workspacesIntegrate,
   workspacesRemove,
+  workspacesRecipe,
 ] as const
