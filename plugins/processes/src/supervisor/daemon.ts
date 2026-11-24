@@ -1,0 +1,441 @@
+import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import { migrate } from '@maocode/storage-sqlite'
+import { node } from '@maocode/storage-sqlite/node'
+import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Scope, Semaphore } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
+import { SqlClient } from 'effect/sql'
+import {
+  type DaemonError,
+  type Process,
+  ProcessesError,
+  ProcessNotFound,
+  ProcessRequestInvalid,
+  ProcessSignalFailed,
+  ProcessStorageFailure,
+  ProcessStartFailed,
+} from '../contracts.ts'
+import { Host } from '../host.ts'
+import { type PingInfo, type ProcessPaths, processPaths, type StartRequest, startRequest, supervisorProtocol } from '../protocol.ts'
+import { supervisorControl } from '../control.ts'
+import { makeRegistry, migrations, type Registry } from './registry.ts'
+import { decideRestart, runSession } from './session.ts'
+
+const pollMs = 20
+/** How long `processes.start` waits for the child to report its pid. */
+const gateTimeoutMs = 10_000
+const restartDelayMs = 1_000
+/** How long one run's output pipe may stay open after its leader exited before its process group is terminated. */
+const flushMs = 500
+const sweepAgeMs = 60 * 60 * 1_000
+const sweepEveryMs = 60 * 1_000
+const stopGraceMs = 5_000
+
+/** What the supervisor needs beyond the filesystem it already uses. */
+type Env = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
+
+interface StartOutcome {
+  readonly _tag: 'Spawned' | 'Failed'
+  readonly message?: string
+}
+
+const appendLine = (fs: FileSystem.FileSystem, file: string, line: string) =>
+  Effect.gen(function* () {
+    const at = yield* Clock.currentTimeMillis
+    yield* fs.writeFileString(file, `${new Date(at).toISOString()} ${line}\n`, { flag: 'a' }).pipe(Effect.ignore)
+  })
+
+const decodeInput = <A>(schema: Schema.Codec<A, unknown, never, never>, input: string): Effect.Effect<A, ProcessRequestInvalid> =>
+  Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(input).pipe(
+    Effect.mapError(
+      error =>
+        new ProcessRequestInvalid({
+          message: `a request this supervisor does not understand: ${error.message}`,
+          hint: 'The plugin and the running supervisor are different versions. Run `processes.shutdown` and retry: the next call starts a supervisor from the current plugin.',
+        }),
+    ),
+  )
+
+const encodeError = (error: DaemonError): string => JSON.stringify(Schema.encodeSync(ProcessesError)(error))
+
+const waitGone = (pid: number, deadline: number): Effect.Effect<boolean> =>
+  Effect.gen(function* () {
+    if (!Host.isGroupAlive(pid)) return true
+    if ((yield* Clock.currentTimeMillis) >= deadline) return false
+    yield* Effect.sleep(Duration.millis(25))
+    return yield* waitGone(pid, deadline)
+  })
+
+/** SIGTERM the group, wait for it, then SIGKILL what is left. A group that is already gone counts as stopped. */
+const terminateGroup = (name: string, pid: number, timeoutMs: number): Effect.Effect<void, ProcessSignalFailed> =>
+  Effect.gen(function* () {
+    const signal = (kind: 'SIGTERM' | 'SIGKILL'): Effect.Effect<boolean, ProcessSignalFailed> =>
+      Effect.try(() => Host.signalGroup(pid, kind)).pipe(
+        Effect.as(true),
+        Effect.catchIf(
+          () => !Host.isGroupAlive(pid),
+          () => Effect.succeed(true),
+        ),
+        Effect.mapError(
+          error =>
+            new ProcessSignalFailed({
+              name,
+              pid,
+              message: Host.messageOf(error),
+              hint: 'The process group may belong to another user, or it exited while being signalled. `processes.list` shows the record; a process whose group is gone is cleaned up when the supervisor next starts.',
+            }),
+        ),
+      )
+    if (!Host.isGroupAlive(pid)) return
+    yield* signal('SIGTERM')
+    const gone = yield* waitGone(pid, (yield* Clock.currentTimeMillis) + timeoutMs)
+    if (!gone) yield* signal('SIGKILL')
+    yield* waitGone(pid, (yield* Clock.currentTimeMillis) + 2_000)
+  })
+
+/** Marks records a previous supervisor left behind: the children may still run, but their output is not captured. */
+const reconcile = (registry: Registry) =>
+  Effect.gen(function* () {
+    const records = yield* registry.list()
+    const at = yield* Clock.currentTimeMillis
+    yield* Effect.forEach(
+      records.filter(record => record.status === 'running'),
+      record =>
+        record.pid !== null && Host.isGroupAlive(record.pid)
+          ? registry.markFinished(
+              record.name,
+              'orphaned',
+              record.exitCode,
+              'The supervisor restarted while this process ran: it is still alive, but its output is not captured anymore. `processes.stop` can end it.',
+              at,
+            )
+          : registry.markFinished(record.name, 'exited', null, 'The supervisor restarted and this process was already gone.', at),
+      { concurrency: 1, discard: true },
+    )
+  })
+
+const claimLock = (fs: FileSystem.FileSystem, paths: ProcessPaths, control: ReturnType<typeof supervisorControl>): Effect.Effect<'owned' | 'busy', Error> =>
+  Effect.gen(function* () {
+    const at = yield* Clock.currentTimeMillis
+    const body = JSON.stringify({ pid: Host.pid(), startedAt: at })
+    const create = fs.writeFileString(paths.lock, body, { flag: 'wx' }).pipe(
+      Effect.as(true),
+      Effect.catch(() => Effect.succeed(false)),
+    )
+    if (yield* create) return 'owned'
+    const existing = yield* control.lockedPid
+    if (existing !== undefined && existing !== Host.pid() && Host.isAlive(existing)) {
+      // Another supervisor holds the slot; it may still be publishing its registration, so ask before failing.
+      const answered = yield* control.ping(3_000)
+      if (answered !== undefined) return 'busy'
+      return yield* Effect.fail(
+        new Error(`supervisor pid ${existing} holds ${paths.lock} but does not answer on ${paths.control}. Stop that pid before a new supervisor can start.`),
+      )
+    }
+    // A stale lock from a supervisor that died: take the slot.
+    yield* fs.remove(paths.lock, { force: true }).pipe(Effect.ignore)
+    if (!(yield* create)) return yield* Effect.fail(new Error(`could not claim ${paths.lock}: another supervisor created it at the same time`))
+    return 'owned'
+  })
+
+const releaseLock = (fs: FileSystem.FileSystem, paths: ProcessPaths, control: ReturnType<typeof supervisorControl>) =>
+  Effect.gen(function* () {
+    const owner = yield* control.lockedPid
+    if (owner === Host.pid()) yield* fs.remove(paths.lock, { force: true }).pipe(Effect.ignore)
+  })
+
+const makeDirs = (fs: FileSystem.FileSystem, paths: ProcessPaths) =>
+  Effect.forEach([paths.root, paths.control, paths.logs], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true })
+
+/** Requests nobody is waiting for anymore must not accumulate: a crashed plugin leaves its request file behind. */
+const sweepControl = (fs: FileSystem.FileSystem, paths: ProcessPaths, now: number) =>
+  Effect.gen(function* () {
+    const entries = yield* fs.readDirectory(paths.control).pipe(Effect.orElseSucceed((): Array<string> => []))
+    yield* Effect.forEach(
+      entries,
+      entry => {
+        const file = `${paths.control}/${entry}`
+        return fs.stat(file).pipe(
+          Effect.flatMap(info =>
+            Option.match(info.mtime, {
+              onNone: () => Effect.void,
+              onSome: mtime => (now - mtime.getTime() > sweepAgeMs ? fs.remove(file, { force: true }).pipe(Effect.ignore) : Effect.void),
+            }),
+          ),
+          Effect.ignore,
+        )
+      },
+      { concurrency: 4, discard: true },
+    )
+  })
+
+const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: ReturnType<typeof supervisorControl>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const sessions = new Map<string, Fiber.Fiber<void>>()
+    const mutations = yield* Semaphore.make(1)
+    const shutdown = yield* Deferred.make<void>()
+    const lastSweep = yield* Ref.make(0)
+    const startedAt = yield* Clock.currentTimeMillis
+    const log = (line: string) => appendLine(fs, paths.daemonLog, line)
+
+    yield* migrate({ plugin: 'processes-supervisor', migrations })
+    yield* reconcile(registry)
+
+    const supervision = (request: StartRequest, logFile: string, gate: Deferred.Deferred<StartOutcome>): Effect.Effect<void, never, Env> =>
+      Effect.gen(function* () {
+        const state = { restarts: 0 }
+        const run: Effect.Effect<void, never, Env> = Effect.gen(function* () {
+          const started = yield* Clock.currentTimeMillis
+          const exit = yield* Effect.exit(
+            runSession({
+              command: request.command,
+              cwd: request.cwd,
+              env: request.env,
+              log: logFile,
+              header: `--- ${request.name} started ${new Date(started).toISOString()} ---\n`,
+              flushMs,
+              onSpawned: pid =>
+                Effect.gen(function* () {
+                  const at = yield* Clock.currentTimeMillis
+                  yield* registry.markRunning(request.name, pid, at)
+                  yield* Deferred.succeed(gate, { _tag: 'Spawned' })
+                }),
+            }),
+          )
+          if (Exit.isFailure(exit)) {
+            if (Cause.hasInterruptsOnly(exit.cause)) return
+            const message = Option.match(Cause.findErrorOption(exit.cause), { onNone: () => 'the process could not be started', onSome: Host.messageOf })
+            const at = yield* Clock.currentTimeMillis
+            yield* registry.markFinished(request.name, 'failed', null, `Could not run: ${message}`, at).pipe(Effect.ignore)
+            yield* Deferred.succeed(gate, { _tag: 'Failed', message }).pipe(Effect.ignore)
+            return
+          }
+          const exitCode = exit.value
+          const decision = decideRestart({
+            restart: request.restart,
+            exitCode,
+            restarts: state.restarts,
+            gaveUpNote: `Gave up after ${request.restart.maxRestarts} restarts (last exit code ${exitCode}).`,
+          })
+          const at = yield* Clock.currentTimeMillis
+          if (decision._tag === 'Finish') {
+            yield* registry.markFinished(request.name, decision.status, exitCode, decision.note, at).pipe(Effect.ignore)
+            return
+          }
+          state.restarts += 1
+          yield* registry.markRestarting(request.name, state.restarts, at).pipe(Effect.ignore)
+          yield* Effect.sleep(Duration.millis(restartDelayMs))
+          return yield* run
+        })
+        return yield* run
+      })
+
+    /** Starts or reuses a record, and returns once the child runs or the reason it could not. */
+    const begin = (request: StartRequest): Effect.Effect<Process, DaemonError, Env> =>
+      Effect.gen(function* () {
+        const at = yield* Clock.currentTimeMillis
+        const existing = yield* registry.find(request.name)
+        if (existing !== undefined && (existing.status === 'running' || existing.status === 'orphaned')) return existing
+        const spec = { name: request.name, command: request.command, cwd: request.cwd, env: request.env, ports: request.ports, restart: request.restart }
+        const logFile = existing?.log ?? path.join(paths.logs, `${crypto.randomUUID()}.log`)
+        const stored = existing === undefined ? yield* registry.insert(crypto.randomUUID(), spec, logFile, at) : yield* registry.reuse(spec, logFile, at)
+        const record = stored ?? (yield* registry.find(request.name))
+        if (record === undefined)
+          return yield* new ProcessStorageFailure({
+            message: `the record for ${request.name} disappeared while starting it`,
+            hint: 'Retry `processes.start`; `processes.list` shows what the supervisor holds.',
+          })
+        const gate = yield* Deferred.make<StartOutcome>()
+        const fiber = yield* supervision(request, logFile, gate).pipe(Effect.forkScoped)
+        sessions.set(request.name, fiber)
+        const outcome = yield* Effect.timeoutOption(Deferred.await(gate), Duration.millis(gateTimeoutMs))
+        const failed = (message: string): Effect.Effect<never, ProcessStartFailed> =>
+          Effect.gen(function* () {
+            yield* Fiber.interrupt(fiber)
+            sessions.delete(request.name)
+            const failedAt = yield* Clock.currentTimeMillis
+            yield* registry.markFinished(request.name, 'failed', null, message, failedAt).pipe(Effect.ignore)
+            return yield* new ProcessStartFailed({
+              name: request.name,
+              command: request.command,
+              message,
+              hint: 'Check that `cwd` exists and that the command runs in a terminal; `processes.logs` has what the shell printed.',
+            })
+          })
+        if (Option.isNone(outcome)) return yield* failed(`the process did not start within ${gateTimeoutMs} ms`)
+        if (outcome.value._tag === 'Failed') return yield* failed(outcome.value.message ?? 'the process could not be started')
+        return (yield* registry.find(request.name)) ?? record
+      })
+
+    const stop = (name: string, timeoutMs: number): Effect.Effect<Process, DaemonError, Env> =>
+      Effect.gen(function* () {
+        const record = yield* registry.find(name)
+        if (record === undefined)
+          return yield* new ProcessNotFound({ name, hint: '`processes.list` shows the processes this installation knows; `processes.start` starts one.' })
+        const fiber = sessions.get(name)
+        if (fiber !== undefined) {
+          yield* Fiber.interrupt(fiber)
+          sessions.delete(name)
+        } else if (record.status === 'orphaned' && record.pid !== null) {
+          yield* terminateGroup(name, record.pid, timeoutMs)
+        }
+        const at = yield* Clock.currentTimeMillis
+        const current = yield* registry.find(name)
+        if (current !== undefined && (current.status === 'running' || current.status === 'orphaned'))
+          return (yield* registry.markStopped(name, 'Stopped by request.', at)) ?? current
+        return current ?? record
+      })
+
+    const handle = (request: { readonly id: string; readonly op: string; readonly input: string }): Effect.Effect<unknown, DaemonError, Env> => {
+      switch (request.op) {
+        case 'ping':
+          return Effect.map(
+            Effect.all([registry.count(), registry.countRunning()], { concurrency: 'unbounded' }),
+            ([total, running]) =>
+              ({
+                pid: Host.pid(),
+                protocol: supervisorProtocol,
+                startedAt,
+                home: paths.home,
+                processes: total,
+                running,
+              }) satisfies PingInfo,
+          )
+        case 'list':
+          return registry.list()
+        case 'get':
+          return decodeInput(Schema.Struct({ name: Schema.String }), request.input).pipe(
+            Effect.flatMap(input =>
+              Effect.flatMap(registry.find(input.name), record =>
+                record === undefined
+                  ? Effect.fail(new ProcessNotFound({ name: input.name, hint: '`processes.list` shows the processes this installation knows.' }))
+                  : Effect.succeed(record),
+              ),
+            ),
+          )
+        case 'start':
+          return decodeInput(startRequest, request.input).pipe(Effect.flatMap(input => mutations.withPermit(begin(input))))
+        case 'stop':
+          return decodeInput(Schema.Struct({ name: Schema.String, timeoutMs: Schema.Int }), request.input).pipe(
+            Effect.flatMap(input => mutations.withPermit(stop(input.name, input.timeoutMs))),
+          )
+        case 'restart':
+          return decodeInput(Schema.Struct({ name: Schema.String, timeoutMs: Schema.Int }), request.input).pipe(
+            Effect.flatMap(input =>
+              mutations.withPermit(
+                Effect.gen(function* () {
+                  const stopped = yield* stop(input.name, input.timeoutMs)
+                  return yield* begin({
+                    name: stopped.name,
+                    command: stopped.command,
+                    cwd: stopped.cwd,
+                    env: stopped.env,
+                    ports: stopped.ports,
+                    restart: stopped.restart,
+                  })
+                }),
+              ),
+            ),
+          )
+        case 'shutdown':
+          return decodeInput(Schema.Struct({}), request.input).pipe(
+            Effect.flatMap(() =>
+              mutations.withPermit(
+                Effect.gen(function* () {
+                  const records = yield* registry.list()
+                  const active = records.filter(record => record.status === 'running' || record.status === 'orphaned')
+                  yield* Effect.forEach(active, record => stop(record.name, stopGraceMs).pipe(Effect.ignore), { concurrency: 2, discard: true })
+                  return { stopped: active.map(record => record.name) }
+                }),
+              ),
+            ),
+          )
+        default:
+          return Effect.fail(
+            new ProcessRequestInvalid({
+              message: `unknown supervisor operation ${request.op}`,
+              hint: 'The plugin and the running supervisor are different versions. Run `processes.shutdown` and retry.',
+            }),
+          )
+      }
+    }
+
+    const respond = (request: { readonly id: string; readonly op: string; readonly input: string }) =>
+      Effect.gen(function* () {
+        const outcome = yield* Effect.exit(handle(request))
+        if (Exit.isSuccess(outcome)) return { id: request.id, ok: true, value: JSON.stringify(outcome.value) }
+        const error = Option.getOrElse(
+          Cause.findErrorOption(outcome.cause),
+          () =>
+            new ProcessStorageFailure({
+              message: 'the supervisor failed without a typed error',
+              hint: 'Retry; `supervisor.log` under MAOCODE_HOME/processes has the details.',
+            }),
+        )
+        return { id: request.id, ok: false, error: encodeError(error) }
+      })
+
+    const handleFile = (entry: string) =>
+      Effect.gen(function* () {
+        const id = entry.slice(0, -'.req'.length)
+        const text = yield* fs.readFileString(paths.request(id)).pipe(Effect.orElseSucceed((): string | undefined => undefined))
+        if (text === undefined) return
+        const decoded = decodeInput(Schema.Struct({ id: Schema.String, op: Schema.String, input: Schema.String }), text).pipe(Effect.option)
+        const request = Option.getOrUndefined(yield* decoded)
+        if (request === undefined) return
+        const response = yield* respond(request)
+        yield* control.writeAtomic(paths.pendingResponse(id), paths.response(id), JSON.stringify(response))
+        yield* fs.remove(paths.request(id), { force: true }).pipe(Effect.ignore)
+        // Only after the answer is on disk: completing the deferred stops the poll loop this request runs in.
+        if (request.op === 'shutdown') yield* Deferred.succeed(shutdown, undefined)
+      }).pipe(Effect.ignore)
+
+    const poll: Effect.Effect<void, never, Env> = Effect.gen(function* () {
+      const entries = yield* fs.readDirectory(paths.control).pipe(Effect.orElseSucceed((): Array<string> => []))
+      const requests = entries.filter(entry => entry.endsWith('.req')).sort()
+      yield* Effect.forEach(requests, handleFile, { concurrency: 4, discard: true })
+      const at = yield* Clock.currentTimeMillis
+      const swept = yield* Ref.get(lastSweep)
+      if (at - swept > sweepEveryMs) {
+        yield* Ref.set(lastSweep, at)
+        yield* sweepControl(fs, paths, at)
+      }
+      yield* Effect.sleep(Duration.millis(pollMs))
+    })
+
+    const cleanup = Effect.gen(function* () {
+      yield* Effect.forEach([...sessions.values()], fiber => Fiber.interrupt(fiber), { concurrency: 'unbounded', discard: true })
+      const registered = yield* control.registration
+      if (registered === undefined || registered.pid === Host.pid()) yield* fs.remove(paths.registration, { force: true }).pipe(Effect.ignore)
+      yield* log('supervisor stopped')
+    })
+    yield* Effect.addFinalizer(() => cleanup)
+
+    yield* control.writeAtomic(
+      `${paths.registration}.tmp`,
+      paths.registration,
+      JSON.stringify({ pid: Host.pid(), protocol: supervisorProtocol, startedAt, home: paths.home }),
+    )
+    yield* log(`supervisor started pid=${Host.pid()} protocol=${supervisorProtocol} home=${paths.home}`)
+    yield* Effect.raceFirst(Effect.forever(poll), Deferred.await(shutdown))
+  }).pipe(Effect.withSpan('processes supervise'))
+
+const program = Effect.gen(function* () {
+  const home = Host.arguments().home
+  if (home === undefined) return yield* Effect.fail(new Error('usage: processes supervisor --home <MAOCODE_HOME>'))
+  const base = yield* Layer.build(NodeServices.layer)
+  const fs = Context.get(base, FileSystem.FileSystem)
+  const path = Context.get(base, Path.Path)
+  const paths = processPaths(path, home)
+  yield* makeDirs(fs, paths)
+  const control = supervisorControl(fs, paths)
+  const ownership = yield* claimLock(fs, paths, control)
+  if (ownership === 'busy') return
+  yield* Effect.addFinalizer(() => releaseLock(fs, paths, control))
+  const sqlite = yield* Layer.build(node({ filename: paths.database }))
+  const registry = makeRegistry(Context.get(sqlite, SqlClient.SqlClient))
+  return yield* supervisorProgram(paths, registry, control).pipe(Effect.provide(base), Effect.provide(sqlite))
+})
+
+NodeRuntime.runMain({})(Effect.scoped(program))

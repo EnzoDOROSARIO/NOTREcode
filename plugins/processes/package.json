@@ -2,17 +2,17 @@
   "name": "@maocode/processes",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "license": "MIT",
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "effect": "catalog:",
     "@effect/platform-node": "catalog:",
+    "@maocode/kernel": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/tools-core": "workspace:*"
+    "@maocode/tools-core": "workspace:*",
+    "effect": "catalog:"
   }
 }

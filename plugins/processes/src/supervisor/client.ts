@@ -1,0 +1,191 @@
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Clock, Duration, Effect, Exit, FileSystem, Path, Schema, Semaphore } from 'effect'
+import { ProcessControlFailure, ProcessesError, SupervisorUnavailable } from '../contracts.ts'
+import { supervisorControl } from '../control.ts'
+import { Host } from '../host.ts'
+import { readLogTail } from '../log.ts'
+import { type ProcessPaths, processPaths, supervisorProtocol, type WireRequest } from '../protocol.ts'
+
+/** Every failure an operation can report; the wire carries them as JSON, decoded with this schema. */
+type ProcessesFailure = typeof ProcessesError.Type
+
+export interface SupervisorClientOptions {
+  readonly home: string
+  /** How long one control request may take. Default 10 s. */
+  readonly requestTimeoutMs?: number | undefined
+  /** How long a freshly spawned supervisor may take to answer its first ping. Default 15 s. */
+  readonly spawnTimeoutMs?: number | undefined
+  /** Overrides the spawned program, e.g. a built bundle instead of the TypeScript entry. */
+  readonly command?: { readonly command: string; readonly args: ReadonlyArray<string> } | undefined
+}
+
+export interface SupervisorClient {
+  readonly paths: ProcessPaths
+  /** Answers only when a supervisor already runs for this home: the boot-time reattach, which never spawns. */
+  readonly attach: Effect.Effect<boolean>
+  readonly call: <A>(options: {
+    readonly op: WireRequest['op']
+    readonly input: unknown
+    readonly output: Schema.Codec<A, unknown, never, never>
+    readonly timeoutMs?: number | undefined
+  }) => Effect.Effect<A, ProcessesFailure>
+}
+
+const unresponsive = (paths: ProcessPaths, message: string) =>
+  new SupervisorUnavailable({
+    home: paths.home,
+    message,
+    hint: 'Check `supervisor.log` under MAOCODE_HOME/processes. A killed supervisor can leave `supervisor.lock` / `supervisor.json` behind; the next call takes the slot over when their pid is gone.',
+  })
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/**
+ * The plugin's side of the supervisor: find it, or start it once, then exchange control files. A supervisor outlives
+ * the kernel that spawned it, so a reload or a restart finds it through its registration instead of starting another.
+ */
+export const makeSupervisorClient = (options: SupervisorClientOptions) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const paths = processPaths(path, options.home)
+    const control = supervisorControl(fs, paths)
+    const gate = yield* Semaphore.make(1)
+    const requestTimeoutMs = options.requestTimeoutMs ?? 10_000
+    const spawnTimeoutMs = options.spawnTimeoutMs ?? 15_000
+
+    const answered = (timeoutMs: number) => Effect.map(control.ping(timeoutMs), ping => ping !== undefined)
+
+    const waitForAnswer = (deadline: number): Effect.Effect<boolean> =>
+      Effect.gen(function* () {
+        if (yield* answered(500)) return true
+        if ((yield* Clock.currentTimeMillis) >= deadline) return false
+        yield* Effect.sleep(Duration.millis(50))
+        return yield* waitForAnswer(deadline)
+      })
+
+    const spawnDaemon: Effect.Effect<void, SupervisorUnavailable> = Effect.gen(function* () {
+      yield* Effect.forEach([paths.root, paths.control, paths.logs], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true }).pipe(
+        Effect.mapError(error => unresponsive(paths, `could not create ${paths.root}: ${error.message}`)),
+      )
+      const daemonFile = yield* path
+        .fromFileUrl(new URL('./daemon.ts', import.meta.url))
+        .pipe(Effect.mapError(error => unresponsive(paths, `could not locate the supervisor entry: ${error.message}`)))
+      const program = options.command === undefined ? { command: Host.executable(), args: [daemonFile] } : options.command
+      const started = yield* Effect.exit(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const handle = yield* spawner.spawn(
+              ChildProcess.make(program.command, [...program.args, '--home', paths.home], {
+                cwd: paths.root,
+                extendEnv: true,
+                stdin: 'ignore',
+                stdout: 'ignore',
+                stderr: 'ignore',
+                detached: true,
+                windowsHide: true,
+              }),
+            )
+            const deadline = (yield* Clock.currentTimeMillis) + spawnTimeoutMs
+            const race = yield* Effect.raceFirst(
+              waitForAnswer(deadline).pipe(Effect.map(ready => ({ _tag: 'Answer' as const, ready }))),
+              handle.exitCode.pipe(
+                Effect.map(code => ({ _tag: 'Exited' as const, code: Number(code) })),
+                Effect.orElseSucceed(() => ({ _tag: 'Exited' as const, code: null })),
+              ),
+            )
+            const alive = race._tag === 'Answer' ? race.ready : yield* answered(500)
+            if (!alive) return false
+            // The supervisor must outlive this scope and this kernel: `unref` is what keeps the spawner's release from
+            // terminating its process group when the scope closes.
+            yield* handle.unref
+            return true
+          }),
+        ),
+      )
+      if (Exit.isFailure(started)) return yield* unresponsive(paths, `could not start the supervisor: ${messageOf(started.cause)}`)
+      if (!started.value) {
+        const tail = yield* readLogTail(fs, paths.daemonLog, 20).pipe(
+          Effect.map(window => window.text),
+          Effect.orElseSucceed(() => ''),
+        )
+        return yield* unresponsive(
+          paths,
+          `the supervisor did not answer within ${spawnTimeoutMs} ms${tail === '' ? '' : ` (last lines: ${tail.trim().split('\n').slice(-3).join(' | ')})`}`,
+        )
+      }
+      return yield* Effect.void
+    })
+
+    const ensure: Effect.Effect<void, ProcessesFailure> = Effect.gen(function* () {
+      const registration = yield* control.registration
+      if (registration !== undefined && registration.protocol === supervisorProtocol && (yield* answered(750))) return
+      yield* gate.withPermit(
+        Effect.gen(function* () {
+          const latest = yield* control.registration
+          if (latest !== undefined && latest.protocol === supervisorProtocol && (yield* answered(750))) return
+          yield* spawnDaemon
+        }),
+      )
+    })
+
+    const decodeFailure = (operation: string, encoded: string | undefined): Effect.Effect<never, ProcessesFailure> => {
+      if (encoded === undefined)
+        return Effect.fail(
+          new ProcessControlFailure({
+            operation,
+            message: 'the supervisor reported a failure without details',
+            hint: 'Retry; `supervisor.log` under MAOCODE_HOME/processes has the details.',
+          }),
+        )
+      return Schema.decodeUnknownEffect(Schema.fromJsonString(ProcessesError))(encoded).pipe(
+        Effect.mapError(
+          error =>
+            new ProcessControlFailure({
+              operation,
+              message: `could not decode the supervisor failure: ${error.message}`,
+              hint: 'The plugin and the running supervisor are different versions. Run `processes.shutdown` and retry.',
+            }),
+        ),
+        Effect.flatMap(error => Effect.fail(error)),
+      )
+    }
+
+    const call: SupervisorClient['call'] = request =>
+      Effect.gen(function* () {
+        yield* ensure
+        const response = yield* control.exchange({ op: request.op, input: request.input }, { timeoutMs: request.timeoutMs ?? requestTimeoutMs })
+        if (!response.ok) return yield* decodeFailure(request.op, response.error)
+        if (response.value === undefined)
+          return yield* new ProcessControlFailure({
+            operation: request.op,
+            message: 'the supervisor answered without a value',
+            hint: 'Retry; `supervisor.log` under MAOCODE_HOME/processes has the details.',
+          })
+        return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(request.output))(response.value).pipe(
+          Effect.mapError(
+            error =>
+              new ProcessControlFailure({
+                operation: request.op,
+                message: `could not decode the supervisor answer: ${error.message}`,
+                hint: 'The plugin and the running supervisor are different versions. Run `processes.shutdown` and retry.',
+              }),
+          ),
+        )
+      })
+
+    return {
+      paths,
+      attach: Effect.gen(function* () {
+        const registration = yield* control.registration
+        if (registration === undefined || registration.protocol !== supervisorProtocol) return false
+        return yield* answered(750)
+      }).pipe(Effect.orElseSucceed(() => false)),
+      call,
+    } satisfies SupervisorClient
+  })
+
+/** Named ports become `MAOCODE_PORT_<NAME>` in the child's environment, so a workspace recipe's allocation reaches it. */
+export const portEnvironment = (ports: Readonly<Record<string, number>>): Readonly<Record<string, string>> =>
+  Object.fromEntries(Object.entries(ports).map(([name, port]) => [`MAOCODE_PORT_${name.toUpperCase().replace(/[^A-Z0-9]+/gu, '_')}`, String(port)]))

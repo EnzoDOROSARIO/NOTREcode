@@ -1,0 +1,200 @@
+import { contribute, type Contribution, invoke } from '@maocode/kernel'
+import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { Cause, Duration, Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
+import {
+  Process,
+  processesFollow,
+  processesList,
+  processesLogs,
+  processesRestart,
+  processesShutdown,
+  processesStart,
+  processesStop,
+  type ProcessLogEvent,
+  type ProcessesError as ProcessesFailure,
+  type processStatuses,
+  ProcessStartFailed,
+  type RestartPolicy,
+  SupervisorStopNotConfirmed,
+} from './contracts.ts'
+import { readLogFrom, readLogTail } from './log.ts'
+import { portEnvironment, type SupervisorClient } from './supervisor/client.ts'
+
+type ProcessStatus = (typeof processStatuses)[number]
+
+const defaultTail = 200
+const defaultStopGraceMs = 5_000
+/** A start waits for the child to report its pid, longer than a plain control request. */
+const startTimeoutMs = 30_000
+
+const terminal = (status: ProcessStatus): boolean => status === 'exited' || status === 'failed' || status === 'stopped' || status === 'orphaned'
+
+const startFailed = (request: { readonly name: string; readonly command: string }, message: string) =>
+  new ProcessStartFailed({
+    name: request.name,
+    command: request.command,
+    message,
+    hint: "Pass `cwd` as an existing directory, or omit it to use the calling thread's workspace root. `processes.list` shows what already runs.",
+  })
+
+export interface ProcessDependencies {
+  readonly client: SupervisorClient
+  /** How often `processes.follow` asks the supervisor and the log for changes. Default 100 ms. */
+  readonly followPollMs: number
+}
+
+/**
+ * The `processes.*` implementations: each one resolves what the supervisor needs (cwd, port environment), then talks to
+ * the supervisor. Logs are read straight from the file the supervisor appends to, so a follow costs one small read.
+ */
+export const processContributions = ({ client, followPollMs }: ProcessDependencies) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+
+    const get = (name: string) => client.call({ op: 'get', input: { name }, output: Process })
+
+    const resolveCwd = (request: { readonly name: string; readonly command: string; readonly cwd?: string | undefined }) =>
+      Effect.gen(function* () {
+        if (request.cwd !== undefined) {
+          const absolute = path.resolve(request.cwd)
+          const info = yield* fs.stat(absolute).pipe(Effect.mapError(() => startFailed(request, `the working directory ${absolute} does not exist`)))
+          if (info.type !== 'Directory') return yield* startFailed(request, `${absolute} is not a directory`)
+          return absolute
+        }
+        return path.resolve((yield* invoke(workspaceRoot, {})).root)
+      })
+
+    /** Snapshot or resume, then poll the record and the log file until the process reaches a terminal status. */
+    const follow = (input: {
+      readonly name: string
+      readonly tail?: number | undefined
+      readonly from?: number | undefined
+    }): Stream.Stream<ProcessLogEvent, ProcessesFailure> =>
+      Stream.scoped(
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const queue = yield* Queue.unbounded<ProcessLogEvent, ProcessesFailure | Cause.Done>()
+            const initial = yield* get(input.name)
+            const state = { cursor: input.from ?? 0, last: initial }
+            if (input.from === undefined) {
+              const window = yield* readLogTail(fs, initial.log, input.tail ?? defaultTail)
+              state.cursor = window.cursor
+              yield* Queue.offer(queue, { _tag: 'Snapshot', process: initial, text: window.text, cursor: window.cursor })
+            } else {
+              yield* Queue.offer(queue, { _tag: 'Status', process: initial })
+            }
+            const loop: Effect.Effect<void, ProcessesFailure> = Effect.gen(function* () {
+              const current = yield* get(input.name)
+              if (current.status !== state.last.status || current.pid !== state.last.pid) {
+                state.last = current
+                yield* Queue.offer(queue, { _tag: 'Status', process: current })
+              }
+              const chunk = yield* readLogFrom(fs, current.log, state.cursor)
+              if (chunk !== undefined) {
+                state.cursor = chunk.cursor
+                yield* Queue.offer(queue, { _tag: 'Append', process: current, text: chunk.text, cursor: chunk.cursor })
+                return yield* loop
+              }
+              if (terminal(current.status)) return
+              yield* Effect.sleep(Duration.millis(followPollMs))
+              return yield* loop
+            })
+            const produce = loop.pipe(
+              Effect.matchEffect({
+                onFailure: error => Queue.fail(queue, error),
+                onSuccess: () => Queue.end(queue),
+              }),
+            )
+            yield* produce.pipe(Effect.forkScoped)
+            return Stream.fromQueue(queue)
+          }),
+        ),
+      )
+
+    const contributions: ReadonlyArray<Contribution> = [
+      contribute(processesStart).impl({
+        name: 'supervisor',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const cwd = yield* resolveCwd(input)
+            const ports = input.ports ?? {}
+            const restart: RestartPolicy = { policy: input.restart?.policy ?? 'never', maxRestarts: input.restart?.maxRestarts ?? 3 }
+            const env = { ...input.env, ...portEnvironment(ports) }
+            return yield* client.call({
+              op: 'start',
+              input: { name: input.name, command: input.command, cwd, env, ports, restart },
+              output: Process,
+              timeoutMs: startTimeoutMs,
+            })
+          }),
+      }),
+
+      contribute(processesList).impl({
+        name: 'supervisor',
+        strength: 'default',
+        run: () => client.call({ op: 'list', input: {}, output: Schema.Array(Process) }),
+      }),
+
+      contribute(processesLogs).impl({
+        name: 'files',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const record = yield* get(input.name)
+            const window = yield* readLogTail(fs, record.log, input.tail ?? defaultTail)
+            return { process: record, text: window.text, cursor: window.cursor, truncated: window.truncated }
+          }),
+      }),
+
+      contribute(processesFollow).impl({ name: 'files', strength: 'default', run: input => follow(input) }),
+
+      contribute(processesStop).impl({
+        name: 'supervisor',
+        strength: 'default',
+        run: input =>
+          client.call({
+            op: 'stop',
+            input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs },
+            output: Process,
+            timeoutMs: startTimeoutMs,
+          }),
+      }),
+
+      contribute(processesRestart).impl({
+        name: 'supervisor',
+        strength: 'default',
+        run: input =>
+          client.call({
+            op: 'restart',
+            input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs },
+            output: Process,
+            timeoutMs: startTimeoutMs,
+          }),
+      }),
+
+      contribute(processesShutdown).impl({
+        name: 'supervisor',
+        strength: 'default',
+        run: input =>
+          input.confirm
+            ? Effect.gen(function* () {
+                // Nothing to stop and no supervisor to stop it: do not start one just to shut it down.
+                if (!(yield* client.attach)) return { stopped: [] }
+                return yield* client.call({
+                  op: 'shutdown',
+                  input: {},
+                  output: Schema.Struct({ stopped: Schema.Array(Schema.String) }),
+                  timeoutMs: startTimeoutMs,
+                })
+              })
+            : Effect.fail(
+                new SupervisorStopNotConfirmed({
+                  hint: 'Call `processes.shutdown` with `confirm: true` when you mean to stop every managed process of this installation.',
+                }),
+              ),
+      }),
+    ]
+    return contributions
+  })

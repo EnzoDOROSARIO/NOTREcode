@@ -1,0 +1,136 @@
+# @maocode/processes
+
+Long-running processes (dev servers, watchers, `pnpm dev`) owned by a small **detached supervisor per installation**, so
+they survive a harness restart and a plugin hot reload. The supervisor is the only writer of the process table (SQLite)
+and of the output logs; the plugin finds it, starts it once, and talks to it through a control directory. A new kernel
+reattaches to the same supervisor instead of starting a second one.
+
+## Operations (`@maocode/processes/contracts`)
+
+| Operation            | Kind         | What it does                                                                                                                                                                                                      |
+| -------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `processes.start`    | mutation     | Starts `command` (through `/bin/sh`) in `cwd` under the supervisor. Idempotent by `name`: while that name runs, the running record comes back instead of a duplicate. Named `ports` become `MAOCODE_PORT_<NAME>`. |
+| `processes.list`     | query        | Every process of the installation: running first, then by name.                                                                                                                                                   |
+| `processes.logs`     | query        | The last `tail` lines of a log plus the record, the byte `cursor` after the text, and whether older output was dropped. Works for a stopped process.                                                              |
+| `processes.follow`   | subscription | A `Snapshot` (tail), then an `Append` per new output and a `Status` whenever the status changes. Ends once the process is stopped and its output is drained. Pass `from` to continue without replaying.           |
+| `processes.stop`     | mutation     | Stops the process and its whole group (SIGTERM, SIGKILL after `timeoutMs`, default 5 s) and keeps the record and log.                                                                                             |
+| `processes.restart`  | mutation     | Stops it if needed and starts it again with the same command, cwd, environment and ports; output is appended to the same log.                                                                                     |
+| `processes.shutdown` | mutation     | Stops every process and the supervisor itself. Requires `confirm: true`. The next start spawns a fresh supervisor.                                                                                                |
+
+A record carries `status` (`running`, `exited`, `failed`, `stopped`, `orphaned`), `pid`, `exitCode`, `restarts`,
+`restart: { policy, maxRestarts }`, `startedAt`/`updatedAt`, and the absolute `log` path. Every error is a
+`Schema.TaggedError` with a recovery `hint`: `ProcessNotFound`, `ProcessStartFailed`, `ProcessSignalFailed`,
+`ProcessStorageFailure`, `ProcessRequestInvalid`, `ProcessControlFailure`, `SupervisorUnavailable`,
+`SupervisorStopNotConfirmed`.
+
+`restart.policy` is `never` (default), `on-failure` (restart a nonzero exit) or `always`; `maxRestarts` defaults to 3
+and the supervisor backs off 1 s between attempts. The decision is the pure `decideRestart` function, unit-tested.
+
+## Plugin, options
+
+`processesPlugin(options?)`:
+
+- `home`: where `<home>/processes` lives. Default `MAOCODE_HOME`, else `$HOME/.maocode` (the same rule
+  `packages/runtime` uses). Tests and other installations pass it explicitly.
+- `requestTimeoutMs` (10 s), `spawnTimeoutMs` (15 s): bounds on one control request and on a freshly spawned supervisor.
+- `followPollMs` (100 ms): how often `processes.follow` asks the supervisor and the log for changes.
+- `command`: spawn a specific program instead of the TypeScript supervisor entry, for a bundled installation.
+
+Setup needs `FileSystem`, `Path` and `ChildProcessSpawner` (all in `@effect/platform-node`'s `NodeServices.layer`) and
+attaches to an existing supervisor when there is one; it never spawns during setup. `cwd` defaults to the calling
+thread's `workspace.root` (`@maocode/tools-core`), and the recipe of a thread workspace reaches a process through the
+`env`/`ports` a caller passes: `env: (await workspaces.recipe).environment`, or `ports` from the same view.
+
+```ts
+import { NodeServices } from '@effect/platform-node'
+import { makeKernel } from '@maocode/kernel'
+import { processesPlugin } from '@maocode/processes'
+import { processesFollow, processesLogs, processesStart, processesStop } from '@maocode/processes/contracts'
+import { Effect, Stream } from 'effect'
+
+const program = Effect.gen(function* () {
+  const kernel = yield* makeKernel([processesPlugin({ home: '/Users/me/.maocode' })])
+  const server = yield* kernel.invoke(processesStart, { name: 'web', command: 'pnpm dev', env: { NODE_ENV: 'development' } })
+  // server.status is 'running' and server.pid names the shell; killing it takes the whole group with it.
+  const logs = yield* kernel.invoke(processesLogs, { name: 'web', tail: 50 })
+  yield* kernel.stream(processesFollow, { name: 'web', tail: 20 }).pipe(Stream.take(20), Stream.runDrain)
+  const stopped = yield* kernel.invoke(processesStop, { name: 'web' })
+})
+
+program.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+```
+
+## Design decisions
+
+1. **Supervisor owns the processes, the plugin owns nothing.** A detached Node process (`src/supervisor/daemon.ts`,
+   spawned with `effect/process`, its own process group, `unref`ed so the spawner's scope release cannot kill it) holds
+   the children and writes the process table (SQLite, WAL) and the per-process log files under
+   `<home>/processes`. Reloading the plugin or restarting the kernel changes who talks to it, not what runs.
+2. **Files are the control channel, not a socket.** A request is written atomically to
+   `<home>/processes/control/<id>.req` and its answer read from `<id>.res`. No port to allocate, no credential to pass,
+   no half-open socket after a crash; the supervisor can die between write and read without corrupting anything, and
+   stale request files are swept after an hour. The cost is a ~15-30 ms round trip per call, which process management
+   does not notice.
+3. **One supervisor per installation, elected by a lock file.** The supervisor creates `supervisor.lock` with `O_EXCL`
+   and writes `supervisor.json` (pid, protocol, home) atomically; a second one exits `busy` after asking the first over
+   the control directory. A stale lock whose pid is gone is taken over. The plugin's `ensure` pings before spawning, so
+   concurrent first calls still start exactly one supervisor.
+4. **Children are detached too, and stop kills the group.** Every command is spawned in its own process group with
+   `effect/process`, so `processes.stop` ends the whole tree (`pnpm dev` plus the Vite it spawned) rather than only the
+   shell; closing the session scope does the same. Output is appended to one file per record, so `logs` and `follow`
+   never need the supervisor for bytes, only for the record.
+5. **Reattach is the normal path.** A restarted kernel finds the registration, pings it, and uses the same supervisor;
+   the test that proves it compares the registration pid before and after a second kernel and checks the process keeps
+   ticking. A supervisor that dies while children run leaves them alive: on its next start they are marked `orphaned`
+   (still running, output no longer captured) and `processes.stop` can end them by process group.
+6. **Logs are read from the end.** `processes.logs` reads at most 256 KiB back from EOF, drops the partial first line
+   and reports `truncated`; `processes.follow` reads only the bytes after its cursor and caps a chunk, so a server that
+   has been logging for days answers in bounded time. Log files are never truncated by the plugin, so a cursor stays
+   valid across a restart.
+7. **Start is idempotent and reports spawn failures.** `start` waits until the child reports its pid (or 10 s), so a
+   missing `cwd` is a `ProcessStartFailed` with the reason, not a record that silently never runs. A dead record is
+   reused for the new run (same log, counters reset); a running one is returned untouched.
+8. **The environment is inherited, secrets included.** A dev server needs the real environment (`DATABASE_URL`, tokens).
+   `tools-core`'s agent shell strips credential-looking names; a process the user started explicitly does not. `env` is
+   merged over the supervisor's own environment, and `ports` are exported as `MAOCODE_PORT_<NAME>`.
+
+## Tests
+
+- `test/processes.test.ts` (in-process): the restart-policy decision table, the port environment names, bounded log
+  tails and incremental reads (missing log, cursor at/past EOF), and the contract boundary (invalid input, a shutdown
+  without `confirm`, a start with a missing `cwd` that must not spawn a supervisor).
+- `test/processes.system.test.ts` (real supervisors and real child processes): start/log/idempotent-by-name/stop with
+  the process group proven gone; a **second kernel** reattaches, sees the running process and its earlier log, and does
+  not spawn another supervisor; `follow` on a live process yields `Snapshot` + `Append` and a stopped one ends after its
+  snapshot; `restart` keeps one record with a new pid, `shutdown` stops it and removes the registration; a process that
+  exits by itself is reported `exited` with code 0.
+
+## Open
+
+1. **The supervisor entry is TypeScript.** It is spawned as `node <src/supervisor/daemon.ts>` and relies on Node's
+   type stripping and the workspace's `node_modules`. A published or bundled installation must pass
+   `processesPlugin({ command })` pointing at a built entry; the plugin does not build one itself.
+2. **No owner handoff ticket.** The plugin reattaches through the registration without proving who owns the
+   installation; a second maocode process with the same `MAOCODE_HOME` shares the supervisor deliberately. Giving one
+   caller exclusive ownership (opencode's handoff ticket) is not implemented.
+3. **`orphaned` is a dead end for output.** Children left by a supervisor crash keep running but their pipes are gone;
+   the record says so and `stop` can end them, but their output is lost. Re-adopting a pid's stdout is not possible
+   without a PTY.
+4. **`processes.follow` does not use the kernel's generation-change resume.** A subscription with
+   `onGenerationChange: 'restart'` never completes (the kernel's `switchMap` over generations outlives the inner
+   stream), so follow uses the default `keep`: an open follow keeps the generation it started with, which still works
+   because the supervisor is external, and a caller that reconnects passes `from: cursor` to avoid a replay.
+5. **One supervisor per home and one request at a time per mutation.** Mutations share a semaphore, so a slow `start`
+   (up to 10 s) delays a concurrent `stop`; polling reads are not blocked. Multi-installation sharing beyond that is
+   out of scope.
+6. **No PTY.** Output is combined stdout/stderr bytes; a program that behaves differently without a TTY (colors,
+   spinners) sees no TTY. Interactive input is not supported.
+7. **Windows is untested.** Process groups, `/bin/sh` and detached spawns are POSIX behavior; the code compiles
+   everywhere but only macOS/Linux are exercised.
+8. **Not wired into the entry points yet.** `packages/runtime` and `apps/cli` load their plugin set explicitly and do
+   not include `processesPlugin()`, so today the operations are reachable only where a kernel is built with it (tests,
+   a custom profile). Adding it to the local and server profiles is a separate change.
+9. **Any caller may stop any process.** Operations are not scoped per thread or participant: an agent in one workspace
+   can stop another workspace's server. `processes.start` names are installation-wide, which is what makes restart
+   recovery and idempotency simple, and the approval plugin can be pointed at these operation ids if a stricter policy
+   is needed (`approvalsPlugin({ commands: ['processes.start', 'processes.stop'] })`).

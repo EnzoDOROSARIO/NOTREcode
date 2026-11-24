@@ -1,0 +1,226 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import type { InvokeError } from '@maocode/kernel'
+import { Clock, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import type { ProcessLogEvent, ProcessesError as ProcessesFailure } from '../src/contracts.ts'
+import { processesFollow, processesList, processesLogs, processesRestart, processesShutdown, processesStart, processesStop } from '../src/contracts.ts'
+import { Host } from '../src/host.ts'
+import { Registration } from '../src/protocol.ts'
+import { installation, kernelWith, nodeCommand, script, shutdown, waitForLog } from './harness.ts'
+
+const readRegistration = (fs: FileSystem.FileSystem, home: string) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const file = path.join(home, 'processes', 'supervisor.json')
+    if (!(yield* fs.exists(file))) return undefined
+    const text = yield* fs.readFileString(file)
+    return Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Registration))(text))
+  })
+
+const printer = 'console.log("ready")\nlet n = 0\nsetInterval(() => { n += 1; console.log(`tick ${n}`) }, 40)\n'
+
+/**
+ * These spawn real supervisors and real child processes: the claims are about surviving a kernel restart, killing a
+ * process group and reattaching, which no in-process fake can prove. Starting a Node child costs 250–500 ms on a loaded
+ * machine, so each test sizes its own deadline; the test body itself waits on log signals, never on a fixed sleep.
+ */
+describe('processes supervisor', () => {
+  it.live(
+    'starts a process, reads its log, is idempotent by name and stops it',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* installation
+        const { file, directory } = yield* script(printer)
+        const kernel = yield* kernelWith(home)
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            const started = yield* kernel.invoke(processesStart, { name: 'printer', command: nodeCommand(file), cwd: directory })
+            assert.strictEqual(started.status, 'running')
+            assert.strictEqual(started.command, nodeCommand(file))
+            assert.isNumber(started.pid)
+            assert.isTrue(yield* waitForLog(kernel, 'printer', 'tick 1'))
+
+            const logs = yield* kernel.invoke(processesLogs, { name: 'printer', tail: 20 })
+            assert.include(logs.text, 'ready')
+            assert.strictEqual(logs.process.name, 'printer')
+            assert.isAbove(logs.cursor, 0)
+
+            // Idempotent by name: a second start returns the running record instead of a duplicate.
+            const again = yield* kernel.invoke(processesStart, { name: 'printer', command: 'exit 1', cwd: directory })
+            assert.strictEqual(again.startedAt, started.startedAt)
+            assert.strictEqual(again.pid, started.pid)
+            assert.deepStrictEqual(
+              (yield* kernel.invoke(processesList, {})).map(record => record.name),
+              ['printer'],
+            )
+
+            const stopped = yield* kernel.invoke(processesStop, { name: 'printer' })
+            assert.strictEqual(stopped.status, 'stopped')
+            if (started.pid !== null) assert.isFalse(Host.isGroupAlive(started.pid))
+            // The record and the log outlive the process.
+            const after = yield* kernel.invoke(processesLogs, { name: 'printer', tail: 20 })
+            assert.strictEqual(after.process.status, 'stopped')
+            assert.include(after.text, 'ready')
+          }),
+          shutdown(kernel),
+        )
+      }),
+    30_000,
+  )
+
+  it.live(
+    'a second kernel reattaches to the same supervisor: the process keeps running and its log survives',
+    () =>
+      Effect.gen(function* () {
+        const { home, fs } = yield* installation
+        const { file, directory } = yield* script(printer)
+        const first = yield* kernelWith(home)
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            const started = yield* first.invoke(processesStart, { name: 'watcher', command: nodeCommand(file), cwd: directory })
+            assert.isTrue(yield* waitForLog(first, 'watcher', 'tick 1'))
+            const before = yield* readRegistration(fs, home)
+            assert.isDefined(before)
+
+            // A new kernel in the same test is what a harness restart looks like to the plugin: same home, new generation.
+            const second = yield* kernelWith(home)
+            yield* Effect.ensuring(
+              Effect.gen(function* () {
+                assert.isTrue(
+                  yield* second
+                    .invoke(processesList, {})
+                    .pipe(Effect.map(records => records.some(record => record.name === 'watcher' && record.status === 'running'))),
+                )
+                assert.isTrue(yield* waitForLog(second, 'watcher', 'tick 3'))
+                const stillRunning = yield* second.invoke(processesList, {})
+                const record = stillRunning.find(entry => entry.name === 'watcher')
+                assert.strictEqual(record?.pid, started.pid)
+                // No second supervisor: the registration still names the first one.
+                const after = yield* readRegistration(fs, home)
+                assert.strictEqual(after?.pid, before?.pid)
+                // The output printed before the restart is in the same log the new kernel reads.
+                const logs = yield* second.invoke(processesLogs, { name: 'watcher', tail: 200 })
+                assert.strictEqual(logs.process.pid, started.pid)
+                assert.include(logs.text, 'tick 1')
+
+                const stopped = yield* second.invoke(processesStop, { name: 'watcher' })
+                assert.strictEqual(stopped.status, 'stopped')
+                yield* shutdown(second)
+                const gone = yield* readRegistration(fs, home)
+                assert.isUndefined(gone)
+              }),
+              shutdown(second),
+            )
+          }),
+          shutdown(first),
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'follows a live process, then ends with a status once it is stopped',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* installation
+        const { file, directory } = yield* script(printer)
+        const kernel = yield* kernelWith(home)
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            yield* kernel.invoke(processesStart, { name: 'follower', command: nodeCommand(file), cwd: directory })
+            // The snapshot can arrive before the script printed anything; take events until an append carries a tick.
+            const collected = yield* kernel.stream(processesFollow, { name: 'follower', tail: 5 }).pipe(
+              Stream.takeUntil(event => event._tag === 'Append' && /tick/u.test(event.text)),
+              Stream.runCollect,
+              Effect.timeoutOption(Duration.seconds(10)),
+            )
+            assert.isTrue(Option.isSome(collected))
+            const events: ReadonlyArray<ProcessLogEvent> = [...Option.getOrElse(collected, (): ReadonlyArray<ProcessLogEvent> => [])]
+            const [first] = events
+            assert.strictEqual(first?._tag, 'Snapshot')
+            if (first?._tag !== 'Snapshot') return
+            assert.strictEqual(first.process.name, 'follower')
+            const appended = events.filter(event => event._tag === 'Append' && /tick/u.test(event.text))
+            assert.isAbove(appended.length, 0)
+            const latest = events.at(-1)
+            assert.isDefined(latest)
+            if (latest === undefined || latest._tag === 'Status') return
+            assert.isAbove(latest.cursor, first.cursor)
+
+            yield* kernel.invoke(processesStop, { name: 'follower' })
+            // Following a stopped process replays its tail and ends instead of hanging.
+            const replayed = yield* kernel.stream(processesFollow, { name: 'follower', tail: 5 }).pipe(Stream.runCollect)
+            const tags = [...replayed].map(event => event._tag)
+            assert.deepStrictEqual(tags, ['Snapshot'])
+          }),
+          shutdown(kernel),
+        )
+      }),
+    30_000,
+  )
+
+  it.live(
+    'restart keeps one record with a new pid, and shutdown stops everything and removes the supervisor',
+    () =>
+      Effect.gen(function* () {
+        const { home, fs } = yield* installation
+        const { file, directory } = yield* script(printer)
+        const kernel = yield* kernelWith(home)
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            const started = yield* kernel.invoke(processesStart, { name: 'restartable', command: nodeCommand(file), cwd: directory })
+            assert.isTrue(yield* waitForLog(kernel, 'restartable', 'tick 1'))
+            const restarted = yield* kernel.invoke(processesRestart, { name: 'restartable' })
+            assert.strictEqual(restarted.status, 'running')
+            assert.strictEqual(restarted.name, 'restartable')
+            assert.notStrictEqual(restarted.pid, started.pid)
+            assert.strictEqual(restarted.restarts, 0)
+            assert.deepStrictEqual(
+              (yield* kernel.invoke(processesList, {})).map(record => record.name),
+              ['restartable'],
+            )
+
+            const result = yield* kernel.invoke(processesShutdown, { confirm: true })
+            assert.deepStrictEqual(result.stopped, ['restartable'])
+            const path = yield* Path.Path
+            assert.isFalse(yield* fs.exists(path.join(home, 'processes', 'supervisor.json')))
+            assert.strictEqual((yield* Effect.flip(kernel.invoke(processesStop, { name: 'ghost' })))._tag, 'ProcessNotFound')
+          }),
+          shutdown(kernel),
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'a process that exits on its own is reported as exited with its code',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* installation
+        const { file, directory } = yield* script('console.log("done")\nprocess.exit(0)\n')
+        const kernel = yield* kernelWith(home)
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            yield* kernel.invoke(processesStart, { name: 'once', command: nodeCommand(file), cwd: directory })
+            assert.isTrue(yield* waitForLog(kernel, 'once', 'done'))
+            const deadline = (yield* Clock.currentTimeMillis) + 10_000
+            const wait = (): Effect.Effect<boolean, ProcessesFailure | InvokeError> =>
+              Effect.gen(function* () {
+                const records = yield* kernel.invoke(processesList, {})
+                const record = records.find(entry => entry.name === 'once')
+                if (record?.status === 'exited') return true
+                if ((yield* Clock.currentTimeMillis) >= deadline) return false
+                yield* Effect.sleep(Duration.millis(50))
+                return yield* wait()
+              })
+            assert.isTrue(yield* wait())
+            const [record] = yield* kernel.invoke(processesList, {})
+            assert.strictEqual(record?.status, 'exited')
+            assert.strictEqual(record?.exitCode, 0)
+          }),
+          shutdown(kernel),
+        )
+      }),
+    30_000,
+  )
+})
