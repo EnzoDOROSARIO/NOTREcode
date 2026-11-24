@@ -31,10 +31,17 @@ import { openWakeMenu, WakeMenu, wakeMenuInitial } from './views/wake-menu.ts'
 import { ThreadList } from './views/thread-list.ts'
 import { openThread, pendingCall, ThreadView } from './views/thread-view.ts'
 import { Usage } from './views/usage.ts'
+import { Traces } from './views/traces.ts'
 import { budgetIndicator, Budgets } from './views/budgets.ts'
 import { Backlog, boardLauncher, Message as BacklogMessage } from './views/backlog.ts'
 import { GoalChip, goalChipFor, goalChipInitial } from './views/goal-chip.ts'
 import { ThreadContext, threadContextFor, threadContextInitial } from './views/thread-context.ts'
+import { ThreadBranches } from './views/thread-branches.ts'
+import { ButtonStyles } from './ui/button.ts'
+import { LayoutStore } from '@maocode/layout'
+import type { Panel } from '@maocode/layout'
+import { placeable } from './views/lazy-bundle.ts'
+import { Panels, shellKinds, threadHeaderSlot } from './layout.ts'
 
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
@@ -54,97 +61,125 @@ const Shell = Bundle.compose({
   /** The kernel write a palette row asked for; a subscription runs it once and reports back. */
   paletteRequest: Schema.NullOr(PaletteAction),
   picker: PickerState,
-}).pipe(
-  Bundle.withMessages({
-    ReceivedStatus: { status: Schema.String },
-    ToggledSidebar: {},
-    ClosedSidebar: {},
-    OpenedSettings: {},
-    ToggledPicker: {},
-    ClosedPicker: {},
-    PickerTyped: { value: Schema.String },
-    PickerMoved: { key: Schema.String },
-    PickerRan: { key: Schema.String },
-    PickerCatalog: { agents: Schema.Array(AgentInfo), models: Schema.Array(ModelInfo) },
-    PickerFailed: { message: Schema.String },
-    OpenedPalette: {},
-    ClosedPalette: {},
-    PressedShortcut: {},
-    DismissedOverlays: {},
-    PaletteTyped: { value: Schema.String },
-    PaletteMoved: { key: Schema.String },
-    PaletteRan: { action: PaletteAction },
-    PaletteFoundHits: { hits: Schema.Array(ThreadSearchHit) },
-    PaletteAnswered: { state: Schema.String },
-    PaletteFailed: { message: Schema.String },
-    PaletteToolsLoaded: { tools: Schema.Array(PaletteTool) },
-    PaletteToolEdited: { key: Schema.String, value: Schema.String },
-    PaletteToolConfirmed: {},
-    PaletteToolSubmitted: {},
-    PaletteToolBack: {},
-    PaletteToolAnswered: { result: ToolResult },
-    MovedFocus: {},
-  }),
-  // Placement order is what an `onOut` may write: run control before the thread view, the thread view before the list.
-  Bundle.withChild('runControl', RunControl),
-  Bundle.withChild('reviewCard', ReviewCard),
-  Bundle.withChild('wakeMenu', WakeMenu),
-  Bundle.withChild('goalChip', GoalChip),
-  Bundle.withChild('threadContext', ThreadContext, {
-    // Approving a plan starts the build turn: the header follows it like a turn the composer started.
-    onOut: out => model => ({ model: { ...model, runControl: runControlInitial(out.runId) } }),
-  }),
-  Bundle.withChild('threadView', ThreadView, {
-    onOut: out => model => {
-      if (out._tag === 'StartedRun')
+})
+  .pipe(
+    Bundle.withMessages({
+      ReceivedStatus: { status: Schema.String },
+      ToggledSidebar: {},
+      ClosedSidebar: {},
+      OpenedSettings: {},
+      ToggledPicker: {},
+      ClosedPicker: {},
+      PickerTyped: { value: Schema.String },
+      PickerMoved: { key: Schema.String },
+      PickerRan: { key: Schema.String },
+      PickerCatalog: { agents: Schema.Array(AgentInfo), models: Schema.Array(ModelInfo) },
+      PickerFailed: { message: Schema.String },
+      OpenedPalette: {},
+      ClosedPalette: {},
+      PressedShortcut: {},
+      DismissedOverlays: {},
+      PaletteTyped: { value: Schema.String },
+      PaletteMoved: { key: Schema.String },
+      PaletteRan: { action: PaletteAction },
+      PaletteFoundHits: { hits: Schema.Array(ThreadSearchHit) },
+      PaletteAnswered: { state: Schema.String },
+      PaletteFailed: { message: Schema.String },
+      PaletteToolsLoaded: { tools: Schema.Array(PaletteTool) },
+      PaletteToolEdited: { key: Schema.String, value: Schema.String },
+      PaletteToolConfirmed: {},
+      PaletteToolSubmitted: {},
+      PaletteToolBack: {},
+      PaletteToolAnswered: { result: ToolResult },
+      MovedFocus: {},
+    }),
+    // Placement order is what an `onOut` may write: run control before the thread view, the thread view before the list.
+    // `memo: false` on every child drawn inside a layout panel without view inputs: with a kept drawing, the review
+    // card's clicks sometimes reached no update (line comment never opened, 2 runs in 13 under load; 0 in 33 without).
+    // Likely the layout remounting the panel drops the kept drawing's message boundary.
+    Bundle.withChild('runControl', RunControl),
+    Bundle.withChild('reviewCard', ReviewCard, { memo: false }),
+    Bundle.withChild('wakeMenu', WakeMenu),
+    Bundle.withChild('goalChip', GoalChip, { memo: false }),
+    Bundle.withChild('threadContext', ThreadContext, {
+      memo: false,
+      // Approving a plan starts the build turn: the header follows it like a turn the composer started.
+      onOut: out => model => ({ model: { ...model, runControl: runControlInitial(out.runId) } }),
+    }),
+    Bundle.withChild('threadView', ThreadView, {
+      memo: false,
+      onOut: out => model => {
+        if (out._tag === 'StartedRun')
+          return {
+            model: {
+              ...model,
+              runControl: runControlInitial(out.runId),
+              reviewCard: reviewCardFor(model.reviewCard, model.threadView.threadId),
+              goalChip: goalChipFor(model.goalChip, model.threadView.threadId),
+              threadContext: threadContextFor(model.threadContext, model.threadView.threadId),
+            },
+          }
+        const choice = model.agentChoices[newThreadChoiceKey]
+        if (choice === undefined) return { model }
+        const { [newThreadChoiceKey]: _draft, ...rest } = model.agentChoices
+        return { model: { ...model, agentChoices: { ...rest, [out.threadId]: choice } } }
+      },
+    }),
+    // A branch, a new fork or a handoff thread opens like a thread picked in the sidebar, following the handoff's run.
+    Bundle.withChild('threadBranches', ThreadBranches, {
+      // Spelled like the thread list's onOut: `openThreadFrom` takes the shell Model, which this placement is part of.
+      onOut: out => model => ({
+        model: {
+          ...model,
+          threadView: openThread(model.threadView, out.threadId, out.title, model.agentChoices[out.threadId]),
+          runControl: runControlInitial(out.runId ?? ''),
+          reviewCard: reviewCardInitial(out.threadId),
+          wakeMenu: wakeMenuInitial,
+          goalChip: goalChipInitial(out.threadId),
+          threadContext: threadContextInitial(out.threadId),
+        },
+      }),
+    }),
+    Bundle.withChild('threadList', ThreadList, {
+      onOut: out => model => {
+        const threadId = out._tag === 'SelectedThread' ? out.threadId : ''
+        const title = out._tag === 'SelectedThread' ? out.title : ''
+        const { [newThreadChoiceKey]: _draft, ...choices } = model.agentChoices
         return {
           model: {
             ...model,
-            runControl: runControlInitial(out.runId),
-            reviewCard: reviewCardFor(model.reviewCard, model.threadView.threadId),
-            goalChip: goalChipFor(model.goalChip, model.threadView.threadId),
-            threadContext: threadContextFor(model.threadContext, model.threadView.threadId),
+            sidebarOpen: false,
+            agentChoices: choices,
+            threadView: openThread(model.threadView, threadId, title, threadId === '' ? undefined : choices[threadId]),
+            runControl: runControlInitial(''),
+            reviewCard: reviewCardInitial(threadId),
+            wakeMenu: wakeMenuInitial,
+            goalChip: goalChipInitial(threadId),
+            threadContext: threadContextInitial(threadId),
           },
         }
-      const choice = model.agentChoices[newThreadChoiceKey]
-      if (choice === undefined) return { model }
-      const { [newThreadChoiceKey]: _draft, ...rest } = model.agentChoices
-      return { model: { ...model, agentChoices: { ...rest, [out.threadId]: choice } } }
-    },
-  }),
-  Bundle.withChild('threadList', ThreadList, {
-    onOut: out => model => {
-      const threadId = out._tag === 'SelectedThread' ? out.threadId : ''
-      const title = out._tag === 'SelectedThread' ? out.title : ''
-      const { [newThreadChoiceKey]: _draft, ...choices } = model.agentChoices
-      return {
-        model: {
-          ...model,
-          sidebarOpen: false,
-          agentChoices: choices,
-          threadView: openThread(model.threadView, threadId, title, threadId === '' ? undefined : choices[threadId]),
-          runControl: runControlInitial(''),
-          reviewCard: reviewCardInitial(threadId),
-          wakeMenu: wakeMenuInitial,
-          goalChip: goalChipInitial(threadId),
-          threadContext: threadContextInitial(threadId),
-        },
-      }
-    },
-  }),
-  Bundle.withChild('config', ConfigView),
-  Bundle.withChild('pluginManager', PluginManager),
-  Bundle.withChild('plugins', Plugins),
-  Bundle.withChild('onboarding', Onboarding),
-  Bundle.withChild('usage', Usage),
-  Bundle.withChild('budgets', Budgets),
-  Bundle.withChild('backlog', Backlog),
-  Bundle.withChild('settings', Bundles.Dialog, { args: { id: 'settings' }, onOut: Bundle.ignore }),
-  Bundle.withChild('settingsTabs', Bundles.Tabs, {
-    args: { id: 'settings-tabs' },
-    onOut: out => model => ({ model: { ...model, settingsTab: out.value } }),
-  }),
-)
+      },
+    }),
+    // `pipe` types at most 20 steps: the settings bundles and the layout continue in a second one.
+  )
+  .pipe(
+    Bundle.withChild('config', ConfigView),
+    Bundle.withChild('pluginManager', PluginManager),
+    Bundle.withChild('plugins', Plugins),
+    Bundle.withChild('onboarding', Onboarding, { memo: false }),
+    Bundle.withChild('usage', Usage),
+    Bundle.withChild('traces', Traces, { memo: false }),
+    Bundle.withChild('budgets', Budgets),
+    Bundle.withChild('backlog', Backlog),
+    Bundle.withChild('settings', Bundles.Dialog, { args: { id: 'settings' }, onOut: Bundle.ignore }),
+    // The main area: panels (the thread, usage, traces, plugin kinds) in a layout the user splits, tabs and saves.
+    Bundle.withServices<LayoutStore>(),
+    Bundle.withChild('panels', placeable(Panels)),
+    Bundle.withChild('settingsTabs', Bundles.Tabs, {
+      args: { id: 'settings-tabs' },
+      onOut: out => model => ({ model: { ...model, settingsTab: out.value } }),
+    }),
+  )
 type Model = typeof Shell.Model.Type
 type Message = typeof Shell.Message.Type
 
@@ -207,6 +242,10 @@ const ThreadContextSurface = App.surface('ThreadContext', {
   model: ({ model }) => ({ threadContext: model.threadContext }),
   messages: [Shell.Message.GotThreadContextMessage],
 })
+const ThreadBranchesSurface = App.surface('ThreadBranches', {
+  model: ({ model }) => ({ threadBranches: model.threadBranches }),
+  messages: [Shell.Message.GotThreadBranchesMessage],
+})
 const GoalChipSurface = App.surface('GoalChip', {
   model: ({ model }) => ({ goalChip: model.goalChip }),
   messages: [Shell.Message.GotGoalChipMessage],
@@ -243,10 +282,19 @@ const BacklogSurface = App.surface('Backlog', {
   model: ({ model }) => ({ backlog: model.backlog }),
   messages: [Shell.Message.GotBacklogMessage],
 })
+const TracesSurface = App.surface('Traces', {
+  model: ({ model }) => ({ traces: model.traces }),
+  messages: [Shell.Message.GotTracesMessage],
+})
 const UsageSurface = App.surface('Usage', {
   model: ({ model }) => ({ usage: model.usage }),
   messages: [Shell.Message.GotUsageMessage],
 })
+const PanelsSurface = App.surface('Panels', {
+  model: ({ model }) => ({ panels: model.panels }),
+  messages: [Shell.Message.GotPanelsMessage],
+})
+
 const SettingsSurface = App.surface('Settings', {
   model: ({ model }) => ({ settings: model.settings, settingsTabs: model.settingsTabs }),
   messages: [Shell.Message.GotSettingsMessage, Shell.Message.GotSettingsTabsMessage],
@@ -254,12 +302,14 @@ const SettingsSurface = App.surface('Settings', {
 
 /** Every contribution's Surface, in one module: `Module.validate` refuses a Surface that names an unknown path or Message. */
 export const uiModule = Module.make(App, [
+  PanelsSurface,
   ShellSurface,
   RunControlSurface,
   ReviewCardSurface,
   WakeMenuSurface,
   GoalChipSurface,
   ThreadContextSurface,
+  ThreadBranchesSurface,
   ThreadViewSurface,
   ThreadListSurface,
   ConfigSurface,
@@ -267,6 +317,7 @@ export const uiModule = Module.make(App, [
   OnboardingSurface,
   PluginsSurface,
   UsageSurface,
+  TracesSurface,
   BudgetsSurface,
   BacklogSurface,
   SettingsSurface,
@@ -432,12 +483,12 @@ const runStateWords = new Map([
   ['cancelled', 'Stopped'],
 ])
 
-const IconStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral' })
-const SettingsButtonStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neutral' })
+const IconStyle = ButtonStyles.icon
+const SettingsButtonStyle = ButtonStyles.ghost
 const DialogStyle = Recipes.Dialog.style({ size: 'lg' })
 const TabsStyle = Recipes.Tabs.style({})
 
-const dotBase = { width: '8px', height: '8px', marginRight: 1, borderRadius: 'round' } as const
+const dotBase = { flex: 'none', width: '8px', height: '8px', marginInline: 1, borderRadius: 'round' } as const
 
 /** The connection dot beside Settings: amber while connecting, green when connected, red once closed. */
 const connectionDots = {
@@ -497,8 +548,11 @@ const styles = {
       width: 'min(300px, 85vw)',
       visibility: 'hidden',
       transform: 'translateX(-100%)',
-      transition: 'transform 0.2s ease, visibility 0s linear 0.2s',
-      '[data-sidebar="open"] &': { visibility: 'visible', transform: 'none', transition: 'transform 0.2s ease', boxShadow: 'raised' },
+      // Enter on the drawer curve; visibility flips after the slide so the closed drawer leaves the tab order.
+      transitionProperty: 'transform, visibility',
+      transitionDuration: 'slow',
+      transitionTimingFunction: 'drawer',
+      '[data-sidebar="open"] &': { visibility: 'visible', transform: 'none', boxShadow: 'popover' },
     },
   }),
   sidebarHead: css.class({
@@ -510,7 +564,7 @@ const styles = {
     paddingRight: 1,
     paddingLeft: 2,
   }),
-  brand: css.class({ fontWeight: 'semibold', letterSpacing: '-0.01em' }),
+  brand: css.class({ fontSize: 'md', fontWeight: 'semibold', letterSpacing: 'normal' }),
   sidebarFoot: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -520,8 +574,17 @@ const styles = {
     borderTopStyle: 'solid',
     borderTopColor: 'border',
   }),
-  settingsButton: css.class({ flex: 1, justifyContent: 'flex-start' }),
-  main: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, height: '100dvh' }),
+  settingsButton: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start' }),
+  main: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
+    minHeight: 0,
+    height: '100dvh',
+    // The layout (and the boundary Foldkit may wrap it in) fills the main area.
+    '& > *': { flex: 1, width: '100%', minWidth: 0, minHeight: 0 },
+  }),
+  panel: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }),
   header: css.class({
     display: 'flex',
     flex: 'none',
@@ -557,7 +620,9 @@ const styles = {
     '&[aria-expanded="true"], &[aria-expanded="true"]:hover': { borderColor: 'border-strong', backgroundColor: 'bg-active', color: 'fg' },
   }),
   headerButton: css.class({ width: '30px', minWidth: '30px', height: '30px', minHeight: '30px', padding: 0 }),
-  runState: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs' }),
+  runState: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  // A phone header has no room for the words: the dot carries the state, the words stay for screen readers.
+  runWords: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } }),
   scroll: css.class({
     display: 'flex',
     flex: 1,
@@ -671,7 +736,12 @@ const headerView = (model: Model, h: HtmlBuilder<Message>): Html => {
           ),
           budgetIndicator(Surface.read(BudgetsSurface, model).budgets, threadView.threadId, h),
           children.goalChip.view(model, h),
+          // Plugin header actions (`thread.header.actions`), ordered by their before/after.
+          ...(threadView.threadId === ''
+            ? []
+            : [headerSlot(model, h, { slot: { name: threadHeaderSlot, input: { threadId: threadView.threadId }, key: threadView.threadId } })]),
           contextMeterPart(model, h, { part: 'header' }),
+          children.threadBranches.view(model, h, { threadId: threadView.threadId }),
           children.wakeMenu.view(model, h, {
             threadId: threadView.threadId,
             runId: runControl.runId,
@@ -689,7 +759,9 @@ const headerView = (model: Model, h: HtmlBuilder<Message>): Html => {
           ),
           h.span(
             [h.Id('run-state'), h.Class(styles.runState), h.DataAttribute('state', runControl.state), h.AriaLive('polite')],
-            words === undefined ? [h.span([h.Class(srOnly)], [runControl.state])] : [h.span([h.Class(runDot(runControl.state))], []), words],
+            words === undefined
+              ? [h.span([h.Class(srOnly)], [runControl.state])]
+              : [h.span([h.Class(runDot(runControl.state))], []), h.span([h.Class(styles.runWords)], [words])],
           ),
         ],
       ),
@@ -742,6 +814,7 @@ const settingsView = (model: Model, h: HtmlBuilder<Message>): Html => {
                               ),
                             },
                             { value: 'usage', label: 'Usage', panel: children.usage.view(model, h, { titles }) },
+                            { value: 'traces', label: 'Traces', panel: children.traces.view(model, h) },
                             { value: 'budgets', label: 'Budgets', panel: children.budgets.view(model, h) },
                           ],
                         },
@@ -758,6 +831,46 @@ const settingsView = (model: Model, h: HtmlBuilder<Message>): Html => {
     toParentMessage: message => Shell.Message.GotSettingsMessage({ message }),
   })
 }
+
+/** The thread panel: header, timeline and composer, the shell's own view of the open thread. */
+const threadPanel = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const empty = model.threadView.threadId === ''
+  return h.div(
+    [h.Class(styles.panel)],
+    [
+      headerView(model, h),
+      h.div(
+        [h.Class(styles.scroll)],
+        [
+          h.div(
+            [h.Class(styles.timelineColumn)],
+            [
+              // The first-run checklist sits on the empty page until setup is done or skipped.
+              ...(empty ? [children.onboarding.view(model, h)] : []),
+              threadPart(model, h, { part: 'timeline' }),
+              children.runControl.view(model, h, { call: pendingCall(model.threadView) }),
+              children.reviewCard.view(model, h),
+            ],
+          ),
+        ],
+      ),
+      h.div([h.Class(styles.composerColumn)], [planModePart(model, h, { part: 'composer' }), composerPart(model, h, { part: 'composer' })]),
+    ],
+  )
+}
+
+const panelPadding = css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } })
+
+/** Draws the shell's panel kinds; a plugin's kind with a hosted body never reaches here. */
+const panelView = (model: Model, h: HtmlBuilder<Message>, panel: Panel): Html => {
+  if (panel.kind === shellKinds.thread) return threadPanel(model, h)
+  const titles = Object.fromEntries(model.threadList.threads.map(thread => [thread.id, thread.title]))
+  if (panel.kind === shellKinds.usage) return h.div([h.Class(panelPadding)], [children.usage.view(model, h, { titles })])
+  if (panel.kind === shellKinds.traces) return h.div([h.Class(panelPadding)], [children.traces.view(model, h)])
+  return h.p([h.Class(panelPadding)], [`No view for the ${panel.kind} panel: enable the plugin that provides it, or close this tab.`])
+}
+
+const headerSlot = children.panels.viewIn('thread-header-slot')
 
 const threadPart = children.threadView.viewIn('thread-timeline')
 const composerPart = children.threadView.viewIn('thread-composer')
@@ -786,25 +899,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
         h.div([h.Class(styles.scrim), h.AriaHidden(true), h.OnClick(Shell.Message.ClosedSidebar())], []),
         h.main(
           [h.Id('thread-view'), h.Class(styles.main), h.DataAttribute('empty', empty ? 'true' : 'false')],
-          [
-            headerView(model, h),
-            h.div(
-              [h.Class(styles.scroll)],
-              [
-                h.div(
-                  [h.Class(styles.timelineColumn)],
-                  [
-                    // The first-run checklist sits on the empty page until setup is done or skipped.
-                    ...(empty ? [children.onboarding.view(model, h)] : []),
-                    threadPart(model, h, { part: 'timeline' }),
-                    children.runControl.view(model, h, { call: pendingCall(model.threadView) }),
-                    children.reviewCard.view(model, h),
-                  ],
-                ),
-              ],
-            ),
-            h.div([h.Class(styles.composerColumn)], [planModePart(model, h, { part: 'composer' }), composerPart(model, h, { part: 'composer' })]),
-          ],
+          [children.panels.view(model, h, { panelView: panel => panelView(model, h, panel) })],
         ),
         settingsView(model, h),
         children.backlog.view(model, h),

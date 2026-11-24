@@ -1,6 +1,7 @@
 import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/agent-loop'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { withConfigBuiltin } from '@maocode/config/builtin'
+import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import { builtin, builtinPlugins, type BuiltinPlugin } from '@maocode/runtime'
 import { Schema } from 'effect'
 
@@ -25,6 +26,7 @@ export const webBuiltins = (options: { readonly scriptedTurns: ReadonlyArray<Scr
   // `config` comes last: its settings registry covers every entry before it.
   return withConfigBuiltin([
     ...builtinPlugins,
+    pluginManagerBuiltin,
     builtin({
       id: 'models',
       description: 'Language models. The dev app serves the scripted provider when MAOCODE_SCRIPTED_MODEL is set.',
@@ -38,6 +40,7 @@ export const webBuiltins = (options: { readonly scriptedTurns: ReadonlyArray<Scr
     builtin({
       id: 'agent-loop',
       description: 'The native agent loop (agent.run and the agent.turn run kind).',
+      manifest: { requires: { plugins: ['runs', 'threads', 'models'] } },
       enabledByDefault: true,
       config: AgentLoopSettings,
       threadSettings: ThreadSettings.fields,

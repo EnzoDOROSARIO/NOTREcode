@@ -5,9 +5,11 @@ import { Layer, Option } from 'effect'
 import { Runtime } from 'foldkit'
 import { Style } from 'foldkit-mixins'
 import { AppStyle } from 'foldkit-mixins/app'
+import { Theme } from 'foldkit-mixins/theme'
 import { Module } from 'foldkit-surface'
 import { kernelClientLayer } from './kernel-client.ts'
 import { threadsApplication, uiModule } from './main.ts'
+import { layoutStoreLayer } from './layout.ts'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
 
@@ -15,8 +17,14 @@ const findings = Module.validate(uiModule)
 if (findings.length > 0)
   throw new Error(`UI contributions declare unknown Model paths or Messages; fix their Surfaces: ${findings.map(finding => finding.message).join('; ')}`)
 
-// The shipped Foldkit theme styles the widgets (buttons, dialog, tabs); the views' own styles are the atomic `yumcss:css`.
-Style.install(AppStyle.make({}).stylesheet)
+// The Foldkit theme styles the widgets (buttons, dialog, tabs); its knobs follow DESIGN.md (graphite surfaces, cobalt
+// accent) so a widget and a view never disagree. The views' own styles are the atomic `yumcss:css`.
+const theme = Theme.make({
+  accent: { hue: 264, chroma: { light: 0.19, dark: 0.16 }, lightness: { light: 52, dark: 72 } },
+  surface: { hue: 264, saturation: { light: 0, dark: 0 }, lightness: { light: 100, dark: 16 } },
+  shape: { radius: 1 },
+})
+Style.install(AppStyle.make({ theme }).stylesheet)
 
 const container = document.getElementById('app')
 if (container === null) throw new Error('the page has no #app element; restore index.html.')
@@ -52,6 +60,10 @@ const devConnection = () => {
 }
 
 const start = async () => {
+  if (new URLSearchParams(globalThis.location.search).has('gallery')) {
+    const { galleryApplication } = await import('./gallery.ts')
+    return Runtime.run(Runtime.makeApplication({ ...galleryApplication, container }))
+  }
   if (globalThis.location.hash.length > 1) {
     const { Pairing } = await import('./pair.ts')
     const pairing = Pairing.linkOf(globalThis.location.hash)
@@ -59,7 +71,7 @@ const start = async () => {
   }
   const relay = viaRelay ? await relayConnection() : Option.none()
   const resources = Option.getOrElse(relay, devConnection)
-  return Runtime.run(Runtime.makeApplication({ ...threadsApplication, container, resources }))
+  return Runtime.run(Runtime.makeApplication({ ...threadsApplication, container, resources: Layer.merge(resources, layoutStoreLayer) }))
 }
 
 void start()

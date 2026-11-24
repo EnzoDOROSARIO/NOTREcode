@@ -6,8 +6,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Gzip budgets for what a phone downloads before the page runs (README, "Bundle budgets"). Measured 2026-11-24: entry
  * 54 471 B, initial 236 528 B. The headroom is for ordinary growth; a view that needs more is a lazy Bundle
  * (`Bundle.lazy`, like the settings panels), not a raised number.
+ *
+ * Raised 65 000 → 70 000 on 2026-11-25 (AGENTS.md "Performance: measure first"): the layout shell's eager part
+ * (Model, Message, registry, store, `while` view; 4 374 B gz measured by packages/layout/test/bundle-budget.test.ts)
+ * has to be in the page to draw the first panel. Tried first: the review card body went lazy (66 859 → 64 442 B gz) and
+ * the default layout is spelled out so the layout operations stay in the layout's lazy body (71 627 → 68 590 B gz).
  */
-export const webBudgets = { entryGzipBytes: 65_000, initialGzipBytes: 260_000 } as const
+export const webBudgets = { entryGzipBytes: 70_000, initialGzipBytes: 260_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 export const gzipBytes = (text: string) =>

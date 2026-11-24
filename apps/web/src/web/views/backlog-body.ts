@@ -15,13 +15,14 @@ import { Command, type Update } from 'foldkit'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, phoneTargets, settingsNote, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { Message, type Model } from './backlog.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 const load = KernelClient.use(client =>
   Effect.map(client.invoke(backlogList, {}), board => Message.Loaded({ columns: board.columns, items: board.items })),
@@ -122,9 +123,9 @@ const update = (model: Model, message: Message) =>
     AcceptCancelled: () => ({ model: { ...model, confirming: null } }),
   })
 
-const ActionStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
-const PrimaryStyle = Recipes.Button.style({ variant: 'solid', tone: 'accent', size: 'sm' })
-const IconStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral' })
+const ActionStyle = ButtonStyles.secondarySm
+const PrimaryStyle = ButtonStyles.primarySm
+const IconStyle = ButtonStyles.icon
 
 const field = {
   boxSizing: 'border-box',

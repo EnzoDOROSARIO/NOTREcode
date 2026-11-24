@@ -73,6 +73,9 @@ describe('maocode web app', () => {
             yield* fill(page, '#message-draft', 'Use the other model')
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'This answer came from the picked model.')
+            // The answer can arrive before the turn ends; a message sent while it is still running would be a steer.
+            yield* seeAttached(page, '#run-state[data-state="completed"]')
+            yield* Effect.promise(() => page.locator('#interrupt').waitFor({ state: 'detached', timeout: 0 }))
 
             // A running turn's composer steers instead of starting a new run; Stop stays beside it.
             yield* fill(page, '#message-draft', 'Write a note')

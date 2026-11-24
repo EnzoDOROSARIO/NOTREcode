@@ -58,7 +58,11 @@ const subscriptions = () =>
         modelToDependencies: () => ({}),
         dependenciesToStream: () =>
           Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { fromNow: true })))).pipe(
-            Stream.filter(watched => watched.event._tag === 'Lifecycle' || (watched.event.status === 'committed' && watched.event.name.endsWith(':model'))),
+            Stream.filter(
+              watched =>
+                watched.event._tag === 'Lifecycle' ||
+                (watched.event._tag === 'Activity' && watched.event.status === 'committed' && watched.event.name.endsWith(':model')),
+            ),
             Stream.map(() => Message.Refresh()),
             Stream.catch(() => Stream.empty),
           ),

@@ -21,12 +21,13 @@ import { Command, type Update } from 'foldkit'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { failed, LoadAll, Message, type Model } from './plugin-manager.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 const fileName = (file: string) => file.split('/').slice(-2).join('/')
 
@@ -443,9 +444,9 @@ const styles = {
   }),
 }
 
-const ActionStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
-const PrimaryStyle = Recipes.Button.style({ size: 'sm' })
-const BackStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral', size: 'sm' })
+const ActionStyle = ButtonStyles.secondarySm
+const PrimaryStyle = ButtonStyles.primarySm
+const BackStyle = ButtonStyles.iconSm
 
 const statusWords: Readonly<Record<PluginSummary['status'], string>> = { enabled: 'On', disabled: 'Off', failed: 'Failed', pending: 'Pending' }
 

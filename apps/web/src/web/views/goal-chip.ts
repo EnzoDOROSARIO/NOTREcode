@@ -4,12 +4,13 @@ import { Command, Subscription, type Update } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 const Model = Schema.Struct({
   threadId: Schema.String,
@@ -75,7 +76,7 @@ const subscriptions = () =>
     ),
   }))
 
-const ActionStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral' })
+const ActionStyle = ButtonStyles.icon
 
 const styles = {
   chip: css.class({

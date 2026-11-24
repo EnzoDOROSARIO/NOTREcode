@@ -51,6 +51,8 @@ export interface Viewport {
   readonly name: string
   readonly width: number
   readonly height: number
+  /** The page's `prefers-color-scheme`; omitted means Chromium's default (light). */
+  readonly colorScheme?: 'light' | 'dark'
 }
 
 /**
@@ -79,7 +81,11 @@ export const openSession = (script: string, options: { readonly devArgs?: Readon
     const open = (viewport: Viewport) =>
       Effect.promise(async () => {
         // Reduced motion settles the drawer and dialog at once, so a screenshot never catches them mid-slide.
-        const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, reducedMotion: 'reduce' })
+        const page = await browser.newPage({
+          viewport: { width: viewport.width, height: viewport.height },
+          reducedMotion: 'reduce',
+          colorScheme: viewport.colorScheme ?? 'light',
+        })
         page.on('pageerror', error => pageErrors.push(error.message))
         page.on('console', message => {
           if (message.type() === 'error') pageErrors.push(message.text())
@@ -91,7 +97,11 @@ export const openSession = (script: string, options: { readonly devArgs?: Readon
     /** A page at a viewport on any path of the dev server, not waiting for a connection (the pairing page has none). */
     const openAt = (viewport: Viewport, path: string) =>
       Effect.promise(async () => {
-        const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, reducedMotion: 'reduce' })
+        const page = await browser.newPage({
+          viewport: { width: viewport.width, height: viewport.height },
+          reducedMotion: 'reduce',
+          colorScheme: viewport.colorScheme ?? 'light',
+        })
         page.on('pageerror', error => pageErrors.push(error.message))
         await page.goto(`${ready.url}${path}`)
         return page

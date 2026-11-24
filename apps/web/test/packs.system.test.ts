@@ -47,7 +47,7 @@ describe('Settings > Plugins > Packs', () => {
             yield* seeAttached(page, '#pack-plan [data-item="agent:reviewer"][data-action="add"]')
             yield* seeAttached(page, '#pack-plan [data-item="skill:changelog"][data-action="add"]')
             yield* seeAttached(page, '#pack-plan [data-item="mcp:linter"][data-action="add"]')
-            yield* seeAttached(page, '#pack-unmapped [data-part="hooks/hooks.json PreToolUse (Bash)"]')
+            yield* seeAttached(page, '#pack-unmapped [data-part="hooks/hooks.json SessionStart"]')
             yield* Effect.promise(() => page.locator('#pack-plan').scrollIntoViewIfNeeded())
             yield* shoot('02-preview')
 

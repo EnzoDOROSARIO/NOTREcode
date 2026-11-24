@@ -94,7 +94,8 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* shoot('02-plugins')
 
             // Search, then a switch: disabling inbox applies live and says what it wrote.
-            yield* fill(page, '#plugin-search', 'inbox')
+            // Every word must match: "attention inbox" names the inbox plugin only (health's description mentions the inbox too).
+            yield* fill(page, '#plugin-search', 'attention inbox')
             yield* seeText(page, '#plugin-count', '1 shown')
             yield* Effect.promise(() => page.locator('#plugin-toggle-inbox').click())
             yield* seeText(page, '#plugin-notice', 'Disabled inbox')

@@ -7,13 +7,14 @@ import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 /** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
 const pageSize = 30
@@ -248,8 +249,8 @@ const subscriptions = () =>
     ),
   }))
 
-const NewThreadStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neutral' })
-const ArchiveStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral', size: 'sm' })
+const NewThreadStyle = ButtonStyles.ghost
+const ArchiveStyle = ButtonStyles.iconSm
 
 const selectBase = {
   display: 'flex',
@@ -298,10 +299,9 @@ const styles = {
     color: 'fg',
     font: 'inherit',
     fontSize: 'md',
-    outline: 'none',
     appearance: 'none',
     _placeholder: { color: 'fg-subtle' },
-    _focus: { borderColor: 'border-strong', backgroundColor: 'bg-raised' },
+    _focus: { borderColor: 'accent', backgroundColor: 'bg-raised' },
     '&::-webkit-search-cancel-button': { appearance: 'none' },
     phone: { height: '44px' },
   }),

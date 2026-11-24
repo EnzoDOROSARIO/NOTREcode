@@ -4,11 +4,12 @@ import { Subscription } from 'foldkit'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { css } from '../design/css.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { placeable } from './lazy-bundle.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 export const Model = Schema.Struct({
   open: Schema.Boolean,
@@ -73,8 +74,8 @@ const subscriptions = () =>
     ),
   }))
 
-const LauncherStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
-const launcherClass = css.class({ width: '100%', justifyContent: 'flex-start' })
+const LauncherStyle = ButtonStyles.ghost
+const launcherClass = css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start' })
 
 /** The sidebar's "Board" button. It lives with the page (not the lazy body), so the first screen never waits on it. */
 export const boardLauncher = <M>(model: Model, h: HtmlBuilder<M>, open: M): Html =>

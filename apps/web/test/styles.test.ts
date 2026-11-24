@@ -2,10 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { createServer } from 'vite'
-import { yumcssExtractVite } from 'yumcss/vite'
 import { buildWeb } from '../src/build.ts'
-import { webViteConfig } from '../src/vite-config.ts'
-import { css } from '../src/web/design/css.ts'
+import { cssExtractor, webViteConfig } from '../src/vite-config.ts'
 
 /** Raw color literals: views name semantic tokens (`fg`, `bg-raised`, `accent`…) and only the preset holds values. */
 const rawColor = /#[0-9a-f]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\(/i
@@ -31,7 +29,7 @@ describe('web styles', () => {
             .map(file => file.text)
             .join('\n')
           assert.notInclude(script, 'requires an explicit CSS unit')
-          assert.notInclude(script, 'stone-25')
+          assert.notInclude(script, 'gray-25')
         }),
       // A real Vite production build of the whole UI; ~2 s on an M-series laptop, so the 2 s default is too tight.
       30_000,
@@ -62,6 +60,10 @@ describe('web styles', () => {
             '--mao-weight-semibold',
             '--mao-leading-base',
             '--mao-elevation-raised',
+            '--mao-color-accent-subtle',
+            '--mao-duration-fast',
+            '--mao-ease-out',
+            '--mao-tracking-normal',
           ]
           for (const name of documented) assert.include(sheet, `${name}:`, `${name} is documented in apps/web/README.md`)
           // Every custom property the sheet declares is part of the contract: a hashed name would leak past the docs.
@@ -100,28 +102,28 @@ describe('web styles', () => {
       }),
     )
 
-    // Guards patches/yumcss@0.0.0.patch: unpatched, a screenshot or SQLite write pushed a stylesheet update into the page.
+    // Guards patches/yumcss@0.0.0.patch (upstream-issues rows 2 and 3), with the shell's extractor (scan rooted at the
+    // repository): unpatched, a screenshot or SQLite write pushed a stylesheet update into the page, and any change made
+    // HMR reload the preset by a URL relative to the scan root (`/apps/web/src/web/design/css.ts`) that Vite, rooted at
+    // apps/web, could not load, so the page showed the error overlay.
     it.effect(
-      'only a change to a scanned source pushes a stylesheet update',
+      'only a change to a scanned source pushes a stylesheet update, and any change reloads the preset without failing',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
           const root = path.resolve(import.meta.dirname, '..')
-          const extractor = yumcssExtractVite(css)
+          const extractor = cssExtractor()
           const server = yield* Effect.acquireRelease(
-            Effect.promise(() =>
-              createServer({
-                ...webViteConfig({ root }),
-                plugins: [extractor],
-                server: { middlewareMode: true, hmr: false, watch: null },
-              }),
-            ),
+            Effect.promise(() => createServer({ ...webViteConfig({ root }), plugins: [extractor], server: { middlewareMode: true, hmr: false, watch: null } })),
             server => Effect.promise(() => server.close()),
           )
           yield* Effect.promise(() => server.transformRequest('yumcss:css'))
+          // A view importing `css` registers the preset as a composition, which HMR reloads on a change.
+          yield* Effect.promise(() => server.transformRequest('/src/web/views/goal-chip.ts'))
           const pushed = (file: string) =>
-            Effect.promise(() => extractor.handleHotUpdate({ file: path.join(root, file), modules: [], server })).pipe(
+            Effect.tryPromise(() => extractor.handleHotUpdate({ file: path.join(root, file), modules: [], server })).pipe(
               Effect.map(modules => (modules ?? []).map(module => module.id)),
+              Effect.catch(error => Effect.succeed([`failed: ${String(error)}`])),
             )
           assert.deepStrictEqual(yield* pushed('artifacts/desktop-01-empty.png'), [])
           assert.deepStrictEqual(yield* pushed('.runtime/home/maocode.db'), [])

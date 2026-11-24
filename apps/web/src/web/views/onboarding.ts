@@ -6,11 +6,12 @@ import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
-import { inlineError, settingsNote } from '../design/common.ts'
+import { Button } from 'foldkit-mixins-ui'
+import { classes, inlineError, phoneTargets, settingsNote } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 const Model = Schema.Struct({
   report: Schema.NullOr(OnboardingReport),
@@ -185,8 +186,8 @@ const styles = {
   foot: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1, phone: { '& button': { minHeight: '44px' } } }),
 }
 
-const ActionStyle = Recipes.Button.style({ size: 'sm' })
-const SkipStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neutral', size: 'sm' })
+const ActionStyle = ButtonStyles.primarySm
+const SkipStyle = ButtonStyles.ghostSm
 
 const glyph = { done: '✓', todo: '', unavailable: '–', skipped: '↷' } as const
 
@@ -285,7 +286,7 @@ const view = defineView<Model, Message>((model, h) => {
   const report = model.report
   if (report === null || report.complete || model.dismissed) return h.div([h.Id('onboarding'), h.Hidden(true)], [])
   return h.section(
-    [h.Id('onboarding'), h.Class(styles.card), h.AriaLabelledBy('onboarding-title')],
+    [h.Id('onboarding'), h.Class(classes(styles.card, phoneTargets)), h.AriaLabelledBy('onboarding-title')],
     [
       h.div(
         [h.Class(styles.head)],

@@ -4,11 +4,13 @@ import { Command, Subscription, type Update } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { ButtonStyles } from '../ui/button.ts'
+import { Ui } from '../ui/parts.ts'
 
 const Model = Schema.Struct({
   runId: Schema.String,
@@ -83,8 +85,8 @@ const subscriptions = () =>
     ),
   }))
 
-const ApproveStyle = Recipes.Button.style({ size: 'sm' })
-const RejectStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
+const ApproveStyle = ButtonStyles.primarySm
+const RejectStyle = ButtonStyles.secondarySm
 
 const styles = {
   runControl: css.class({ marginTop: 1.5, _empty: { display: 'none' } }),
@@ -98,13 +100,13 @@ const styles = {
     borderColor: 'border-strong',
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
-    boxShadow: 'raised',
   }),
   title: css.class({ margin: 0, fontWeight: 'medium' }),
   args: css.class({
     justifySelf: 'start',
     maxWidth: '100%',
-    $raw: { padding: '3px 8px' },
+    paddingBlock: 0.25,
+    paddingInline: 1,
     borderRadius: 'sm',
     backgroundColor: 'bg-code',
     fontFamily: 'mono',
@@ -129,7 +131,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
     [h.Id('run-control'), h.Class(styles.runControl)],
     [
       h.div(
-        [h.Id('approval'), h.Class(styles.approval), h.Role('group'), h.AriaLabelledBy('approval-title')],
+        [h.Id('approval'), h.Class(classes(styles.approval, Ui.cardTones.warning)), h.Role('group'), h.AriaLabelledBy('approval-title')],
         [
           h.p(
             [h.Id('approval-title'), h.Class(styles.title)],

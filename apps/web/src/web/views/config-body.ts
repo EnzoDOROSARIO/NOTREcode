@@ -4,12 +4,13 @@ import { Command, type Update } from 'foldkit'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { Load, Message, type Model } from './config.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 const savedNotice = (result: { readonly key: string; readonly restartRequired: boolean; readonly note: string | null }) =>
   [`Saved ${result.key}.`, result.restartRequired ? 'Applies after a restart.' : '', result.note ?? ''].filter(part => part !== '').join(' ')
@@ -122,7 +123,7 @@ const fieldBase = {
   color: 'fg',
   font: 'inherit',
   fontSize: 'md',
-  _focus: { borderColor: 'border-strong' },
+  _focusVisible: { borderColor: 'accent' },
   phone: { minHeight: '44px' },
 } as const
 
@@ -162,12 +163,22 @@ const styles = {
   control: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
   field: css.class(fieldBase),
   json: css.class(fieldBase, { minHeight: '64px', maxHeight: '160px', overflowY: 'auto', fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  checkbox: css.class({ width: '18px', height: '18px', margin: 0, accentColor: 'accent' }),
+  checkbox: css.class({ width: '18px', height: '18px', margin: 0, accentColor: 'accent', cursor: 'pointer' }),
+  // The label is the target: 32 px on a desktop, 44 px on a phone, so the 18 px box is easy to hit.
+  checkTarget: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: '32px',
+    minHeight: '32px',
+    cursor: 'pointer',
+    phone: { minWidth: '44px', minHeight: '44px' },
+  }),
   portable: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   changes: css.class({ margin: 0, paddingLeft: 3, fontFamily: 'mono', fontSize: 'xs' }),
 }
 
-const ActionStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
+const ActionStyle = ButtonStyles.secondarySm
 
 const show = (value: Schema.Json) => (typeof value === 'string' ? value : JSON.stringify(value))
 
@@ -195,14 +206,19 @@ const controlView = (model: Model, info: SettingInfo, setting: EffectiveSetting,
   const label = h.AriaLabel(info.key)
   const enumValues = info.jsonSchema['enum']
   if (info.jsonSchema['type'] === 'boolean')
-    return h.input([
-      h.Type('checkbox'),
-      h.Id(id),
-      label,
-      h.Class(styles.checkbox),
-      h.Checked(setting.value === true),
-      h.OnClick(Message.Committed({ key: info.key, value: setting.value === true ? 'false' : 'true' })),
-    ])
+    return h.label(
+      [h.Class(styles.checkTarget)],
+      [
+        h.input([
+          h.Type('checkbox'),
+          h.Id(id),
+          label,
+          h.Class(styles.checkbox),
+          h.Checked(setting.value === true),
+          h.OnClick(Message.Committed({ key: info.key, value: setting.value === true ? 'false' : 'true' })),
+        ]),
+      ],
+    )
   if (Array.isArray(enumValues))
     return h.select(
       [h.Id(id), label, h.Class(styles.field), h.OnChange(value => Message.Committed({ key: info.key, value }))],

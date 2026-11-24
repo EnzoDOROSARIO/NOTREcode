@@ -5,13 +5,14 @@ import { Command, type Update } from 'foldkit'
 import type { HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { type Inputs, Message, type Model, type Report } from './thread-context.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 /** Tells the shell a turn started, so the header follows it like one started from the composer. */
 const StartedRun = Schema.TaggedStruct('StartedRun', { runId: Schema.String })
@@ -94,7 +95,6 @@ const update = (model: Model, message: Message) =>
   })
 
 const meterChip = css.class({
-  display: 'inline-flex',
   flex: 'none',
   alignItems: 'center',
   gap: 0.5,
@@ -117,21 +117,21 @@ const meterChip = css.class({
 const levelOf = (percent: number, compactAt: number, size: number) =>
   percent >= (compactAt / size) * 100 ? 'full' : percent >= (compactAt / size) * 60 ? 'high' : 'low'
 
-const ToggleStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neutral', size: 'sm' })
-const ApproveStyle = Recipes.Button.style({ variant: 'solid', size: 'sm' })
-const CloseStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral' })
+const ToggleStyle = ButtonStyles.ghostSm
+const ApproveStyle = ButtonStyles.primarySm
+const CloseStyle = ButtonStyles.icon
 
 const styles = {
-  anchor: css.class({ position: 'relative', display: 'inline-flex' }),
+  wideOnly: css.class({ display: 'inline-flex', phone: { display: 'none' } }),
+  phoneOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
   panel: css.class({
-    position: 'absolute',
-    top: '100%',
-    right: 0,
+    position: 'fixed',
+    top: '56px',
+    right: '16px',
     zIndex: 20,
     display: 'grid',
     gap: 1,
     width: '320px',
-    marginTop: 0.75,
     padding: 1.5,
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -139,7 +139,7 @@ const styles = {
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     boxShadow: 'raised',
-    phone: { position: 'fixed', top: '56px', $raw: { right: '8px', left: '8px' }, width: 'auto' },
+    phone: { $raw: { right: '8px', left: '8px' }, width: 'auto' },
   }),
   head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
   heading: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium' }),
@@ -252,64 +252,64 @@ const sheet = (model: Model, report: Report, h: HtmlBuilder<Message>) => {
   )
 }
 
+/** The window meter: in the header on a wide screen, beside Plan above the composer on a phone (the header is full there). */
+const meter = (model: Model, h: HtmlBuilder<Message>, place: 'header' | 'bar') => {
+  const report = model.report
+  return h.button(
+    [
+      h.Id(place === 'header' ? 'context-meter' : 'context-meter-bar'),
+      h.Class(classes(meterChip, place === 'header' ? styles.wideOnly : styles.phoneOnly)),
+      h.Type('button'),
+      h.DataAttribute('level', report === null ? 'low' : levelOf(report.percent, report.compactAt, report.size)),
+      h.AriaLabel('Context window'),
+      h.AriaExpanded(model.open),
+      h.AriaHasPopup('dialog'),
+      h.AriaControls('context-sheet'),
+      h.Title(report === null ? 'Context window' : `${report.used} of ${report.size} tokens`),
+      h.OnClick(Message.Toggled()),
+    ],
+    [report === null ? '…' : `${report.percent}%`],
+  )
+}
+
 const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
   if (model.threadId === '') return h.span([], [])
   const report = model.report
-  if (inputs.part === 'composer') {
-    const planning = report?.mode === 'plan'
-    return h.div(
-      [h.Id('mode-bar'), h.Class(classes(styles.modeBar, phoneTargets)), h.DataAttribute('mode', planning ? 'plan' : 'build')],
-      [
-        Button.view(
-          {
-            label: 'Plan',
-            icon: icon('search', h, 'xs'),
-            style: ToggleStyle,
-            disabled: model.busy || report === null,
-            onClick: Message.SwitchedMode({ mode: planning ? 'build' : 'plan' }),
-            attributes: {
-              button: [h.Id('plan-toggle'), h.AriaPressed(planning ? 'true' : 'false'), h.Title(planning ? 'Leave plan mode' : 'Plan mode: read-only')],
-            },
-          },
-          h,
-        ),
-        ...(planning
-          ? [
-              Button.view(
-                {
-                  label: 'Approve plan',
-                  style: ApproveStyle,
-                  disabled: model.busy,
-                  onClick: Message.ApprovedPlan(),
-                  attributes: { button: [h.Id('plan-approve')] },
-                },
-                h,
-              ),
-            ]
-          : []),
-        ...(model.error === '' || model.open ? [] : [h.span([h.Id('mode-error'), h.Class(inlineError), h.Role('alert')], [model.error])]),
-      ],
-    )
-  }
-  const level = report === null ? 'low' : levelOf(report.percent, report.compactAt, report.size)
+  if (inputs.part === 'header') return meter(model, h, 'header')
+  const planning = report?.mode === 'plan'
   return h.div(
-    [h.Class(styles.anchor)],
+    [h.Id('mode-bar'), h.Class(classes(styles.modeBar, phoneTargets)), h.DataAttribute('mode', planning ? 'plan' : 'build')],
     [
-      h.button(
-        [
-          h.Id('context-meter'),
-          h.Class(meterChip),
-          h.Type('button'),
-          h.DataAttribute('level', level),
-          h.AriaLabel('Context window'),
-          h.AriaExpanded(model.open),
-          h.AriaHasPopup('dialog'),
-          h.AriaControls('context-sheet'),
-          h.Title(report === null ? 'Context window' : `${report.used} of ${report.size} tokens`),
-          h.OnClick(Message.Toggled()),
-        ],
-        [report === null ? '…' : `${report.percent}%`],
+      meter(model, h, 'bar'),
+      Button.view(
+        {
+          label: 'Plan',
+          icon: icon('search', h, 'xs'),
+          style: ToggleStyle,
+          disabled: model.busy || report === null,
+          onClick: Message.SwitchedMode({ mode: planning ? 'build' : 'plan' }),
+          attributes: {
+            button: [h.Id('plan-toggle'), h.AriaPressed(planning ? 'true' : 'false'), h.Title(planning ? 'Leave plan mode' : 'Plan mode: read-only')],
+          },
+        },
+        h,
       ),
+      ...(planning
+        ? [
+            Button.view(
+              {
+                label: 'Approve plan',
+                style: ApproveStyle,
+                disabled: model.busy,
+                onClick: Message.ApprovedPlan(),
+                attributes: { button: [h.Id('plan-approve')] },
+              },
+              h,
+            ),
+          ]
+        : []),
+      ...(model.error === '' || model.open ? [] : [h.span([h.Id('mode-error'), h.Class(inlineError), h.Role('alert')], [model.error])]),
+      // One sheet for both meters: fixed under the header's right edge, so it opens the same from either.
       ...(model.open && report !== null ? [sheet(model, report, h)] : []),
     ],
   )

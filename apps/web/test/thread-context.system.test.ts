@@ -27,14 +27,17 @@ describe('web: context meter and plan mode', () => {
           const { paths, open, pageErrors } = yield* openSession(script)
           for (const viewport of viewports) {
             const page = yield* open(viewport)
+            const meter = viewport.name === 'phone' ? '#context-meter-bar' : '#context-meter'
             const shoot = (name: string) => paths.shoot(page, `${viewport.name}-context-${name}.png`)
 
             yield* fill(page, '#message-draft', `Say hello (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'Hello.')
-            yield* seeText(page, '#context-meter', '%')
+            yield* seeText(page, meter, '%')
+            // A phone header is full (model, goal, wake, commands): the meter sits beside Plan there instead.
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#context-meter').isVisible()), viewport.name !== 'phone')
 
-            yield* Effect.promise(() => page.locator('#context-meter').click())
+            yield* Effect.promise(() => page.locator(meter).click())
             yield* seeAttached(page, '#context-sheet')
             yield* seeText(page, '#context-sections', 'tools')
             yield* seeText(page, '#context-cache', 'cache hit')

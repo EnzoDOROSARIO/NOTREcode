@@ -4,12 +4,13 @@ import { Command, type Update } from 'foldkit'
 import { defineView } from 'foldkit/submodel'
 import type { HtmlBuilder } from 'foldkit/html'
 import type { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { LoadHistory, Message, type Model } from './plugins.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 const RevertEntry = Command.define('RevertEntry', {
   args: { to: Schema.Number, restoreFiles: Schema.Boolean },
@@ -46,7 +47,7 @@ const update = (model: Model, message: Message) =>
     Failed: ({ message: error }) => ({ model: { ...model, error } }),
   })
 
-const RevertStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
+const RevertStyle = ButtonStyles.secondarySm
 
 const pillBase = { paddingBlock: 0, $raw: { paddingInline: '7px' }, borderRadius: 'full', fontSize: '2xs', fontWeight: 'medium' } as const
 

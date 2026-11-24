@@ -4,12 +4,13 @@ import { Command, type Update } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, phoneTargets, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 const Wake = Schema.Struct({ id: Schema.String, summary: Schema.String })
 
@@ -91,9 +92,9 @@ const update = (model: Model, message: Message) =>
     Failed: ({ message: error }) => ({ model: { ...model, busy: false, error } }),
   })
 
-const IconStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral' })
-const OptionStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neutral', size: 'sm' })
-const CancelStyle = Recipes.Button.style({ variant: 'ghost', tone: 'neutral', size: 'sm' })
+const IconStyle = ButtonStyles.icon
+const OptionStyle = ButtonStyles.ghostSm
+const CancelStyle = ButtonStyles.ghostSm
 
 const styles = {
   anchor: css.class({ position: 'relative', display: 'inline-flex' }),

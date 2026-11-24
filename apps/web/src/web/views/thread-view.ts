@@ -13,7 +13,7 @@ import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, phoneTargets, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
@@ -23,6 +23,7 @@ import { KernelClient } from '../kernel-client.ts'
 import { markdownView, prose } from '../markdown.ts'
 import { type Item, type SteerStatus, timelineItems, type ToolRow } from '../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from './attachments.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 /** File reading, the picker and thumbnails load with their own chunk on first use. */
 const attachmentIo = Effect.promise(() => import('./attachment-io.ts'))
@@ -515,13 +516,18 @@ const styles = {
     borderRadius: 'xl',
     backgroundColor: 'bg-raised',
     boxShadow: 'raised',
-    _focusWithin: { borderColor: 'fg-subtle' },
+    // The draft has no ring of its own: the composer box carries the one focus ring (DESIGN.md, focus = accent).
+    _focusWithin: { borderColor: 'fg-subtle', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    // A phone keeps the text full width and puts the buttons on a row under it, so a running turn's four
+    // controls never squeeze the draft or push the page sideways.
+    phone: { flexWrap: 'wrap', paddingLeft: 1 },
   }),
   composerInput: css.class({
     flex: 1,
     boxSizing: 'border-box',
     minHeight: '36px',
     maxHeight: '40dvh',
+    phone: { order: -1, flexBasis: '100%', minHeight: '44px', paddingBlock: 1.25, paddingInline: 1 },
     paddingBlock: 0.75,
     paddingInline: 0,
     border: 0,
@@ -534,7 +540,7 @@ const styles = {
     fieldSizing: 'content',
     _placeholder: { color: 'fg-subtle' },
   }),
-  composerBar: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 0.5 }),
+  composerBar: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 0.5, phone: { marginLeft: 'auto' } }),
   send: css.class({
     borderRadius: 'full',
     borderColor: 'transparent',
@@ -629,8 +635,8 @@ const timelineView = (model: Model, h: HtmlBuilder<Message>): Html =>
     itemsOf(model).map(item => itemView(model, item, h)),
   )
 
-const SendStyle = Recipes.Button.style({ variant: 'icon', shape: 'square' })
-const StopStyle = Recipes.Button.style({ variant: 'icon', tone: 'neutral', shape: 'square' })
+const SendStyle = ButtonStyles.iconSquare
+const StopStyle = ButtonStyles.iconSquare
 
 const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
   h.div(

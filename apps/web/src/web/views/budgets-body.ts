@@ -14,12 +14,13 @@ import { Command, type Update } from 'foldkit'
 import type { HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { amount, Draft, type DraftField, load, Load, Message, type Model } from './budgets.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 const writeThenLoad = <A, E>(write: Effect.Effect<A, E, KernelClient>) =>
   write.pipe(
@@ -71,8 +72,8 @@ const update = (model: Model, message: Message) =>
     Resumed: ({ id }) => (model.busy ? { model } : { model: { ...model, busy: true }, commands: [Resume({ id })] }),
   })
 
-const ActionStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
-const PrimaryStyle = Recipes.Button.style({ variant: 'solid', tone: 'accent', size: 'sm' })
+const ActionStyle = ButtonStyles.secondarySm
+const PrimaryStyle = ButtonStyles.primarySm
 
 const fieldBase = {
   boxSizing: 'border-box',

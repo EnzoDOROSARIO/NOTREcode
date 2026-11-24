@@ -19,6 +19,7 @@ const outlines = {
   attach: ['M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.6a2 2 0 0 1-2.8-2.8l7.9-7.9'],
   pause: ['M9 6v12', 'M15 6v12'],
   play: ['M8 5l11 7-11 7z'],
+  branch: ['M6 4v16', 'M6 8a10 6 0 0 0 10 6', 'M16 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', 'M6 2a2 2 0 1 0 0 4', 'M6 18a2 2 0 1 0 0 4'],
 } as const
 
 type IconName = keyof typeof outlines

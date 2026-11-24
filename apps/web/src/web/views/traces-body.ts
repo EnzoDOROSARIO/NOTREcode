@@ -5,12 +5,13 @@ import { Command, type Update } from 'foldkit'
 import type { HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
-import { Button, Recipes } from 'foldkit-mixins-ui'
+import { Button } from 'foldkit-mixins-ui'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { load, Load, Message, type Model } from './traces.ts'
+import { ButtonStyles } from '../ui/button.ts'
 
 const failed = (error: unknown) => Effect.succeed(Message.Failed({ message: describeError(error) }))
 
@@ -58,8 +59,8 @@ const update = (model: Model, message: Message) =>
     TurnedOn: () => ({ model: { ...model, busy: true, error: '' }, commands: [TurnOn()] }),
   })
 
-const ActionStyle = Recipes.Button.style({ variant: 'outline', tone: 'neutral', size: 'sm' })
-const PrimaryStyle = Recipes.Button.style({ variant: 'solid', tone: 'accent', size: 'sm' })
+const ActionStyle = ButtonStyles.secondarySm
+const PrimaryStyle = ButtonStyles.primarySm
 
 const styles = {
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
