@@ -13,15 +13,18 @@ const integrate = (thread: string) =>
         const out = yield* Output
         const result = yield* kernel.invoke(workspacesIntegrate, { thread }).pipe(Effect.mapError(cliErrors.renderError))
         const count = result.revisions.length
+        const scope = result.repos.length === 0 ? '' : ` across ${result.repos.length} repositories`
         const headline = result.baseAdvanced
-          ? `integrated ${count} revision(s) of thread ${thread}: ${result.base} → ${result.revisions[0]?.changeId.slice(0, 12) ?? '?'}`
+          ? `integrated ${count} revision(s) of thread ${thread}${scope}: ${result.base} → ${result.revisions[0]?.changeId.slice(0, 12) ?? '?'}`
           : result.upToDate
-            ? `thread ${thread}: nothing to integrate into ${result.base}`
-            : `rebased ${count} revision(s) of thread ${thread} onto ${result.base}; ${result.base} was not moved`
+            ? `thread ${thread}: nothing to integrate into ${result.base}${scope}`
+            : `rebased ${count} revision(s) of thread ${thread} onto ${result.base}${scope}; ${result.base} was not moved`
         yield* render(
           result,
           Effect.gen(function* () {
             yield* out.line(headline)
+            for (const repo of result.repos)
+              yield* out.line(`${repo.name}\t${repo.vcs}\t${repo.baseAdvanced ? 'integrated' : repo.upToDate ? 'up to date' : 'not moved'}`)
             // The caller's own working copy stays where it was: say how to build on the result.
             if (result.baseAdvanced) yield* out.status(`\`jj new ${result.base}\` starts on it; \`mao workspaces remove ${thread}\` drops the workspace.`)
             if (result.note !== null) yield* out.status(result.note)
@@ -73,7 +76,8 @@ const create = (options: { readonly thread: string; readonly base: string | unde
           .invoke(workspacesCreate, { thread: options.thread, project, ...(options.base === undefined ? {} : { base: options.base }) })
           .pipe(Effect.mapError(cliErrors.renderError))
         yield* render(workspace, out.line(workspace.path))
-        yield* out.status(`workspace ${workspace.name} from ${workspace.base}; \`mao workspaces remove ${options.thread} --yes\` undoes it.`)
+        const scope = workspace.repos.length === 0 ? '' : ` (${workspace.repos.length} repositories: ${workspace.repos.map(repo => repo.name).join(', ')})`
+        yield* out.status(`workspace ${workspace.name} from ${workspace.base}${scope}; \`mao workspaces remove ${options.thread} --yes\` undoes it.`)
       }),
     workspaceProfile,
   )

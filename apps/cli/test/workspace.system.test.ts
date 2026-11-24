@@ -12,7 +12,7 @@ import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import { workspacesGet } from '@maocode/workspace-jj/contracts'
 import { Effect, FileSystem, Layer, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { runCliIn, scratch } from './harness.ts'
+import { recordOutput, runCliIn, scratch } from './harness.ts'
 
 const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
 
@@ -40,6 +40,7 @@ const initRepo = (root: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+    yield* fs.makeDirectory(root, { recursive: true })
     yield* jj(['git', 'init'], root)
     yield* fs.writeFileString(path.join(root, 'notes.txt'), 'hello world\n')
     yield* jj(['describe', '-m', 'base'], root)
@@ -198,3 +199,115 @@ describe.concurrent('automatic thread workspaces', () => {
     90_000,
   )
 })
+
+describe.concurrent('workspaces that span several repositories', () => {
+  live(
+    'a folder of repositories: mao workspaces project/create/diff/integrate cover every repository in one action',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const folder = path.join(dirs.root, 'multi')
+        yield* fs.makeDirectory(folder, { recursive: true })
+        yield* initRepo(path.join(folder, 'api'))
+        yield* initRepo(path.join(folder, 'web'))
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: folder, args })
+
+        const project = parse<{ kind: string; source: string; repos: ReadonlyArray<{ name: string; vcs: string }> }>(
+          (yield* run(['workspaces', 'project', folder, '--json'])).stdout,
+        )
+        assert.deepStrictEqual(
+          [project.kind, project.source, project.repos.map(repo => [repo.name, repo.vcs])],
+          [
+            'multi',
+            'folder',
+            [
+              ['api', 'jj'],
+              ['web', 'jj'],
+            ],
+          ],
+        )
+        const humanProject = yield* run(['workspaces', 'project', folder])
+        assert.include(humanProject.stdout, 'multi\tfolder')
+        assert.include(humanProject.stdout, 'api\tjj')
+
+        const thread = parse<{ id: string }>((yield* run(['threads', 'new', 'two repositories', '--json'])).stdout).id
+        const created = yield* run(['workspaces', 'create', thread, '--base', 'main', '--json'])
+        assert.isTrue(created.success, created.output)
+        const workspace = parse<{ vcs: string; path: string; repos: ReadonlyArray<{ name: string; path: string }> }>(created.stdout)
+        assert.strictEqual(workspace.vcs, 'multi')
+        assert.deepStrictEqual(
+          workspace.repos.map(repo => repo.name),
+          ['api', 'web'],
+        )
+        for (const repo of workspace.repos) assert.isTrue(yield* fs.exists(repo.path))
+
+        // One change in each repository: a single diff call reports both, and a single integrate lands both.
+        yield* fs.writeFileString(path.join(workspace.path, 'api', 'a.txt'), 'api work\n')
+        yield* fs.writeFileString(path.join(workspace.path, 'web', 'w.txt'), 'web work\n')
+        const diff = parse<{ repos: ReadonlyArray<{ name: string; patch: string }> }>((yield* run(['workspaces', 'diff', thread, '--json'])).stdout)
+        assert.deepStrictEqual(
+          diff.repos.map(repo => repo.name),
+          ['api', 'web'],
+        )
+        assert.include(diff.repos.find(repo => repo.name === 'api')?.patch ?? '', 'api work')
+        assert.include(diff.repos.find(repo => repo.name === 'web')?.patch ?? '', 'web work')
+
+        const humanStatus = yield* run(['workspaces', 'status', thread])
+        assert.include(humanStatus.stdout, '## api')
+        assert.include(humanStatus.stdout, '## web')
+
+        const snapshot = yield* run(['workspaces', 'snapshot', thread, '-m', 'feat: two repositories', '--json'])
+        assert.isTrue(snapshot.success, snapshot.output)
+        assert.deepStrictEqual(
+          parse<{ repos: ReadonlyArray<{ name: string }> }>(snapshot.stdout).repos.map(repo => repo.name),
+          ['api', 'web'],
+        )
+
+        const integrated = yield* run(['workspaces', 'integrate', thread, '--json'])
+        assert.isTrue(integrated.success, integrated.output)
+        const result = parse<{
+          baseAdvanced: boolean
+          revisions: ReadonlyArray<{ changeId: string }>
+          repos: ReadonlyArray<{ name: string; baseAdvanced: boolean }>
+        }>(integrated.stdout)
+        assert.isTrue(result.baseAdvanced)
+        assert.deepStrictEqual(
+          result.repos.map(repo => [repo.name, repo.baseAdvanced]),
+          [
+            ['api', true],
+            ['web', true],
+          ],
+        )
+        const human = yield* run(['workspaces', 'integrate', thread])
+        assert.include(human.stdout, 'across 2 repositories')
+        // Both base bookmarks moved: the work is on main in each repository.
+        for (const repo of ['api', 'web']) {
+          const file = repo === 'api' ? 'a.txt' : 'w.txt'
+          assert.strictEqual((yield* jj(['file', 'show', '-r', 'main', file], path.join(folder, repo))).trim(), `${repo} work`)
+        }
+
+        // The recorded session is the human output of the three commands, with ids and paths as placeholders.
+        const transcript = [
+          `$ mao workspaces project <folder>\n${projectLines(project)}`,
+          `$ mao workspaces create <thread> --base main\n<workspace>\nworkspace thread-<thread> from main (${workspace.repos.length} repositories: ${workspace.repos.map(repo => repo.name).join(', ')}); \`mao workspaces remove <thread> --yes\` undoes it.\n`,
+          `$ mao workspaces integrate <thread>\nintegrated ${result.revisions.length} revision(s) of thread <thread> across ${result.repos.length} repositories: main → ${(result.revisions[0]?.changeId ?? '').slice(0, 12)}\n${result.repos.map(repo => `${repo.name}\tjj\t${repo.baseAdvanced ? 'integrated' : 'up to date'}`).join('\n')}\nnote: \`jj new main\` starts on it; \`mao workspaces remove <thread>\` drops the workspace.\n`,
+        ].join('\n')
+        yield* recordOutput({
+          name: 'workspaces-multirepo',
+          command: 'mao workspaces project <folder>; mao workspaces create <thread> --base main; mao workspaces integrate <thread>',
+          text: transcript,
+          replace: [[(result.revisions[0]?.changeId ?? '').slice(0, 12), '<change>']],
+        })
+
+        yield* run(['workspaces', 'remove', thread, '--yes', '--json'])
+        assert.isFalse(yield* fs.exists(workspace.path))
+      }),
+    90_000,
+  )
+})
+
+/** The rendered `workspaces project` output, kept for the recorded artifact. */
+const projectLines = (project: { kind: string; source: string; repos: ReadonlyArray<{ name: string; vcs: string }> }) =>
+  `${project.kind}\t${project.source}\n${project.repos.map(repo => `${repo.name}\t${repo.vcs}`).join('\n')}\n`

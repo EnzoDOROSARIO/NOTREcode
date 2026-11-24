@@ -215,11 +215,22 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
               conflicts: 0,
               note: `integration failed (${result.failure._tag}); run \`mao workspaces integrate ${review.threadId}\` after fixing it.`,
             }
+          const perRepo = result.success.repos
           return {
             baseAdvanced: result.success.baseAdvanced,
             upToDate: result.success.upToDate,
             conflicts: result.success.conflicts.length,
             note: result.success.note,
+            ...(perRepo.length === 0
+              ? {}
+              : {
+                  repos: perRepo.map(repo => ({
+                    name: repo.name,
+                    baseAdvanced: repo.baseAdvanced,
+                    upToDate: repo.upToDate,
+                    conflicts: repo.conflicts.length,
+                  })),
+                }),
           }
         })
 

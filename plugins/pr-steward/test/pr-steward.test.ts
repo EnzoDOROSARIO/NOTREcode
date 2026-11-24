@@ -8,7 +8,7 @@ import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { type Message, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { triggersFire, triggersGet } from '@maocode/triggers/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, type Scope, Stream } from 'effect'
-import { decide, prStewardCheck, prStewardMerge, prStewardPlugin, prStewardStatus, prStewardStop, prStewardWatch } from '../src/index.ts'
+import { decide, prStewardCheck, prStewardList, prStewardMerge, prStewardPlugin, prStewardStatus, prStewardStop, prStewardWatch } from '../src/index.ts'
 import type { PrView } from '../src/gh.ts'
 
 const NoConfig = Schema.Struct({})
@@ -113,6 +113,48 @@ describe('pr-steward decisions', () => {
 })
 
 describe('pr-steward', () => {
+  it.effect(
+    'one watch call starts a steward for every repository of a multi-repo project',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-pr-steward-multi-' })
+        const bin = path.join(home, 'fake-gh')
+        yield* fs.makeDirectory(bin)
+        const gh = path.join(bin, 'gh')
+        yield* fs.writeFileString(gh, fakeGh)
+        yield* fs.chmod(gh, 0o755)
+        yield* fs.writeFileString(path.join(bin, 'pr.json'), JSON.stringify(basePr))
+
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'two PRs' })
+            const watched = yield* kernel.invoke(prStewardWatch, {
+              ...config,
+              threadId: thread.id,
+              gh,
+              every: '5m',
+              also: [{ repo: 'acme/lib', number: 4 }],
+            })
+            assert.strictEqual(watched.id, 'acme/app#12')
+            assert.deepStrictEqual(
+              watched.also?.map(entry => [entry.id, entry.repo, entry.number, entry.phase]),
+              [['acme/lib#4', 'acme/lib', 4, 'watching']],
+            )
+            // Both are real stewards with their own poll trigger, watched from the same thread.
+            const listed = yield* kernel.invoke(prStewardList, {})
+            assert.deepStrictEqual(listed.map(status => status.id).sort(), ['acme/app#12', 'acme/lib#4'])
+            assert.isTrue((yield* kernel.invoke(triggersGet, { id: 'pr-steward-acme-lib-4' })).enabled)
+            return Option.none()
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    10_000,
+  )
+
   it.effect(
     'watches a PR through a github.pr trigger: wakes the agent on failing CI and on review feedback, updates a behind branch, refuses an agent merge, a person merges, then it stops',
     () =>

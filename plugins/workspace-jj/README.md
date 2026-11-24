@@ -1,23 +1,24 @@
 # @maocode/workspace-jj
 
-One [Jujutsu](https://jj-vcs.dev) workspace per thread, beside the project, so parallel agents never edit the same
-checkout. The thread's work can be snapshotted, inspected, integrated onto the base bookmark and removed, and the file
-and shell tools resolve paths in the thread's workspace automatically.
+One workspace per thread, beside the project, so parallel agents never edit the same checkout. The thread's work can be
+snapshotted, inspected, integrated onto the base bookmark and removed, and the file and shell tools resolve paths in the
+thread's workspace automatically. A project that spans several repositories gets one worktree per repository in the same
+thread workspace, on the thread's branch: one turn edits them all, and every operation reports per repository.
 
 ## Operations (`@maocode/workspace-jj/contracts`)
 
-| Operation              | Kind     | What it does                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ---------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspaces.create`    | mutation | `jj workspace add <dir> --name thread-<id> -r <base>` for a thread and records it. Default directory `<project>/../<project name>-threads/thread-<id>`, default base `main`. A thread gets one workspace.                                                                                                                                                                                                              |
-| `workspaces.get`       | query    | The thread's recorded workspace, or `WorkspaceNotFound`.                                                                                                                                                                                                                                                                                                                                                               |
-| `workspaces.list`      | query    | Every recorded workspace, oldest first, optionally only one project's.                                                                                                                                                                                                                                                                                                                                                 |
-| `workspaces.status`    | query    | `jj status` in the workspace plus the revisions above its base (newest first, empty working-copy changes included).                                                                                                                                                                                                                                                                                                    |
-| `workspaces.diff`      | query    | `jj diff --git --from <base> --to @` in the workspace: everything the thread changed, as a git patch. `maxBytes` (default 60000; the JJ runner keeps at most 64 KiB) cuts at a file boundary and sets `truncated`. The reviews plugin's default `reviews.changes` reads it.                                                                                                                                            |
-| `workspaces.revision`  | query    | `{ thread }` → `{ changeId, commitId }` of the workspace's `@`, read with `jj log` after a working-copy snapshot (the file tools never tell JJ, so a read without one returned the commit before the turn's edits; +10 to 40 ms on the maocode repository). Run records store it per agent model step ([runs](../runs/README.md#replay-and-run-records); `plugins/agent-loop/test/workspace-revision.system.test.ts`). |
-| `workspaces.snapshot`  | mutation | `jj describe -m <message>` on the current change, then `jj new`: the described revision is what integrate lands.                                                                                                                                                                                                                                                                                                       |
-| `workspaces.integrate` | mutation | Rebases the workspace's revisions onto its base, reports conflicts from `conflicts()`, then advances the base bookmark when it is clean and the base is a local bookmark. Never pushes or fetches. `description` is given to each revision being integrated that has none (the backlog fills it with `b:<id> <title>`).                                                                                                |
-| `workspaces.remove`    | mutation | `jj workspace forget`, delete the folder and drop the record (and its port slot). Requires `confirm: true`; refuses unintegrated work unless `force: true`.                                                                                                                                                                                                                                                            |
-| `workspaces.recipe`    | query    | The effective workspace recipe: `.maocode/workspace.json` plus `.worktreeinclude` copy patterns, the workspace's port slot and resolved ports, the environment to export to setup commands and to `processes.start`, and the untracked files the recipe copies. Works as a preview before create when `project` is given.                                                                                              |
+| Operation              | Kind     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspaces.create`    | mutation | `jj workspace add <dir> --name thread-<id> -r <base>` for a thread and records it. Default directory `<project>/../<project name>-threads/thread-<id>`, default base `main`. A thread gets one workspace.                                                                                                                                                                                                                                                            |
+| `workspaces.get`       | query    | The thread's recorded workspace, or `WorkspaceNotFound`.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `workspaces.list`      | query    | Every recorded workspace, oldest first, optionally only one project's.                                                                                                                                                                                                                                                                                                                                                                                               |
+| `workspaces.status`    | query    | `jj status` in the workspace plus the revisions above its base (newest first, empty working-copy changes included).                                                                                                                                                                                                                                                                                                                                                  |
+| `workspaces.diff`      | query    | `jj diff --git --from <base> --to @` in the workspace: everything the thread changed, as a git patch. `maxBytes` (default 60000; the JJ runner keeps at most 64 KiB) cuts at a file boundary and sets `truncated`. The reviews plugin's default `reviews.changes` reads it.                                                                                                                                                                                          |
+| `workspaces.revision`  | query    | `{ thread }` → `{ changeId, commitId }` of the workspace's `@` (git `HEAD`), read with `jj log` after a working-copy snapshot (the file tools never tell JJ, so a read without one returned the commit before the turn's edits; +10 to 40 ms on the maocode repository), one entry per member repository. Run records store it per agent model step ([runs](../runs/README.md#replay-and-run-records); `plugins/agent-loop/test/workspace-revision.system.test.ts`). |
+| `workspaces.snapshot`  | mutation | `jj describe -m <message>` on the current change, then `jj new`: the described revision is what integrate lands.                                                                                                                                                                                                                                                                                                                                                     |
+| `workspaces.integrate` | mutation | Rebases the workspace's revisions onto its base, reports conflicts from `conflicts()`, then advances the base bookmark when it is clean and the base is a local bookmark. Never pushes or fetches. `description` is given to each revision being integrated that has none (the backlog fills it with `b:<id> <title>`).                                                                                                                                              |
+| `workspaces.remove`    | mutation | `jj workspace forget`, delete the folder and drop the record (and its port slot). Requires `confirm: true`; refuses unintegrated work unless `force: true`.                                                                                                                                                                                                                                                                                                          |
+| `workspaces.recipe`    | query    | The effective workspace recipe: `.maocode/workspace.json` plus `.worktreeinclude` copy patterns, the workspace's port slot and resolved ports, the environment to export to setup commands and to `processes.start`, and the untracked files the recipe copies. Works as a preview before create when `project` is given.                                                                                                                                            |
 
 It also contributes an `impl` of `@maocode/tools-core`'s `workspace.root` (query), so `fs.*`, `shell.run` and any other
 tool that asks for the workspace root run inside the calling thread's workspace.
@@ -25,6 +26,48 @@ tool that asks for the workspace root run inside the calling thread's workspace.
 Every error is a `Schema.TaggedError` with a recovery `hint`: `JjCommandFailed`, `WorkspaceNotFound`, `WorkspaceExists`,
 `WorkspaceMissingDirectory`, `WorkspaceProjectNotFound`, `WorkspaceHasChanges`,
 `WorkspaceStorageFailure`, `WorkspaceIoFailure`, `WorkspaceRecipeInvalid`, `WorkspaceSetupFailed`. A destructive call without `confirm: true` is rejected by the kernel as `InvalidInput` (the field is `Schema.Literal(true)`).
+
+## Multi-repo projects
+
+`workspaces.project` resolves a project into the repositories a thread workspace branches. Resolution is explicit and
+read-only, and finds, in order:
+
+1. a `.code-workspace` file (given directly, or the only one in the folder): its `folders` that are repositories; the
+   others are reported in `skipped` and never branched;
+2. a git repository with submodules: the superproject and each submodule (from `.gitmodules`);
+3. a folder of repositories: every immediate child that is a repository root (`.jj`, or `.git` — a directory or the file
+   a git worktree has);
+4. otherwise one repository, or the repository the given path is inside.
+
+A project with several members gets one worktree per member under the thread workspace directory, which stays the one
+`workspace.root`:
+
+```
+<project>/../<project name>-threads/thread-<id>/
+  api/    # jj workspace add, name thread-<id>-api
+  web/    # jj workspace add, name thread-<id>-web
+  cli/    # git worktree add -b thread-<id>, branch thread-<id>
+```
+
+Every member is on the thread's branch: a JJ workspace from the base revision, a git worktree on branch `thread-<id>`
+(one branch name across the repositories). A git submodule is checked out inside its superproject's worktree at its own
+relative path, on the same branch. The file and shell tools need no change: a member's path is `repo/path` under the
+root, so `fs.read`, `fs.grep`, `fs.applyPatch` and `shell.run { cwd: 'api' }` span the project. `workspaces.status`,
+`workspaces.diff`, `workspaces.snapshot`, `workspaces.integrate`, `workspaces.remove` and `workspaces.revision` report
+one entry per member in `repos` and act on every member in one call; the top-level fields keep the single-repo meaning
+(the first member's revision, the joined patch, the aggregate integration result). `reviews.changes` prefixes each
+repository's files with its name so a review shows the whole project, and `reviews.accept { integrate: true }` lands all
+of them.
+
+A recipe is read once from the project root (the folder, or the `.code-workspace` file's folder): `copy` globs are matched
+in each member repository and copied into its worktree, while `setup` runs once in the workspace root (so it can
+`cd api && pnpm install`). The slot and ports are per project, as before. Provisioning stays two-phase: a failure
+discards every worktree created so far, the folder and the records.
+
+A submodule never integrates on its own, because its commit is recorded by the superproject's gitlink: the superproject
+is snapshotted and rebased, and the submodule's branch goes with the worktree when the workspace is removed. A single git
+repository (no JJ) works the same way with one git worktree, one branch and a base branch that is fast-forwarded on
+integrate.
 
 ## Workspace recipes
 
@@ -69,6 +112,8 @@ reported before JJ runs. The setup timeout is 10 minutes per command (`setupTime
 - `environment`: extra environment for the `jj` child process; set `JJ_USER` / `JJ_EMAIL` on a machine without a JJ
   identity. Merged over the host environment.
 - `command` (default `jj`) and `timeoutMs` (default 60 s) for the child process.
+- `git`: `{ command, environment, timeoutMs }` for the git side (default `git` on `PATH`, with the plugin's
+  `environment` plus these entries). Set `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL` on a machine without a git identity.
 - `setupTimeoutMs` (default 10 min): a recipe setup command still running after this long is killed with its group.
 - `autoWorkspace: { projectRoot, base? }` (off by default): contribute an `around` on `threads.create` that creates the
   new thread's workspace in the same call, so tools scoped to the thread work in it without a second explicit
@@ -147,18 +192,41 @@ program.pipe(
    the JJ reason. The failure uses `ThreadsStorageFailure`, the only error channel `threads.create` exposes; the message
    says the thread was created and archived, and the hint names `threads.unarchive`, `workspaces.create` and the
    no-autoWorkspace escape.
-9. **Provisioning is part of create, not a second operation.** `workspaces.create` reads the recipe, allocates the slot,
-   copies files and runs setup itself, so `autoWorkspace` (a `threads.create` decorator) provisions identically with no
-   second path to keep in sync. The plan (`planRecipe`) is shared with `workspaces.recipe`, so a preview and the real run
-   cannot disagree; the applied definition is stored (`jj_workspace_recipes`), so the query reports what happened, not
-   what the file says today. Copy uses the same resolver as everything else: the project root from `jj root`, tracked
-   paths from `jj file list`; only untracked matches are copied, which keeps a modified tracked file the project's own
-   change. Setup runs through `/bin/sh` with the full host environment (a `pnpm install` needs it); failures carry the
-   output tail and discard the workspace, because a half-provisioned checkout that still answers `workspaces.get` would
-   let an agent work in a broken tree.
+9. **A multi-repo project is an explicit set, one root.** `workspaces.project` decides the members from the project path
+   alone (a folder scan, a `.code-workspace` file, `.gitmodules`), never from what an agent names, and a single repository
+   stays exactly what it was: one worktree at the recorded path, one row, no extra query and no extra VCS command. A
+   multi-repo workspace keeps one root, `<thread>/<repo>/…`, so `workspace.root` and every path tool already span the
+   project without a second path API; the contracts only gain `repos` arrays.
+10. **Git is a peer of JJ through the same seams.** A repository's `vcs` comes from its marker (`.jj` wins over a
+    colocated `.git`): create, snapshot, diff, integrate and remove run `jj workspace` or `git worktree` through one
+    adapter each, with the same bounded output, timeout, error type and recovery hint. Integration advances the base the
+    way that VCS can: `jj bookmark set`, or a fast-forward merge of the base branch in the checkout that holds it
+    (`git branch -f` when another worktree holds it is reported, never forced). Nothing is pushed.
+11. **A submodule lands through the superproject.** Its worktree lives inside the superproject's, its commit is recorded
+    by the superproject's gitlink, and the superproject's snapshot commits the submodules first. `workspaces.integrate`
+    reports a submodule as up to date instead of moving a base it does not have, and removal skips it because removing the
+    superproject's worktree removes it.
+12. **Provisioning is part of create, not a second operation.** `workspaces.create` reads the recipe, allocates the slot,
+    copies files and runs setup itself, so `autoWorkspace` (a `threads.create` decorator) provisions identically with no
+    second path to keep in sync. The plan (`planRecipe`) is shared with `workspaces.recipe`, so a preview and the real run
+    cannot disagree; the applied definition is stored (`jj_workspace_recipes`), so the query reports what happened, not
+    what the file says today. Copy uses the same resolver as everything else: the project root from `jj root`, tracked
+    paths from `jj file list`; only untracked matches are copied, which keeps a modified tracked file the project's own
+    change. Setup runs through `/bin/sh` with the full host environment (a `pnpm install` needs it); failures carry the
+    output tail and discard the workspace, because a half-provisioned checkout that still answers `workspaces.get` would
+    let an agent work in a broken tree.
 
 ## Tests
 
+- `test/project.test.ts` (in-process): project resolution for a single jj or git repository, a path inside one, a folder
+  of repositories, a `.code-workspace` file (comments, renamed folders, a non-repository folder reported as skipped, the
+  only-workspace-file fallback), a git repository with submodules, and the errors with their hints.
+- `test/multirepo.system.test.ts` (real `jj` and real git on two jj repositories and one git repository in a folder): one
+  workspace branches all three, a turn edits them, status/diff/revision report each, one integrate moves every base,
+  unintegrated work in any repository blocks an unforced removal, and a conflict stops only its repository.
+- `test/git.system.test.ts` (real git): a git repository without JJ gets a worktree on the thread branch, snapshot, diff,
+  integrate (fast-forward) and remove; a superproject with a submodule branches both, a turn edits both, and the
+  superproject lands the gitlink.
 - `test/workspaces.test.ts` (in-process, no `jj`): records and queries, `workspace.root` per thread plus fallback for a
   thread without a record, a record whose folder is gone staying the root (`fs.write` refuses with the recovery hint),
   create guards before JJ runs, removal needing `confirm` and refusing a
@@ -177,7 +245,11 @@ program.pipe(
   is cleaned up by `force: true`.
 - `apps/cli/test/workspace.system.test.ts` composes this plugin with threads, runs, tools-core, models (scripted) and
   the agent loop: `threads.create` with `autoWorkspace` leaves a real workspace beside the project, the agent's turn
-  writes inside it and not in the project root, and the default agent lists `workspaces.integrate`.
+  writes inside it and not in the project root, and the default agent lists `workspaces.integrate`; and a folder of
+  repositories through the real CLI: `mao workspaces project` lists both, `create` branches both, `diff` reports both,
+  `integrate` lands both. Recorded CLI session:
+  [apps/cli/artifacts/workspaces-multirepo.txt](../../apps/cli/artifacts/workspaces-multirepo.txt) (refreshed by that
+  test with `MAOCODE_SCREENSHOTS=1`).
 
 ## Open
 
@@ -210,3 +282,12 @@ program.pipe(
 13. A recipe runs shell commands from the repository (and the same happens through `autoWorkspace`). Treat
     `.maocode/workspace.json` as trusted project configuration: a workspace created from an untrusted repository runs
     whatever its setup lists, with the full host environment.
+14. A folder scan is one level deep: nested repositories below a wrapper folder are not members unless a
+    `.code-workspace` file names them.
+15. Nothing pushes, opens a PR or updates submodule remote URLs. `workspaces.integrate` is local; opening the PRs stays
+    the person's `gh` call, and `prSteward.watch { also }` watches them afterwards.
+16. A git base branch that another worktree holds, or one whose checkout is dirty, is reported instead of advanced (the
+    rebase still ran); the note names the `git merge --ff-only` to finish it. A conflicted git rebase leaves the rebase in
+    progress for the user to finish, like a conflicted JJ revision.
+17. A submodule whose `.gitmodules` URL cannot be fetched makes `workspaces.create` fail and discards the workspace; the
+    pinned commit is read from the superproject's `HEAD`, so an uncommitted gitlink falls back to the project base.

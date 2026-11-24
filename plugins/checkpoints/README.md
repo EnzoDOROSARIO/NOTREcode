@@ -22,12 +22,12 @@ Load it with:
 - `@maocode/tools-core` — the fallback `workspace.root` when a thread has no JJ workspace;
 - `@maocode/workspace-jj` (optional but recommended) — makes the file half cheap and exact.
 
-| Operation            | Kind     | Notes                                                                                                                                                        |
-| -------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `checkpoints.create` | mutation | Manual save point: the newest message seq plus JJ metadata or a content-addressed file snapshot. Reads the tree, so it says "runs only when the user asked". |
-| `checkpoints.list`   | query    | A thread's checkpoints, newest first (`limit` 1–500, default 50).                                                                                            |
-| `checkpoints.diff`   | query    | Files changed since a checkpoint (added/modified/removed) plus how many messages arrived after its seq (capped at 500, `truncated` says so).                 |
-| `checkpoints.rewind` | mutation | `files` restores the workspace, `conversation` forks the thread at the checkpoint's seq, or both in one transition. Requires `confirm: true`.                |
+| Operation            | Kind     | Notes                                                                                                                                                                                                                         |
+| -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checkpoints.create` | mutation | Manual save point: the newest message seq plus JJ metadata (one commit id per repository when the workspace spans several), or a content-addressed file snapshot. Reads the tree, so it says "runs only when the user asked". |
+| `checkpoints.list`   | query    | A thread's checkpoints, newest first (`limit` 1–500, default 50).                                                                                                                                                             |
+| `checkpoints.diff`   | query    | Files changed since a checkpoint (added/modified/removed) plus how many messages arrived after its seq (capped at 500, `truncated` says so).                                                                                  |
+| `checkpoints.rewind` | mutation | `files` restores the workspace (every repository of a multi-repo workspace in one call), `conversation` forks the thread at the checkpoint's seq, or both in one transition. Requires `confirm: true`.                        |
 
 Every failure is typed with a `hint`: `CheckpointNotFound`, `CheckpointNothingToRewind`,
 `CheckpointTreeTruncated`, `CheckpointWorkspaceUnavailable`, `CheckpointRepoFailed`, `CheckpointIoFailure`,
@@ -72,9 +72,12 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
 2. **Message seq.** The thread's newest message seq, read with `messages.list { order: 'desc', limit: 1 }`. A
    conversation rewind forks the thread at exactly that seq.
 3. **Workspace.**
-   - **JJ workspace** (`workspaces.get` returns one): record `jj op log -n1 --no-graph -T id`, the working-copy change id
-     and the working-copy **commit id**. JJ keeps every version, so the commit id is an exact, immutable content
-     reference; nothing is copied.
+   - **Single JJ workspace** (`workspaces.get` returns one with no member repositories): record `jj op log -n1
+     --no-graph -T id`, the working-copy change id and the working-copy **commit id**. JJ keeps every version, so the
+     commit id is an exact, immutable content reference; nothing is copied.
+   - **Several repositories, or a git worktree** (`Workspace.vcs` is `multi`, or the member is git): a `repos` checkpoint
+     records one entry per member repository (`name`, `project`, `workspacePath`, `vcs`) with its JJ operation/change/commit
+     ids or its git commit hash. Nothing is copied; one row holds the list as JSON.
    - **Otherwise**: content-addressed snapshot of the files under `workspace.root` (default ignores: `.jj`, `.git`,
      `node_modules`, symlinks skipped). Each file is SHA-256 hashed and its bytes stored once per hash in
      `checkpoint_blobs`; `checkpoint_files` keeps the path list. A limit (files, per-file bytes, total bytes) marks the
@@ -89,6 +92,11 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
   `jj diff --from <commit> --to @` (empty means exact) and report whether the working copy is conflicted. `restored`
   counts modified/deleted files that came back, `removed` counts files that appeared after the checkpoint.
   Deliberately **not** `jj op restore`: that is repository-wide and would also revert other threads' workspaces.
+- **files, repos checkpoint:** each member repository is restored in order — `jj restore --from <commit>` with the same
+  verification as a single JJ checkpoint, or `git reset --hard <commit>` plus `git clean -fdq` for a git worktree — and the
+  result reports `restored`, `removed` and `conflicted` per repository, summed at the top. A repository whose restore
+  leaves differences fails with `CheckpointRepoFailed` naming them; the ones already restored stay restored, so a retry
+  after fixing the repository is safe.
 - **files, blob checkpoint:** writes the recorded blobs back and removes files that appeared after the checkpoint, so
   the tree equals the checkpoint. A `truncated` checkpoint is **refused** (`CheckpointTreeTruncated`): restoring it
   would delete files it never recorded.
@@ -113,7 +121,10 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
    or a retried `runs.start` never doubles a row.
 5. **A capture failure is a warning.** The `around` contributor catches its own failures; the run's control flow (and
    any `ApprovalRequired`/`RunSuspended` from the turn) is untouched.
-6. **Storage.** Own tables (`checkpoints`, `checkpoint_files`, `checkpoint_blobs`) through
+6. **One checkpoint covers the project, not the first repository.** A workspace that spans repositories stores one commit
+   id per member and restores all of them in one `checkpoints.rewind`, the same way `workspaces.integrate` lands all of
+   them in one call. A single JJ workspace keeps the original three-column, zero-row checkpoint.
+7. **Storage.** Own tables (`checkpoints`, `checkpoint_files`, `checkpoint_blobs`) through
    `@maocode/storage-sqlite`'s `migrate`, so the plugin runs wherever the SQLite entry point does; the checkpoint insert,
    its file list and its blobs land in one transaction.
 
@@ -134,6 +145,9 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
   the first checkpoint's rewind removes the file, and `conversation: true` creates a real fork through `threads.fork`
   with exactly the messages up to the checkpoint while the source thread keeps its history. Second case: a broken `jj`
   command makes the capture fail as a warning without failing the turn (the run completes; no checkpoint is recorded).
+  Third case: a **multi-repo workspace** (a folder of two JJ repositories and one git repository) records a `repos`
+  checkpoint with one commit per repository, `checkpoints.diff` reports all of them with the repository name as the path
+  prefix, and one `checkpoints.rewind { files }` restores all three (`restored`/`removed` per repository).
 
 ## Open
 

@@ -1,7 +1,12 @@
 import type { Exposure } from '@maocode/mcp/contracts'
 import { prStewardCheck, prStewardList, prStewardMerge, prStewardStatus, prStewardStop, prStewardWatch } from './contracts.ts'
 
-const statusLines = ['{summary}', '[[{pr.url}]]', { each: 'actions', lines: ['{at|time}\t{kind}\t{detail|firstLine|head:120}'], empty: 'no actions yet.' }]
+const statusLines = [
+  '{summary}',
+  '[[{pr.url}]]',
+  { each: 'actions', lines: ['{at|time}\t{kind}\t{detail|firstLine|head:120}'], empty: 'no actions yet.' },
+  { when: '{also}', lines: [{ each: 'also', lines: ['also\t{id}\t{phase}\t{summary}'] }] },
+]
 
 /**
  * The steward's operations as tools (agents, MCP, `mao pr-steward …`, the web palette). `merge` is destructive and
@@ -11,7 +16,7 @@ export const prStewardExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: prStewardWatch.id,
-    cli: { path: ['pr-steward', 'watch'], positional: ['repo'], flags: { threadId: 'thread' } },
+    cli: { path: ['pr-steward', 'watch'], positional: ['repo', 'number'], flags: { threadId: 'thread' } },
     render: { _tag: 'Text', lines: statusLines },
   },
   { _tag: 'Tool', operation: prStewardCheck.id, cli: { path: ['pr-steward', 'check'], positional: ['id'] }, render: { _tag: 'Text', lines: statusLines } },

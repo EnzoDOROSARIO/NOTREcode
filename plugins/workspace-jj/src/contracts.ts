@@ -7,20 +7,110 @@ const ThreadId = Schema.String.annotate({ description: 'The thread this workspac
 const RevisionName = Schema.Trimmed.check(Schema.isNonEmpty())
 const SnapshotMessage = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2000))
 
+/** The version control system of one member repository. */
+export const RepoVcs = Schema.Literals(['jj', 'git'])
+export type RepoVcs = typeof RepoVcs.Type
+
+/**
+ * `member`: a repository the thread may change and integrate. `submodule`: a nested repository inside a git
+ * superproject; its commits land through the superproject's gitlink, so it is never integrated on its own.
+ */
+export const RepoRole = Schema.Literals(['member', 'submodule'])
+export type RepoRole = typeof RepoRole.Type
+
+/** One repository of a multi-repo workspace: its own worktree inside the thread workspace, on the thread's branch. */
+export const WorkspaceRepo = Schema.Struct({
+  /** Path-safe label, unique in the workspace, and the directory name under a multi-repo workspace root. */
+  name: Schema.String,
+  /** Absolute path of the member repository the worktree was added from. */
+  project: Schema.String,
+  /** Absolute path of this repository's worktree or JJ workspace. */
+  path: Schema.String,
+  vcs: RepoVcs,
+  /** The revision or branch this repository started from. */
+  base: Schema.String,
+  role: RepoRole,
+})
+export type WorkspaceRepo = typeof WorkspaceRepo.Type
+
+/** The workspace as a whole: one vcs for a single-repo project, `multi` when it branches several repositories. */
+export const WorkspaceVcs = Schema.Literals(['jj', 'git', 'multi'])
+export type WorkspaceVcs = typeof WorkspaceVcs.Type
+
+/** One repository of a project: a jj or git repository a thread workspace will branch. */
+export const ProjectRepo = Schema.Struct({
+  name: Schema.String,
+  /** Absolute path of the repository root (or, for a project path inside a repository, the path given). */
+  project: Schema.String,
+  vcs: RepoVcs,
+  role: RepoRole,
+  /** The revision a workspace starts from when it is not the project's base (a submodule's pinned commit). */
+  base: Schema.NullOr(Schema.String),
+})
+export type ProjectRepo = typeof ProjectRepo.Type
+
+/**
+ * A project and the repositories a thread workspace branches. A single-repo project is one entry, exactly as before; a
+ * multi-repo project is an explicit set (a folder of repositories, a .code-workspace file, or a git repository with
+ * submodules).
+ */
+export const Project = Schema.Struct({
+  /** Absolute path of the project: a repository, a folder of repositories, or a .code-workspace file. */
+  root: Schema.String,
+  kind: Schema.Literals(['single', 'multi']),
+  /** How the set was found. */
+  source: Schema.Literals(['repo', 'folder', 'code-workspace', 'submodules']),
+  repos: Schema.Array(ProjectRepo),
+  /** `.code-workspace` folders that are not repositories: reported, never branched. */
+  skipped: Schema.Array(Schema.String),
+})
+export type Project = typeof Project.Type
+
 /** One thread workspace as recorded when it was created. `thread` scopes the tools that run inside it. */
 export const Workspace = Schema.Struct({
   thread: Schema.String,
-  /** Absolute path of the project repository the workspace was added from. */
+  /** Absolute path of the project the workspace was added from (a repository, a folder of repositories, or a .code-workspace file). */
   project: Schema.String,
-  /** The JJ workspace name: `thread-<id>`. */
+  /** The workspace name: `thread-<id>` (a JJ workspace name per repository in a multi-repo project). */
   name: Schema.String,
-  /** Absolute path of the workspace directory. */
+  /**
+   * Absolute path of the workspace directory, and the root every file and shell tool resolves against. A multi-repo
+   * workspace holds one directory per member repository under it.
+   */
   path: Schema.String,
   /** The revision the workspace branched from (`workspaces.snapshot` and `workspaces.integrate` name it). */
   base: Schema.String,
+  vcs: WorkspaceVcs,
   createdAt: Schema.Number,
+  /**
+   * The member repositories of a multi-repo workspace. Empty for a single-repo project, which the fields above describe
+   * (a single-repo workspace pays no extra query and no extra row).
+   */
+  repos: Schema.Array(WorkspaceRepo),
 })
 export type Workspace = typeof Workspace.Type
+
+/**
+ * Every repository of a workspace, including the single-repo case: one entry made from the workspace's own fields. This
+ * keeps consumers uniform without a query for a project that spans one repository.
+ */
+export const workspaceRepos = (workspace: Workspace): ReadonlyArray<WorkspaceRepo> =>
+  workspace.repos.length > 0
+    ? workspace.repos
+    : [
+        {
+          name:
+            workspace.project
+              .split('/')
+              .filter(part => part.length > 0)
+              .at(-1) ?? 'repo',
+          project: workspace.project,
+          path: workspace.path,
+          vcs: workspace.vcs === 'multi' ? 'git' : workspace.vcs,
+          base: workspace.base,
+          role: 'member',
+        },
+      ]
 
 export const Revision = Schema.Struct({
   changeId: Schema.String,
@@ -35,6 +125,15 @@ export type Revision = typeof Revision.Type
 export class JjCommandFailed extends Schema.TaggedError<JjCommandFailed>()('JjCommandFailed', {
   command: Schema.String,
   /** `-1` when JJ never ran (spawn failure or timeout); otherwise its exit code. */
+  exitCode: Schema.Int,
+  stderr: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A git command failed; `stderr` is git's message and `hint` says what to check. */
+export class GitCommandFailed extends Schema.TaggedError<GitCommandFailed>()('GitCommandFailed', {
+  command: Schema.String,
+  /** `-1` when git never ran (spawn failure or timeout); otherwise its exit code. */
   exitCode: Schema.Int,
   stderr: Schema.String,
   hint: Schema.String,
@@ -109,10 +208,11 @@ const CreateError = Schema.Union([
   WorkspaceRecipeInvalid,
   WorkspaceSetupFailed,
   JjCommandFailed,
+  GitCommandFailed,
 ])
 export type WorkspaceCreateError = typeof CreateError.Type
 const GetError = Schema.Union([WorkspaceNotFound, WorkspaceStorageFailure])
-const CommandError = Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, JjCommandFailed])
+const CommandError = Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, JjCommandFailed, GitCommandFailed])
 const RemoveError = Schema.Union([
   WorkspaceNotFound,
   WorkspaceMissingDirectory,
@@ -120,15 +220,31 @@ const RemoveError = Schema.Union([
   WorkspaceStorageFailure,
   WorkspaceIoFailure,
   JjCommandFailed,
+  GitCommandFailed,
 ])
+
+export const workspacesProject = defineOperation({
+  id: 'workspaces.project',
+  kind: 'query',
+  description:
+    'The repositories a project spans: a single repository, a .code-workspace file, a folder of repositories, or a git repository with submodules. Every entry names the repository, its version control system and whether it integrates on its own. Read-only and cheap: a single repository costs filesystem checks only.',
+  input: Schema.Struct({
+    project: Schema.String.annotate({ description: 'Absolute path of a repository, a folder of repositories, or a .code-workspace file.' }),
+  }),
+  output: Project,
+  error: WorkspaceProjectNotFound,
+})
 
 export const workspacesCreate = defineOperation({
   id: 'workspaces.create',
   kind: 'mutation',
-  description: `Creates a JJ workspace for a thread beside its project (\`<project>/../<project name>-threads/thread-<id>\` unless \`directory\` says otherwise), branched from \`base\`, and records it. Two threads never share one workspace. ${mutates}`,
+  description: `Creates the thread workspace beside its project (\`<project>/../<project name>-threads/thread-<id>\` unless \`directory\` says otherwise), branched from \`base\`, and records it. One project, one workspace: a folder of repositories, a .code-workspace file or a git repository with submodules gets one worktree (a JJ workspace or a git worktree) per member repository under the thread workspace root, on the thread's branch. Two threads never share one workspace. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
-    project: Schema.String.annotate({ description: "Absolute path of the project's JJ repository (the repository root or any of its workspaces)." }),
+    project: Schema.String.annotate({
+      description:
+        'Absolute path of the project: a jj or git repository (its root or any workspace inside it), a folder of repositories, or a .code-workspace file.',
+    }),
     base: Schema.optionalKey(RevisionName).annotate({ description: "Revision the workspace starts from. Defaults to the plugin's configured base (`main`)." }),
     directory: Schema.optionalKey(Schema.String).annotate({
       description: 'Explicit workspace directory. Defaults to `<project>/../<project name>-threads/thread-<id>`.',
@@ -141,7 +257,7 @@ export const workspacesCreate = defineOperation({
 export const workspacesGet = defineOperation({
   id: 'workspaces.get',
   kind: 'query',
-  description: "A thread's JJ workspace, if it has one.",
+  description: "A thread's workspace, if it has one, with the member repositories of a multi-repo project.",
   input: Schema.Struct({ thread: ThreadId }),
   output: Workspace,
   error: GetError,
@@ -156,59 +272,112 @@ export const workspacesList = defineOperation({
   error: WorkspaceStorageFailure,
 })
 
+/** One repository's status inside a workspace: a multi-repo project reports one of these per member. */
+export const WorkspaceRepoStatus = Schema.Struct({
+  name: Schema.String,
+  vcs: RepoVcs,
+  path: Schema.String,
+  /** `jj status` or `git status` in that repository's worktree. */
+  status: Schema.String,
+  revisions: Schema.Array(Revision),
+})
+export type WorkspaceRepoStatus = typeof WorkspaceRepoStatus.Type
+
 const Status = Schema.Struct({
   workspace: Workspace,
-  /** `jj status` in the workspace: working-copy description, parents and changed files. */
+  /** `jj status` (or `git status`) in the workspace: working-copy description, parents and changed files. */
   status: Schema.String,
-  /** Revisions above the workspace's base in JJ's log order (newest first); includes empty working-copy commits. */
+  /** Revisions above the workspace's base in log order (newest first); includes empty working-copy commits. */
   revisions: Schema.Array(Revision),
+  /** One entry per member repository of a multi-repo workspace; empty for a single-repo project. */
+  repos: Schema.Array(WorkspaceRepoStatus),
 })
 
 export const workspacesStatus = defineOperation({
   id: 'workspaces.status',
   kind: 'query',
-  description: "A thread workspace's `jj status` plus the revisions it holds above its base. Read-only: it never changes the repository.",
+  description:
+    "A thread workspace's `jj status` (or `git status`) plus the revisions it holds above its base, per member repository. Read-only: it never changes the repository.",
   input: Schema.Struct({ thread: ThreadId }),
   output: Status,
   error: CommandError,
 })
 
+/** One repository's revision inside a workspace. */
+export const WorkspaceRepoRevision = Schema.Struct({ name: Schema.String, vcs: RepoVcs, changeId: Schema.String, commitId: Schema.String })
+export type WorkspaceRepoRevision = typeof WorkspaceRepoRevision.Type
+
 export const workspacesRevision = defineOperation({
   id: 'workspaces.revision',
   kind: 'query',
   description:
-    "The JJ revision a thread workspace's working copy is at (`@`): full change id and commit id, as of JJ's last snapshot (it does not snapshot, so it is cheap). Run records store it per model step. Read-only.",
+    "The revision a thread workspace's working copy is at: full change id and commit id, per member repository (a JJ `@` or a git `HEAD`), as of the last snapshot. Run records store it per model step. Read-only.",
   input: Schema.Struct({ thread: ThreadId }),
-  output: Schema.Struct({ changeId: Schema.String, commitId: Schema.String }),
+  output: Schema.Struct({ changeId: Schema.String, commitId: Schema.String, repos: Schema.Array(WorkspaceRepoRevision) }),
   error: CommandError,
 })
+
+/** One repository's patch inside a multi-repo workspace diff. */
+export const WorkspaceRepoDiff = Schema.Struct({
+  name: Schema.String,
+  vcs: RepoVcs,
+  base: Schema.String,
+  patch: Schema.String,
+  truncated: Schema.Boolean,
+})
+export type WorkspaceRepoDiff = typeof WorkspaceRepoDiff.Type
 
 export const workspacesDiff = defineOperation({
   id: 'workspaces.diff',
   kind: 'query',
   description:
-    'What a thread workspace changed against its base: `jj diff --git --from <base> --to @` (every revision above the base plus the working copy). Read-only. A patch over `maxBytes` (default 60000; the JJ runner keeps at most 64 KiB of output) is cut at a file boundary and `truncated` is true.',
+    'What a thread workspace changed against its base: a `--git` patch of every revision above the base plus the working copy, per member repository. A multi-repo project reports one patch per repository in `repos`; `patch` is the concatenation. Read-only. A patch over `maxBytes` (default 60000; the runner keeps at most 64 KiB of output) is cut at a file boundary and `truncated` is true.',
   input: Schema.Struct({
     thread: ThreadId,
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))),
   }),
-  output: Schema.Struct({ thread: Schema.String, base: Schema.String, patch: Schema.String, truncated: Schema.Boolean }),
+  output: Schema.Struct({
+    thread: Schema.String,
+    base: Schema.String,
+    patch: Schema.String,
+    truncated: Schema.Boolean,
+    /** One entry per member repository of a multi-repo workspace; empty for a single-repo project (its `patch` above). */
+    repos: Schema.Array(WorkspaceRepoDiff),
+  }),
   error: CommandError,
 })
+
+/** One repository's snapshot result. */
+export const WorkspaceRepoSnapshot = Schema.Struct({ name: Schema.String, changeId: Schema.String, description: Schema.String })
+export type WorkspaceRepoSnapshot = typeof WorkspaceRepoSnapshot.Type
 
 export const workspacesSnapshot = defineOperation({
   id: 'workspaces.snapshot',
   kind: 'mutation',
-  description: `Describes the workspace's current change with \`message\` and starts a new empty change on top, so the described revision is what \`workspaces.integrate\` will land. ${mutates}`,
+  description: `Describes the workspace's current change with \`message\` (a git worktree is committed) and starts a new empty change on top, so the described revision is what \`workspaces.integrate\` will land. A multi-repo project snapshots every member repository in one call. ${mutates}`,
   input: Schema.Struct({ thread: ThreadId, message: SnapshotMessage }),
-  output: Schema.Struct({ changeId: Schema.String, description: Schema.String }),
-  error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, JjCommandFailed]),
+  output: Schema.Struct({ changeId: Schema.String, description: Schema.String, repos: Schema.Array(WorkspaceRepoSnapshot) }),
+  error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, JjCommandFailed, GitCommandFailed]),
 })
+
+/** One repository's integration result. */
+export const WorkspaceRepoIntegration = Schema.Struct({
+  name: Schema.String,
+  vcs: RepoVcs,
+  base: Schema.String,
+  revisions: Schema.Array(Revision),
+  /** Unmerged revisions or paths left by the rebase; empty means it was clean. */
+  conflicts: Schema.Array(Revision),
+  baseAdvanced: Schema.Boolean,
+  upToDate: Schema.Boolean,
+  note: Schema.NullOr(Schema.String),
+})
+export type WorkspaceRepoIntegration = typeof WorkspaceRepoIntegration.Type
 
 export const workspacesIntegrate = defineOperation({
   id: 'workspaces.integrate',
   kind: 'mutation',
-  description: `Rebases the workspace's revisions onto its base, then advances that base when it is a local bookmark and the rebase is conflict-free. Reports conflicts from \`conflicts()\` instead of advancing. Never pushes, fetches or deletes anything. ${mutates}`,
+  description: `Rebases the workspace's revisions onto its base, then advances that base when it is a local bookmark (or branch) and the rebase is conflict-free. A multi-repo project integrates every member repository in one call: a submodule lands through its superproject. Reports conflicts instead of advancing. Never pushes, fetches or deletes anything. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
     /**
@@ -220,18 +389,20 @@ export const workspacesIntegrate = defineOperation({
   output: Schema.Struct({
     thread: Schema.String,
     base: Schema.String,
-    /** The workspace's revisions after the rebase, newest first (change ids are stable across it). */
+    /** The workspace's revisions after the rebase, newest first (change ids are stable across it); every repository. */
     revisions: Schema.Array(Revision),
     /** Every conflicted revision in the repository after the rebase; empty means it was clean. */
     conflicts: Schema.Array(Revision),
-    /** The base bookmark now points at the integrated revision. */
+    /** The base bookmark now points at the integrated revision, in every repository that had work. */
     baseAdvanced: Schema.Boolean,
-    /** The workspace had no non-empty revision above its base, so nothing was rebased. */
+    /** Every member repository had no non-empty revision above its base, so nothing was rebased. */
     upToDate: Schema.Boolean,
     /** What to do next, or why the base was left alone. */
     note: Schema.NullOr(Schema.String),
+    /** One entry per member repository of a multi-repo workspace; empty for a single-repo project. */
+    repos: Schema.Array(WorkspaceRepoIntegration),
   }),
-  error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, JjCommandFailed]),
+  error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, JjCommandFailed, GitCommandFailed]),
 })
 
 export const workspacesRemove = defineOperation({
@@ -278,6 +449,7 @@ const RecipeError = Schema.Union([
   WorkspaceStorageFailure,
   WorkspaceIoFailure,
   JjCommandFailed,
+  GitCommandFailed,
 ])
 
 export const workspacesRecipe = defineOperation({
@@ -295,6 +467,7 @@ export const workspacesRecipe = defineOperation({
 })
 
 export const workspaceOperations = [
+  workspacesProject,
   workspacesCreate,
   workspacesGet,
   workspacesList,

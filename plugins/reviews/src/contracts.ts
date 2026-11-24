@@ -92,11 +92,21 @@ export const AgentVerdict = Schema.Struct({
 })
 export type AgentVerdict = typeof AgentVerdict.Type
 
+/** One repository's integration inside a multi-repo workspace. */
+export const RepoIntegration = Schema.Struct({
+  name: Schema.String,
+  baseAdvanced: Schema.Boolean,
+  upToDate: Schema.Boolean,
+  conflicts: Schema.Int,
+})
+
 export const Integration = Schema.Struct({
   baseAdvanced: Schema.Boolean,
   upToDate: Schema.Boolean,
   conflicts: Schema.Int,
   note: Schema.NullOr(Schema.String),
+  /** One entry per member repository; absent for a single-repo workspace, whose three fields above describe it. */
+  repos: Schema.optionalKey(Schema.Array(RepoIntegration)),
 })
 
 export const Review = Schema.Struct({

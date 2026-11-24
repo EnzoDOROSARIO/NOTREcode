@@ -45,6 +45,23 @@ export type StewardAction = typeof StewardAction.Type
 
 export const StewardPhase = Schema.Literals(['watching', 'stopped', 'merged', 'closed'])
 
+/** One more repository's PR to steward in the same call, for a project that spans several repositories. */
+export const PrTarget = Schema.Struct({
+  repo: Schema.String.check(Schema.isPattern(/^[\w.-]+\/[\w.-]+$/)).annotate({ description: 'owner/name' }),
+  number: Schema.Int.check(Schema.isGreaterThan(0)),
+})
+export type PrTarget = typeof PrTarget.Type
+
+/** A steward started by the same call, summarized: the one action's other repositories. */
+export const StewardSummary = Schema.Struct({
+  id: Schema.String,
+  repo: Schema.String,
+  number: Schema.Int,
+  phase: StewardPhase,
+  summary: Schema.String,
+})
+export type StewardSummary = typeof StewardSummary.Type
+
 export const StewardStatus = Schema.Struct({
   id: Schema.String,
   config: StewardConfig,
@@ -56,6 +73,8 @@ export const StewardStatus = Schema.Struct({
   lastCheckedAt: Schema.NullOr(Schema.Number),
   /** Newest first, at most 20. */
   actions: Schema.Array(StewardAction),
+  /** On `prSteward.watch`: the other repositories' stewards the same call started or resumed. */
+  also: Schema.optionalKey(Schema.Array(StewardSummary)),
 })
 export type StewardStatus = typeof StewardStatus.Type
 
@@ -93,8 +112,12 @@ export const prStewardWatch = defineOperation({
   id: 'prSteward.watch',
   kind: 'mutation',
   description:
-    'Starts stewarding a GitHub PR for a thread: a github.pr trigger (and a webhook trigger with `webhookSecret`) checks it; on new review feedback or failing CI it wakes the thread’s agent with the context, keeps the branch updated, and summarizes the status. It never merges: prSteward.merge is a person’s call. Idempotent per PR; watching again resumes a stopped steward. Runs only when the user asked.',
-  input: StewardConfig,
+    'Starts stewarding a GitHub PR for a thread: a github.pr trigger (and a webhook trigger with `webhookSecret`) checks it; on new review feedback or failing CI it wakes the thread’s agent with the context, keeps the branch updated, and summarizes the status. `also` starts a steward for each more repository’s PR in the same call, so a project that spans repositories is watched in one action. It never merges: prSteward.merge is a person’s call. Idempotent per PR; watching again resumes a stopped steward. Runs only when the user asked.',
+  input: Schema.Struct({
+    ...StewardConfig.fields,
+    /** More repositories of the same project: one steward each, under the same thread and options. */
+    also: Schema.optionalKey(Schema.Array(PrTarget).check(Schema.isMaxLength(20))),
+  }),
   output: StewardStatus,
   error: StewardError,
 })

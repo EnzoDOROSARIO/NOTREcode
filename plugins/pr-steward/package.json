@@ -15,11 +15,5 @@
     "@maocode/threads": "workspace:*",
     "@maocode/triggers": "workspace:*",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime": "workspace:*"
   }
 }

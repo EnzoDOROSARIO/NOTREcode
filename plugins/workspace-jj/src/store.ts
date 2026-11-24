@@ -1,7 +1,7 @@
 import type { Migration } from '@maocode/storage-sqlite'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type Workspace, WorkspaceExists, WorkspaceNotFound, WorkspaceStorageFailure } from './contracts.ts'
+import { type Workspace, WorkspaceExists, WorkspaceNotFound, type WorkspaceRepo, WorkspaceStorageFailure } from './contracts.ts'
 import type { RecipeDefinition } from './recipe.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
@@ -39,6 +39,28 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Multi-repo projects: what the workspace branches, one row per member repository. A single-repo workspace keeps
+    // zero rows and pays no query: the parent row's own fields describe it.
+    id: '003-jj-workspace-repos',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE jj_workspaces ADD COLUMN vcs TEXT NOT NULL DEFAULT 'jj'`,
+          sql`CREATE TABLE jj_workspace_repos (
+            thread_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            project TEXT NOT NULL,
+            path TEXT NOT NULL,
+            vcs TEXT NOT NULL,
+            base TEXT NOT NULL,
+            role TEXT NOT NULL,
+            PRIMARY KEY (thread_id, name)
+          )`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const WorkspaceRow = Schema.Struct({
@@ -47,10 +69,21 @@ const WorkspaceRow = Schema.Struct({
   name: Schema.String,
   path: Schema.String,
   base: Schema.String,
+  vcs: Schema.String,
   created_at: Schema.Number,
 })
 
+const RepoRow = Schema.Struct({
+  name: Schema.String,
+  project: Schema.String,
+  path: Schema.String,
+  vcs: Schema.String,
+  base: Schema.String,
+  role: Schema.String,
+})
+
 const decodeWorkspaces = Schema.decodeUnknownEffect(Schema.Array(WorkspaceRow))
+const decodeRepos = Schema.decodeUnknownEffect(Schema.Array(RepoRow))
 
 const toWorkspace = (row: typeof WorkspaceRow.Type): Workspace => ({
   thread: row.thread_id,
@@ -58,7 +91,18 @@ const toWorkspace = (row: typeof WorkspaceRow.Type): Workspace => ({
   name: row.name,
   path: row.path,
   base: row.base,
+  vcs: row.vcs === 'git' ? 'git' : row.vcs === 'multi' ? 'multi' : 'jj',
   createdAt: row.created_at,
+  repos: [],
+})
+
+const toRepo = (row: typeof RepoRow.Type): WorkspaceRepo => ({
+  name: row.name,
+  project: row.project,
+  path: row.path,
+  vcs: row.vcs === 'git' ? 'git' : 'jj',
+  base: row.base,
+  role: row.role === 'submodule' ? 'submodule' : 'member',
 })
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -74,7 +118,8 @@ const notFound = (thread: string) =>
 
 /** SQL for the workspace records. Errors are the contract's: storage and row-shape failures become `WorkspaceStorageFailure`. */
 export const makeStore = (sql: SqlClient.SqlClient) => {
-  const fields = sql.literal('thread_id, project, name, path, base, created_at')
+  const fields = sql.literal('thread_id, project, name, path, base, vcs, created_at')
+  const repoFields = sql.literal('name, project, path, vcs, base, role')
 
   const workspaces = (query: Effect.Effect<ReadonlyArray<unknown>, { readonly message: string }>) =>
     query.pipe(
@@ -88,33 +133,50 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
 
   return {
     /**
-     * Records a workspace. The thread and the directory are unique: a second create for the same thread, or the same
-     * directory for another thread, is a `WorkspaceExists` rather than an overwrite.
+     * Records a workspace and, for a multi-repo project, its member repositories in the same transaction. The thread and
+     * the directory are unique: a second create for the same thread, or the same directory for another thread, is a
+     * `WorkspaceExists` rather than an overwrite.
      */
     insert: (workspace: Workspace) =>
-      workspaces(
-        sql`INSERT INTO jj_workspaces (thread_id, project, name, path, base, created_at)
-          VALUES (${workspace.thread}, ${workspace.project}, ${workspace.name}, ${workspace.path}, ${workspace.base}, ${workspace.createdAt})
-          ON CONFLICT DO NOTHING
-          RETURNING ${fields}`,
-      ).pipe(
-        Effect.flatMap(rows => {
-          const [stored] = rows
-          return stored === undefined
-            ? Effect.fail(
-                new WorkspaceExists({
-                  thread: workspace.thread,
-                  path: workspace.path,
-                  hint: 'A workspace for this thread, or one at this directory, is already recorded. `workspaces.get` / `workspaces.list` show it; `workspaces.remove` frees the thread.',
-                }),
-              )
-            : Effect.succeed(stored)
-        }),
-      ),
+      sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const inserted = yield* workspaces(
+              sql`INSERT INTO jj_workspaces (thread_id, project, name, path, base, vcs, created_at)
+              VALUES (${workspace.thread}, ${workspace.project}, ${workspace.name}, ${workspace.path}, ${workspace.base}, ${workspace.vcs}, ${workspace.createdAt})
+              ON CONFLICT DO NOTHING
+              RETURNING ${fields}`,
+            )
+            const [stored] = inserted
+            if (stored === undefined)
+              return yield* new WorkspaceExists({
+                thread: workspace.thread,
+                path: workspace.path,
+                hint: 'A workspace for this thread, or one at this directory, is already recorded. `workspaces.get` / `workspaces.list` show it; `workspaces.remove` frees the thread.',
+              })
+            yield* Effect.forEach(
+              workspace.repos,
+              repo =>
+                sql`INSERT INTO jj_workspace_repos (thread_id, name, project, path, vcs, base, role)
+                VALUES (${workspace.thread}, ${repo.name}, ${repo.project}, ${repo.path}, ${repo.vcs}, ${repo.base}, ${repo.role})`,
+              { discard: true },
+            )
+            return { ...stored, repos: workspace.repos }
+          }),
+        )
+        .pipe(Effect.catchTag('SqlError', failStorage)),
 
     find,
 
     get: (thread: string) => Effect.flatMap(find(thread), Option.match({ onNone: () => Effect.fail(notFound(thread)), onSome: Effect.succeed })),
+
+    /** The member repositories of a multi-repo workspace, oldest name first. A single-repo workspace has none. */
+    repos: (thread: string) =>
+      sql`SELECT ${repoFields} FROM jj_workspace_repos WHERE thread_id = ${thread} ORDER BY name ASC`.pipe(
+        Effect.flatMap(decodeRepos),
+        Effect.mapError(storageFailure),
+        Effect.map(rows => rows.map(toRepo)),
+      ),
 
     list: (project: string | undefined) =>
       workspaces(
@@ -123,7 +185,15 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
           : sql`SELECT ${fields} FROM jj_workspaces WHERE project = ${project} ORDER BY created_at ASC, rowid ASC`,
       ),
 
-    remove: (thread: string) => sql`DELETE FROM jj_workspaces WHERE thread_id = ${thread}`.pipe(Effect.catchTag('SqlError', failStorage), Effect.asVoid),
+    remove: (thread: string) =>
+      sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`DELETE FROM jj_workspace_repos WHERE thread_id = ${thread}`
+            yield* sql`DELETE FROM jj_workspaces WHERE thread_id = ${thread}`
+          }),
+        )
+        .pipe(Effect.catchTag('SqlError', failStorage), Effect.asVoid),
   }
 }
 

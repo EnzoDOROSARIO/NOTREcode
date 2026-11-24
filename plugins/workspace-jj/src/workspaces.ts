@@ -4,6 +4,7 @@ import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Clock, Effect, type FileSystem, Option, type Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
+  GitCommandFailed,
   JjCommandFailed,
   WorkspaceStorageFailure,
   type Revision,
@@ -11,13 +12,21 @@ import {
   WorkspaceHasChanges,
   WorkspaceIoFailure,
   WorkspaceMissingDirectory,
+  WorkspaceNotFound,
   WorkspaceProjectNotFound,
+  type WorkspaceRepo,
+  type WorkspaceRepoDiff,
+  type WorkspaceRepoIntegration,
+  type WorkspaceRepoRevision,
+  type WorkspaceRepoSnapshot,
+  type WorkspaceRepoStatus,
   workspacesCreate,
   workspacesDiff,
   workspacesGet,
   workspacesIntegrate,
   workspacesList,
   WorkspaceRecipeInvalid,
+  workspacesProject,
   workspacesRecipe,
   workspacesRemove,
   workspacesRevision,
@@ -25,14 +34,17 @@ import {
   workspacesStatus,
   type Workspace,
   type WorkspaceCreateError,
+  workspaceRepos,
 } from './contracts.ts'
+import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
+import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo } from './project.ts'
 import { WorkspaceRecipes, type RecipeDefinition } from './recipe.ts'
 import { runSetupCommands } from './provision.ts'
 import type { RecipeStore, WorkspaceStore } from './store.ts'
 
 export interface AutoWorkspace {
-  /** Absolute path of the JJ repository new threads get a workspace in. */
+  /** Absolute path of the project new threads get a workspace in (a repository, a folder of repositories, or a .code-workspace file). */
   readonly projectRoot: string
   /** Revision the workspace branches from; defaults to the plugin's `base`. */
   readonly base?: string
@@ -48,6 +60,7 @@ export interface WorkspaceDependencies {
   readonly store: WorkspaceStore
   readonly recipes: RecipeStore
   readonly jj: Jj
+  readonly git: Git
   /** Provided by the plugin setup, so a setup command spawns without asking the kernel for another service. */
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly fs: FileSystem.FileSystem
@@ -79,15 +92,33 @@ const missingDirectory = (workspace: Workspace) =>
     hint: 'The recorded folder is gone. `workspaces.remove` with `force: true` forgets the workspace, then `workspaces.create` starts a new one.',
   })
 
+/** A git repository that a thread workspace branches: its base is a branch, or a submodule's pinned commit. */
+const isGit = (repo: WorkspaceRepo) => repo.vcs === 'git'
+
+/** The name a repository's JJ workspace (or git branch) gets, so `remove` can find it again without another column. */
+const repoWorkspaceName = (workspace: Workspace, repo: WorkspaceRepo) => (workspace.repos.length === 0 ? workspace.name : `${workspace.name}-${repo.name}`)
+
+const clipPatch = (output: string, maxBytes: number) => {
+  // The JJ runner keeps the last 64 KiB of a larger output: drop the partial file at its head.
+  const clipped = output.startsWith('… (')
+  const full = clipped ? output.slice(Math.max(0, output.indexOf('\ndiff --git ') + 1)) : output
+  if (full.length <= maxBytes) return { patch: full, truncated: clipped }
+  // Cut at the last file header that fits, so every file kept is whole.
+  const cut = full.lastIndexOf('\ndiff --git ', maxBytes)
+  return { patch: cut <= 0 ? '' : full.slice(0, cut), truncated: true }
+}
+
 /**
- * Per-thread JJ workspaces as kernel operations, plus the `workspace.root` implementation that points the file and
- * shell tools at the calling thread's workspace. Every JJ call runs in the directory it applies to, never in the
- * host's own working directory.
+ * Per-thread workspaces as kernel operations, plus the `workspace.root` implementation that points the file and shell
+ * tools at the calling thread's workspace. A project spans one repository (the default, unchanged) or several: a folder
+ * of repositories, a `.code-workspace` file, or a git repository with submodules. Every JJ and git call runs in the
+ * directory it applies to, never in the host's own working directory.
  */
 export const workspaceContributions = ({
   store,
   recipes,
   jj,
+  git,
   spawner,
   fs,
   path,
@@ -108,9 +139,31 @@ export const workspaceContributions = ({
   const requireDirectory = (workspace: Workspace) =>
     Effect.flatMap(directoryExists(workspace.path), exists => (exists ? Effect.void : Effect.fail(missingDirectory(workspace))))
 
-  /** The workspace's own non-empty revisions above its base, working-copy edits included. */
-  const pendingRevisions = (workspace: Workspace): Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed> =>
-    Effect.map(revisionsAbove(workspace), revisions => revisions.filter(revision => !revision.empty))
+  const resolve = (project: string): Effect.Effect<ResolvedProject, WorkspaceProjectNotFound> => resolveProject({ fs, path }, project)
+
+  /** A recorded workspace with its member repositories: the single-repo case still pays no extra query. */
+  const load = (thread: string): Effect.Effect<Workspace, WorkspaceNotFound | WorkspaceStorageFailure> =>
+    Effect.gen(function* () {
+      const workspace = yield* store.get(thread)
+      if (workspace.vcs !== 'multi') return workspace
+      return { ...workspace, repos: yield* store.repos(thread) }
+    })
+
+  /** The workspace's own revisions above its base in log order (newest first), for one repository. */
+  const revisionsOf = (repo: WorkspaceRepo): Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed | GitCommandFailed> =>
+    isGit(repo) ? git.revisions({ cwd: repo.path, base: repo.base }) : jj.log(`(${repo.base})..@`, { cwd: repo.path })
+
+  /** The workspace's own non-empty revisions above its base, working-copy edits included, for every repository. */
+  const pendingRevisions = (
+    workspace: Workspace,
+  ): Effect.Effect<ReadonlyArray<{ readonly repo: WorkspaceRepo; readonly revisions: ReadonlyArray<Revision> }>, JjCommandFailed | GitCommandFailed> =>
+    Effect.forEach(
+      // A submodule's commits are recorded by the superproject's gitlink, so the superproject is what holds unintegrated
+      // work; counting the submodule too would refuse a removal the integration already covered.
+      workspaceRepos(workspace).filter(repo => repo.role !== 'submodule'),
+      repo => Effect.map(revisionsOf(repo), revisions => ({ repo, revisions: revisions.filter(revision => !revision.empty) })),
+      { concurrency: 1 },
+    )
 
   const ioFailure = (target: string) => (error: { readonly message: string }) =>
     new WorkspaceIoFailure({
@@ -119,23 +172,20 @@ export const workspaceContributions = ({
       hint: 'Check that the parent directory is writable and that no process holds a file open inside the workspace.',
     })
 
-  /** The JJ revisions above the workspace's base in JJ's log order (newest first); empty revisions included. */
-  const revisionsAbove = (workspace: Workspace): Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed> =>
-    jj.log(`(${workspace.base})..@`, { cwd: workspace.path })
-
   /** Why provisioning failed, in one readable clause; the failing operation's error keeps the recovery hint. */
   const reasonOf = (error: ProvisionError): string => {
     switch (error._tag) {
       case 'WorkspaceExists':
         return `the thread already has a workspace at ${error.path}`
       case 'WorkspaceProjectNotFound':
-        return `${error.project} is not a JJ repository`
+        return `${error.project} is not a repository, a folder of repositories, or a .code-workspace file`
       case 'WorkspaceStorageFailure':
         return error.message
       case 'WorkspaceIoFailure':
         return `${error.path}: ${error.message}`
       case 'JjCommandFailed':
-        return `jj ${error.command} failed (exit ${error.exitCode}): ${error.stderr.trim()}`
+      case 'GitCommandFailed':
+        return `${error.command} failed (exit ${error.exitCode}): ${error.stderr.trim()}`
       case 'WorkspaceRecipeInvalid':
         return `${error.file ?? 'the recipe'}: ${error.problem}`
       case 'WorkspaceSetupFailed':
@@ -148,17 +198,31 @@ export const workspaceContributions = ({
   const hintOf = (error: ProvisionError): string =>
     'hint' in error && error.hint !== undefined
       ? error.hint
-      : 'Inspect the repository with `jj workspace list` and `jj status`, then call workspaces.create for the thread.'
+      : 'Inspect the repository with `jj workspace list` or `git worktree list`, then call workspaces.create for the thread.'
 
-  /** Tracked paths as the project's repository root sees them, so a copy glob never overwrites a versioned file. */
-  const trackedFiles = (project: string) =>
+  /** Tracked paths as one repository sees them, so a copy glob never overwrites a versioned file. */
+  const trackedFiles = (repo: ResolvedRepo) =>
     Effect.gen(function* () {
-      const root = yield* jj.root({ cwd: project })
-      const files = yield* jj.files('@', { cwd: project })
-      return { root, tracked: new Set(files) }
+      if (repo.vcs === 'jj') {
+        const root = yield* jj.root({ cwd: repo.project })
+        const files = yield* jj.files('@', { cwd: repo.project })
+        return { root, tracked: new Set(files) }
+      }
+      const files = yield* git.text(['ls-files'], { cwd: repo.project })
+      return {
+        root: repo.project,
+        tracked: new Set(
+          files
+            .split('\n')
+            .map(line => line.trim())
+            .filter(line => line.length > 0),
+        ),
+      }
     })
 
-  interface CopyPlan {
+  interface RepoCopyPlan {
+    readonly repo: ResolvedRepo
+    /** Repository root the globs resolve against; `undefined` when the repository is not checked out yet. */
     readonly root: string | undefined
     readonly files: ReadonlyArray<string>
   }
@@ -167,46 +231,105 @@ export const workspaceContributions = ({
     readonly definition: RecipeDefinition
     readonly source: string | undefined
     readonly slot: number
-    /** Repository root the copy globs resolve against; `undefined` when there is nothing to copy. */
-    readonly root: string | undefined
-    /** Paths relative to `root` that creation will copy. */
+    readonly copies: ReadonlyArray<RepoCopyPlan>
+    /** Display paths: a multi-repo project prefixes each copied file with its repository name. */
     readonly files: ReadonlyArray<string>
   }
 
   /**
    * What creating a workspace will provision: the project's recipe, the lowest free slot, and the untracked files its
-   * copy globs match. Shared by `workspaces.create` and `workspaces.recipe`, so a preview and the real run agree.
+   * copy globs match in each member repository. Shared by `workspaces.create` and `workspaces.recipe`, so a preview and
+   * the real run agree.
    */
-  const planRecipe = (project: string): Effect.Effect<RecipePlan, WorkspaceRecipeInvalid | WorkspaceIoFailure | WorkspaceStorageFailure | JjCommandFailed> =>
+  const planRecipe = (
+    project: ResolvedProject,
+  ): Effect.Effect<RecipePlan, WorkspaceRecipeInvalid | WorkspaceIoFailure | WorkspaceStorageFailure | JjCommandFailed | GitCommandFailed> =>
     Effect.gen(function* () {
-      const loaded = yield* WorkspaceRecipes.load({ fs, path, project })
-      const slot = WorkspaceRecipes.nextSlot(yield* recipes.usedSlots(project))
-      // With nothing to copy there is no reason to spawn two `jj` commands: a plain create stays as fast as before.
-      const copy: CopyPlan =
+      const loaded = yield* WorkspaceRecipes.load({ fs, path, project: project.root })
+      const slot = WorkspaceRecipes.nextSlot(yield* recipes.usedSlots(project.root))
+      const multi = project.kind === 'multi'
+      // With nothing to copy there is no reason to spawn VCS commands: a plain create stays as fast as before.
+      const copies: ReadonlyArray<RepoCopyPlan> =
         loaded.definition.copy.length === 0
-          ? { root: undefined, files: [] }
-          : yield* Effect.gen(function* () {
-              const { root, tracked } = yield* trackedFiles(project)
-              return { root, files: yield* WorkspaceRecipes.matchCopy({ fs, path, project: root, patterns: loaded.definition.copy, tracked }) }
-            })
-      return { definition: loaded.definition, source: loaded.source, slot, root: copy.root, files: copy.files }
+          ? project.repos.map(repo => ({ repo, root: undefined, files: [] }))
+          : yield* Effect.forEach(
+              project.repos,
+              repo =>
+                Effect.gen(function* () {
+                  if (!(yield* directoryExists(repo.project))) return { repo, root: undefined, files: [] } satisfies RepoCopyPlan
+                  const { root, tracked } = yield* trackedFiles(repo)
+                  const files = yield* WorkspaceRecipes.matchCopy({ fs, path, project: root, patterns: loaded.definition.copy, tracked })
+                  return { repo, root, files } satisfies RepoCopyPlan
+                }),
+              { concurrency: 1 },
+            )
+      const files = copies.flatMap(copy => copy.files.map(file => (multi ? `${copy.repo.name}/${file}` : file)))
+      return { definition: loaded.definition, source: loaded.source, slot, copies, files }
     })
 
-  /** Discards a workspace whose provisioning failed: forget it in JJ, delete the folder, drop the records. */
-  const discard = (workspace: Workspace) =>
+  /** A repository's worktree path inside the thread workspace root. */
+  const repoDirectory = (root: string, repo: ResolvedRepo): string =>
+    repo.from === undefined || repo.relative === undefined ? path.join(root, repo.name) : path.join(root, repo.from, repo.relative)
+
+  interface PlannedRepo {
+    readonly repo: ResolvedRepo
+    readonly directory: string
+    /** The revision this repository starts from: the requested base, or a submodule's pinned commit. */
+    readonly base: string
+    /** A submodule's superproject, once it is created. */
+    readonly from: string | undefined
+  }
+
+  /** The repositories a workspace will branch and where each one goes, submodules' pinned commits resolved. */
+  const planRepos = (
+    project: ResolvedProject,
+    root: string,
+    requestedBase: string,
+  ): Effect.Effect<ReadonlyArray<PlannedRepo>, GitCommandFailed | JjCommandFailed> =>
     Effect.gen(function* () {
-      yield* jj.text(['workspace', 'forget', workspace.name], { cwd: workspace.project }).pipe(Effect.ignore)
+      const byName = new Map(project.repos.map(repo => [repo.name, repo]))
+      return yield* Effect.forEach(
+        project.repos,
+        repo =>
+          Effect.gen(function* () {
+            const directory = project.kind === 'multi' ? repoDirectory(root, repo) : root
+            if (repo.role !== 'submodule' || repo.from === undefined || repo.relative === undefined) {
+              return { repo, directory, base: requestedBase, from: undefined } satisfies PlannedRepo
+            }
+            const superproject = byName.get(repo.from)
+            const pinned =
+              superproject === undefined
+                ? null
+                : yield* git.pinnedCommit({ project: superproject.project, path: repo.relative }).pipe(Effect.orElseSucceed(() => null))
+            return { repo, directory, base: pinned ?? requestedBase, from: repo.from } satisfies PlannedRepo
+          }),
+        { concurrency: 1 },
+      )
+    })
+
+  /** Discards a workspace whose provisioning failed: forget each repository in its VCS, delete the folder, drop the records. */
+  const discard = (workspace: Workspace, created: ReadonlyArray<WorkspaceRepo>): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      for (const repo of created.toReversed()) {
+        if (repo.role === 'submodule') continue
+        if (isGit(repo)) {
+          yield* git.worktreeRemove({ project: repo.project, path: repo.path }).pipe(Effect.ignore)
+          yield* git.branchDelete({ project: repo.project, branch: workspace.name }).pipe(Effect.ignore)
+        } else {
+          yield* jj.text(['workspace', 'forget', repoWorkspaceName(workspace, repo)], { cwd: repo.project }).pipe(Effect.ignore)
+        }
+      }
       yield* fs.remove(workspace.path, { recursive: true, force: true }).pipe(Effect.ignore)
       yield* store.remove(workspace.thread).pipe(Effect.ignore)
       yield* recipes.remove(workspace.thread).pipe(Effect.ignore)
     })
 
   /**
-   * Everything after `jj workspace add`: copy the recipe's untracked files, export the ports, run setup, then record the
-   * slot. A failure at any step discards the workspace, so the caller either gets a ready workspace or an error with
-   * nothing left behind.
+   * Everything after the worktrees exist: copy the recipe's untracked files into each repository, export the ports, run
+   * setup in the workspace root, then record the slot. A failure at any step discards the workspace, so the caller
+   * either gets a ready workspace or an error with nothing left behind.
    */
-  const provision = (workspace: Workspace, plan: RecipePlan) =>
+  const provision = (workspace: Workspace, plan: RecipePlan, created: ReadonlyArray<WorkspaceRepo>): Effect.Effect<Workspace, ProvisionError> =>
     Effect.gen(function* () {
       const environment = WorkspaceRecipes.environment({
         definition: plan.definition,
@@ -214,7 +337,16 @@ export const workspaceContributions = ({
         workspacePath: workspace.path,
         thread: workspace.thread,
       })
-      yield* WorkspaceRecipes.copyInto({ fs, path, project: yield* jj.root({ cwd: workspace.project }), workspacePath: workspace.path, files: plan.files })
+      yield* Effect.forEach(
+        plan.copies,
+        copy =>
+          Effect.gen(function* () {
+            if (copy.root === undefined || copy.files.length === 0) return
+            const target = workspace.repos.find(repo => repo.name === copy.repo.name)?.path ?? workspace.path
+            yield* WorkspaceRecipes.copyInto({ fs, path, project: copy.root, workspacePath: target, files: copy.files })
+          }),
+        { concurrency: 1, discard: true },
+      )
       yield* runSetupCommands({
         spawner,
         thread: workspace.thread,
@@ -232,11 +364,11 @@ export const workspaceContributions = ({
         createdAt: yield* Clock.currentTimeMillis,
       })
       return { ...workspace, slot: plan.slot, definition: plan.definition, files: plan.files }
-    }).pipe(Effect.tapError(() => discard(workspace)))
+    }).pipe(Effect.tapError(() => discard(workspace, created)))
 
   /**
    * Compensation for `threads.create`: the thread is stored but its workspace is not, so archive the half-created thread
-   * and fail through the only error channel `threads.create` has, with the JJ failure and the way back.
+   * and fail through the only error channel `threads.create` has, with the VCS failure and the way back.
    */
   const compensateAutoWorkspace = (error: ProvisionError, thread: string) =>
     Effect.gen(function* () {
@@ -249,12 +381,67 @@ export const workspaceContributions = ({
         ),
       )
       return yield* new ThreadsStorageFailure({
-        message: `the thread was created but its JJ workspace could not be: ${reasonOf(error)}`,
+        message: `the thread was created but its workspace could not be: ${reasonOf(error)}`,
         hint: archived
-          ? `Thread ${thread} was archived. Fix the JJ repository (${hint}), then unarchive it (threads.unarchive) and call workspaces.create, or create a new thread without autoWorkspace.`
-          : `Thread ${thread} could not be archived either. Inspect it with threads.get, fix the JJ repository (${hint}), then call workspaces.create for it.`,
+          ? `Thread ${thread} was archived. Fix the repository (${hint}), then unarchive it (threads.unarchive) and call workspaces.create, or create a new thread without autoWorkspace.`
+          : `Thread ${thread} could not be archived either. Inspect it with threads.get, fix the repository (${hint}), then call workspaces.create for it.`,
       })
     })
+
+  /** Creates every worktree of a project: JJ workspaces and git worktrees on the thread's branch, submodules nested. */
+  const createRepos = (thread: string, root: string, planned: ReadonlyArray<PlannedRepo>, multi: boolean) => {
+    const created: Array<WorkspaceRepo> = []
+    const record = (): Workspace => ({
+      thread,
+      project: root,
+      name: workspaceName(thread),
+      path: root,
+      base: planned[0]?.base ?? base,
+      vcs: multi ? 'multi' : (planned[0]?.repo.vcs ?? 'jj'),
+      createdAt: 0,
+      repos: created,
+    })
+    // A repository created before a later failure is forgotten again, so a failed create leaves no half workspace.
+    const cleanup = () =>
+      Effect.gen(function* () {
+        yield* Effect.forEach(
+          created.toReversed(),
+          repo =>
+            repo.vcs === 'git'
+              ? git.worktreeRemove({ project: repo.project, path: repo.path }).pipe(Effect.ignore)
+              : jj.text(['workspace', 'forget', `${workspaceName(thread)}${multi ? `-${repo.name}` : ''}`], { cwd: repo.project }).pipe(Effect.ignore),
+          { concurrency: 1, discard: true },
+        )
+        yield* fs.remove(root, { recursive: true, force: true }).pipe(Effect.ignore)
+      })
+    const create = Effect.gen(function* () {
+      yield* fs.makeDirectory(multi ? root : path.dirname(root), { recursive: true }).pipe(Effect.mapError(ioFailure(root)))
+      yield* Effect.forEach(
+        planned,
+        plannedRepo =>
+          Effect.gen(function* () {
+            const { repo, directory, base: from } = plannedRepo
+            if (repo.vcs === 'git') {
+              if (repo.role === 'submodule') {
+                const superproject = planned.find(candidate => candidate.repo.name === plannedRepo.from)
+                if (superproject === undefined) return
+                yield* git.submoduleUpdate(superproject.directory)
+                yield* git.checkoutBranch({ cwd: directory, branch: workspaceName(thread) })
+              } else {
+                yield* git.worktreeAdd({ project: repo.project, path: directory, branch: workspaceName(thread), base: from })
+              }
+            } else {
+              const name = multi ? `${workspaceName(thread)}-${repo.name}` : workspaceName(thread)
+              yield* jj.text(['workspace', 'add', directory, '--name', name, '-r', from], { cwd: repo.project })
+            }
+            created.push({ name: repo.name, project: repo.project, path: directory, vcs: repo.vcs, base: from, role: repo.role })
+          }),
+        { concurrency: 1 },
+      )
+      return { created, record, cleanup }
+    })
+    return create
+  }
 
   return [
     // Opt-in: a thread created with autoWorkspace gets its workspace in the same call, and an archived thread when that
@@ -300,8 +487,8 @@ export const workspaceContributions = ({
                   Effect.catch(error =>
                     Effect.fail(
                       new ThreadsStorageFailure({
-                        message: `the thread asks for its own JJ workspace, which could not be created: ${reasonOf(error)}`,
-                        hint: `Fix the JJ repository (${hintOf(error)}), or turn it off with \`mao config unset workspace.autoWorkspace --thread ${input.thread}\`, then send again.`,
+                        message: `the thread asks for its own workspace, which could not be created: ${reasonOf(error)}`,
+                        hint: `Fix the repository (${hintOf(error)}), or turn it off with \`mao config unset workspace.autoWorkspace --thread ${input.thread}\`, then send again.`,
                       }),
                     ),
                   ),
@@ -310,15 +497,19 @@ export const workspaceContributions = ({
               }),
           }),
         ]),
-    contribute(workspacesCreate).impl({
-      name: 'jj',
+    contribute(workspacesProject).impl({
+      name: 'project',
       strength: 'default',
-      run: input =>
+      run: input => Effect.map(resolve(input.project), projectValue),
+    }),
+
+    contribute(workspacesCreate).impl({
+      name: 'workspace',
+      strength: 'default',
+      run: (input): Effect.Effect<Workspace, WorkspaceCreateError | InvokeError, Kernel> =>
         Effect.gen(function* () {
-          const project = path.resolve(input.project)
+          const requested = path.resolve(input.project)
           const name = workspaceName(input.thread)
-          const directory = directoryOf(project, name, input.directory)
-          const from = input.base ?? base
           const existing = yield* store.find(input.thread)
           if (Option.isSome(existing))
             return yield* new WorkspaceExists({
@@ -326,169 +517,304 @@ export const workspaceContributions = ({
               path: existing.value.path,
               hint: 'This thread already has a workspace; `workspaces.get` shows it. Remove it with `workspaces.remove` before creating another.',
             })
-          if (!(yield* directoryExists(project)))
-            return yield* new WorkspaceProjectNotFound({
-              project,
-              hint: 'Pass `project` as the absolute path of a JJ repository (a directory that contains `.jj`, or a folder inside one).',
-            })
-          // The recipe is read before JJ runs, so a broken `.maocode/workspace.json` fails without leaving a workspace.
+          // Resolved before anything is created, so a folder with no repository fails without leaving a directory.
+          const project = yield* resolve(requested)
+          const root = directoryOf(project.root, name, input.directory)
+          const requestedBase = input.base ?? base
           const plan = yield* planRecipe(project)
-          yield* fs.makeDirectory(path.dirname(directory), { recursive: true }).pipe(Effect.mapError(ioFailure(directory)))
-          // JJ creates the destination itself and only needs its parent to exist.
-          yield* jj.text(['workspace', 'add', directory, '--name', name, '-r', from], { cwd: project })
+          const planned = yield* planRepos(project, root, requestedBase)
+          const multi = project.kind === 'multi'
+          const made = yield* createRepos(input.thread, root, planned, multi)
           const workspace = yield* store.insert({
             thread: input.thread,
-            project,
+            project: multi ? project.root : requested,
             name,
-            path: directory,
-            base: from,
+            path: multi ? root : (made.created[0]?.path ?? root),
+            base: made.created[0]?.base ?? requestedBase,
+            vcs: multi ? 'multi' : (made.created[0]?.vcs ?? 'jj'),
             createdAt: yield* Clock.currentTimeMillis,
+            repos: multi ? made.created : [],
           })
-          yield* provision(workspace, plan)
+
+          yield* provision(workspace, plan, made.created)
           return workspace
         }),
     }),
 
-    contribute(workspacesGet).impl({ name: 'sqlite', strength: 'default', run: input => store.get(input.thread) }),
+    contribute(workspacesGet).impl({
+      name: 'sqlite',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const workspace = yield* store.get(input.thread)
+          if (workspace.vcs !== 'multi') return workspace
+          return { ...workspace, repos: yield* store.repos(input.thread) }
+        }),
+    }),
 
     contribute(workspacesList).impl({ name: 'sqlite', strength: 'default', run: input => store.list(input.project) }),
 
     contribute(workspacesStatus).impl({
-      name: 'jj',
+      name: 'workspace',
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const workspace = yield* store.get(input.thread)
+          const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
-          const status = yield* jj.text(['status'], { cwd: workspace.path })
-          return { workspace, status, revisions: yield* revisionsAbove(workspace) }
+          const repos = workspaceRepos(workspace)
+          // One status command per repository, reported in workspace order.
+          const perRepo: ReadonlyArray<WorkspaceRepoStatus> = yield* Effect.forEach(
+            repos,
+            repo =>
+              Effect.gen(function* () {
+                const status = isGit(repo) ? yield* git.status(repo.path) : yield* jj.text(['status'], { cwd: repo.path })
+                return { name: repo.name, vcs: repo.vcs, path: repo.path, status, revisions: yield* revisionsOf(repo) } satisfies WorkspaceRepoStatus
+              }),
+            { concurrency: 1 },
+          )
+          const multi = workspace.repos.length > 0
+          return {
+            workspace,
+            status: multi ? perRepo.map(entry => `## ${entry.name}\n${entry.status}`).join('\n\n') : (perRepo[0]?.status ?? ''),
+            revisions: perRepo.flatMap(entry => entry.revisions),
+            repos: multi ? perRepo : [],
+          }
         }),
     }),
 
     contribute(workspacesRevision).impl({
-      name: 'jj',
+      name: 'workspace',
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const workspace = yield* store.get(input.thread)
+          const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
-          // Snapshots first: the file tools write without telling JJ, so without it the commit id is the one before the
-          // turn's edits (plugins/agent-loop/test/workspace-revision.system.test.ts). Measured +10 to 40 ms on this repository.
-          const line = yield* jj.text(['log', '--no-graph', '-r', '@', '-T', String.raw`change_id ++ "\t" ++ commit_id`], {
-            cwd: workspace.path,
-          })
-          const [changeId = '', commitId = ''] = line.split('\t')
-          return { changeId, commitId }
+          const revisionOf = (repo: WorkspaceRepo) =>
+            Effect.gen(function* () {
+              if (isGit(repo)) return { name: repo.name, vcs: repo.vcs, changeId: yield* git.head(repo.path), commitId: yield* git.head(repo.path) }
+              // Snapshots first: the file tools write without telling JJ, so without it the commit id is the one before the
+              // turn's edits (plugins/agent-loop/test/workspace-revision.system.test.ts).
+              const line = yield* jj.text(['log', '--no-graph', '-r', '@', '-T', String.raw`change_id ++ "\t" ++ commit_id`], { cwd: repo.path })
+              const [changeId = '', commitId = ''] = line.split('\t')
+              return { name: repo.name, vcs: repo.vcs, changeId, commitId }
+            })
+          const perRepo = yield* Effect.forEach(workspaceRepos(workspace), revisionOf, { concurrency: 1 })
+          const [first] = perRepo
+          return {
+            changeId: first?.changeId ?? '',
+            commitId: first?.commitId ?? '',
+            repos: workspace.repos.length > 0 ? perRepo : ([] satisfies ReadonlyArray<WorkspaceRepoRevision>),
+          }
         }),
     }),
 
     contribute(workspacesDiff).impl({
-      name: 'jj',
+      name: 'workspace',
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const workspace = yield* store.get(input.thread)
+          const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
-          const output = yield* jj.text(['diff', '--git', '--from', workspace.base, '--to', '@'], { cwd: workspace.path })
-          // The JJ runner keeps the last 64 KiB of a larger output: drop the partial file at its head.
-          const clipped = output.startsWith('… (')
-          const full = clipped ? output.slice(Math.max(0, output.indexOf('\ndiff --git ') + 1)) : output
           const maxBytes = input.maxBytes ?? 60_000
-          if (full.length <= maxBytes) return { thread: workspace.thread, base: workspace.base, patch: full, truncated: clipped }
-          // Cut at the last file header that fits, so every file kept is whole.
-          const cut = full.lastIndexOf('\ndiff --git ', maxBytes)
-          return { thread: workspace.thread, base: workspace.base, patch: cut <= 0 ? '' : full.slice(0, cut), truncated: true }
+          const perRepo: ReadonlyArray<WorkspaceRepoDiff> = yield* Effect.forEach(
+            workspaceRepos(workspace),
+            repo =>
+              Effect.gen(function* () {
+                const output = isGit(repo)
+                  ? yield* git.diff({ cwd: repo.path, base: repo.base })
+                  : yield* jj.text(['diff', '--git', '--from', repo.base, '--to', '@'], { cwd: repo.path })
+                return { name: repo.name, vcs: repo.vcs, base: repo.base, ...clipPatch(output, maxBytes) } satisfies WorkspaceRepoDiff
+              }),
+            { concurrency: 1 },
+          )
+          const multi = workspace.repos.length > 0
+          const patch = multi ? perRepo.map(entry => `# ${entry.name}\n${entry.patch}`).join('\n') : (perRepo[0]?.patch ?? '')
+          return {
+            thread: workspace.thread,
+            base: multi ? workspace.base : (perRepo[0]?.base ?? workspace.base),
+            patch,
+            truncated: perRepo.some(entry => entry.truncated),
+            repos: multi ? perRepo : [],
+          }
         }),
     }),
 
     contribute(workspacesSnapshot).impl({
-      name: 'jj',
+      name: 'workspace',
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const workspace = yield* store.get(input.thread)
+          const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
-          const [current] = yield* jj.log('@', { cwd: workspace.path })
-          if (current === undefined) return yield* Effect.die(new Error('jj log -r @ returned no revision for an existing workspace'))
-          // The change id survives the describe, so the described revision is exactly what was just recorded.
-          yield* jj.text(['describe', '-m', input.message], { cwd: workspace.path })
-          yield* jj.text(['new'], { cwd: workspace.path })
-          return { changeId: current.changeId, description: input.message }
+          const repos = workspaceRepos(workspace)
+          const snapshots = new Map<string, WorkspaceRepoSnapshot>()
+          // Submodules first: a superproject's snapshot records the commit its submodules are at, so they must be committed
+          // before it, never after.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a submodule must be committed before its superproject records the gitlink
+          for (const repo of repos.toReversed()) {
+            if (isGit(repo)) {
+              const committed = yield* git.snapshot({ cwd: repo.path, message: input.message })
+              snapshots.set(repo.name, { name: repo.name, changeId: committed?.commitId ?? (yield* git.head(repo.path)), description: input.message })
+              continue
+            }
+            const [current] = yield* jj.log('@', { cwd: repo.path })
+            if (current === undefined) return yield* Effect.die(new Error('jj log -r @ returned no revision for an existing workspace'))
+            // The change id survives the describe, so the described revision is exactly what was just recorded.
+            yield* jj.text(['describe', '-m', input.message], { cwd: repo.path })
+            yield* jj.text(['new'], { cwd: repo.path })
+            snapshots.set(repo.name, { name: repo.name, changeId: current.changeId, description: input.message })
+          }
+          const perRepo = repos.flatMap(repo => {
+            const entry = snapshots.get(repo.name)
+            return entry === undefined ? [] : [entry]
+          })
+          const [first] = perRepo
+          return {
+            changeId: first?.changeId ?? '',
+            description: input.message,
+            repos: workspace.repos.length > 0 ? perRepo : ([] satisfies ReadonlyArray<WorkspaceRepoSnapshot>),
+          }
         }),
     }),
 
     contribute(workspacesIntegrate).impl({
-      name: 'jj',
+      name: 'workspace',
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const workspace = yield* store.get(input.thread)
+          const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
-          const head = yield* jj.changeId('@', { cwd: workspace.path })
-          const range = `(${workspace.base})..(${head})`
-          const pending = yield* jj.log(range, { cwd: workspace.path })
-          if (!pending.some(revision => !revision.empty)) {
-            return {
-              thread: workspace.thread,
-              base: workspace.base,
-              revisions: [],
-              conflicts: [],
-              baseAdvanced: false,
-              upToDate: true,
-              note: 'The workspace has no changes above its base; nothing to integrate.',
-            }
+          const integrateJj = (repo: WorkspaceRepo) =>
+            Effect.gen(function* () {
+              const head = yield* jj.changeId('@', { cwd: repo.path })
+              const range = `(${repo.base})..(${head})`
+              const pending = yield* jj.log(range, { cwd: repo.path })
+              if (!pending.some(revision => !revision.empty))
+                return {
+                  name: repo.name,
+                  vcs: repo.vcs,
+                  base: repo.base,
+                  revisions: [],
+                  conflicts: [],
+                  baseAdvanced: false,
+                  upToDate: true,
+                  note: 'The workspace has no changes above its base; nothing to integrate.',
+                } satisfies WorkspaceRepoIntegration
+              const description = input.description
+              if (description !== undefined)
+                yield* Effect.forEach(
+                  pending.filter(revision => !revision.empty && revision.description.trim() === ''),
+                  revision => jj.text(['describe', '-r', revision.changeId, '-m', description], { cwd: repo.path }),
+                  { discard: true },
+                )
+              // `-s` moves the oldest thread revision and everything above it onto the base; it never pushes.
+              yield* jj.text(['rebase', '-s', `roots(${range})`, '-d', repo.base], { cwd: repo.project })
+              const revisions = yield* jj.log(range, { cwd: repo.project })
+              const conflicts = yield* jj.log('conflicts()', { cwd: repo.project })
+              const none = { name: repo.name, vcs: repo.vcs, base: repo.base, revisions, conflicts, baseAdvanced: false, upToDate: false }
+              if (conflicts.length > 0)
+                return {
+                  ...none,
+                  note: 'The rebase left conflicts. Resolve them in the thread workspace (`jj status`, `jj resolve`), then run `workspaces.integrate` again; the base bookmark was not moved.',
+                } satisfies WorkspaceRepoIntegration
+              const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: repo.project }))
+                .split('\n')
+                .map(line => line.trim())
+                .filter(line => line.length > 0)
+              if (!bookmarks.includes(repo.base))
+                return {
+                  ...none,
+                  note: `\`${repo.base}\` is not a local bookmark, so only the rebase ran. Create the bookmark (\`jj bookmark create ${repo.base} -r <revision>\`) or use a base that is a bookmark, then integrate again.`,
+                } satisfies WorkspaceRepoIntegration
+              yield* jj.text(['bookmark', 'set', repo.base, '-r', head], { cwd: repo.project })
+              return { ...none, baseAdvanced: true, note: null } satisfies WorkspaceRepoIntegration
+            })
+          const integrateGit = (repo: WorkspaceRepo) =>
+            Effect.gen(function* () {
+              const result = yield* git.integrate({ project: repo.project, cwd: repo.path, base: repo.base, branch: workspace.name })
+              return {
+                name: repo.name,
+                vcs: repo.vcs,
+                base: repo.base,
+                revisions: result.revisions,
+                // A git conflict names a path, not a revision; it is reported in `note` and counted by its length.
+                conflicts: result.conflicts.map(file => ({
+                  changeId: file,
+                  commitId: file,
+                  description: `conflict in ${file}`,
+                  conflicted: true,
+                  empty: false,
+                })),
+                baseAdvanced: result.baseAdvanced,
+                upToDate: result.upToDate,
+                note: result.note,
+              } satisfies WorkspaceRepoIntegration
+            })
+          const integrateRepo = (repo: WorkspaceRepo) =>
+            Effect.gen(function* () {
+              // A submodule is a nested git repository: it lands through its superproject, never on its own.
+              if (repo.role === 'submodule')
+                return {
+                  name: repo.name,
+                  vcs: repo.vcs,
+                  base: repo.base,
+                  revisions: yield* revisionsOf(repo),
+                  conflicts: [],
+                  baseAdvanced: false,
+                  upToDate: true,
+                  note: 'A submodule lands through its superproject: integrate the project repository, which records the new commit.',
+                } satisfies WorkspaceRepoIntegration
+              if (isGit(repo)) return yield* integrateGit(repo)
+              return yield* integrateJj(repo)
+            })
+          const perRepo = yield* Effect.forEach(workspaceRepos(workspace), integrateRepo, { concurrency: 1 })
+          const notes = perRepo.flatMap(entry => (entry.note === null ? [] : [entry.note]))
+          const multi = workspace.repos.length > 0
+          return {
+            thread: workspace.thread,
+            base: multi ? workspace.base : (perRepo[0]?.base ?? workspace.base),
+            revisions: perRepo.flatMap(entry => entry.revisions),
+            conflicts: perRepo.flatMap(entry => entry.conflicts),
+            baseAdvanced: perRepo.some(entry => !entry.upToDate) && perRepo.every(entry => entry.upToDate || entry.baseAdvanced),
+            upToDate: perRepo.every(entry => entry.upToDate),
+            note: notes.length === 0 ? null : notes.join('\n'),
+            repos: multi ? perRepo : [],
           }
-          const description = input.description
-          if (description !== undefined)
-            yield* Effect.forEach(
-              pending.filter(revision => !revision.empty && revision.description.trim() === ''),
-              revision => jj.text(['describe', '-r', revision.changeId, '-m', description], { cwd: workspace.path }),
-              { discard: true },
-            )
-          // `-s` moves the oldest thread revision and everything above it onto the base; it never pushes.
-          yield* jj.text(['rebase', '-s', `roots(${range})`, '-d', workspace.base], { cwd: workspace.project })
-          const revisions = yield* jj.log(range, { cwd: workspace.project })
-          const conflicts = yield* jj.log('conflicts()', { cwd: workspace.project })
-          const none = { thread: workspace.thread, base: workspace.base, revisions, conflicts, baseAdvanced: false, upToDate: false }
-          if (conflicts.length > 0)
-            return {
-              ...none,
-              note: 'The rebase left conflicts. Resolve them in the thread workspace (`jj status`, `jj resolve`), then run `workspaces.integrate` again; the base bookmark was not moved.',
-            }
-          const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: workspace.project }))
-            .split('\n')
-            .map(line => line.trim())
-            .filter(line => line.length > 0)
-          if (!bookmarks.includes(workspace.base))
-            return {
-              ...none,
-              note: `\`${workspace.base}\` is not a local bookmark, so only the rebase ran. Create the bookmark (\`jj bookmark create ${workspace.base} -r <revision>\`) or use a base that is a bookmark, then integrate again.`,
-            }
-          yield* jj.text(['bookmark', 'set', workspace.base, '-r', head], { cwd: workspace.project })
-          return { ...none, baseAdvanced: true, note: null }
         }),
     }),
 
     contribute(workspacesRemove).impl({
-      name: 'jj',
+      name: 'workspace',
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const workspace = yield* store.get(input.thread)
+          const workspace = yield* load(input.thread)
           const exists = yield* directoryExists(workspace.path)
           if (!exists && input.force !== true) return yield* Effect.fail(missingDirectory(workspace))
           if (exists && input.force !== true) {
             const pending = yield* pendingRevisions(workspace)
-            if (pending.length > 0)
+            const changed = pending.flatMap(entry => entry.revisions.map(revision => `${entry.repo.name}: ${revision.changeId} ${revision.description}`.trim()))
+            if (changed.length > 0)
               return yield* new WorkspaceHasChanges({
                 thread: workspace.thread,
                 path: workspace.path,
-                changed: pending.map(revision => `${revision.changeId} ${revision.description}`.trim()),
+                changed,
                 hint: 'Integrate the work first with `workspaces.integrate`, or pass `force: true` to discard it.',
               })
           }
-          // Forgetting first unregisters the git worktree JJ may have created; the folder is then ours to delete.
-          yield* jj.text(['workspace', 'forget', workspace.name], { cwd: workspace.project })
+          // Submodules first: removing the superproject's worktree also removes their folders.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- removal order matters: a submodule before the superproject that contains it
+          for (const repo of workspaceRepos(workspace).toReversed()) {
+            // A submodule's checkout lives inside its superproject's worktree: removing that removes it, and its branch
+            // lives in the superproject's module clone, not in the repository the project path points at.
+            if (repo.role === 'submodule') continue
+            if (isGit(repo)) {
+              if (yield* directoryExists(repo.path)) yield* git.worktreeRemove({ project: repo.project, path: repo.path })
+              yield* git.branchDelete({ project: repo.project, branch: workspace.name }).pipe(Effect.ignore)
+            } else {
+              yield* jj.text(['workspace', 'forget', repoWorkspaceName(workspace, repo)], { cwd: repo.project })
+            }
+          }
           if (exists) yield* fs.remove(workspace.path, { recursive: true, force: true }).pipe(Effect.mapError(ioFailure(workspace.path)))
           yield* store.remove(workspace.thread)
           // The slot goes with the workspace: the next one of this project may reuse it.
@@ -509,20 +835,14 @@ export const workspaceContributions = ({
             return yield* Effect.fail(
               new WorkspaceProjectNotFound({
                 project: '(none)',
-                hint: 'This thread has no workspace yet, so pass `project` (the absolute path of its JJ repository) to see the recipe that creating one would apply.',
-              }),
-            )
-          if (input.project !== undefined && !(yield* directoryExists(project)))
-            return yield* Effect.fail(
-              new WorkspaceProjectNotFound({
-                project,
-                hint: 'Pass `project` as the absolute path of a JJ repository (a directory that contains `.jj`, or a folder inside one).',
+                hint: 'This thread has no workspace yet, so pass `project` (a repository, a folder of repositories, or a .code-workspace file) to see the recipe that creating one would apply.',
               }),
             )
           // A recorded workspace reports what creation really did; a preview reports what it would do.
           if (Option.isSome(recorded) && Option.isSome(existing)) {
             const stored = recorded.value
-            const workspace = existing.value
+            const recordedWorkspace = existing.value
+            const workspace = recordedWorkspace.vcs === 'multi' ? { ...recordedWorkspace, repos: yield* store.repos(input.thread) } : recordedWorkspace
             return {
               thread: stored.thread,
               project: stored.project,
@@ -542,10 +862,11 @@ export const workspaceContributions = ({
               applied: true,
             }
           }
-          const plan = yield* planRecipe(project)
+          const resolved = yield* resolve(project)
+          const plan = yield* planRecipe(resolved)
           return {
             thread: input.thread,
-            project,
+            project: resolved.root,
             workspace: Option.isSome(existing) ? existing.value.path : null,
             slot: plan.slot,
             source: plan.source ?? null,
@@ -579,7 +900,7 @@ export const workspaceContributions = ({
             if (Option.isSome(workspace)) return { root: workspace.value.path }
           }
           if (Option.isNone(previous))
-            return yield* Effect.die(new Error('workspace.root: no JJ workspace for this thread and no installation default is registered'))
+            return yield* Effect.die(new Error('workspace.root: no workspace for this thread and no installation default is registered'))
           return yield* previous.value(input)
         }),
     }),

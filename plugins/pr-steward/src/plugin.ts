@@ -8,6 +8,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import {
   MergeRefused,
   prStewardCheck,
+  type PrTarget,
   prStewardList,
   prStewardMerge,
   prStewardStatus,
@@ -225,7 +226,30 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
         }).pipe(Effect.withSpan('pr-steward merge', { attributes: { steward: input.id } }))
 
       return [
-        contribute(prStewardWatch).impl({ name: 'steward', run: watch }),
+        contribute(prStewardWatch).impl({
+          name: 'steward',
+          run: input =>
+            Effect.gen(function* () {
+              const { also, ...config } = input
+              // The rest of a watch input is exactly a StewardConfig: `also` is the only key the call adds.
+              const primary = yield* watch(config)
+              if (also === undefined || also.length === 0) return primary
+              // One action for a project that spans repositories: each more PR becomes its own steward on the same thread.
+              const summaries = yield* Effect.forEach(
+                also,
+                (target: PrTarget) =>
+                  Effect.map(watch({ ...config, repo: target.repo, number: target.number }), (status: StewardStatus) => ({
+                    id: status.id,
+                    repo: status.config.repo,
+                    number: status.config.number,
+                    phase: status.phase,
+                    summary: status.summary,
+                  })),
+                { concurrency: 1 },
+              )
+              return { ...primary, also: summaries }
+            }),
+        }),
         contribute(prStewardCheck).impl({ name: 'steward', run: input => check(input.id) }),
         contribute(prStewardStatus).impl({ name: 'steward', run: input => reload(input.id) }),
         contribute(prStewardList).impl({ name: 'steward', run: () => Effect.flatMap(store.list, rows => Effect.forEach(rows, statusOf)) }),
