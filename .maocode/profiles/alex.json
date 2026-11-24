@@ -56,34 +56,8 @@
     }
   },
   "theme": "light",
-  "accounts": [
-    {
-      "provider": "claude",
-      "name": "claude-work",
-      "note": "DSH account claude_work; Claude Code's own login, adopted with `mao accounts adopt`"
-    },
-    {
-      "provider": "codex",
-      "name": "codex-emialex",
-      "note": "Codex CLI profile, adopted with `mao accounts adopt`"
-    },
-    {
-      "provider": "codex",
-      "name": "codex-alex2",
-      "note": "Codex CLI profile, adopted with `mao accounts adopt`"
-    },
-    {
-      "provider": "opencode",
-      "name": "opencode-go-alex",
-      "note": "OpenCode Go; the DSH default model ran on it (deepseek-v4.1-flash, high effort)"
-    },
-    {
-      "provider": "copilot",
-      "name": "copilot",
-      "note": "No Copilot account in the DSH profile: adopt it once `copilot` is logged in"
-    }
-  ],
   "notes": [
+    "Accounts (Claude, Codex, OpenCode Go, Copilot) stay in the home profile ~/.maocode/profiles/alex.json: a profile committed in a project is shared with every collaborator, so it never carries accounts. The home profile layers over this one.",
     "Mapped from ~/.dsh/profiles/web (106 @dshfiles packages, cordis.patch.yml rows); names only, no value copied.",
     "Approvals: DSH permission preset danger-full-access → approvals.mode full-access.",
     "jj-integration isolateByDefault → workspace.autoWorkspace; models, tools, the agent loop, memory, checkpoints, processes, sessions and ai-accounts load when a command needs them (not forced on, so one-shot commands stay fast).",
