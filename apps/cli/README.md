@@ -135,13 +135,13 @@ flag, the kernel's `invalid_value` for Schema failures, `not_found` 4). A field 
 **Naming: the exposure's `cli` block.** The id-derived spelling is a fallback; an entry names the command people know
 ([plugins/mcp README](../../plugins/mcp/README.md#exposure-entries-render-cli-complete)):
 
-| `cli` field    | Example                                                                    | Effect                                                                                                           |
-| -------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `path`         | `reviews.get` → `['review', 'show']`; `['ps']`                             | the command's path; one word is a top-level command                                                              |
-| `aliases`      | `[['reviews', 'get']]`, processes.list `[['ps']]`                          | the same command at other paths, unlisted in help and completion (an alias a hand-written path holds is dropped) |
-| `flags`        | `{ includeArchived: 'all', message: { name: 'message', aliases: ['m'] } }` | a field's flag name and its other spellings                                                                      |
-| `positional`   | `[{ field: 'thread', env: 'MAO_THREAD_ID' }, 'title']`, `['paths']`        | ordered arguments; `env` fills an omitted one; an array field takes every remaining one (`<file…>`)              |
-| `capabilities` | `[]`, `['tools', 'workspace']`                                             | what the one-shot command boots (`[]`: the core profile), so it costs what the hand-written one did              |
+| `cli` field    | Example                                                                    | Effect                                                                                                                                                                                                                            |
+| -------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`         | `reviews.get` → `['review', 'show']`; `['ps']`                             | the command's path; one word is a top-level command                                                                                                                                                                               |
+| `aliases`      | `[['reviews', 'get']]`, processes.list `[['ps']]`                          | the same command at other paths, unlisted in help and completion (an alias a hand-written path holds is dropped)                                                                                                                  |
+| `flags`        | `{ includeArchived: 'all', message: { name: 'message', aliases: ['m'] } }` | a field's flag name and its other spellings                                                                                                                                                                                       |
+| `positional`   | `[{ field: 'thread', env: 'MAO_THREAD_ID' }, 'title']`, `['paths']`        | ordered arguments; `env` fills an omitted one; an array field takes every remaining one (`<file…>`); `integer`/`number`/`boolean` fields are converted per the input schema (a non-number is `invalid_value` naming the argument) |
+| `capabilities` | `[]`, `['tools', 'workspace']`                                             | what the one-shot command boots (`[]`: the core profile), so it costs what the hand-written one did                                                                                                                               |
 
 A missing argument says how to spell it: `mao code diagnostics needs <file…>` / `Run \`mao code diagnostics <file…>\``.
 A failed call prints the operation's own error (`ThreadNotFound (thread nope)`), not `<id> failed: …`as`ops run` does.
@@ -487,8 +487,11 @@ so a broken script never affects `mao ops`.
    lazy). Its entry is a few hundred bytes that imports `start` lazily, so a build whose modules fail to load still
    reaches the [last-known-good fallback](#last-known-good-build); capability code lives in `dist/chunks/`.
 2. `dist/mao-bun-bytecode` — **the default install artifact**: when `bun` is on `PATH`,
-   `bun build --compile --minify --bytecode --format=esm` from the same entry (one self-contained ~80 MiB executable, no
-   Node needed). `--plain-binary` also builds `dist/mao-bun` (no bytecode, slower start; kept for comparison). The build
+   `bun build --compile --minify --bytecode --format=esm` of `dist/mao.mjs` (one self-contained ~80 MiB executable, no
+   Node needed). It compiles rolldown's output, not the sources: Bun 1.4.2 compiling the 1 280 source modules dropped a
+   binding the server path uses, so the binary's `mao serve` died with a `ReferenceError` while every other command ran
+   ([plans/upstream-issues.md](../../plans/upstream-issues.md) row 4); `test/bundle-serve.system.test.ts` starts `mao
+   serve` from both artifacts. `--plain-binary` also builds `dist/mao-bun` (no bytecode, slower start; kept for comparison). The build
    does not fail when bun is unavailable (`nix run nixpkgs#bun -- node apps/cli/build.ts`); it prints that it skipped
    it. `--format=esm` is required: the bytecode variant defaults to CJS, which rejects the entry's top-level await.
 
@@ -518,9 +521,17 @@ machine to confirm ([plans/17-verification-debt.md](../../plans/17-verification-
 **What a command loads** (bytes of `dist/chunks` a Node process imports, traced with a `module.registerHooks` load
 hook; deterministic, unlike the timings): `--version` 7 chunks / 562 KiB (effect core, `effect/cli`, the command table),
 `ops --json` 40 / 1.0 MiB, `threads list` 79 / 2.5 MiB. Slimmed: the backup built-in's archive code now loads on its
-first call instead of at every boot (`threads list` 2 587 838 → 2 578 307 bytes, same tree A/B). Not cheap, so left as
-proposals: xstate (~220 KiB rendered) reaches the shared runtime chunk through `@maocode/runs` contracts (plans/16), and
-`start` provides `FetchHttpClient` eagerly (~50 KiB, needed only by `--remote` and the model providers).
+first call instead of at every boot (`threads list` 2 587 838 → 2 578 307 bytes, same tree A/B).
+
+XState and `FetchHttpClient` are out of the shared chunks. The agent loop and the watchtower import their run-body helpers
+from `@maocode/runs/authoring`, not from the package index that also exports the engine, so the runs engine and its
+state machine load only with the runs built-in. `start` no longer provides a fetch client: `invokeServer` (`--remote`)
+provides its own, and the profile imports `effect/http/FetchHttpClient` when a provider plugin sets up. Static import
+closure of the `profile` chunk, which every kernel command loads (same tree A/B, `--no-binaries`, 2026-11-25):
+1 368 549 → 1 224 861 bytes (−143 688), 32 → 31 chunks, with no `xstate` or `FetchHttpClient` chunk.
+`hyperfine -N --warmup 5 --runs 40 'node dist/mao.mjs op run threads.list'`, Apple M4, load average 23–25: 252 / 192 ms
+→ 238 / 190 ms (mean / min), inside the noise on this machine; the bytes are the claim. `test/cli.system.test.ts` fails
+if either module comes back into the profile's static closure.
 
 The CLI detects a Bun runtime (`process.versions.bun`) and passes the `bun:sqlite` driver from
 `@maocode/storage-sqlite/bun`, because Bun's `node:sqlite` refuses the option the Node driver always passes. The Node
@@ -636,7 +647,7 @@ migrations to a fresh home; a plugin that migrates lazily on first use is compar
 
 ## Upgrading
 
-`mao upgrade [--check] [--from <dist>] [--source <checkout>] [--no-binaries]` (`src/commands/upgrade.ts`, CLI-local: it
+`mao upgrade [--check] [--from <dist>] [--source <checkout>] [--no-binaries] [--run [--yes]]` (`src/commands/upgrade.ts`, CLI-local: it
 acts on the running binary, not on installation state, so it is not an operation; plans/09-decisions.md):
 
 1. **Install kind** from where the code runs (`src/lkg/install-kind.ts`, pure): a path under `/nix/store/` is `nix`,
@@ -653,6 +664,10 @@ acts on the running binary, not on installation state, so it is not an operation
    The hint points at `mao lkg rollback <id> --force` for an intentional step back.
 5. **Promote** through `mao lkg promote --from <candidate>`: the same health gate (boots, ops, storage on a snapshot,
    migrations), so `mao-lkg` keeps a working build whatever the upgrade does. `--check` stops after the preview.
+6. **Run the install's update** with `--run` (`src/lkg/run-update.ts`): it prints the kind's one runnable command
+   (`npm install --global …`, `pnpm add --global …`, `nix profile upgrade --regex '.*maocode.*'`, or for a Bun binary
+   with `--source <checkout>` a rebuild that copies `mao-bun-bytecode` over it) and executes it only with `--yes`. A
+   checkout has none: fetching rewrites your history, so that stays with you.
 
 Recorded: [artifacts/upgrade.txt](artifacts/upgrade.txt) (check with a pending migration, promote, refusal of a build
 older than the data). `mao` does not replace a nix, npm or binary install itself: it prints the command (plans/13-cli.md
@@ -789,11 +804,11 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
 18. `test/lkg.system.test.ts` (one rolldown build, real processes, every command run outside the checkout; `artifacts/lkg.txt`): a working bundle passes `boots`/`ops`/`storage`/`migrations` on a home holding a thread; a deliberately broken bundle is refused (exit 5) even with `autoFallback` on, `current` does not move and the log stays; a second build moves `current`, `rollback` goes back and forward by id prefix; `install-shim`, then the promoted build directories are deleted and `mao-lkg` runs from a PATH of only Node and `/bin`, seeing the same thread; a bundle with a broken `start` chunk re-runs `ops --json` on the LKG with `autoFallback` on and only prints the `mao-lkg ops --json` hint with it off; a migration newer than the LKG makes the launcher warn, `rollback` refuse without `--force` and the gate refuse a build that does not know it. Mutation check: dropping the data comparison in the gate fails it.
 19. `test/sessions.test.ts`: on a fixture home, `sessions sources` lists every source disabled but maocode, `enable` four, `index` reads four sessions and reports one compressed rollout unsupported, a second `index` reads nothing, `search` ranks the session holding both words first, `show` redacts a key, `import` creates a thread, `--json` is the bare output; samples in `artifacts/sessions-*.txt`.
 20. `test/repl.test.ts` (steering): `/steer --now` on a parked turn prints `[steer sent now]`, then `[steer delivered (now)]` before `[steer applied (now)]` once `/approve` resumes it (`artifacts/repl-steer.txt`); typed-line parsing (`ReplInput.steerLine`).
-21. `test/generated.test.ts`: the schema-to-flags mapping (scalars, enums, `$ref`, nullable, repeated arrays, dotted objects, JSON fallback, the confirm opt-in), the plan (one command per exposed operation, overrides by path and `replaces`, reserved flag names, positional ids and their list operation), the merged parse tree, which invocations need a current manifest; then a third-party `notes` plugin installed (isolated) into a temp home: a hand-written command writes no manifest, `--help` lists `notes`, `notes add --help` shows the flags from its Schema, a call with repeated, choice and dotted flags (`--json` deep-equal), `--input -` merged with flags, a positional id, a missing flag (2, `missing_required` naming `--text`), `notes remove` refused without `--yes` and called with it (`confirm: true`), completion of verbs, choices and ids from `notes.list`, `ops exposed` (every other exposed operation overridden by a command that names it), and `notes` gone from `--help` after `plugins disable`. Without the plugin-host change the help showed only `--input` (the isolated plugin's schema was empty).
+21. `test/generated.test.ts`: the schema-to-flags mapping (scalars, enums, `$ref`, nullable, repeated arrays, dotted objects, JSON fallback, the confirm opt-in), the plan (one command per exposed operation, overrides by path and `replaces`, reserved flag names, positional ids and their list operation, integer/number arguments converted and a non-number refused), the merged parse tree, which invocations need a current manifest; then a third-party `notes` plugin installed (isolated) into a temp home: a hand-written command writes no manifest, `--help` lists `notes`, `notes add --help` shows the flags from its Schema, a call with repeated, choice and dotted flags (`--json` deep-equal), `--input -` merged with flags, a positional id, a missing flag (2, `missing_required` naming `--text`), `notes remove` refused without `--yes` and called with it (`confirm: true`), completion of verbs, choices and ids from `notes.list`, `ops exposed` (every other exposed operation overridden by a command that names it), and `notes` gone from `--help` after `plugins disable`. Without the plugin-host change the help showed only `--input` (the isolated plugin's schema was empty).
 22. `test/agent-modes.test.ts`: REPL `/plan`, a planning turn offered queries only, `/context`, `/plan approve` posting the plan and running the build turn (`artifacts/repl-plan.txt`); `mao context <thread>` (generated from the `agent.context` exposure render spec, `artifacts/context.txt`), `mao mode <thread> plan` (`artifacts/mode.txt`) and `mao usage --by thread` with the cache hit %.
 23. `test/lifecycle.test.ts` (`artifacts/backup.txt`): `mao backup create` on a home with a thread, `backup preview --home <fresh>` writes nothing, `backup restore` refused without `--yes`, then restored, and `mao threads list` on the fresh home shows the thread.
 24. `test/plugins-create.system.test.ts` (spawns vitest; `artifacts/plugins-create.txt`): `mao plugins create notes-demo --activate` scaffolds, its test passes, it is installed, and `mao ops run notes-demo.hello` answers in the next process.
-25. `test/upgrade.test.ts`: install-kind detection for a checkout, its bundle, npm (also run inside a checkout), pnpm, a Bun binary and nix; version order. `test/upgrade.system.test.ts` (one rolldown build; `artifacts/upgrade.txt`): `--check` lists a migration the data misses as pending and promotes nothing, `mao upgrade --from <dist>` promotes through the LKG gate, a migration from a newer build makes `--check` say it would refuse and `mao upgrade` refuse (exit 5) with the `mao lkg rollback` hint.
+25. `test/upgrade.test.ts`: install-kind detection for a checkout, its bundle, npm (also run inside a checkout), pnpm, a Bun binary and nix; version order; `--run` names one runnable command per kind, spawns nothing without `--yes` and runs it with `--yes` (exit code and output kept). `test/upgrade.system.test.ts` (one rolldown build; `artifacts/upgrade.txt`): `--check` lists a migration the data misses as pending and promotes nothing, `mao upgrade --from <dist>` promotes through the LKG gate, a migration from a newer build makes `--check` say it would refuse and `mao upgrade` refuse (exit 5) with the `mao lkg rollback` hint.
 
 Recorded output (golden rule 9) lives in [`artifacts/`](artifacts): `threads-digest.txt`, `threads-messages.txt`, `identity.txt`, `watchtower-scan.txt`, `lkg.txt` (`test/lkg.system.test.ts`), with ids, paths and times replaced by placeholders. Refresh them with `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/cli/test/w2-threads.test.ts apps/cli/test/identity.test.ts apps/cli/test/watchtower.test.ts`; a normal run never rewrites them. Sample:
 

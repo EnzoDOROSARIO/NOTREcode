@@ -39,11 +39,12 @@ const buildCli = Effect.fn('cli build')(function* () {
 
   // Release binary: `bun build --compile --bytecode --format=esm` clears the startup budgets the Node bundle cannot
   // (README "Build and packaging" has the numbers). `--format=esm`: the bytecode variant defaults to CJS, which rejects
-  // the entry's top-level await.
+  // the entry's top-level await. It compiles rolldown's output, not the sources: Bun 1.4's bundler, given the 1 280 source
+  // modules, emits references to bindings it dropped (`mao serve` died with `ReferenceError: ws is not defined`).
   const bun = (name: string, args: ReadonlyArray<string>) =>
     spawner
       .exitCode(
-        ChildProcess.make('bun', ['build', '--compile', '--minify', ...args, '--outfile', path.join(dist, name), entry], {
+        ChildProcess.make('bun', ['build', '--compile', '--minify', ...args, '--outfile', path.join(dist, name), path.join(dist, 'mao.mjs')], {
           cwd: root,
           stdout: 'inherit',
           stderr: 'inherit',

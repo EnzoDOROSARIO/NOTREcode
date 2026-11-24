@@ -1,0 +1,14 @@
+{"label":"cli (rolldown bundle + bun bytecode)","millis":4681}
+{"label":"cli (rolldown bundle only)","millis":1149}
+{"label":"cli-modules (preserveModules)","millis":1397}
+{"label":"cli-packages (one chunk per package)","millis":694}
+{"label":"tui","millis":370}
+{"label":"sdk","millis":422}
+{"label":"runtime","millis":375}
+{"label":"web-dev (workspace bundled, node_modules external)","millis":89}
+{"label":"packages (60 per-package builds, sequential)","millis":368}
+{"label":"packages (60 per-package builds, concurrency 10)","millis":93}
+{"label":"cli-packages (one chunk per package)","millis":677}
+{"label":"cli (rolldown bundle + bun bytecode)","millis":8850}
+{"label":"web-dev (workspace bundled, node_modules external)","millis":697}
+{"label":"sdk-workspace (workspace bundled, effect and other dependencies external)","millis":1309}
