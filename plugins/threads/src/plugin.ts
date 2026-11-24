@@ -17,6 +17,9 @@ import {
   threadExportFormat,
   threadsArchive,
   threadsCreate,
+  threadsDiff,
+  threadsLink,
+  threadsTree,
   type ThreadsEvent,
   threadsExport,
   threadsFork,
@@ -29,6 +32,7 @@ import {
   threadsWatch,
   type ThreadsStorageFailure,
 } from './contracts.ts'
+import { ThreadLineage } from './lineage.ts'
 import { makePresence } from './presence.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { makeStore, migrations } from './store.ts'
@@ -89,7 +93,7 @@ const liveFor = (sql: SqlClient.SqlClient) =>
 export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
   definePlugin({
     id: 'threads',
-    version: '0.2.0',
+    version: '0.3.0',
     operations,
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
@@ -263,6 +267,19 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
               return yield* publishThread(created)
             }).pipe(Semaphore.withPermit(live.writes)),
         }),
+        contribute(threadsLink).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const seq = input.seq ?? null
+              yield* ThreadLineage.refuseCycle(store, { thread: input.threadId, parent: input.parentId })
+              yield* store.link({ thread: input.threadId, parent: input.parentId, kind: input.kind, seq, at: yield* Clock.currentTimeMillis })
+              return { threadId: input.parentId, kind: input.kind, seq }
+            }),
+        }),
+        contribute(threadsTree).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.tree(store, input) }),
+        contribute(threadsDiff).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.diff(store, input) }),
         contribute(threadsRename).impl({
           name: 'sqlite',
           strength: 'default',

@@ -88,6 +88,27 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '004-threads-links',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          // One recorded parent per thread (delegation, handoff, …); forks and imports keep their own columns.
+          sql`CREATE TABLE thread_links (
+            thread_id TEXT PRIMARY KEY REFERENCES threads(id),
+            parent_thread TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            seq INTEGER,
+            created_at INTEGER NOT NULL
+          )`,
+          sql`CREATE INDEX thread_links_by_parent ON thread_links (parent_thread)`,
+          // `threads.tree` finds the children of a thread by these, so a walk down never scans every thread.
+          sql`CREATE INDEX threads_by_fork_source ON threads (json_extract(forked_from, '$.threadId'))`,
+          sql`CREATE INDEX threads_by_import_source ON threads (json_extract(imported_from, '$.threadId'))`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRefSchema)
@@ -120,9 +141,19 @@ const MessageRow = Schema.Struct({
 
 const SearchRowDb = Schema.Struct({ ...ThreadRow.fields, entry_text: Schema.String })
 
+const LinkedRowDb = Schema.Struct({
+  ...ThreadRow.fields,
+  link_parent: Schema.NullOr(Schema.String),
+  link_kind: Schema.NullOr(Schema.String),
+  link_seq: Schema.NullOr(Schema.Number),
+})
+const CountRow = Schema.Struct({ thread_id: Schema.String, messages: Schema.Number, last_seq: Schema.Number })
+
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(ThreadRow))
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(MessageRow))
 const decodeSearchRows = Schema.decodeUnknownEffect(Schema.Array(SearchRowDb))
+const decodeLinkedRows = Schema.decodeUnknownEffect(Schema.Array(LinkedRowDb))
+const decodeCountRows = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 const encodeParticipant = (participant: ParticipantRef) => Effect.mapError(Schema.encodeEffect(ParticipantJson)(participant), storageFailure)
 const encodeParts = (parts: ReadonlyArray<MessagePart>) => Effect.mapError(Schema.encodeEffect(PartsJson)(parts), storageFailure)
 const encodeFork = (fork: ThreadFork) => Effect.mapError(Schema.encodeEffect(ForkJson)(fork), storageFailure)
@@ -189,6 +220,17 @@ interface SearchEntry {
   readonly kind: 'title' | 'message'
   readonly text: string
 }
+
+/** A thread with the parent a plugin recorded for it through `threads.link`, if any. */
+export interface LinkedThread {
+  readonly thread: Thread
+  readonly link: { readonly parentId: string; readonly kind: string; readonly seq: number | null } | null
+}
+
+const toLinked = (row: typeof LinkedRowDb.Type): LinkedThread => ({
+  thread: toThread(row),
+  link: row.link_parent === null || row.link_kind === null ? null : { parentId: row.link_parent, kind: row.link_kind, seq: row.link_seq },
+})
 
 /** A page cursor: the last row's `(updated_at, id)`, opaque to callers. */
 export interface ThreadCursor {
@@ -391,6 +433,49 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         yield* indexEntries(entriesOfMessage({ ...draft, parts: inserted.parts }))
         return { message: inserted, thread }
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    /** Records (or replaces) the parent of a thread. */
+    link: (input: { readonly thread: string; readonly parent: string; readonly kind: string; readonly seq: number | null; readonly at: number }) =>
+      Effect.gen(function* () {
+        yield* getThread(input.thread)
+        yield* getThread(input.parent)
+        yield* sql`INSERT INTO thread_links (thread_id, parent_thread, kind, seq, created_at)
+          VALUES (${input.thread}, ${input.parent}, ${input.kind}, ${input.seq}, ${input.at})
+          ON CONFLICT (thread_id) DO UPDATE SET parent_thread = excluded.parent_thread, kind = excluded.kind, seq = excluded.seq, created_at = excluded.created_at`
+      }).pipe(Effect.catchTag('SqlError', failStorage)),
+
+    /** One thread with its recorded link, or undefined when it does not exist. */
+    linkedThread: (thread: string) =>
+      sql`SELECT ${joinedThreadFields}, thread_links.parent_thread AS link_parent, thread_links.kind AS link_kind, thread_links.seq AS link_seq
+          FROM threads LEFT JOIN thread_links ON thread_links.thread_id = threads.id
+          WHERE threads.id = ${thread}`.pipe(
+        Effect.flatMap(decodeLinkedRows),
+        Effect.mapError(storageFailure),
+        Effect.map(rows => (rows[0] === undefined ? undefined : toLinked(rows[0]))),
+      ),
+
+    /** Threads that may hang under `parent`: linked to it, forked from it or imported from it. The caller decides each one's effective parent. */
+    childCandidates: (parent: string) =>
+      sql`SELECT ${joinedThreadFields}, thread_links.parent_thread AS link_parent, thread_links.kind AS link_kind, thread_links.seq AS link_seq
+          FROM threads LEFT JOIN thread_links ON thread_links.thread_id = threads.id
+          WHERE thread_links.parent_thread = ${parent}
+            OR json_extract(threads.forked_from, '$.threadId') = ${parent}
+            OR json_extract(threads.imported_from, '$.threadId') = ${parent}
+          ORDER BY threads.created_at ASC, threads.id ASC`.pipe(
+        Effect.flatMap(decodeLinkedRows),
+        Effect.mapError(storageFailure),
+        Effect.map(rows => rows.map(toLinked)),
+      ),
+
+    /** Message count and last seq per thread; a thread without messages is absent from the map. */
+    messageCounts: (threads: ReadonlyArray<string>) =>
+      threads.length === 0
+        ? Effect.succeed(new Map<string, { readonly messages: number; readonly lastSeq: number }>())
+        : sql`SELECT thread_id, COUNT(*) AS messages, MAX(seq) AS last_seq FROM messages WHERE ${sql.in('thread_id', threads)} GROUP BY thread_id`.pipe(
+            Effect.flatMap(decodeCountRows),
+            Effect.mapError(storageFailure),
+            Effect.map(rows => new Map(rows.map(row => [row.thread_id, { messages: row.messages, lastSeq: row.last_seq }] as const))),
+          ),
 
     listMessages: (input: { readonly thread: string; readonly cursor: number | undefined; readonly order: 'asc' | 'desc'; readonly limit: number }) =>
       messages(

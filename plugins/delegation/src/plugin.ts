@@ -2,7 +2,7 @@ import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, wi
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsList } from '@maocode/runs'
 import { type Migration, migrate } from '@maocode/storage-sqlite'
-import { type Message, messagesList, messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
+import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink } from '@maocode/threads/contracts'
 import { triggersCreate, triggersDisable } from '@maocode/triggers/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -215,6 +215,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             })
             .pipe(Effect.mapError(failure('triggers.create')))
           yield* sql`UPDATE delegations SET trigger_id = ${trigger.id} WHERE ${sql.in('run_id', runIds)}`.pipe(Effect.mapError(storage('record delegation')))
+          // Each child hangs under its coordinator in `threads.tree`. Linked after the trigger exists, so the children's runs
+          // and the trigger creation are not spread further apart; a threads plugin without lineage links skips it.
+          if (Option.isSome(yield* Effect.option(kernel.operation(threadsLink.id))))
+            yield* Effect.forEach(children, child => kernel.invoke(threadsLink, { threadId: child.threadId, parentId, kind: 'delegation' }), {
+              discard: true,
+            }).pipe(Effect.mapError(failure('threads.link')))
           return {
             children,
             triggerId: trigger.id,

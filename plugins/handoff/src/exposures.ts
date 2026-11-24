@@ -1,0 +1,45 @@
+import type { Exposure } from '@maocode/mcp/contracts'
+import { handoffBrief, handoffList, threadsHandoff } from './contracts.ts'
+
+const threadArgument = [{ field: 'threadId', env: 'MAO_THREAD_ID' }]
+const targetFlags = { 'to.agent': { name: 'agent', aliases: ['to'] }, 'to.model': 'model' }
+
+const handoffLine = '{at|time}\t{mode}\t{sourceThreadId|head:8} → {threadId|head:8}\t{from.agent|default:-} → {to.agent|default:-}[[ ({to.model})]]\tby {by}'
+
+/**
+ * The handoff operations on every channel: agent tools, MCP tools, `mao threads handoff|brief` and `mao handoff list`,
+ * web palette actions. `threads.handoff` may start a turn, so it boots the agent capabilities; the reads boot the core.
+ */
+export const handoffExposures: ReadonlyArray<Exposure> = [
+  {
+    _tag: 'Tool',
+    operation: threadsHandoff.id,
+    cli: { path: ['threads', 'handoff'], positional: threadArgument, flags: targetFlags },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{handoff.mode} handoff {handoff.id|head:8}: {handoff.from.agent|default:-} → {handoff.to.agent|default:-}[[ ({handoff.to.model})]]',
+        'thread {handoff.threadId}\tmessage seq {messageSeq}[[\trun {runId}]]',
+        { status: '{next}' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: handoffBrief.id,
+    cli: { path: ['threads', 'brief'], positional: threadArgument, flags: targetFlags, capabilities: [] },
+    render: { _tag: 'Text', lines: ['{brief|chomp}', { status: '{bytes} bytes · {recent} recent message(s) · {omitted} left in the source' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: handoffList.id,
+    cli: { path: ['handoff', 'list'], positional: threadArgument, capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'owner {owner.agent|default:(none: the default agent)}[[ ({owner.model})]]',
+        { each: 'handoffs', lines: [handoffLine], empty: 'no handoffs; `mao threads handoff <thread> --agent <id> --mode summarize` makes one.' },
+      ],
+    },
+  },
+]

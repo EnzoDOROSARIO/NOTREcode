@@ -100,6 +100,19 @@ export class ThreadsInvalidCursor extends Schema.TaggedError<ThreadsInvalidCurso
   hint: Schema.String,
 }) {}
 
+/** `threads.diff` without `otherThreadId` on a root thread: there is no parent to compare with. */
+export class ThreadHasNoParent extends Schema.TaggedError<ThreadHasNoParent>()('ThreadHasNoParent', {
+  thread: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** `threads.link` would make a thread its own ancestor. */
+export class ThreadLinkCycle extends Schema.TaggedError<ThreadLinkCycle>()('ThreadLinkCycle', {
+  thread: Schema.String,
+  parent: Schema.String,
+  hint: Schema.String,
+}) {}
+
 const ReadError = Schema.Union([ThreadNotFound, ThreadsStorageFailure])
 const WriteError = Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure])
 
@@ -222,6 +235,104 @@ export const threadsFork = defineOperation({
   error: ReadError,
 })
 
+/**
+ * Why a thread exists relative to another one. `fork` and `import` come from the thread's own `forkedFrom` /
+ * `importedFrom`; every other kind is a link a plugin recorded with `threads.link` (`delegation`, `handoff`, …).
+ */
+export const LinkKind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))
+
+export const ThreadParent = Schema.Struct({
+  threadId: Schema.String,
+  kind: LinkKind,
+  /** The parent's last seq the child started from, when the relation has one (a fork point). */
+  seq: Schema.NullOr(Seq),
+})
+export type ThreadParent = typeof ThreadParent.Type
+
+export const threadsLink = defineOperation({
+  id: 'threads.link',
+  kind: 'mutation',
+  description:
+    'Record that `threadId` was made from `parentId` (`kind`: delegation, handoff, …), so `threads.tree` shows it under its parent. A thread has one recorded parent; linking again replaces it. Plugins that create a thread from another call it; runs only when the user or that plugin asked.',
+  input: Schema.Struct({ threadId: Schema.String, parentId: Schema.String, kind: LinkKind, seq: Schema.optionalKey(Seq) }),
+  output: ThreadParent,
+  error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadLinkCycle]),
+})
+
+/** One thread in a tree: its parent edge, depth below the root and message count, in pre-order. */
+export const ThreadTreeNode = Schema.Struct({
+  thread: Thread,
+  parent: Schema.NullOr(ThreadParent),
+  depth: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  messages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** The highest seq in the thread, 0 when it is empty. */
+  lastSeq: Seq,
+})
+export type ThreadTreeNode = typeof ThreadTreeNode.Type
+
+export const ThreadTree = Schema.Struct({
+  rootId: Schema.String,
+  focusId: Schema.String,
+  /** Pre-order: each node follows its parent; siblings oldest first. */
+  nodes: Schema.Array(ThreadTreeNode),
+  /** More threads belong to the tree than `limit` allowed. */
+  truncated: Schema.Boolean,
+})
+export type ThreadTree = typeof ThreadTree.Type
+
+export const threadsTree = defineOperation({
+  id: 'threads.tree',
+  kind: 'query',
+  description:
+    'The lineage tree a thread belongs to: forks, imports, delegated subagent threads and handoffs as one tree from its root, in pre-order with depth, parent edge (kind and fork seq) and message counts. Archived threads are included and marked.',
+  input: Schema.Struct({
+    threadId: Schema.String,
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))),
+  }),
+  output: ThreadTree,
+  error: ReadError,
+})
+
+export const ThreadRelation = Schema.Literals(['same', 'ancestor', 'descendant', 'related', 'unrelated'])
+export type ThreadRelation = typeof ThreadRelation.Type
+
+const DiffSide = Schema.Struct({
+  thread: Thread,
+  /** Messages after the common prefix, seq ascending, at most `limit`. */
+  messages: Schema.Array(Message),
+  /** How many messages this side has after the common prefix. */
+  after: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+})
+
+export const ThreadDiff = Schema.Struct({
+  left: DiffSide,
+  right: DiffSide,
+  /**
+   * How `right` relates to `left` in the tree: `ancestor` means right is an ancestor of left, `related` means both share
+   * a root, `unrelated` means different trees.
+   */
+  relation: ThreadRelation,
+  /** Messages both threads start with (same author and parts, in order); a fork has at least its fork point. */
+  common: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Seq of the last common message on the left, 0 when none is shared. */
+  commonSeq: Seq,
+})
+export type ThreadDiff = typeof ThreadDiff.Type
+
+export const threadsDiff = defineOperation({
+  id: 'threads.diff',
+  kind: 'query',
+  description:
+    'Compare two branches: the messages each thread has after their common prefix (the fork point). `otherThreadId` defaults to the thread’s parent in `threads.tree`. `limit` caps the messages returned per side (default 50).',
+  input: Schema.Struct({
+    threadId: Schema.String,
+    otherThreadId: Schema.optionalKey(Schema.String),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+  }),
+  output: ThreadDiff,
+  error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadHasNoParent]),
+})
+
 export const threadsRename = defineOperation({
   id: 'threads.rename',
   kind: 'mutation',
@@ -341,6 +452,9 @@ export const operations = [
   threadsExport,
   threadsImport,
   threadsFork,
+  threadsLink,
+  threadsTree,
+  threadsDiff,
   threadsRename,
   threadsArchive,
   threadsUnarchive,

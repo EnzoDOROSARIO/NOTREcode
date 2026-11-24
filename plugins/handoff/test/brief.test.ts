@@ -1,0 +1,82 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Message, MessagePart, Thread } from '@maocode/threads/contracts'
+import { Brief } from '../src/index.ts'
+
+const thread: Thread = {
+  id: 't-1',
+  title: 'Port the parser',
+  project: null,
+  createdBy: { id: 'alice', kind: 'human', installation: null },
+  createdAt: 0,
+  updatedAt: 0,
+  archivedAt: null,
+  forkedFrom: null,
+  importedFrom: null,
+}
+
+const message = (seq: number, author: 'alice' | 'agent:default', parts: ReadonlyArray<MessagePart>): Message => ({
+  id: `m-${seq}`,
+  thread: thread.id,
+  seq,
+  parts,
+  author: { id: author, kind: author === 'alice' ? 'human' : 'agent', installation: null },
+  onBehalfOf: null,
+  correlationId: 'c',
+  at: seq,
+})
+
+const text = (value: string): MessagePart => ({ _tag: 'Text', text: value })
+
+const conversation: ReadonlyArray<Message> = [
+  message(1, 'alice', [text('Port the parser to the new grammar and keep the tests green.')]),
+  message(2, 'agent:default', [text('Reading the grammar.'), { _tag: 'ToolCall', callId: 'c1', tool: 'fs.read', input: { path: 'src/grammar.ts' } }]),
+  message(3, 'agent:default', [{ _tag: 'ToolResult', callId: 'c1', output: 'grammar', isError: false }]),
+  message(4, 'agent:default', [{ _tag: 'ToolCall', callId: 'c2', tool: 'fs.edit', input: { path: 'src/parser.ts' } }]),
+  message(5, 'agent:default', [{ _tag: 'ToolResult', callId: 'c2', output: 'conflict', isError: true }]),
+  message(6, 'agent:default', [{ _tag: 'ToolCall', callId: 'c3', tool: 'shell.run', input: { command: 'pnpm test' } }]),
+  ...Array.from({ length: 40 }, (_, index) => message(7 + index, index % 2 === 0 ? 'alice' : 'agent:default', [text(`step ${7 + index} ${'x'.repeat(200)}`)])),
+]
+
+describe('Brief.build', () => {
+  it('keeps the request, files and tool activity, then the newest messages that fit, and says what it left out', () => {
+    const built = Brief.build({
+      thread,
+      messages: conversation,
+      from: { agent: 'default', model: null },
+      to: { agent: 'codex', model: 'openai/gpt-5' },
+      by: 'alice',
+      note: 'Finish the port.',
+      maxBytes: 4_000,
+    })
+    assert.isAtMost(built.bytes, 4_000)
+    assert.strictEqual(built.throughSeq, 46)
+    assert.include(built.brief, 'Handed off by alice from default to codex (openai/gpt-5).')
+    assert.include(built.brief, '[seq 1] human alice:\n\nPort the parser to the new grammar and keep the tests green.')
+    assert.include(built.brief, '- src/grammar.ts (fs.read)\n- src/parser.ts (fs.edit)')
+    assert.include(built.brief, '- fs.edit ×1 (1 failed)')
+    assert.include(built.brief, '- 1 tool call(s) never got a result')
+    assert.include(built.brief, '## Note from alice\n\nFinish the port.')
+    assert.include(built.brief, '[seq 46] agent:default: step 46')
+    assert.notInclude(built.brief, '[seq 7] human alice: step 7', 'the oldest messages are left for the source')
+    assert.include(built.brief, 'older messages omitted')
+    assert.isAbove(built.recent, 0)
+    assert.strictEqual(built.recent + built.omitted, conversation.length - 1, 'every message but the request is quoted or counted as omitted')
+    assert.deepStrictEqual(
+      Brief.build({ thread, messages: conversation, from: null, to: null, by: 'alice', maxBytes: 4_000 }),
+      Brief.build({ thread, messages: conversation, from: null, to: null, by: 'alice', maxBytes: 4_000 }),
+      'the same thread gives the same brief',
+    )
+  })
+
+  it('quotes everything when it fits and handles an empty thread', () => {
+    const short = Brief.build({ thread, messages: conversation.slice(0, 3), from: null, to: { agent: 'reviewer', model: null }, by: 'alice' })
+    assert.strictEqual(short.omitted, 0)
+    assert.strictEqual(short.recent, 2)
+    assert.notInclude(short.brief, 'omitted')
+    assert.include(short.brief, '[seq 3] agent:default: (1 tool result(s))')
+    const empty = Brief.build({ thread, messages: [], from: null, to: null, by: 'alice' })
+    assert.strictEqual(empty.throughSeq, 0)
+    assert.notInclude(empty.brief, '## Original request')
+    assert.include(empty.brief, '## Your task')
+  })
+})

@@ -5,7 +5,7 @@ import { CurrentInvocation, Kernel } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
-import { messagesList, messagesSend, type Message, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, type Message, messagesWatch, threadsCreate, threadsTree } from '@maocode/threads/contracts'
 import { type Fire, triggersHistory, triggersPlugin, triggersRun } from '@maocode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
 import { agentChildren, agentDelegate, delegationPlugin } from '../src/index.ts'
@@ -132,6 +132,16 @@ describe('coordinator and subagents', () => {
               ['apples', 'completed', true, 'apples: 3', 1],
               ['pears', 'completed', true, 'pears: 5', 1],
             ])
+            const tree = yield* kernel.invoke(threadsTree, { threadId: thread.id })
+            assert.deepStrictEqual(
+              tree.nodes.map(node => [node.depth, node.parent?.kind ?? null]),
+              [
+                [0, null],
+                [1, 'delegation'],
+                [1, 'delegation'],
+              ],
+              'the children hang under their coordinator in threads.tree',
+            )
             const history = yield* kernel.invoke(triggersHistory, { id: fire.triggerId })
             assert.deepStrictEqual(
               history.map(entry => entry.outcome),

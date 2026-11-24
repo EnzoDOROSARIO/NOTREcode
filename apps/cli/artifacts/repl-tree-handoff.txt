@@ -1,0 +1,33 @@
+$ mao repl  (lines: 'Why does login fail after the deploy?', /fork 1, /tree, /diff, /handoff default continue keep going, /exit)
+maocode REPL · new thread with your first message · /help for commands · Ctrl-D to leave
+mao › [thread <id1>]
+[run queued]
+[run running]
+[run activity step:1:model started]
+The cookie path is wrong.
+[run activity step:1:model committed]
+[run activity step:1:pending started]
+[run activity step:1:pending committed]
+[run activity step:1:review started]
+[run activity step:1:review committed]
+[run completed]
+mao <id1:8> › [forked at seq 1: now in <id2> · /tree shows the branches · /switch <id1> goes back]
+mao <id2:8> › <id1>  Why does login fail after the deploy?  2 msg
+└ <id2>  Why does login fail after the deploy? (fork)  (fork@1)  1 msg
+mao <id2:8> › ancestor	1 common message(s) through seq 1
+── <id2>  Why does login fail after the deploy? (fork)  +0
+  (nothing after the fork point)
+── <id1>  Why does login fail after the deploy?  +1
+  [2] agent:default: The cookie path is wrong.
+mao <id2:8> › [handoff: default continues this thread with its history · /handoff <agent> continue switches again]
+[run queued]
+[run running]
+[run activity step:1:model started]
+Continuing after the handoff.
+[run activity step:1:model committed]
+[run activity step:1:pending started]
+[run activity step:1:pending committed]
+[run activity step:1:review started]
+[run activity step:1:review committed]
+[run completed]
+mao <id2:8> › bye — continue with `mao repl --resume <id2>` or `mao -c -p "<prompt>"`.

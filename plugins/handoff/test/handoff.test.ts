@@ -1,0 +1,187 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@maocode/agent-loop'
+import { Kernel } from '@maocode/kernel'
+import type { ModelRequest } from '@maocode/models/contracts'
+import { runsGet } from '@maocode/runs'
+import { messagesSend, threadsArchive, threadsDiff, threadsTree } from '@maocode/threads/contracts'
+import { Effect, Schema } from 'effect'
+import { handoffBrief, handoffList, threadsHandoff } from '../src/index.ts'
+import { agentOfRequest, lastUserText, messagesOf, scratch, session, settled, textsOf, threadWith } from './harness.ts'
+
+/** Real SQLite boots and up to three scripted turns; the 2 s default is too tight for a cold runtime boot. */
+const timeout = 8_000
+
+const TurnInput = Schema.Struct({ agent: Schema.String, model: Schema.String })
+
+/** Every scripted call, by agent: the native agents answer with their name, the summarizer with a fixed summary. */
+const recorder = () => {
+  const requests: Array<ModelRequest> = []
+  const script = (request: ModelRequest) => {
+    requests.push(request)
+    const agent = agentOfRequest(request)
+    return { text: [agent === 'summarizer' ? 'Goal: fix login. State: cookie path found.' : `${agent} answers`] }
+  }
+  return { requests, script }
+}
+
+describe('threads.handoff', () => {
+  it.live(
+    'summarize: a new linked thread starts with the brief, the target agent answers it, the source is untouched',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const calls = recorder()
+        yield* session(
+          { home: dirs.home, script: calls.script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const source = yield* threadWith(kernel, 'The login form rejects valid passwords; find out why.')
+            yield* kernel.invoke(agentRun, { threadId: source.id, wait: true })
+            const before = yield* messagesOf(kernel, source.id)
+
+            const result = yield* kernel.invoke(threadsHandoff, { threadId: source.id, to: { agent: 'reviewer' }, mode: 'summarize', note: 'Review the fix.' })
+            assert.notStrictEqual(result.handoff.threadId, source.id)
+            assert.deepStrictEqual(result.handoff.from, { agent: 'default', model: null }, 'the last agent author is the previous owner')
+            assert.deepStrictEqual(result.handoff.to, { agent: 'reviewer', model: null })
+            assert.strictEqual(result.handoff.throughSeq, 2)
+            assert.strictEqual(result.messageSeq, 1, 'the brief is the first message')
+            assert.isTrue(result.started)
+            const runId = result.runId ?? ''
+            yield* settled(kernel, runId)
+
+            const target = yield* messagesOf(kernel, result.handoff.threadId)
+            const [brief, answer] = textsOf(target)
+            assert.include(brief, '# Handoff: Fix the login bug')
+            assert.include(brief, 'The login form rejects valid passwords; find out why.')
+            assert.include(brief, '[seq 2] agent:default: default answers')
+            assert.include(brief, 'Review the fix.')
+            assert.strictEqual(answer, 'reviewer answers')
+            const reviewerCall = calls.requests.find(request => agentOfRequest(request) === 'reviewer')
+            assert.include(lastUserText(reviewerCall ?? { model: '', messages: [] }), '# Handoff: Fix the login bug', 'the brief is the reviewer’s prompt')
+            assert.isFalse(
+              calls.requests.some(request => agentOfRequest(request) === 'summarizer'),
+              'no model summary by default',
+            )
+
+            const tree = yield* kernel.invoke(threadsTree, { threadId: result.handoff.threadId })
+            assert.deepStrictEqual(
+              tree.nodes.map(node => [node.thread.id, node.parent?.kind ?? null, node.parent?.seq ?? null]),
+              [
+                [source.id, null, null],
+                [result.handoff.threadId, 'handoff', 2],
+              ],
+            )
+            assert.strictEqual((yield* kernel.invoke(threadsDiff, { threadId: result.handoff.threadId })).relation, 'ancestor')
+            assert.deepStrictEqual(yield* messagesOf(kernel, source.id), before, 'the source thread is not written')
+
+            const listed = yield* kernel.invoke(handoffList, { threadId: result.handoff.threadId })
+            assert.deepStrictEqual(listed.owner, { agent: 'reviewer', model: null })
+            assert.deepStrictEqual(
+              listed.handoffs.map(handoff => handoff.id),
+              [result.handoff.id],
+            )
+          }),
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    timeout,
+  )
+
+  it.live(
+    'continue: the same thread goes to the new agent and model, later agent.run calls without an agent follow it, and handing back reverses it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const calls = recorder()
+        yield* session(
+          { home: dirs.home, script: calls.script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* threadWith(kernel, 'Rename the config key.')
+            yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+
+            const switched = yield* kernel.invoke(threadsHandoff, {
+              threadId: thread.id,
+              to: { agent: 'reviewer', model: 'scripted/other' },
+              mode: 'continue',
+              run: false,
+            })
+            assert.strictEqual(switched.handoff.threadId, thread.id)
+            assert.isNull(switched.runId)
+            // A turn that names no agent goes to the owner, with its model. Awaited here rather than started by the
+            // handoff, so the next agent.run cannot join a turn whose journal ended but whose fiber has not exited yet.
+            const owned = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+            assert.isTrue(owned.started)
+            assert.deepStrictEqual(Schema.decodeUnknownSync(TurnInput)((yield* kernel.invoke(runsGet, { runId: owned.runId })).input), {
+              agent: 'reviewer',
+              model: 'scripted/other',
+            })
+            const texts = textsOf(yield* messagesOf(kernel, thread.id))
+            assert.include(texts[2] ?? '', 'Handoff: reviewer (scripted/other) continues this thread')
+            assert.strictEqual(texts[3], 'reviewer answers')
+            const reviewerCall = calls.requests.findLast(request => agentOfRequest(request) === 'reviewer')
+            assert.strictEqual(reviewerCall?.model, 'scripted/other')
+            assert.isTrue(
+              reviewerCall?.messages.some(message => message.role === 'user' && message.content.includes('Rename the config key.')),
+              'the history reaches the new agent',
+            )
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Also update the docs.' }] })
+
+            const followUp = yield* kernel.invoke(threadsHandoff, { threadId: thread.id, to: { agent: 'default' }, mode: 'continue', run: false })
+            assert.isNull(followUp.runId)
+            assert.deepStrictEqual(followUp.handoff.from, { agent: 'reviewer', model: 'scripted/other' })
+            const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+            const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+            assert.strictEqual(Schema.decodeUnknownSync(TurnInput)(detail.input).agent, 'default', 'handing back reverses the switch')
+            assert.deepStrictEqual((yield* kernel.invoke(handoffList, { threadId: thread.id })).owner, { agent: 'default', model: null })
+          }),
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    timeout,
+  )
+
+  it.live(
+    'modelSummary adds a model-written section; refusals name the way out',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const calls = recorder()
+        yield* session(
+          { home: dirs.home, script: calls.script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* threadWith(kernel, 'Speed up the build.')
+            const summarized = yield* kernel.invoke(threadsHandoff, {
+              threadId: thread.id,
+              to: { agent: 'reviewer', model: 'scripted/default' },
+              mode: 'summarize',
+              modelSummary: true,
+              run: false,
+            })
+            const [brief] = textsOf(yield* messagesOf(kernel, summarized.handoff.threadId))
+            assert.include(brief, '## Model summary\n\nGoal: fix login. State: cookie path found.')
+            assert.strictEqual(calls.requests.filter(request => agentOfRequest(request) === 'summarizer').length, 1)
+
+            const noModel = yield* Effect.flip(
+              kernel.invoke(threadsHandoff, { threadId: thread.id, to: { agent: 'reviewer' }, mode: 'summarize', modelSummary: true }),
+            )
+            assert.strictEqual(noModel._tag, 'HandoffRefused')
+            const unknown = yield* Effect.flip(kernel.invoke(threadsHandoff, { threadId: thread.id, to: { agent: 'nobody' }, mode: 'continue' }))
+            assert.strictEqual(unknown._tag, 'HandoffRefused')
+            assert.include(unknown.hint, 'agents.list')
+            const empty = yield* Effect.flip(kernel.invokeEncoded('threads.handoff', { threadId: thread.id, to: {}, mode: 'continue' }))
+            assert.strictEqual(empty._tag, 'InvalidInput')
+            yield* kernel.invoke(threadsArchive, { thread: thread.id })
+            const archived = yield* Effect.flip(kernel.invoke(threadsHandoff, { threadId: thread.id, to: { agent: 'reviewer' }, mode: 'continue' }))
+            assert.strictEqual(archived._tag, 'HandoffRefused')
+            assert.include(archived.hint, 'summarize')
+
+            const preview = yield* kernel.invoke(handoffBrief, { threadId: thread.id, maxBriefBytes: 1_024 })
+            assert.include(preview.brief, 'Speed up the build.')
+            assert.isAtMost(preview.bytes, 1_024)
+          }),
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    timeout,
+  )
+})

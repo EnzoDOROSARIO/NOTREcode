@@ -23,6 +23,9 @@ Other plugins and apps import `contracts` only; they never import the implementa
 | `threads.export`    | query        | `threadId` → versioned `ThreadExport` document with the thread and every message in seq order                                                             |
 | `threads.import`    | mutation     | `document` + `asNew: true` → a new thread with new ids, source ids kept as `importedFrom`                                                                 |
 | `threads.fork`      | mutation     | `threadId`, `atSeq?` → a new thread with the messages up to `atSeq`, recording `forkedFrom { threadId, seq }`                                             |
+| `threads.link`      | mutation     | `threadId`, `parentId`, `kind` (`delegation`, `handoff`, …), `seq?`: records the thread's parent for `threads.tree`; refuses a cycle (`ThreadLinkCycle`)  |
+| `threads.tree`      | query        | `threadId`, `limit?` (default 200) → `{ rootId, focusId, nodes, truncated }`: forks, imports and linked threads as one pre-order tree                     |
+| `threads.diff`      | query        | `threadId`, `otherThreadId?` (default: its parent), `limit?` → each side's messages after the common prefix, `relation`, `common`, `commonSeq`            |
 | `threads.rename`    | mutation     | reversible by renaming again; reindexes the title                                                                                                         |
 | `threads.archive`   | mutation     | hidden, read-only, nothing deleted; idempotent                                                                                                            |
 | `threads.unarchive` | mutation     | reverses `threads.archive`                                                                                                                                |
@@ -71,6 +74,17 @@ const branch = yield * kernel.invoke(threadsFork, { threadId: thread.id, atSeq: 
 // branch.forkedFrom === { threadId: thread.id, seq: 4 }
 ```
 
+### Tree and diff
+
+```ts
+const tree = yield * kernel.invoke(threadsTree, { threadId: branch.id })
+// tree.nodes: [{ thread: root, parent: null, depth: 0, … }, { thread: branch, parent: { threadId: root.id, kind: 'fork', seq: 4 }, depth: 1, … }]
+const diff = yield * kernel.invoke(threadsDiff, { threadId: branch.id })
+// diff.relation === 'ancestor', diff.commonSeq === 4, diff.left.messages / diff.right.messages: what each side added
+```
+
+`mao threads tree <id>`, `mao threads diff <id> [other]`, REPL `/fork [seq]`, `/tree`, `/diff`, the TUI palette's "Branches of this thread" and the web header's Branches sheet ([apps/web/src/web/views/thread-branches.ts](../../apps/web/src/web/views/thread-branches.ts), lazy) all read these. Recorded output: [apps/cli/artifacts/threads-tree-handoff.txt](../../apps/cli/artifacts/threads-tree-handoff.txt), [apps/tui/artifacts/branches.txt](../../apps/tui/artifacts/branches.txt), `apps/web/artifacts/{desktop,phone}-branches-*.png`.
+
 ## Design
 
 1. **Storage.** `setup` takes `SqlClient` and runs `migrate({ plugin: 'threads' })` from `@maocode/storage-sqlite`, so the same plugin runs on Node, Bun and Durable Objects. Tables: `threads`, `messages (thread_id, seq)` primary key, `thread_search_entries`. Message parts and participant refs are JSON columns, decoded with their Schemas on read.
@@ -87,6 +101,8 @@ const branch = yield * kernel.invoke(threadsFork, { threadId: thread.id, atSeq: 
 12. **Redaction.** `agentRedactionPlugin` is a `finalize` in the `policy` band matched on `participant: 'agent'`, applied to `messages.watch` (snapshot and every delta, through one projection) and `messages.list`. It redacts text and every string inside tool inputs, tool outputs and extension data; storage keeps the original. `explain` shows it applied for agents and skipped (`participant kind human`) for humans. Patterns and replacement are options.
 13. **Outputs use `null`, not missing keys**, for absent values (`project`, `archivedAt`, `onBehalfOf`, `installation`, `next`, `forkedFrom`, `importedFrom`), so a value read back from SQLite equals the one a mutation returned.
 14. Archived threads are read-only: `messages.send` and `threads.rename` fail with `ThreadArchived` and a hint to unarchive.
+15. **Lineage tree.** A thread's parent edge is, in order: a recorded link (`thread_links`, written by `threads.link`: delegation children, handoff threads), the import source when it exists in this database, the fork source when it exists here. The import comes before the fork because an import keeps its document's `forkedFrom`, so a copy would otherwise hang under its source's parent. `threads.tree` walks up to the root through those edges (a visited set stops a hand-written cycle; `threads.link` refuses one), then down in pre-order, siblings oldest first, from candidates found through the `thread_links` parent index and two expression indexes on `forked_from` / `imported_from` (`004-threads-links`), then counts messages per node in one grouped query. Archived threads are kept and marked; `limit` caps the nodes and sets `truncated`. Forks, imports, subagents and handoffs are one tree because every plugin that creates a thread from another records the relation (t3code's "thread relationship" model); the tree does not read any other plugin's tables.
+16. **Branch diff.** `threads.diff` compares by content, not by id: the common prefix is the run of messages with the same author and the same parts, in order, so a fork's copied messages match their source although their ids differ. `commonSeq` is the last shared seq, each side returns at most `limit` messages after it with `after` counting all of them, and `relation` says how the other thread sits in the tree (`ancestor`, `descendant`, `related`: same root, `unrelated`, `same`). Without `otherThreadId` it compares with the parent and fails with `ThreadHasNoParent` on a root.
 
 ## Migrations
 
@@ -97,12 +113,13 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
 | `001-threads-messages`    | `threads`, `messages` and the updated-at index                                                         |
 | `002-threads-fork-import` | `forked_from`, `imported_from` columns; `(updated_at DESC, id DESC)` index for keyset pagination       |
 | `003-threads-search`      | `thread_search_entries` and its thread index, backfilled from existing titles and message `Text` parts |
+| `004-threads-links`       | `thread_links` (one recorded parent per thread) and the fork/import source expression indexes          |
 
 The FTS5 table is not a migration: it is created at startup when the SQLite build supports it, so a build without FTS5 still migrates and searches through the fallback.
 
 ## Tests
 
-`pnpm exec vitest run plugins/threads`: 35 in-process tests (including `lag.test.ts`: a watcher lagging past a bus of capacity 3 resumes without loss), each on a fresh temp SQLite file: CRUD, invalid input, archive reversibility, `threads.watch`, durability across kernels, spoofed provenance ignored, parts round-trip, message cursor pagination both ways, watch snapshot + delta, resume without duplicates under concurrency, gap fill from a second connection, presence, a restart after a kernel reload that resumes from the last seq without replaying, agent redaction and its `explain`; `threads.list` keyset pages with an id tie-break, the 50 default and `next` at the boundary, archive filtering per page, invalid limits and cursors; search over titles and message text with snippets and counts, the LIKE fallback returning the same hits, rename reindexing, non-text parts excluded, long-text clipping; fork at a seq, omitted and clamped, empty and unknown-source cases, export shape, the `asNew` opt-in, the export/import round trip with provenance and new ids, fork lineage and archived state surviving a move; the 001 → 003 upgrade backfilling search entries and the second generation not duplicating them.
+`pnpm exec vitest run plugins/threads`: 39 in-process tests (`lineage.test.ts`: the tree from any node with forks, an import and a delegation link, archived branches and the limit, link replacement and its refusals, the branch diff with its relation, limit and errors) (including `lag.test.ts`: a watcher lagging past a bus of capacity 3 resumes without loss), each on a fresh temp SQLite file: CRUD, invalid input, archive reversibility, `threads.watch`, durability across kernels, spoofed provenance ignored, parts round-trip, message cursor pagination both ways, watch snapshot + delta, resume without duplicates under concurrency, gap fill from a second connection, presence, a restart after a kernel reload that resumes from the last seq without replaying, agent redaction and its `explain`; `threads.list` keyset pages with an id tie-break, the 50 default and `next` at the boundary, archive filtering per page, invalid limits and cursors; search over titles and message text with snippets and counts, the LIKE fallback returning the same hits, rename reindexing, non-text parts excluded, long-text clipping; fork at a seq, omitted and clamped, empty and unknown-source cases, export shape, the `asNew` opt-in, the export/import round trip with provenance and new ids, fork lineage and archived state surviving a move; the 001 → 003 upgrade backfilling search entries and the second generation not duplicating them.
 
 ## Open
 
@@ -119,6 +136,8 @@ The FTS5 table is not a migration: it is created at startup when the SQLite buil
 11. `threads.import` keeps the document's timestamps, so importing a very old thread leaves it at the end of `threads.list`; a `restamp` option was not added until a real workflow needs it.
 12. The LIKE fallback is ASCII-case-insensitive only (SQLite `LIKE`), while FTS5 folds Unicode case; a query with non-ASCII uppercase letters can differ between the two backends.
 13. `threads.fork` and `threads.export` read every message of the thread into memory before writing or returning; a thread of tens of thousands of messages wants a streamed or paged export.
+14. Delegations made before `threads.link` existed have no link row, so their children show as separate roots in `threads.tree`; the delegation plugin could backfill from its own table once.
+15. `threads.tree` reads one row per ancestor and one candidate query per node (plus a lookup per imported candidate): fine for hundreds of nodes, not for a forest of thousands; `threads.diff` reads both threads whole, like fork and export.
 
 ## Kernel changes wanted
 
