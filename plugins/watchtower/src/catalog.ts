@@ -1451,7 +1451,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\b(spend|cost|monthly) budgets?\b/i, /\bbudget (caps?|limits?|enforcement)\b/i, /\bspend limits?\b/i, /\bauto-pause\b/i, /\bcost controls?\b/i],
     operations: ['budgets.'],
     curated: {
-      maocode: no('usage.report records spend; nothing enforces a limit'),
+      maocode: yes('plugins/budgets: refuse before spending, alert at 80 %, pause runs at 100 %'),
       paperclip: yes('monthly budgets: 80% alert, 100% auto-pause'),
       peons: partial('call cap over an append-only spend ledger; refuse before spending'),
       multica: partial('cost per agent and issue, no cap'),

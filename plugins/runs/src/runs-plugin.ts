@@ -1,6 +1,7 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel, KernelHandle, type Pin, type PinRef, withInvocation } from '@maocode/kernel'
 import { migrate } from '@maocode/storage-sqlite'
 import { Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { ApprovalDecision } from './approval.ts'
 import {
   type RecoveryReport,
@@ -77,6 +78,21 @@ type ParkedPins = Map<string, Pin>
 
 const isParked = (state: RunSummary['state']) => state === 'waitingApproval' || state === 'waiting' || state === 'paused'
 
+/**
+ * One lock per run, per database, per process. Keyed on the `SqlClient` and not on the plugin instance: a config apply
+ * resolves the builtins again, so the next generation carries a new `runsPlugin()` whose drivers, recovery and timer
+ * fiber must still exclude the previous generation's in-flight driver. A held lock is a live driver in this process.
+ */
+const driverLocks = new WeakMap<SqlClient.SqlClient, Map<string, Semaphore.Semaphore>>()
+
+const locksOf = (sql: SqlClient.SqlClient) => {
+  const existing = driverLocks.get(sql)
+  if (existing !== undefined) return existing
+  const created = new Map<string, Semaphore.Semaphore>()
+  driverLocks.set(sql, created)
+  return created
+}
+
 /** Who a wake from the timer fiber is recorded as. */
 const timerParticipant = { id: 'runs:timer', kind: 'service' } as const
 
@@ -85,10 +101,11 @@ const makeEngine = (options: {
   readonly wake: PubSub.PubSub<void>
   readonly timers: PubSub.PubSub<void>
   readonly pollInterval: Duration.Input
+  readonly timerPollInterval: Duration.Input
   readonly parkedPins: ParkedPins
   readonly locks: Map<string, Semaphore.Semaphore>
 }) => {
-  const { journal, wake, pollInterval, parkedPins, locks } = options
+  const { journal, wake, pollInterval, timerPollInterval, parkedPins, locks } = options
   const releasePin = (runId: string) =>
     Effect.suspend(() => {
       const pin = parkedPins.get(runId)
@@ -280,13 +297,17 @@ const makeEngine = (options: {
       return {}
     }).pipe(Effect.withSpan('run drive', { attributes: { runId: input.runId, epoch: input.epoch } }))
 
+  const lockOf = (runId: string) => {
+    const lock = locks.get(runId) ?? Semaphore.makeUnsafe(1)
+    locks.set(runId, lock)
+    return lock
+  }
+
   /** One driver per run in this process; across processes the claim epoch fences a superseded driver. */
-  const exclusive = <A, E, R>(runId: string, effect: Effect.Effect<A, E, R>) =>
-    Effect.suspend(() => {
-      const lock = locks.get(runId) ?? Semaphore.makeUnsafe(1)
-      locks.set(runId, lock)
-      return lock.withPermit(effect)
-    })
+  const exclusive = <A, E, R>(runId: string, effect: Effect.Effect<A, E, R>) => Effect.suspend(() => lockOf(runId).withPermit(effect))
+
+  /** `None` when a driver in this process holds the run: it is live, not stranded. */
+  const exclusiveIfFree = <A, E, R>(runId: string, effect: Effect.Effect<A, E, R>) => Effect.suspend(() => lockOf(runId).withPermitsIfAvailable(1)(effect))
 
   /**
    * Claims the run, applies `event` and pending signals, then drives it if it is running. `steal: false` leaves a
@@ -376,15 +397,32 @@ const makeEngine = (options: {
       }),
     )
 
+  /**
+   * Resumes `listed` only if nothing touched it since it was listed: no driver in this process holds it, and its claim
+   * epoch and state are unchanged (a run started or driven here since then is live, not stranded).
+   */
+  const resumeStranded = (listed: RunRow) =>
+    Effect.map(
+      exclusiveIfFree(
+        listed.run_id,
+        Effect.gen(function* () {
+          const row = yield* load(listed.run_id)
+          const state = RunLifecycle.read(row.snapshot).state
+          if (row.epoch !== listed.epoch || (state !== 'queued' && state !== 'running')) return Option.none<RunSummary>()
+          return Option.some(yield* advance(listed.run_id, { event: 'resume', rePin: false, steal: true }))
+        }),
+      ),
+      Option.flatten,
+    )
+
   const recover = (input: { readonly concurrency?: number }) =>
     Effect.gen(function* () {
-      const kernel = yield* Kernel
       const stranded = yield* journal.listRuns({ states: ['queued', 'running'], limit: 1000 })
       const results = yield* Effect.forEach(
         stranded,
         row =>
-          kernel.invoke(runsResume, { runId: row.run_id }).pipe(
-            Effect.map(run => ({ _tag: 'resumed' as const, run })),
+          resumeStranded(row).pipe(
+            Effect.map(Option.match({ onNone: () => ({ _tag: 'live' as const }), onSome: run => ({ _tag: 'resumed' as const, run }) })),
             Effect.catch(error =>
               Effect.succeed(
                 error._tag === 'PlanDrift'
@@ -418,19 +456,27 @@ const makeEngine = (options: {
       const runId = input.runId ?? crypto.randomUUID()
       const pin = yield* kernel.pin
       const initial = RunLifecycle.initial(runId)
-      const created = yield* journal.createRun({
+      // Created under the run's lock, so recovery never sees it `queued` and unheld.
+      const started = yield* exclusive(
         runId,
-        kind: input.kind,
-        threadId: input.threadId ?? null,
-        input: input.input,
-        snapshot: initial.persisted,
-        pin: { identity: pin.identity, plugins: pin.plugins },
-      })
-      if (!created) return yield* Effect.andThen(pin.release, kick(runId))
-      parkedPins.set(runId, pin)
-      yield* journal.appendEvent(runId, lifecycleEvent(initial.view)).pipe(Effect.onError(() => releasePin(runId)))
-      // `advance` keeps the pin when the run parks and releases it otherwise; a failed or interrupted start releases it here.
-      return yield* exclusive(runId, advance(runId, { rePin: false, steal: true })).pipe(Effect.onError(() => releasePin(runId)))
+        Effect.gen(function* () {
+          const created = yield* journal.createRun({
+            runId,
+            kind: input.kind,
+            threadId: input.threadId ?? null,
+            input: input.input,
+            snapshot: initial.persisted,
+            pin: { identity: pin.identity, plugins: pin.plugins },
+          })
+          if (!created) return Option.none<RunSummary>()
+          parkedPins.set(runId, pin)
+          yield* journal.appendEvent(runId, lifecycleEvent(initial.view))
+          // `advance` keeps the pin when the run parks and releases it otherwise; a failed or interrupted start releases it here.
+          return Option.some(yield* advance(runId, { rePin: false, steal: true }))
+        }).pipe(Effect.onError(() => releasePin(runId))),
+      )
+      if (Option.isSome(started)) return started.value
+      return yield* Effect.andThen(pin.release, kick(runId))
     }).pipe(Effect.withSpan('run start', { attributes: { kind: input.kind } }))
 
   const get = (runId: string) =>
@@ -478,15 +524,19 @@ const makeEngine = (options: {
     }).pipe(Effect.withSpan('runs signal', { attributes: { event: input.event } }))
 
   /**
-   * The timer fiber: fires every due wait, then sleeps until the next deadline (or `pollInterval`, to see waits another
-   * process parked). A new wait in this process wakes it at once. Driven by `Clock`, so tests move time with `TestClock`.
+   * The timer fiber: fires every due wait, then sleeps until the next deadline (or `timerPollInterval`, to see waits
+   * another process parked). A new wait in this process wakes it at once. Driven by `Clock`, so tests move time with
+   * `TestClock`; the poll interval only bounds how late another process's wait can fire here.
    */
   const timerLoop = Effect.gen(function* () {
     const subscription = yield* PubSub.subscribe(options.timers)
-    const ceiling = Duration.toMillis(Duration.fromInputUnsafe(pollInterval))
+    const ceiling = Duration.toMillis(Duration.fromInputUnsafe(timerPollInterval))
     while (true) {
       const now = yield* Clock.currentTimeMillis
-      const due = yield* journal.dueWaits({ now, limit: 100 })
+      const next = yield* journal.nextDue
+      // One read per tick: the earliest open deadline decides whether anything is due, when to sleep, and nothing else.
+      const overdue = Option.match(next, { onNone: () => false, onSome: at => at <= now })
+      const due = overdue ? yield* journal.dueWaits({ now, limit: 100 }) : []
       yield* Effect.forEach(
         due,
         wait =>
@@ -497,8 +547,9 @@ const makeEngine = (options: {
         { concurrency: 8, discard: true },
       )
       if (due.length === 100) continue
-      const next = yield* journal.nextDue
-      const delay = Option.match(next, { onNone: () => ceiling, onSome: at => Math.max(0, Math.min(ceiling, at - now)) })
+      // Firing settles waits, so the earliest open deadline moved: re-read it (or keep the fresh one) and sleep until it.
+      const after = overdue ? yield* journal.nextDue : next
+      const delay = Option.match(after, { onNone: () => ceiling, onSome: at => Math.max(0, Math.min(ceiling, at - now)) })
       yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(Duration.millis(delay)))
     }
   }).pipe(Effect.scoped, withInvocation({ participant: timerParticipant, scope: {}, correlationId: 'runs:timer' }))
@@ -509,14 +560,18 @@ const makeEngine = (options: {
 export interface RunsOptions {
   /** How often `runs.watch` re-reads the journal for events other processes wrote; this process's writes wake it at once. */
   readonly pollInterval?: Duration.Input
+  /**
+   * How often the timer fiber re-reads the journal for waits another process parked (a wait parked here wakes it at
+   * once, and a known deadline is slept until exactly). Longer than `pollInterval` on purpose: a late cross-process
+   * timer only delays a wake, while the poll cost is paid on every idle tick.
+   */
+  readonly timerPollInterval?: Duration.Input
   readonly version?: string
 }
 
 /** The durable runs engine. Its setup needs a `SqlClient` (see `@maocode/storage-sqlite`) and migrates its own tables. */
 export const runsPlugin = (options: RunsOptions = {}) => {
   const parkedPins: ParkedPins = new Map()
-  // Shared by every generation, so the old and the new timer fiber never drive one run at once during a reload.
-  const locks = new Map<string, Semaphore.Semaphore>()
   return definePlugin({
     id: 'runs',
     version: options.version ?? '0.2.0',
@@ -542,7 +597,16 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const wake = yield* PubSub.sliding<void>(1)
       const journal = yield* makeJournal({ onEvent: Effect.asVoid(PubSub.publish(wake, undefined)) })
       const timers = yield* PubSub.sliding<void>(1)
-      const engine = makeEngine({ journal, wake, timers, pollInterval: options.pollInterval ?? '1 second', parkedPins, locks })
+      const locks = locksOf(yield* SqlClient.SqlClient)
+      const engine = makeEngine({
+        journal,
+        wake,
+        timers,
+        pollInterval: options.pollInterval ?? '1 second',
+        timerPollInterval: options.timerPollInterval ?? '30 seconds',
+        parkedPins,
+        locks,
+      })
       // The timer fiber lives as long as this generation; it reaches the kernel once it is live.
       const handle = yield* KernelHandle
       yield* Effect.forkScoped(

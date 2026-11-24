@@ -147,9 +147,14 @@ export const crashPoints = (options: { readonly emit: Emit; readonly pauseBefore
 export type Services = FileSystem.FileSystem | SqlClient.SqlClient
 
 /** A kernel on `db` with the runs engine and the fixture kind; one per simulated process. The connection lives as long as the kernel's scope. */
-export const bootKernel = (options: { readonly db: string; readonly version?: string; readonly plugins?: ReadonlyArray<Plugin<Services>> }) =>
+export const bootKernel = (options: {
+  readonly db: string
+  readonly version?: string
+  readonly runs?: Parameters<typeof runsPlugin>[0]
+  readonly plugins?: ReadonlyArray<Plugin<Services>>
+}) =>
   Effect.flatMap(Layer.build(node({ filename: options.db })), services =>
-    makeKernel([runsPlugin(), linesPlugin(options.version === undefined ? {} : { version: options.version }), ...(options.plugins ?? [])]).pipe(
+    makeKernel([runsPlugin(options.runs), linesPlugin(options.version === undefined ? {} : { version: options.version }), ...(options.plugins ?? [])]).pipe(
       Effect.provideContext(services),
     ),
   )
@@ -161,6 +166,7 @@ export const bootKernel = (options: { readonly db: string; readonly version?: st
 export const restart = <A, E, R>(options: {
   readonly db: string
   readonly version?: string
+  readonly runs?: Parameters<typeof runsPlugin>[0]
   readonly plugins?: ReadonlyArray<Plugin<Services>>
   readonly use: (session: { readonly kernel: KernelShape; readonly appended: () => ReadonlyArray<string> }) => Effect.Effect<A, E, R>
 }) =>

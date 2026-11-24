@@ -6,4 +6,7 @@ export type RunControl = RunSuspended | JournalError | StaleEpoch
 export const isRunControl = (error: unknown): error is RunControl =>
   error instanceof RunSuspended || error instanceof JournalError || error instanceof StaleEpoch
 
-export const describe = (error: unknown): string => (error instanceof Error ? `${error.name}: ${error.message}` : String(error))
+/** Kernel refusals (`OperationDenied`, `ApprovalRequired`) carry their text in `reason`, not `message`. */
+const detailOf = (error: Error): string => (error.message !== '' ? error.message : 'reason' in error && typeof error.reason === 'string' ? error.reason : '')
+
+export const describe = (error: unknown): string => (error instanceof Error ? `${error.name}: ${detailOf(error)}` : String(error))

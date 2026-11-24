@@ -217,13 +217,7 @@ describe('watchtower', () => {
       const world = yield* fixtureWorld
       const fs = yield* FileSystem.FileSystem
       const reportPath = `${world.home}/weekly.md`
-      // The runs timer fiber polls every `pollInterval`, and `TestClock.adjust` wakes each poll in turn: at the 1 s default
-      // the week below would be ~10⁶ journal reads. No run here parks a wait, so a coarse poll changes nothing else.
-      const kernel = yield* makeKernel([
-        runsPlugin({ pollInterval: '1 day' }),
-        watchtowerPlugin(world.options),
-        watchtowerWeeklyPlugin({ reportPath, intervalDays: 7 }),
-      ])
+      const kernel = yield* makeKernel([runsPlugin(), watchtowerPlugin(world.options), watchtowerWeeklyPlugin({ reportPath, intervalDays: 7 })])
       const decode = Schema.decodeUnknownEffect(WeeklyResult)
       const weekly = (input: { readonly force?: boolean }) =>
         Effect.gen(function* () {
@@ -239,10 +233,11 @@ describe('watchtower', () => {
       assert.isNotNull(first.reportId)
       assert.include(yield* fs.readFileString(reportPath), '# Harness comparison')
 
+      // The forced scan lands at t0, so the two adjustments below stay inside one interval of simulated time.
+      assert.isFalse((yield* weekly({ force: true })).skipped)
       yield* TestClock.adjust('6 days')
       assert.deepStrictEqual(yield* weekly({}), { skipped: true, scanId: null, reportId: null })
-      assert.isFalse((yield* weekly({ force: true })).skipped)
-      yield* TestClock.adjust('7 days')
+      yield* TestClock.adjust('1 day')
       assert.isFalse((yield* weekly({})).skipped)
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )

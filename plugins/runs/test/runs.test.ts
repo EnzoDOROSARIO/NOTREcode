@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
-import { Deferred, Effect, Fiber, Layer, Ref, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Layer, Queue, Ref, Stream } from 'effect'
 import { migrate } from '@maocode/storage-sqlite'
 import { makeJournal, migrations } from '../src/journal.ts'
 import { RunLifecycle } from '../src/run-machine.ts'
@@ -14,6 +14,7 @@ import {
   runsList,
   runsPause,
   runsPlugin,
+  runsRecover,
   runsReject,
   runsResume,
   runsRetry,
@@ -322,6 +323,45 @@ describe.concurrent('durable runs across in-process restarts', () => {
         (yield* fileLines(file)).map(line => line.split('\t')[1]),
         ['v1:deploy', 'v2:after'],
       )
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('recovery leaves a run another generation drives in this process alone, even after a config apply rebuilt the runs plugin', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const arrivals = yield* Queue.unbounded<string>()
+      const release = yield* Deferred.make<void>()
+      const gateB = definePlugin({
+        id: 'gate',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(fixtureAppend).around({
+            name: 'gate',
+            band: 'outermost',
+            wrap: next => input =>
+              input.line === 'B'
+                ? Effect.andThen(Effect.andThen(Queue.offer(arrivals, input.idempotencyKey), Deferred.await(release)), next(input))
+                : next(input),
+          }),
+        ]),
+      })
+      const services = yield* Layer.build(node({ filename: db }))
+      const kernel = yield* makeKernel([runsPlugin(), linesPlugin(), gateB]).pipe(Effect.provideContext(services))
+      const started = yield* Effect.forkChild(Effect.result(kernel.invoke(runsStart, lines(file, 'A', 'B'))))
+      yield* Queue.take(arrivals)
+      // A config apply resolves the builtins again: the next generation carries a new runs plugin instance.
+      yield* kernel.reload([runsPlugin(), linesPlugin(), gateB])
+      const recovery = yield* Effect.forkChild(kernel.invoke(runsRecover, {}))
+      const first = yield* Effect.raceFirst(
+        Effect.map(Fiber.join(recovery), report => ({ _tag: 'recovered' as const, report })),
+        Effect.as(Queue.take(arrivals), { _tag: 'stolen' as const }),
+      )
+      yield* Deferred.succeed(release, undefined)
+      assert.strictEqual(first._tag, 'recovered', 'recovery claimed the run and drove it a second time')
+      if (first._tag === 'recovered') assert.deepStrictEqual(first.report, { resumed: [], drifted: [], failed: [] })
+      const outcome = yield* Fiber.join(started)
+      assert.strictEqual(outcome._tag === 'Success' ? outcome.success.state : `${outcome.failure._tag}`, 'completed')
+      assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 

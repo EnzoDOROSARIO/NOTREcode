@@ -85,6 +85,28 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.effect('a wait parked here fires at its deadline, not at the next journal poll', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      // An hour-long poll would never see the five-minute deadline if the fiber only woke on polls.
+      const run = yield* restart({
+        db,
+        runs: { timerPollInterval: '1 hour' },
+        plugins,
+        use: session =>
+          Effect.gen(function* () {
+            const parked = yield* session.kernel.invoke(runsStart, { kind: 'fixture.sleep', input: { path: file, minutes: 5 }, runId: 'sleep-exact' })
+            assert.strictEqual(parked.state, 'waiting')
+            yield* TestClock.adjust('5 minutes')
+            return yield* settled(session.kernel, 'sleep-exact')
+          }),
+      })
+      assert.strictEqual(run.state, 'completed')
+      assert.deepStrictEqual(run.output, { firedAt: 5 * 60_000 })
+      assert.deepStrictEqual(yield* fileLines(file), ['sleep-exact/line:before\tbefore', 'sleep-exact/line:after\tafter'])
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.effect('an event wait resumes from another process with the delivered data; a redelivery records nothing', () =>
     Effect.gen(function* () {
       const { db } = yield* scratch
