@@ -1,10 +1,13 @@
 import { Kernel } from '@maocode/kernel'
 import type { OnboardingStep } from '@maocode/runtime'
-import { Context, Effect, Schema } from 'effect'
+import { Context, Effect, Option, Schema } from 'effect'
 import type { OnboardingStepStatus } from './contracts.ts'
 
-/** The harness's own first-run steps, reported under the plugin id `harness`. */
-export const harnessSteps: ReadonlyArray<OnboardingStep> = [
+/** The setting a first-run step records the user's choice in: done once a config file sets it, even to the default. */
+const chosen = (key: string) => ({ operation: 'config.get', input: { key }, path: 'settings.0.modified', anyOf: [true] })
+
+/** The harness's first step, before every plugin's: nothing in a project loads until it is trusted. */
+const harnessLead: ReadonlyArray<OnboardingStep> = [
   {
     id: 'trust',
     title: 'Trust this project',
@@ -13,9 +16,53 @@ export const harnessSteps: ReadonlyArray<OnboardingStep> = [
     action: { operation: 'trust.grant', input: { confirm: true }, label: 'Trust project' },
     command: 'mao trust',
   },
+]
+
+/** The harness's steps after the plugins' own (accounts adopted first, so the model pick sees them). */
+const harnessTail: ReadonlyArray<OnboardingStep> = [
+  {
+    id: 'default-model',
+    title: 'Pick a default model',
+    hint: 'The cheapest available model is offered first; with no account the offline fallback answers until you add one.',
+    check: chosen('agent-loop.defaultModel'),
+    action: {
+      operation: 'config.set',
+      input: { key: 'agent-loop.defaultModel', value: '{{model}}' },
+      label: 'Use this model',
+      prompts: [{ key: 'model', label: 'Model', choicesFrom: { operation: 'models.recommend', path: 'choices' } }],
+    },
+    command: 'mao config set agent-loop.defaultModel <provider/model>',
+  },
+  {
+    id: 'approvals',
+    title: 'Choose what agents may do unasked',
+    hint: 'ask: every change asks; auto-edit: file edits run, commands ask; full-access: nothing asks. A thread or project can tighten it later.',
+    check: chosen('approvals.mode'),
+    action: {
+      operation: 'config.set',
+      input: { key: 'approvals.mode', value: '{{mode}}' },
+      label: 'Set approvals',
+      prompts: [{ key: 'mode', label: 'Approval mode', default: 'ask', choices: ['ask', 'auto-edit', 'full-access'] }],
+    },
+    command: 'mao config set approvals.mode ask',
+  },
+  {
+    id: 'network-sandbox',
+    title: 'Network for isolated plugins',
+    hint: 'No network sandbox here (sandbox-exec on macOS, unshare on Linux): installed plugins not granted `net` are refused. Grant one plugin the network, or allow them all to run unenforced.',
+    check: { operation: 'plugins.isolation', path: 'ok', anyOf: [true] },
+    action: {
+      operation: 'plugins.allowNetwork',
+      input: { target: '{{target}}' },
+      label: 'Allow network',
+      prompts: [{ key: 'target', label: 'Plugin to grant net (or allowUnenforced for all)', choicesFrom: { operation: 'plugins.isolation', path: 'choices' } }],
+    },
+    command: 'mao plugins enable <id> --grant net',
+    unattended: 'leave',
+  },
   {
     id: 'model-account',
-    title: 'Add a model account',
+    title: 'Add an API-key model account',
     hint: 'Add an account for a model provider; its API key stays an environment variable (MAOCODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.',
     check: { operation: 'plugins.info', input: { id: 'models' }, path: 'config.accounts' },
     action: {
@@ -28,6 +75,8 @@ export const harnessSteps: ReadonlyArray<OnboardingStep> = [
       ],
     },
     command: 'mao plugins configure models \'{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}\'',
+    optional: true,
+    unattended: 'leave',
   },
   {
     id: 'first-thread',
@@ -44,6 +93,9 @@ export const harnessSteps: ReadonlyArray<OnboardingStep> = [
     optional: true,
   },
 ]
+
+/** The harness's own first-run steps, reported under the plugin id `harness`: `lead` before the plugins' steps, `tail` after. */
+export const harnessSteps = { lead: harnessLead, tail: harnessTail }
 
 const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Json))
 const isArray = Schema.is(Schema.Array(Schema.Json))
@@ -86,20 +138,30 @@ const fillTemplate = (value: Schema.Json, answers: Readonly<Record<string, strin
   return value
 }
 
-const actionOf = (step: OnboardingStep): OnboardingStepStatus['action'] =>
-  step.action === undefined
-    ? null
-    : {
-        operation: step.action.operation,
-        input: step.action.input ?? {},
-        label: step.action.label,
-        prompts: (step.action.prompts ?? []).map(prompt => ({
-          key: prompt.key,
-          label: prompt.label,
-          default: prompt.default ?? null,
-          choices: prompt.choices ?? [],
-        })),
-      }
+/** A `choicesFrom` output: strings as they are, objects by their `id`. */
+const choicesOf = (value: Schema.Json): ReadonlyArray<string> =>
+  isArray(value) ? value.flatMap(item => (typeof item === 'string' ? [item] : isRecord(item) && typeof item['id'] === 'string' ? [item['id']] : [])) : []
+
+/** The step's action with each `choicesFrom` prompt filled from its query; a query that fails leaves the static choices. */
+const actionOf = (step: OnboardingStep) =>
+  Effect.gen(function* () {
+    if (step.action === undefined) return null
+    const kernel = yield* Kernel
+    const prompts = yield* Effect.forEach(step.action.prompts ?? [], prompt =>
+      Effect.gen(function* () {
+        const source = prompt.choicesFrom
+        const read =
+          source === undefined
+            ? undefined
+            : yield* Effect.option(kernel.invokeEncoded(source.operation, source.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)))
+        const decoded = read === undefined ? undefined : Option.flatMap(read, Schema.decodeUnknownOption(Schema.Json))
+        const dynamic = decoded === undefined || Option.isNone(decoded) || source === undefined ? undefined : choicesOf(valueAt(decoded.value, source.path))
+        const choices = dynamic ?? prompt.choices ?? []
+        return { key: prompt.key, label: prompt.label, default: prompt.default ?? choices[0] ?? null, choices }
+      }),
+    )
+    return { operation: step.action.operation, input: step.action.input ?? {}, label: step.action.label, prompts }
+  })
 
 /**
  * Set while a check runs: a check may read `plugins.info` (to look at a plugin's config), which must not evaluate
@@ -107,20 +169,27 @@ const actionOf = (step: OnboardingStep): OnboardingStepStatus['action'] =>
  */
 export const CheckingOnboarding = Context.Reference<boolean>('maocode/plugin-manager/CheckingOnboarding', { defaultValue: () => false })
 
-/** Runs a step's check through the kernel. A check whose operation is not loaded, or that fails, is not done. */
-const evaluateStep = (plugin: string, step: OnboardingStep, registered: ReadonlySet<string>) =>
+/** `<plugin>/<step id>`: how a skipped step is recorded. */
+const stepKey = (plugin: string, id: string) => `${plugin}/${id}`
+
+/**
+ * Runs a step's check through the kernel. A check whose operation is not loaded is unavailable; one that fails is not
+ * done. A step the user skipped and that is not done reports `skipped`.
+ */
+const evaluateStep = (plugin: string, step: OnboardingStep, registered: ReadonlySet<string>, skipped: ReadonlySet<string> = new Set()) =>
   Effect.gen(function* () {
     const base = {
       plugin,
       id: step.id,
       title: step.title,
       optional: step.optional ?? false,
+      unattended: step.unattended ?? 'run',
       command: step.command ?? null,
-      action: actionOf(step),
     }
     if (!registered.has(step.check.operation))
       return {
         ...base,
+        action: null,
         status: 'unavailable',
         hint: `${step.check.operation} is not loaded: enable the plugin that serves it (mao plugins list), then check again.`,
       } satisfies OnboardingStepStatus
@@ -128,10 +197,12 @@ const evaluateStep = (plugin: string, step: OnboardingStep, registered: Readonly
     const output = yield* Effect.result(
       kernel.invokeEncoded(step.check.operation, step.check.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)),
     )
-    if (output._tag === 'Failure') return { ...base, status: 'todo', hint: step.hint } satisfies OnboardingStepStatus
-    const json = Schema.decodeUnknownOption(Schema.Json)(output.success)
-    const done = json._tag === 'Some' && isDone(step, json.value)
-    return { ...base, status: done ? 'done' : 'todo', hint: step.hint } satisfies OnboardingStepStatus
+    const json = output._tag === 'Failure' ? Option.none() : Schema.decodeUnknownOption(Schema.Json)(output.success)
+    const done = Option.isSome(json) && isDone(step, json.value)
+    if (done) return { ...base, action: null, status: 'done', hint: step.hint } satisfies OnboardingStepStatus
+    const action = yield* actionOf(step)
+    const status = skipped.has(stepKey(plugin, step.id)) ? 'skipped' : 'todo'
+    return { ...base, action, status, hint: step.hint } satisfies OnboardingStepStatus
   })
 
 /** Onboarding checks: evaluate a step through the kernel, and fill an action input from prompt answers. */
@@ -141,4 +212,5 @@ export class Onboarding {
   static readonly isDone = isDone
   static readonly fillTemplate = fillTemplate
   static readonly evaluateStep = evaluateStep
+  static readonly stepKey = stepKey
 }

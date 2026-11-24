@@ -11,7 +11,7 @@ several processes on one home, and (with a transport) across installations.
 | `EventBus` (`Context.Service`)                         | `publish(topic, value)` (never fails), `subscribe(topic)` (scoped; starts at the current head), `backend`                   |
 | `EventTopic.make({ name, schema })`                    | A named, typed feed; the schema encodes values for transports that cross a process boundary                                 |
 | `Delivery<A>`, `BusLagged`                             | `Event { offset, value }` or `Lagged { missedFrom, resumeCursor }`                                                          |
-| `EventBuses.inProcess / layerInProcess`                | The default backend: per-topic bounded logs in this process                                                                 |
+| `EventBuses.inProcess / layerInProcess`                | The runtime's default backend: per-topic bounded logs in this process. A profile picks another default with `eventsBackend` (`:memory:` stays in-process; `packages/runtime/test/events-backend.test.ts`); the CLI keeps in-process until local events skip the transport (plans/17 EB3) |
 | `EventBuses.overTransport / layerTransport`            | Any `BusTransport`; one follower fiber per process reads records back into the topic logs                                   |
 | `EventBuses.resolve(key?)`                             | The provided `EventBus`, else one in-process bus per key (plugins pass their `SqlClient`, so feeds outlive a plugin reload) |
 | `sqliteTransport`, `layerSqlite`                       | The append-only `bus_events` table: every process on one SQLite file appends and polls it with its own cursor               |

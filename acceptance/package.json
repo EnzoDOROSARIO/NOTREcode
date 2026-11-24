@@ -21,10 +21,12 @@
     "@maocode/prompt-stash": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/sdk": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "@maocode/transport": "workspace:*",
+    "@maocode/triggers": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:"
   }

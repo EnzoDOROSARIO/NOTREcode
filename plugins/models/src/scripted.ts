@@ -29,6 +29,8 @@ export interface ScriptedOptions {
   readonly models?: ReadonlyArray<string>
   readonly price?: Price
   readonly turns: ReadonlyArray<ScriptedStep>
+  /** Start the script over once every turn was played, instead of failing the next call. Default false. */
+  readonly repeat?: boolean
 }
 
 const reasonFor = (failure: ScriptedFailure): AiError.AiErrorReason => {
@@ -87,7 +89,7 @@ export const scriptedModels = (options: ScriptedOptions) => {
   const take = (request: ModelRequest) =>
     Effect.sync(() => {
       const index = next++
-      const step = options.turns[index]
+      const step = options.turns[options.repeat === true && options.turns.length > 0 ? index % options.turns.length : index]
       if (step === undefined) return { index, turn: undefined }
       return { index, turn: typeof step === 'function' ? step(request) : step }
     })
@@ -127,3 +129,13 @@ export const scriptedModels = (options: ScriptedOptions) => {
       }),
   })
 }
+
+/** What the offline fallback answers: no model can be reached, so it says how to add one. */
+export const offlineReply =
+  'No model account is set up yet, so this is the offline fallback answering. Run `mao setup` to adopt a Claude Code, Codex, OpenCode or Copilot login or add an API key, then ask again.'
+
+/**
+ * `offline/default`: the model a fresh installation falls back to when no provider is reachable. Every call answers
+ * `offlineReply`, free and without a network, so a first thread works and tells the user how to add a real model.
+ */
+export const offlineModels = () => scriptedModels({ provider: 'offline', turns: [{ text: [offlineReply] }], repeat: true })

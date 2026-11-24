@@ -2,7 +2,18 @@ import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@mao
 import { usageRecord } from '@maocode/observability'
 import { Context, Effect, ExecutionPlan, Stream } from 'effect'
 import { currentSettings } from './config.ts'
-import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList } from './contracts.ts'
+import {
+  fallbackProviders,
+  ModelError,
+  type ModelInfo,
+  type ModelPart,
+  type ModelRecommendation,
+  type ModelRequest,
+  modelsAccount,
+  modelsInvoke,
+  modelsList,
+  modelsRecommend,
+} from './contracts.ts'
 
 /** Set on the nested calls a fallback chain makes, so a later model's own chain does not expand again. */
 const InsideFallback = Context.Reference<boolean>('maocode/models/InsideFallback', { defaultValue: () => false })
@@ -25,6 +36,33 @@ const record = (part: ModelPart) =>
       )
     : Effect.void
 
+const isFallback = (model: ModelInfo) => fallbackProviders.some(provider => provider === model.provider)
+const priceOf = (model: ModelInfo) => (model.price === null ? Number.POSITIVE_INFINITY : model.price.inputPerMillion + model.price.outputPerMillion)
+
+/** The cheapest available real model (priced ones first, then by id), else scripted, else offline. */
+const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
+  const real = models
+    .filter(model => model.available && !isFallback(model))
+    .toSorted((left, right) => priceOf(left) - priceOf(right) || left.id.localeCompare(right.id))
+  const fallbacks = fallbackProviders.flatMap(provider => models.filter(model => model.available && model.provider === provider).map(model => model.id))
+  const choices = [...real.map(model => model.id), ...(fallbacks.length > 0 ? fallbacks : ['offline/default'])]
+  const first = real[0]
+  if (first !== undefined)
+    return {
+      recommended: first.id,
+      choices,
+      fallback: false,
+      reason: first.price === null ? `${first.id}: available, price unknown` : `${first.id}: the cheapest available model`,
+    }
+  const recommended = choices[0] ?? 'offline/default'
+  return {
+    recommended,
+    choices,
+    fallback: true,
+    reason: `no model account is configured, so ${recommended} answers without a provider; add an account (mao setup, or mao plugins configure models) and pick again`,
+  }
+}
+
 /**
  * Owns the `models.*` contracts. Providers are separate plugins (`anthropicProvider`, `scriptedModels`, …) that
  * contribute the `models.invoke` impl for their prefix and their catalog to `models.list`.
@@ -36,7 +74,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
   definePlugin({
     id: 'models',
     version: '1.0.0',
-    operations: [modelsList, modelsInvoke, modelsAccount],
+    operations: [modelsList, modelsInvoke, modelsAccount, modelsRecommend],
     setup: Effect.gen(function* () {
       const settings = yield* currentSettings
       const chains = new Map((settings.fallbacks ?? []).map(chain => [chain[0], chain]))
@@ -94,6 +132,15 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
 
       return [
         contribute(modelsList).impl({ name: 'catalog', strength: 'default', run: () => Effect.succeed([]) }),
+        contribute(modelsRecommend).impl({
+          name: 'cheapest',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              return recommend(yield* Effect.orDie(kernel.invoke(modelsList, {})))
+            }),
+        }),
         contribute(modelsAccount).impl({
           name: 'settings',
           strength: 'default',

@@ -44,6 +44,8 @@ export const runtimeSettings: Readonly<Record<string, RuntimeSetting>> = {
     },
   },
   'approvals.mode': { apply: 'live', thread: true },
+  // Read by bare `mao` each time it starts.
+  'cli.defaultInterface': live,
   participant: {
     apply: 'restart',
     restart: {

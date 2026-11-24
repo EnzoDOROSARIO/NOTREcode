@@ -1,4 +1,4 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, withInvocation } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsList } from '@maocode/runs'
 import { type Migration, migrate } from '@maocode/storage-sqlite'
@@ -62,6 +62,20 @@ const failure = (what: string) => (error: { readonly _tag: string; readonly mess
     message: `${what} failed: ${error._tag}${error.message === undefined ? '' : `: ${error.message}`}`,
     hint: 'Check the plugin that provides it (threads, runs, agent-loop, triggers), then delegate again.',
   })
+
+const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
+const decodeInner = Schema.decodeUnknownOption(InnerFailure)
+
+/**
+ * A by-id call fails with `OperationFailed` wrapping the operation's own error: name that one, with its message and
+ * hint, so the coordinator (and the person reading its thread) sees why the child did not start.
+ */
+const describeFailure = (what: string, error: { readonly _tag: string; readonly error?: unknown; readonly hint?: unknown }, fallbackHint: string) => {
+  const inner = decodeInner(error.error)
+  const detail = inner._tag === 'Some' ? `${inner.value._tag}${inner.value.message === undefined ? '' : `: ${inner.value.message}`}` : error._tag
+  const hint = inner._tag === 'Some' && inner.value.hint !== undefined ? inner.value.hint : typeof error.hint === 'string' ? error.hint : fallbackHint
+  return new DelegationFailure({ message: `${what} failed: ${detail}`, hint })
+}
 
 const textOf = (message: Message) =>
   message.parts
@@ -163,20 +177,25 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 ),
               )
             }
-            yield* kernel.invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: task.task }] }).pipe(Effect.mapError(failure('messages.send')))
             const agent = task.agent ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
+            // An agent's own messages are never input to it: a task the coordinator posts to a child running the same
+            // agent (the default one, typically) would leave the child with nothing to run. That task is posted by the
+            // delegation instead, on the coordinator's behalf.
+            const sameAgent = invocation.participant.kind === 'agent' && (agent === undefined || `agent:${agent}` === invocation.participant.id)
+            const post = kernel
+              .invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: task.task }] })
+              .pipe(Effect.mapError(failure('messages.send')))
+            yield* sameAgent
+              ? post.pipe(
+                  withInvocation({ ...invocation, participant: { id: `delegation:${parentId}`, kind: 'automation', onBehalfOf: invocation.participant } }),
+                )
+              : post
             const model = task.model ?? Option.getOrUndefined(Option.map(turn, value => value.model))
             const started = yield* kernel
               .invokeEncoded('agent.run', { threadId: child.id, ...(agent === undefined ? {} : { agent }), ...(model === undefined ? {} : { model }) })
               .pipe(
                 Effect.flatMap(decodeAgentRun),
-                Effect.mapError(
-                  error =>
-                    new DelegationFailure({
-                      message: `agent.run failed: ${error._tag}`,
-                      hint: 'Check agents.list and the agent-loop plugin, then delegate again.',
-                    }),
-                ),
+                Effect.mapError(error => describeFailure('agent.run', error, 'Check agents.list and the agent-loop plugin, then delegate again.')),
               )
             yield* sql`INSERT INTO delegations (child_thread, parent_thread, run_id, agent, title, task, depth, created_at)
               VALUES (${child.id}, ${parentId}, ${started.runId}, ${agent ?? null}, ${title}, ${task.task}, ${depth}, ${at})`.pipe(

@@ -16,7 +16,7 @@ reference, resolved server-side.
 | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `aiAccountsPlugin(options?)`                                               | The accounts plugin: SQLite tables, the `accounts.*` operations, the built-in strategies, and the `agent.external.account` seam that agent-runtimes calls. Setup needs `SqlClient`, `FileSystem`, `Path`, `ChildProcessSpawner`; `Secrets` (models) is optional.  |
 | `aiAccountsModelsPlugin()`                                                 | Routes `models.invoke` through API-key accounts: `models.account` selects among them, a quota/credential refusal falls back to the next key, `models.list` marks those providers available. Load next to `modelsPlugin`.                                          |
-| `AiAccountsOptions`                                                        | Plugin options (Schema): `profilesRoot`, `strategy`, `probeOnSelect`, `probeDeadlineMs`, `statusTtlMs`, `quotaTtlMs`, `refreshIntervalMs`, `exhaustedCooldownMs`, `cliTimeoutMs`, `loginTimeoutMs`, `cli` (binary override per kind), `agents` (agent id → kind). |
+| `AiAccountsOptions` (also `@maocode/ai-accounts/options`, Schema only)     | Plugin options (Schema): `profilesRoot`, `strategy`, `probeOnSelect`, `probeDeadlineMs`, `statusTtlMs`, `quotaTtlMs`, `refreshIntervalMs`, `exhaustedCooldownMs`, `cliTimeoutMs`, `loginTimeoutMs`, `cli` (binary override per kind), `agents` (agent id → kind). |
 | `accounts*` operations, `Account`, `AuthStatus`, `Quota`, `QuotaWindow`, … | Contracts (also at `@maocode/ai-accounts/contracts`).                                                                                                                                                                                                             |
 | `profileEnvironment(kind, dir)`                                            | The variables that select a CLI profile (paths only; `null` removes an inherited credential variable).                                                                                                                                                            |
 
@@ -25,6 +25,8 @@ reference, resolved server-side.
 | Operation                                                | Kind             | What                                                                                                                                                                                                                                            |
 | -------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `accounts.list`                                          | query            | Accounts with their last recorded auth status and quota. Runs no CLI.                                                                                                                                                                           |
+| `accounts.detect`                                        | query            | The official CLI logins already on this machine: each CLI's default profile directory that exists (`CLAUDE_CONFIG_DIR` or `~/.claude`, `CODEX_HOME` or `~/.codex`, `$XDG_DATA_HOME/opencode`, `COPILOT_HOME` or `~/.copilot`), and the account using it. Only existence is checked: no file is opened. The `gh copilot` extension is reported, not adoptable. |
+| `accounts.adopt`                                         | mutation         | One account (`<kind>-default`, label `adopted`) per detected login nobody uses yet, on the CLI's own profile; never owned, so `accounts.remove` never deletes it. The `ai-accounts/adopt-logins` step of `mao setup` and the first-run checklist. |
 | `accounts.add`                                           | mutation         | Adds an account. Subscription kinds get `<profilesRoot>/<kind>/<id>` created with mode 0700, or adopt an existing `profileDir`; remote hosts create it through `fleet.run`.                                                                     |
 | `accounts.login`                                         | mutation         | `instructions` (default): the official command, its environment and one copyable shell line. `interactive`: runs it on this terminal, then checks the status.                                                                                   |
 | `accounts.status`                                        | query            | Asks the CLI (`claude auth status --json`, `codex login status`, `opencode auth list --standalone`) or resolves the API key's secret. Copilot: `unknown` (no status command).                                                                   |
@@ -121,6 +123,11 @@ and delays the answer. Set `probeOnSelect: false` to route only on recorded read
    `models.account`; this package fills them. Without it both behave exactly as before.
 6. **CLI output never leaves the runner.** Errors carry the binary, exit code and a hint, never stdout or stderr (they
    can hold e-mail addresses or account ids). Spans carry binary, arg count and worker id only.
+8. **An adopted default login keeps its home.** An account whose profile is a CLI's default directory runs the CLI without
+   the variable that would move it (`CLAUDE_CONFIG_DIR`, the XDG roots, `CODEX_HOME`, `COPILOT_HOME`): Claude Code keys its
+   macOS keychain entry by `CLAUDE_CONFIG_DIR`, so setting it, even to `~/.claude`, would look signed out, and OpenCode's
+   default spans three XDG roots. Credential variables are still removed. Detection checks directory existence only
+   (`src/detect.ts`), so adoption never reads a token.
 7. **Extra usage is read, never toggled.** No CLI offers a sanctioned switch ([plans/09-decisions.md](../../plans/09-decisions.md)).
 
 ## Tests
@@ -140,9 +147,14 @@ it receives through the environment, so a correct answer proves the isolation.
    cool-down; select re-reads only never-read, past-TTL or past-reset accounts, never exhausted ones;
    `probeOnSelect: false` and `accounts.refresh`; the background refresher is off by default and reads on its interval.
    The harness points every CLI at a missing binary, so no test can start a real one.
-3. `test/models-routing.test.ts`: a provider refusing one key for quota falls back to the next and records the
+3. `test/detect.test.ts`: a temp `HOME` with fake `.claude`, `.codex`, `.local/share/opencode` (each holding a token
+   file no output may echo) is detected, adopted once (`<kind>-default`), settled; the adopted Claude profile runs without
+   `CLAUDE_CONFIG_DIR` but still unsets `ANTHROPIC_API_KEY`, OpenCode's default gets no XDG override, a private profile
+   still moves its home; removal never deletes the CLI's profile; `CLAUDE_CONFIG_DIR` moves detection; the `gh copilot`
+   extension is reported and skipped; an empty `HOME` is settled.
+4. `test/models-routing.test.ts`: a provider refusing one key for quota falls back to the next and records the
    exhaustion; all keys refused gives one `ModelError` with the way out; `models.list` availability; a pinned account.
-4. `test/cli.system.test.ts` (real processes): per-profile status for claude, codex, opencode and copilot; quota for
+5. `test/cli.system.test.ts` (real processes): per-profile status for claude, codex, opencode and copilot; quota for
    Claude and Codex; spent windows and `allowExtraUsage`; `probeOnSelect`; one process per stale signed-in account and
    none within the TTL; a usage read slower than the deadline (the select routes on the recorded reading, the read lands
    later and a concurrent `accounts.refresh` joins it); login instructions and interactive login; a missing binary; a

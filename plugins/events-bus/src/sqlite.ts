@@ -1,5 +1,5 @@
 import { type Migration, migrate } from '@maocode/storage-sqlite'
-import { Clock, Effect, Layer, PubSub, Schema } from 'effect'
+import { Clock, Effect, Layer, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type BusRecord, type BusTransport, BusTransportFailure, EventBus, EventBuses, type InProcessOptions } from './bus.ts'
 
@@ -27,11 +27,13 @@ export interface SqliteRetention {
 }
 
 export interface SqliteTransportOptions {
-  /** How often another process's records are looked for. A local append wakes the reader at once. Default 100 ms. */
+  /** How often another process's records are looked for. Local appends reach local subscribers at once. Default 100 ms. */
   readonly pollIntervalMs?: number | undefined
   readonly retention?: SqliteRetention | undefined
 }
 
+const Appended = Schema.Array(Schema.Struct({ offset: Schema.Number }))
+const decodeAppended = Schema.decodeUnknownEffect(Appended)
 const Row = Schema.Struct({ offset: Schema.Number, topic: Schema.String, payload: Schema.String })
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 
@@ -52,8 +54,6 @@ export const sqliteTransport = (options: SqliteTransportOptions = {}) =>
     const pollIntervalMs = options.pollIntervalMs ?? 100
     const maxRows = options.retention?.maxRows ?? 10_000
     const maxAgeMs = options.retention?.maxAgeMs ?? 60 * 60 * 1_000
-    const appended = yield* PubSub.sliding<void>(1)
-    const wakeups = yield* PubSub.subscribe(appended)
 
     const transport: BusTransport = {
       name: 'sqlite',
@@ -63,9 +63,11 @@ export const sqliteTransport = (options: SqliteTransportOptions = {}) =>
       ),
       append: record =>
         Clock.currentTimeMillis.pipe(
-          Effect.flatMap(at => sql`INSERT INTO bus_events (topic, payload, at) VALUES (${record.topic}, ${record.payload}, ${at})`),
-          Effect.andThen(PubSub.publish(appended, undefined)),
-          Effect.asVoid,
+          Effect.flatMap(at => sql`INSERT INTO bus_events (topic, payload, at) VALUES (${record.topic}, ${record.payload}, ${at}) RETURNING offset`),
+          Effect.flatMap(decodeAppended),
+          Effect.flatMap(rows =>
+            rows[0] === undefined ? Effect.fail({ message: 'the insert returned no offset' }) : Effect.succeed(rows[0].offset),
+          ),
           Effect.mapError(failure('appending')),
         ),
       readAfter: (offset, limit) =>
@@ -74,7 +76,7 @@ export const sqliteTransport = (options: SqliteTransportOptions = {}) =>
           Effect.map((rows): ReadonlyArray<BusRecord> => rows),
           Effect.mapError(failure('reading')),
         ),
-      wait: Effect.raceFirst(PubSub.take(wakeups), Effect.sleep(pollIntervalMs)).pipe(Effect.asVoid),
+      wait: Effect.sleep(pollIntervalMs),
       prune: Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
         const head = yield* sql<{ readonly head: number | null }>`SELECT MAX(offset) AS head FROM bus_events`

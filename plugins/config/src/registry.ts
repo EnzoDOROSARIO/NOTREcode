@@ -97,6 +97,11 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     env: { name: 'MAOCODE_TRUST_ALL', read: raw => (raw === '1' || raw === 'true' ? 'trusted' : undefined) },
   },
   { path: ['trust', 'reaskOnChange'], description: 'Ask again when the trusted project changed its config, hooks or plugin files.', default: true },
+  {
+    path: ['cli', 'defaultInterface'],
+    description: 'What bare `mao` opens on a terminal: the line REPL (repl) or the full-screen terminal UI (tui). `mao repl` and `mao tui` open either.',
+    default: 'repl',
+  },
   { path: ['server', 'host'], description: 'The address `mao serve` binds.', default: '127.0.0.1' },
   { path: ['server', 'port'], description: 'The port `mao serve` binds; 0 picks a free one.', default: 7340 },
   {

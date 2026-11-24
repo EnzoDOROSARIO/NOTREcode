@@ -173,6 +173,30 @@ export const modelsAccount = defineOperation({
   matchKey: input => input.provider,
 })
 
+/** The providers that answer without an account or a network: never recommended while a real model is available. */
+export const fallbackProviders = ['scripted', 'offline'] as const
+
+export const ModelRecommendation = Schema.Struct({
+  /** The cheapest available model, else the scripted or offline fallback. */
+  recommended: Schema.String,
+  /** `recommended` first, then the other available models cheapest first, then the fallbacks: what a picker offers. */
+  choices: Schema.Array(Schema.String),
+  /** True when no real model is available and `recommended` is a fallback that replies without a provider. */
+  fallback: Schema.Boolean,
+  /** Why this one, with the next step when it is a fallback. */
+  reason: Schema.String,
+})
+export type ModelRecommendation = typeof ModelRecommendation.Type
+
+export const modelsRecommend = defineOperation({
+  id: 'models.recommend',
+  kind: 'query',
+  description:
+    'A cheap default model from what is available (an account is configured for it): the lowest input plus output price, priced models first; with none available, the scripted or offline fallback. Reads models.list only.',
+  input: Schema.Struct({}),
+  output: ModelRecommendation,
+})
+
 export const modelsInvoke = defineOperation({
   id: 'models.invoke',
   kind: 'stream',

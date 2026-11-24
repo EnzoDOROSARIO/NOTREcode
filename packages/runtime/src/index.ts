@@ -28,7 +28,7 @@ export {
   ServerToken,
   TrustSettings,
 } from './config.ts'
-export { adminExposure, adminOperations, clientOperations, exposureOf } from './exposure.ts'
+export { adminExposure, adminOperations, clientOperations, exposureOf, toolsExposure, uiExposure, uiOperations } from './exposure.ts'
 export {
   ConfigStore,
   ConfigStoreFailure,

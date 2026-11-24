@@ -110,6 +110,8 @@ export type TrustSettings = typeof TrustSettings.Type
 /** `<home>/config.json`: everything a project file may set, plus the settings only the installation owner may set. */
 export const InstallationConfigFile = Schema.Struct({
   ...ProjectConfigFile.fields,
+  /** The `mao` CLI: what bare `mao` opens on a terminal (`repl`, the default, or the full-screen `tui`). */
+  cli: Schema.optionalKey(Schema.Struct({ defaultInterface: Schema.optionalKey(Schema.Literals(['repl', 'tui'])) })),
   participant: Schema.optionalKey(ConfiguredParticipant),
   trust: Schema.optionalKey(TrustSettings),
   fleet: Schema.optionalKey(FleetSettings),

@@ -10,6 +10,7 @@ import {
   SessionImportUnsupported,
   sessionsEnable,
   sessionsImport,
+  sessionsImportRecent,
   sessionsIndex,
   type SessionSource,
   sessionSources,
@@ -314,7 +315,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
             correlationId: `sessions.import:${summary.id}`,
             at: message.at ?? startedAt,
           }))
-          return yield* kernel.invoke(threadsImport, {
+          const thread = yield* kernel.invoke(threadsImport, {
             asNew: true,
             document: {
               format: threadExportFormat,
@@ -334,7 +335,17 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
               messages,
             },
           })
+          yield* store.recordImport(summary.id, thread.id, now)
+          return thread
         }).pipe(Effect.withSpan('sessions import'))
+
+      const importRecent = (input: typeof sessionsImportRecent.input.Type) =>
+        Effect.gen(function* () {
+          yield* indexAll(input.source === undefined ? {} : { source: input.source })
+          const recent = yield* store.notImported({ limit: input.limit ?? 3, source: input.source })
+          const imported = yield* Effect.forEach(recent, session => Effect.map(importSession({ id: session.id }), thread => ({ session: session.id, thread })))
+          return { imported }
+        }).pipe(Effect.withSpan('sessions import recent', { attributes: { limit: input.limit ?? 3 } }))
 
       return [
         contribute(sessionsSources).impl({
@@ -343,7 +354,13 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           run: () =>
             Effect.gen(function* () {
               const sources = yield* Effect.forEach(sessionSources, statusOf)
-              return { sources, enabledExternal: sources.filter(source => source.enabled && source.source !== 'maocode').length }
+              const external = sources.filter(source => source.source !== 'maocode')
+              return {
+                sources,
+                enabledExternal: external.filter(source => source.enabled).length,
+                indexedExternal: external.reduce((total, source) => total + source.sessions, 0),
+                importedExternal: yield* store.importedCount,
+              }
             }),
         }),
         contribute(sessionsEnable).impl({
@@ -377,6 +394,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
             }),
         }),
         contribute(sessionsImport).impl({ name: 'threads', strength: 'default', run: importSession }),
+        contribute(sessionsImportRecent).impl({ name: 'threads', strength: 'default', run: importRecent }),
       ]
     }),
   })

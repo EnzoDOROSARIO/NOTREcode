@@ -146,6 +146,37 @@ describe('coordinator and subagents', () => {
   )
 
   it.live(
+    'an agent delegating to its own agent (the default one, typically) starts the child: the task is posted by the delegation',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'self' })
+            // Before the fix the task was authored by agent:worker itself, so the child had `NothingToRun`.
+            const delegated = yield* kernel
+              .invoke(agentDelegate, { threadId: thread.id, tasks: [{ task: 'Task: count apples', agent: 'worker', title: 'apples' }] })
+              .pipe(
+                Effect.provideService(CurrentInvocation, {
+                  participant: { id: 'agent:worker', kind: 'agent' },
+                  scope: { thread: thread.id },
+                  correlationId: 'none',
+                }),
+              )
+            const child = delegated.children[0]?.threadId ?? ''
+            const task = (yield* kernel.invoke(messagesList, { thread: child, limit: 5 })).messages[0]
+            assert.deepInclude(task?.author, { id: `delegation:${thread.id}`, kind: 'automation' })
+            assert.strictEqual(task?.onBehalfOf?.id, 'agent:worker', "on the coordinator agent's behalf")
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+
+  it.live(
     'delegation depth and fan-out are bounded',
     () =>
       Effect.gen(function* () {

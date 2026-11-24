@@ -11,6 +11,9 @@ export {
   modelsAccount,
   modelsInvoke,
   modelsList,
+  ModelRecommendation,
+  modelsRecommend,
+  fallbackProviders,
   Price,
   providerOf,
   ReasoningEffort,
@@ -24,5 +27,5 @@ export { deepseekProvider } from './deepseek.ts'
 export { type CompatibleOptions, openAiCompatibleProvider } from './openai-compatible.ts'
 export { openRouterProvider } from './openrouter.ts'
 export { openAiProvider } from './openai.ts'
-export { scriptedModels, type ScriptedFailure, type ScriptedOptions, type ScriptedStep, type ScriptedTurn } from './scripted.ts'
+export { offlineModels, offlineReply, scriptedModels, type ScriptedFailure, type ScriptedOptions, type ScriptedStep, type ScriptedTurn } from './scripted.ts'
 export { envSecrets, SecretMissing, Secrets, type SecretsShape } from './secrets.ts'

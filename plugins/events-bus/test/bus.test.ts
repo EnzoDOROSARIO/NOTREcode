@@ -1,10 +1,10 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { node } from '@maocode/storage-sqlite/node'
-import { Context, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { Context, Deferred, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { SqlClient } from 'effect/sql'
-import { type Delivery, EventBus, EventBuses, EventTopic, layerSqlite, memoryTransport, sqliteTransport } from '../src/index.ts'
+import { type BusTransport, type Delivery, EventBus, type EventBusShape, EventBuses, EventTopic, layerSqlite, memoryTransport, sqliteTransport } from '../src/index.ts'
 
 const Tick = Schema.Struct({ n: Schema.Number })
 const ticks = EventTopic.make({ name: 'test.ticks', schema: Tick })
@@ -18,6 +18,54 @@ const temporaryFile = Effect.gen(function* () {
   const path = yield* Path.Path
   return path.join(yield* fs.makeTempDirectoryScoped(), 'bus.db')
 }).pipe(Effect.provide(NodeServices.layer))
+
+/**
+ * A bus over its own connection to `filename`, as another process opens it. `follow: false` parks its follower after
+ * its first read; `parked` returns once it did, so only a publish's own ingest can deliver after that.
+ */
+const sqliteBus = (options: { readonly filename: string; readonly follow: boolean }) =>
+  Effect.gen(function* () {
+    const transport = yield* sqliteTransport({ pollIntervalMs: 5 }).pipe(Effect.provide(yield* Layer.build(node({ filename: options.filename }))))
+    const parked = yield* Deferred.make<void>()
+    const parking: BusTransport = { ...transport, wait: Effect.andThen(Deferred.succeed(parked, undefined), Effect.never) }
+    const bus = yield* EventBuses.overTransport({ transport: options.follow ? transport : parking })
+    if (!options.follow) yield* Deferred.await(parked)
+    return bus
+  })
+
+const offsets = (deliveries: ReadonlyArray<Delivery<{ readonly n: number }>>) =>
+  deliveries.map(delivery => (delivery._tag === 'Event' ? [delivery.offset, delivery.value.n] : ['lagged', delivery.missedFrom]))
+
+const isLast = (n: number) => (delivery: Delivery<{ readonly n: number }>) => delivery._tag === 'Event' && delivery.value.n === n
+
+const AgentEvent = Schema.Struct({ kind: Schema.String, text: Schema.optional(Schema.String) })
+const agentEvents = EventTopic.make({ name: 'test.agent', schema: AgentEvent })
+
+/**
+ * What a terminal would print for a scripted turn: the runner writes a status line after some events, the printer
+ * prints each event when it pulls it. The printer pulls right after each publish, so an event that is not in the local
+ * log yet would hang the pull (and the test) instead of printing.
+ */
+const turnTrace = (bus: EventBusShape) =>
+  Effect.gen(function* () {
+    const pull = yield* Stream.toPull(yield* bus.subscribe(agentEvents))
+    const trace: Array<string> = []
+    const script: ReadonlyArray<readonly [typeof AgentEvent.Type, string | undefined]> = [
+      [{ kind: 'StepStarted' }, 'step 1 started'],
+      [{ kind: 'TextDelta', text: 'Hel' }, undefined],
+      [{ kind: 'TextDelta', text: 'lo' }, undefined],
+      [{ kind: 'ApprovalNeeded', text: 'shell' }, 'waiting for approval'],
+      [{ kind: 'StepFinished' }, undefined],
+      [{ kind: 'TurnFinished' }, 'turn finished'],
+    ]
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a turn is sequential by definition
+    for (const [event, status] of script) {
+      yield* bus.publish(agentEvents, event)
+      for (const delivery of yield* pull) trace.push(delivery._tag === 'Event' ? ['event', delivery.value.kind, delivery.value.text].filter(Boolean).join(' ') : 'lagged')
+      if (status !== undefined) trace.push(`status ${status}`)
+    }
+    return trace
+  })
 
 describe('events-bus', () => {
   it.effect('in process: a subscriber sees what was published after it subscribed, in order, per topic', () =>
@@ -84,6 +132,59 @@ describe('events-bus', () => {
       yield* first.publish(ticks, { n: 1 })
       yield* first.publish(ticks, { n: 2 })
       assert.deepStrictEqual(values(yield* Stream.runCollect(Stream.take(onSecond, 2))), [1, 2])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('a scripted turn reaches local subscribers in the same order over sqlite as in process, without the follower', () =>
+    Effect.gen(function* () {
+      const inProcess = yield* turnTrace(yield* EventBuses.inProcess())
+      const overSqlite = yield* turnTrace(yield* sqliteBus({ filename: yield* temporaryFile, follow: false }))
+      assert.deepStrictEqual(overSqlite, inProcess)
+      assert.deepStrictEqual(inProcess, [
+        'event StepStarted',
+        'status step 1 started',
+        'event TextDelta Hel',
+        'event TextDelta lo',
+        'event ApprovalNeeded shell',
+        'status waiting for approval',
+        'event StepFinished',
+        'event TurnFinished',
+        'status turn finished',
+      ])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('sqlite: a local publish first ingests what another process appended before it, in offset order', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const writer = yield* sqliteBus({ filename, follow: false })
+      const local = yield* sqliteBus({ filename, follow: false })
+      const onLocal = yield* local.subscribe(ticks)
+      yield* writer.publish(ticks, { n: 1 })
+      yield* writer.publish(ticks, { n: 2 })
+      yield* local.publish(ticks, { n: 3 })
+      assert.deepStrictEqual(offsets(yield* Stream.runCollect(Stream.take(onLocal, 3))), [
+        [1, 1],
+        [2, 2],
+        [3, 3],
+      ])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('sqlite: the follower delivers other processes’ rows and skips the ones this process already ingested', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const remote = yield* sqliteBus({ filename, follow: true })
+      const local = yield* sqliteBus({ filename, follow: true })
+      const onLocal = yield* local.subscribe(ticks)
+      const onRemote = yield* remote.subscribe(ticks)
+      yield* Effect.forEach([1, 2, 3], n => local.publish(ticks, { n }), { discard: true })
+      yield* remote.publish(ticks, { n: 4 })
+      yield* local.publish(ticks, { n: 5 })
+      yield* remote.publish(ticks, { n: 6 })
+      const expected = [1, 2, 3, 4, 5, 6].map(n => [n, n])
+      assert.deepStrictEqual(offsets(yield* Stream.runCollect(Stream.takeUntil(onLocal, isLast(6)))), expected)
+      assert.deepStrictEqual(offsets(yield* Stream.runCollect(Stream.takeUntil(onRemote, isLast(6)))), expected)
     }).pipe(Effect.scoped),
   )
 

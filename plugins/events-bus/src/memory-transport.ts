@@ -21,8 +21,9 @@ export const memoryTransport = (options: { readonly maxRecords?: number } = {}) 
           Effect.sync(() => {
             offset += 1
             records.push({ offset, topic: record.topic, payload: record.payload })
+            return offset
           }),
-          PubSub.publish(appended, undefined),
+          assigned => Effect.as(PubSub.publish(appended, undefined), assigned),
         ),
       readAfter: (after, limit) => Effect.sync(() => records.filter(record => record.offset > after).slice(0, limit)),
       wait: PubSub.take(wakeups),

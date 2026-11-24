@@ -5,6 +5,7 @@ import { Effect, type FileSystem, Layer, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
+  onboardingSkip,
   onboardingStatus,
   operations,
   packsExport,
@@ -17,7 +18,9 @@ import {
   pluginsDisable,
   pluginsEnable,
   pluginsInfo,
+  pluginsAllowNetwork,
   pluginsInstall,
+  pluginsIsolation,
   pluginsList,
   pluginsPermissions,
   pluginsRemove,
@@ -43,14 +46,16 @@ const normalize = (error: { readonly message: string; readonly hint?: unknown })
 const exposures = exposeTools({
   name: managerId,
   entries: [
-    ...[pluginsList, pluginsInfo, pluginsPermissions, packsList, packsPreview, packsExport, onboardingStatus].map(operation => ({
+    ...[pluginsList, pluginsInfo, pluginsPermissions, pluginsIsolation, packsList, packsPreview, packsExport, onboardingStatus].map(operation => ({
       _tag: 'Tool' as const,
       operation: operation.id,
     })),
-    ...[pluginsInstall, pluginsUpdate, pluginsSync, pluginsEnable, pluginsDisable, pluginsConfigure, packsUpdate].map(operation => ({
-      _tag: 'Tool' as const,
-      operation: operation.id,
-    })),
+    ...[pluginsInstall, pluginsUpdate, pluginsSync, pluginsEnable, pluginsDisable, pluginsConfigure, packsUpdate, onboardingSkip, pluginsAllowNetwork].map(
+      operation => ({
+        _tag: 'Tool' as const,
+        operation: operation.id,
+      }),
+    ),
     { _tag: 'Tool' as const, operation: pluginsRemove.id, destructive: true },
     { _tag: 'Tool' as const, operation: packsInstall.id, destructive: true },
     { _tag: 'Tool' as const, operation: packsRemove.id, destructive: true },
@@ -94,6 +99,9 @@ export const pluginManagerPlugin = definePlugin({
       contribute(packsUpdate).impl({ name: 'manager', run: input => run(manager.packsUpdate(input)) }),
       contribute(packsExport).impl({ name: 'manager', run: input => run(manager.packsExport(input)) }),
       contribute(onboardingStatus).impl({ name: 'manager', run: input => run(manager.onboarding(input)) }),
+      contribute(onboardingSkip).impl({ name: 'manager', run: input => run(manager.skipStep(input)) }),
+      contribute(pluginsIsolation).impl({ name: 'manager', run: () => run(manager.isolation) }),
+      contribute(pluginsAllowNetwork).impl({ name: 'manager', run: input => run(manager.allowNetwork(input)) }),
     ]
     // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
     return active.builtin.includes('mcp') ? [...contributions, exposures] : contributions

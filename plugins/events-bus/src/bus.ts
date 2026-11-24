@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, PubSub, Schedule, Schema, type Scope, Stream } from 'effect'
+import { Context, Effect, Layer, Option, PubSub, Schedule, Schema, type Scope, Semaphore, Stream } from 'effect'
 
 /** A named, typed feed. The schema encodes values for transports that cross a process boundary. */
 export interface EventTopic<A> {
@@ -37,18 +37,19 @@ export class BusTransportFailure extends Schema.TaggedError<BusTransportFailure>
 }) {}
 
 /**
- * Where a cross-process bus writes and reads records. Every process sharing the transport sees every record, its own
- * included, in one offset order; the bus never delivers a local publish except through the transport, so all
- * subscribers of a topic see the same order.
+ * Where a cross-process bus writes and reads records. Every process sharing the transport sees every record in one
+ * offset order. A bus ingests its own appends at once (catching up on other processes' records before them), so local
+ * subscribers see a publish before the publisher continues, and every subscriber still sees transport order.
  */
 export interface BusTransport {
   readonly name: string
   /** The newest offset; a bus starts reading after it, so a new process never replays history. */
   readonly head: Effect.Effect<number, BusTransportFailure>
-  readonly append: (record: { readonly topic: string; readonly payload: string }) => Effect.Effect<void, BusTransportFailure>
+  /** Returns the offset the transport assigned: greater than every offset before it. */
+  readonly append: (record: { readonly topic: string; readonly payload: string }) => Effect.Effect<number, BusTransportFailure>
   /** Records after `offset`, oldest first, at most `limit`. */
   readonly readAfter: (offset: number, limit: number) => Effect.Effect<ReadonlyArray<BusRecord>, BusTransportFailure>
-  /** Returns when new records may exist: a local append, a server push, or the poll interval. */
+  /** Returns when another process may have appended records: a server push or the poll interval. */
   readonly wait: Effect.Effect<void>
   /** Applies the transport's retention; returns how many records it dropped. */
   readonly prune: Effect.Effect<number, BusTransportFailure>
@@ -190,14 +191,18 @@ const warnDropped = (topic: string) =>
   )
 
 /**
- * A bus over a transport: publishes append records, one follower fiber per process reads them back into the topic logs
- * (records of topics nobody here subscribed to are skipped). Needs a scope: the follower lives as long as it.
+ * A bus over a transport. A publish appends its record, ingests the records other processes appended before it, then
+ * its own value, so local subscribers see it at once and in transport order. One follower fiber per process reads the
+ * rest back into the topic logs (records of topics nobody here subscribed to are skipped); `after` is the newest offset
+ * this process ingested, so the follower never re-reads a local publish. Needs a scope: the follower lives as long as it.
  */
 const overTransport = (options: TransportOptions) =>
   Effect.gen(function* () {
     const transport = options.transport
     const logs = makeLogs(options.capacity ?? defaultCapacity)
     let after = yield* transport.head.pipe(Effect.orElseSucceed(() => 0))
+    /** A publish and the follower both read past `after` and move it: one at a time, so no record is ingested twice. */
+    const lock = yield* Semaphore.make(1)
     const ingest = (record: BusRecord) => {
       const log = logs.logs.get(record.topic)
       if (log === undefined) return Effect.void
@@ -208,10 +213,25 @@ const overTransport = (options: TransportOptions) =>
         ),
       )
     }
+    const ingestAll = (records: ReadonlyArray<BusRecord>) =>
+      Effect.forEach(records, ingest, { discard: true }).pipe(
+        Effect.map(() => {
+          after = records.at(-1)?.offset ?? after
+        }),
+      )
+    /** Ingests other processes' records between `after` and a local append's offset. */
+    const catchUpTo = (own: number): Effect.Effect<void, BusTransportFailure> =>
+      Effect.suspend(() =>
+        after + 1 >= own
+          ? Effect.void
+          : Effect.flatMap(transport.readAfter(after, readBatch), records => {
+              const before = records.filter(record => record.offset < own)
+              const more = records.length > 0 && before.length === records.length
+              return Effect.andThen(ingestAll(before), more ? catchUpTo(own) : Effect.void)
+            }),
+      )
     const poll = Effect.gen(function* () {
-      const records = yield* transport.readAfter(after, readBatch)
-      yield* Effect.forEach(records, ingest, { discard: true })
-      after = records.at(-1)?.offset ?? after
+      const records = yield* transport.readAfter(after, readBatch).pipe(Effect.tap(ingestAll), Semaphore.withPermit(lock))
       if (records.length < readBatch) yield* transport.wait
     })
     yield* poll.pipe(
@@ -231,7 +251,18 @@ const overTransport = (options: TransportOptions) =>
         Effect.gen(function* () {
           const log = yield* logs.logFor(topic)
           const payload = yield* log.encode(value)
-          yield* transport.append({ topic: topic.name, payload })
+          yield* Effect.gen(function* () {
+            const offset = yield* transport.append({ topic: topic.name, payload })
+            const caughtUp = yield* catchUpTo(offset).pipe(
+              Effect.as(true),
+              Effect.catch(error =>
+                Effect.as(Effect.logWarning('events-bus: catching up before a local publish failed; the follower delivers it', { error: error.message }), false),
+              ),
+            )
+            if (!caughtUp) return
+            logs.append(log, { offset, value })
+            after = offset
+          }).pipe(Semaphore.withPermit(lock))
         }).pipe(warnDropped(topic.name)),
       subscribe: logs.subscribe,
     }

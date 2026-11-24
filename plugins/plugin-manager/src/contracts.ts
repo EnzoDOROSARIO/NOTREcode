@@ -99,8 +99,11 @@ export const OnboardingStepStatus = Schema.Struct({
   plugin: Schema.String,
   id: Schema.String,
   title: Schema.String,
-  status: Schema.Literals(['done', 'todo', 'unavailable']),
+  /** `skipped`: the user chose to leave it (onboarding.skip); like `unavailable`, it never blocks `complete`. */
+  status: Schema.Literals(['done', 'todo', 'unavailable', 'skipped']),
   optional: Schema.Boolean,
+  /** What `mao setup --yes` does with it: `run` its action with the defaults, or `leave` it for the user. */
+  unattended: Schema.Literals(['run', 'leave']),
   hint: Schema.String,
   command: Schema.NullOr(Schema.String),
   action: Schema.NullOr(
@@ -117,7 +120,7 @@ export const OnboardingStepStatus = Schema.Struct({
 export type OnboardingStepStatus = typeof OnboardingStepStatus.Type
 
 export const OnboardingReport = Schema.Struct({
-  /** True when every required step is done. */
+  /** True when every required step is done, skipped or cannot be checked here (its plugin is not loaded). */
   complete: Schema.Boolean,
   steps: Schema.Array(OnboardingStepStatus),
 })
@@ -601,6 +604,53 @@ export const onboardingStatus = defineOperation({
   error: PluginManagerError,
 })
 
+export const onboardingSkip = defineOperation({
+  id: 'onboarding.skip',
+  kind: 'mutation',
+  description:
+    'Marks one setup step skipped (or, with `skipped: false`, offered again), so `mao setup` and the first-run checklist stop asking; a skipped step never blocks completion. Stored under the maocode home. Runs only when the user asked.',
+  input: Schema.Struct({ plugin: Schema.String, id: Schema.String, skipped: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({ plugin: Schema.String, id: Schema.String, skipped: Schema.Boolean }),
+  error: PluginManagerError,
+})
+
+export const IsolationStatus = Schema.Struct({
+  /** `available`: plugins not granted `net` run without the network. */
+  sandbox: Schema.Literals(['available', 'unavailable']),
+  /** The wrapper command, or why there is none. */
+  detail: Schema.String,
+  /** `plugins.isolationNetwork.allowUnenforced`: without a sandbox, such plugins run with the network anyway. */
+  allowUnenforced: Schema.Boolean,
+  /** Isolated installed plugins without `net` that are refused while there is no sandbox and no allowUnenforced. */
+  refused: Schema.Array(Schema.String),
+  /** Nothing is refused: a sandbox exists, allowUnenforced is set, or no installed plugin lacks `net`. */
+  ok: Schema.Boolean,
+  /** What plugins.allowNetwork takes: each refused plugin id, then `allowUnenforced`. Empty when `ok`. */
+  choices: Schema.Array(Schema.String),
+  hint: Schema.String,
+})
+export type IsolationStatus = typeof IsolationStatus.Type
+
+export const pluginsIsolation = defineOperation({
+  id: 'plugins.isolation',
+  kind: 'query',
+  description:
+    'Whether this machine can take the network away from isolated plugins that were not granted `net` (sandbox-exec on macOS, unshare on Linux, or plugins.isolationNetwork.denyWrapper), and which installed plugins are refused because it cannot. Starts nothing.',
+  input: Schema.Struct({}),
+  output: IsolationStatus,
+  error: PluginManagerError,
+})
+
+export const pluginsAllowNetwork = defineOperation({
+  id: 'plugins.allowNetwork',
+  kind: 'mutation',
+  description:
+    'Lets a refused isolated plugin start without a network sandbox: `target` is a plugin id (grant it `net`, recorded in plugins.lock.json; plugins.enable with a narrower grant reverses it) or `allowUnenforced` (set plugins.isolationNetwork.allowUnenforced in the installation config, for every such plugin, until it is unset). Runs only when the user asked.',
+  input: Schema.Struct({ target: Schema.NonEmptyString }),
+  output: Schema.Struct({ target: Schema.String, files: Schema.Array(FileChange), restartRequired: Schema.Boolean }),
+  error: PluginManagerError,
+})
+
 export const PluginPermissions = Schema.Struct({
   id: Schema.String,
   kind: PluginKind,
@@ -643,4 +693,7 @@ export const operations = [
   packsUpdate,
   packsExport,
   onboardingStatus,
+  onboardingSkip,
+  pluginsIsolation,
+  pluginsAllowNetwork,
 ] as const
