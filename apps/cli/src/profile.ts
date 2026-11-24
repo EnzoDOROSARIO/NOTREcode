@@ -500,13 +500,12 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
     const profileOptions = {
       project: options.project,
       builtins,
+      // `mao serve` and every other `mao` on the home see each other's changes live; `:memory:` stays in-process.
+      eventsBackend: 'sqlite' as const,
       ...(options.pluginLoad === 'config' ? {} : { pluginLoad: options.pluginLoad ?? 'off' }),
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
       ...(options.server === undefined ? {} : { server: options.server }),
       ...(platformSqlite === undefined ? {} : { sqlite: platformSqlite }),
-      // Every `mao` process on a home shares live events (a chat in one terminal shows in `mao serve`'s web UI):
-      // one SQLite insert per event and a 100 ms poll, unless the installation sets `events.backend`.
-      eventsBackend: 'sqlite' as const,
     }
     return options.mode === 'server' ? server(profileOptions) : local(profileOptions)
   })

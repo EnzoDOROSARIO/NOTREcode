@@ -256,7 +256,10 @@ const overTransport = (options: TransportOptions) =>
             const caughtUp = yield* catchUpTo(offset).pipe(
               Effect.as(true),
               Effect.catch(error =>
-                Effect.as(Effect.logWarning('events-bus: catching up before a local publish failed; the follower delivers it', { error: error.message }), false),
+                Effect.as(
+                  Effect.logWarning('events-bus: catching up before a local publish failed; the follower delivers it', { error: error.message }),
+                  false,
+                ),
               ),
             )
             if (!caughtUp) return

@@ -4,7 +4,17 @@ import { node } from '@maocode/storage-sqlite/node'
 import { Context, Deferred, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { SqlClient } from 'effect/sql'
-import { type BusTransport, type Delivery, EventBus, type EventBusShape, EventBuses, EventTopic, layerSqlite, memoryTransport, sqliteTransport } from '../src/index.ts'
+import {
+  type BusTransport,
+  type Delivery,
+  EventBus,
+  type EventBusShape,
+  EventBuses,
+  EventTopic,
+  layerSqlite,
+  memoryTransport,
+  sqliteTransport,
+} from '../src/index.ts'
 
 const Tick = Schema.Struct({ n: Schema.Number })
 const ticks = EventTopic.make({ name: 'test.ticks', schema: Tick })
@@ -61,7 +71,8 @@ const turnTrace = (bus: EventBusShape) =>
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a turn is sequential by definition
     for (const [event, status] of script) {
       yield* bus.publish(agentEvents, event)
-      for (const delivery of yield* pull) trace.push(delivery._tag === 'Event' ? ['event', delivery.value.kind, delivery.value.text].filter(Boolean).join(' ') : 'lagged')
+      for (const delivery of yield* pull)
+        trace.push(delivery._tag === 'Event' ? ['event', delivery.value.kind, delivery.value.text].filter(Boolean).join(' ') : 'lagged')
       if (status !== undefined) trace.push(`status ${status}`)
     }
     return trace

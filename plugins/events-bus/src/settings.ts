@@ -4,7 +4,7 @@ const Positive = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
 /** The `events` section of the installation config. Every field is optional; the defaults are in the README. */
 export const EventBusSettings = Schema.Struct({
-  /** `in-process` (default): watchers see this process's changes. `sqlite`: every process on this home sees every change. */
+  /** `in-process`: watchers see this process's changes. `sqlite` (the `mao` CLI's default): every process on this home sees every change. */
   backend: Schema.optionalKey(Schema.Literals(['in-process', 'sqlite'])),
   /** Events each topic keeps for slow subscribers before they get `Lagged` and re-read their store. Default 1024. */
   capacity: Schema.optionalKey(Positive),

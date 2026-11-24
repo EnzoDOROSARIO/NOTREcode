@@ -20,11 +20,14 @@ const measure = (label: string, publisher: EventBusShape, subscriber: EventBusSh
     const received = yield* subscriber.subscribe(deltas)
     const pull = yield* Stream.toPull(received)
     let seen = 0
+    /** Batches stay under the topic capacity, as a terminal draining a turn's deltas does, so nothing lags. */
     const publishAndReceive = (count: number) =>
       Effect.gen(function* () {
-        const target = seen + count
-        for (let index = 0; index < count; index++) yield* publisher.publish(deltas, delta)
-        while (seen < target) seen += (yield* pull).length
+        for (let batch = 0; batch < count / 100; batch++) {
+          const target = seen + 100
+          for (let index = 0; index < 100; index++) yield* publisher.publish(deltas, delta)
+          while (seen < target) seen += (yield* pull).length
+        }
       })
     yield* publishAndReceive(warmup)
     const start = performance.now()

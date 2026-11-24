@@ -65,9 +65,7 @@ export const sqliteTransport = (options: SqliteTransportOptions = {}) =>
         Clock.currentTimeMillis.pipe(
           Effect.flatMap(at => sql`INSERT INTO bus_events (topic, payload, at) VALUES (${record.topic}, ${record.payload}, ${at}) RETURNING offset`),
           Effect.flatMap(decodeAppended),
-          Effect.flatMap(rows =>
-            rows[0] === undefined ? Effect.fail({ message: 'the insert returned no offset' }) : Effect.succeed(rows[0].offset),
-          ),
+          Effect.flatMap(rows => (rows[0] === undefined ? Effect.fail({ message: 'the insert returned no offset' }) : Effect.succeed(rows[0].offset))),
           Effect.mapError(failure('appending')),
         ),
       readAfter: (offset, limit) =>

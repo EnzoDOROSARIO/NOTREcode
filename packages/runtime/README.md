@@ -98,7 +98,7 @@ Two documents, both optional, read through the `ConfigStore` (default: these fil
 | `plugins.installed.<id>.enabled` / `.config`                                      | enabled once installed                       | both, merged like `builtin`; written by `plugins.install`/`enable`/`configure`                                                                       |
 | `plugins.probation`: `{ windowSeconds, maxDefects }` or `null`                    | `{ 120, 3 }`                                 | installation only                                                                                                                                    |
 | `plugins.historyLimit`                                                            | `200`                                        | installation only; plugin history entries kept (older ones and their blobs go)                                                                       |
-| `events`: `{ backend, capacity, pollIntervalMs, pruneEveryMs, retention }`        | in-process, 1024                             | installation only; `backend: sqlite` fans live updates out to every process on this home ([events-bus](../../plugins/events-bus/README.md)); restart |
+| `events`: `{ backend, capacity, pollIntervalMs, pruneEveryMs, retention }`        | in-process (`mao` CLI: sqlite), 1024         | installation only; `backend: sqlite` fans live updates out to every process on this home ([events-bus](../../plugins/events-bus/README.md)); restart |
 | `approvals.mode`: `ask` \| `auto-edit` \| `full-auto`                             | `ask`                                        | both; the **stricter** wins                                                                                                                          |
 | `trust.default`: `ask` \| `trusted`, `trust.reaskOnChange`                        | `ask`, `true`                                | installation only                                                                                                                                    |
 | `server.host`, `server.port`                                                      | `127.0.0.1`, `7340`                          | installation only                                                                                                                                    |
@@ -202,8 +202,10 @@ A rejected configuration (an invalid built-in config, a missing token secret, a 
 10. **Fingerprint cost is unbounded per file.** Every `.maocode/` file is hashed on each status check, including on every plugin reload's trust gate; a repository holding large files under `.maocode/` pays for it. A size cap or a cached digest keyed by mtime/size would fix it if it shows up.
 
 11. **`eventsBackend` (profile option) picks the bus when `events.backend` is unset**; `:memory:` always stays
-    in-process (`test/events-backend.test.ts`). The CLI keeps in-process: with `sqlite` a process's own events pass
-    through the table, so streamed text lags its run-status lines (plans/17-verification-debt.md EB3).
+    in-process (`test/events-backend.test.ts`). The runtime's own default stays `in-process` (libraries, tests); the
+    `mao` CLI passes `sqlite` (`apps/cli/src/profile.ts`), so `mao serve` and every other `mao` on a file-backed home
+    see each other's changes live. A process's own events skip the table's round trip (the bus ingests them at once),
+    so a terminal shows streamed text and approvals in the same order as in-process.
 
 ## Kernel changes wanted (not made)
 
