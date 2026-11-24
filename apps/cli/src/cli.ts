@@ -1,12 +1,12 @@
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
-import { Cause, Config, Effect, Layer, Logger, Option, Stdio } from 'effect'
+import { Cause, Config, ConfigProvider, Effect, Layer, Logger, Option, Stdio } from 'effect'
 import { commandEntry, describeCommand, visibleCommands } from './command-table.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { generatedFor } from './exposed/load.ts'
 import { cliErrors, type CliFailure, type ErrorCode, errorCodes } from './errors.ts'
 import type { CliRequirements } from './runtime.ts'
 import { Output } from './output.ts'
-import { CliSettings, type SettingsEnvironment, settingsFromArgs } from './settings.ts'
+import { CliSettings, leadingOptions, type SettingsEnvironment, settingsFromArgs } from './settings.ts'
 
 export const version = '0.0.1'
 
@@ -50,6 +50,12 @@ const quietSetting = GlobalFlag.Setting('quiet')({
 })
 const noColorSetting = GlobalFlag.Setting('no-color')({
   flag: Flag.Boolean('no-color').pipe(Flag.withDefault(false), Flag.withDescription('No ANSI styling (also NO_COLOR or TERM=dumb).')),
+})
+const safeSetting = GlobalFlag.Setting('safe')({
+  flag: Flag.Boolean('safe').pipe(
+    Flag.withDefault(false),
+    Flag.withDescription('Recovery boot: core plugins only, no user profile, no project config, no plugin files (same as MAOCODE_SAFE=1).'),
+  ),
 })
 
 /** JSON input for an operation: the positional argument, `--input`, or `-` for stdin. Absent means `{}`. */
@@ -287,6 +293,25 @@ const runs = (generated: Generated) =>
             module => module.runs.watch({ runId: Option.getOrUndefined(config.runId), after: Option.getOrUndefined(config.after) }),
           ),
       ).pipe(described('runs watch')),
+    ]),
+  )
+
+const drafts = (generated: Generated) =>
+  Command.make('drafts').pipe(
+    described('drafts'),
+    generatedCommands.withGenerated(generated, 'drafts', [
+      Command.make(
+        'watch',
+        {
+          draftId: Argument.String('id').pipe(Argument.withDescription('Draft id.')),
+          after: Flag.optional(Flag.Int('after')).pipe(Flag.withDescription('Resume after this seq (the last `seq` you saw).')),
+        },
+        config =>
+          run(
+            () => import('./commands/drafts.ts'),
+            module => module.drafts.watch({ draftId: config.draftId, after: Option.getOrUndefined(config.after) }),
+          ),
+      ).pipe(described('drafts watch')),
     ]),
   )
 
@@ -693,12 +718,22 @@ const setup = Command.make(
     ),
     skip: Flag.String('skip').pipe(Flag.atLeast(0), Flag.withDescription('Skip a step (`<plugin>/<id>`, repeatable); `mao setup --json` lists them.')),
     unskip: Flag.String('unskip').pipe(Flag.atLeast(0), Flag.withDescription('Offer a skipped step again (`<plugin>/<id>`, repeatable).')),
+    web: Flag.Boolean('web').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('Serve the profile builder on 127.0.0.1 with a one-time token: pick plugins and settings, review the diff, apply.'),
+    ),
+    port: Flag.Int('port').pipe(Flag.withDefault(0), Flag.withDescription('With --web: the port to bind (0 picks a free one).')),
   },
   config =>
-    run(
-      () => import('./commands/setup.ts'),
-      module => module.setup({ yes: config.yes, skip: config.skip, unskip: config.unskip }),
-    ),
+    config.web
+      ? run(
+          () => import('./commands/setup-web.ts'),
+          module => module.setupWeb({ port: config.port }),
+        )
+      : run(
+          () => import('./commands/setup.ts'),
+          module => module.setup({ yes: config.yes, skip: config.skip, unskip: config.unskip }),
+        ),
 ).pipe(described('setup'))
 
 const workspaces = (generated: Generated) =>
@@ -1058,6 +1093,44 @@ const tools = Command.make('tools', { include: repeated('include', 'Also list th
   ),
 ).pipe(described('tools'))
 
+const devtoolsFlag = Flag.optional(Flag.String('devtools')).pipe(
+  Flag.withDescription('Chrome DevTools endpoint (http://127.0.0.1:9222, a bare port, or a ws:// page URL); default webmcp.devtools.'),
+)
+const launchFlag = Flag.optional(Flag.String('launch')).pipe(
+  Flag.withDescription("Open this URL in Playwright's Chromium with WebMCP, then close it after the call."),
+)
+const pageMatchFlag = Flag.optional(Flag.String('page')).pipe(
+  Flag.withDescription('Which open page when several are attached: a URL, title or target id substring.'),
+)
+
+const page = (generated: Generated) =>
+  Command.make('page').pipe(
+    described('page'),
+    generatedCommands.withGenerated(generated, 'page', [
+      Command.make('tools', { devtools: devtoolsFlag, launch: launchFlag, page: pageMatchFlag }, config =>
+        run(
+          () => import('./commands/page.ts'),
+          module => module.tools(config),
+        ),
+      ).pipe(described('page tools')),
+      Command.make(
+        'call',
+        {
+          tool: Argument.String('tool').pipe(Argument.withDescription('Tool name, `mao page tools` lists them.')),
+          input: Flag.optional(Flag.String('input')).pipe(Flag.withDescription('The tool input as one JSON object, or - for stdin. Defaults to {}.')),
+          devtools: devtoolsFlag,
+          launch: launchFlag,
+          page: pageMatchFlag,
+        },
+        config =>
+          run(
+            () => import('./commands/page.ts'),
+            module => module.call(config.tool, config),
+          ),
+      ).pipe(described('page call')),
+    ]),
+  )
+
 const tool = Command.make(
   'tool',
   {
@@ -1102,6 +1175,75 @@ const commaList = (value: string) =>
     .map(item => item.trim())
     .filter(item => item.length > 0)
 
+/** Mirrors the compute contract literals; the operation schemas stay the source of truth (importing them costs startup). */
+const machineStates = ['requested', 'booting', 'enrolling', 'ready', 'draining', 'released', 'failed'] as const
+const computeModule = () => import('./commands/compute.ts')
+const machineArgument = Argument.String('id').pipe(Argument.withDescription('Machine id (`mao compute list`).'))
+
+const compute = (generated: Generated) =>
+  Command.make('compute').pipe(
+    described('compute'),
+    generatedCommands.withGenerated(generated, 'compute', [
+      Command.make('providers', { url: serverUrlFlag }, config =>
+        run(computeModule, module => module.compute.providers({ url: Option.getOrUndefined(config.url) })),
+      ).pipe(described('compute providers')),
+      Command.make(
+        'provision',
+        {
+          url: serverUrlFlag,
+          provider: Flag.String('provider').pipe(Flag.withDescription('A provider from `mao compute providers` (local, ssh, docker, …).')),
+          id: Flag.optional(Flag.String('id')).pipe(Flag.withDescription('Machine id and idempotency key (default: generated).')),
+          cpu: Flag.optional(Flag.Int('cpu')).pipe(Flag.withDescription('vCPUs (the local adapter: worker slots).')),
+          memoryMb: Flag.optional(Flag.Int('memory-mb')).pipe(Flag.withDescription('Memory in MiB.')),
+          image: Flag.optional(Flag.String('image')).pipe(Flag.withDescription('Image or template the machine boots.')),
+          region: Flag.optional(Flag.String('region')).pipe(Flag.withDescription('Region or host group.')),
+          idleTtlMs: Flag.optional(Flag.Int('idle-ttl-ms')).pipe(Flag.withDescription('Released after this long without work.')),
+          labels: Flag.optional(Flag.String('labels')).pipe(Flag.withDescription('Comma-separated worker labels (`gpu,region=eu`).')),
+        },
+        config =>
+          run(computeModule, module =>
+            module.compute.provision({
+              url: Option.getOrUndefined(config.url),
+              provider: config.provider,
+              machineId: Option.getOrUndefined(config.id),
+              spec: {
+                ...Option.match(config.cpu, { onNone: () => ({}), onSome: cpu => ({ cpu }) }),
+                ...Option.match(config.memoryMb, { onNone: () => ({}), onSome: memoryMb => ({ memoryMb }) }),
+                ...Option.match(config.image, { onNone: () => ({}), onSome: image => ({ image }) }),
+                ...Option.match(config.region, { onNone: () => ({}), onSome: region => ({ region }) }),
+                ...Option.match(config.idleTtlMs, { onNone: () => ({}), onSome: idleTtlMs => ({ idleTtlMs }) }),
+                ...Option.match(config.labels, { onNone: () => ({}), onSome: labels => ({ labels: commaList(labels) }) }),
+              },
+            }),
+          ),
+      ).pipe(described('compute provision')),
+      Command.make(
+        'list',
+        {
+          url: serverUrlFlag,
+          state: Flag.optional(Flag.Literals('state', machineStates)).pipe(Flag.withDescription('Only machines in this state.')),
+        },
+        config =>
+          run(computeModule, module =>
+            module.compute.list({ url: Option.getOrUndefined(config.url), states: Option.getOrUndefined(Option.map(config.state, state => [state])) }),
+          ),
+      ).pipe(described('compute list')),
+      Command.make('show', { url: serverUrlFlag, id: machineArgument }, config =>
+        run(computeModule, module => module.compute.show({ url: Option.getOrUndefined(config.url), machineId: config.id })),
+      ).pipe(described('compute show')),
+      Command.make(
+        'release',
+        {
+          url: serverUrlFlag,
+          id: machineArgument,
+          confirm: Flag.Boolean('confirm').pipe(Flag.withDefault(false), Flag.withDescription('Required: the machine and its worker directory are destroyed.')),
+        },
+        config =>
+          run(computeModule, module => module.compute.release({ url: Option.getOrUndefined(config.url), machineId: config.id, confirm: config.confirm })),
+      ).pipe(described('compute release')),
+    ]),
+  )
+
 const worker = (generated: Generated) =>
   Command.make('worker').pipe(
     described('worker'),
@@ -1118,6 +1260,9 @@ const worker = (generated: Generated) =>
           slots: Flag.Int('slots').pipe(Flag.withDefault(1), Flag.withDescription('Concurrent test processes this worker runs (default 1).')),
           home: Flag.optional(Flag.String('home')).pipe(Flag.withDescription('Blob cache and materialized snapshots (default: under TMPDIR).')),
           tools: Flag.optional(Flag.String('tools')).pipe(Flag.withDescription('Comma-separated advertised tools (default: node).')),
+          labels: Flag.optional(Flag.String('labels')).pipe(
+            Flag.withDescription('Comma-separated advertised labels (`gpu,region=eu`); `fleet.run --labels` matches them.'),
+          ),
         },
         config =>
           run(
@@ -1130,6 +1275,7 @@ const worker = (generated: Generated) =>
                 slots: config.slots,
                 home: Option.getOrUndefined(config.home),
                 tools: Option.getOrUndefined(Option.map(config.tools, commaList)),
+                labels: Option.getOrUndefined(Option.map(config.labels, commaList)),
               }),
           ),
       ).pipe(described('worker join')),
@@ -1250,6 +1396,35 @@ const sessions = (generated: Generated) =>
   )
 
 const lkgModule = () => import('./commands/lkg.ts')
+
+const upgradeModule = () => import('./commands/upgrade.ts')
+
+const upgrade = Command.make(
+  'upgrade',
+  {
+    check: Flag.Boolean('check').pipe(Flag.withDefault(false), Flag.withDescription('Detect, build and preview only; change nothing.')),
+    from: Flag.optional(Flag.String('from')).pipe(Flag.withDescription('A built dist directory (apps/cli/dist) instead of building the checkout.')),
+    source: Flag.optional(Flag.String('source')).pipe(Flag.withDescription('The checkout to build (default: the one this mao runs from).')),
+    noBinaries: Flag.Boolean('no-binaries').pipe(Flag.withDefault(false), Flag.withDescription('Skip the Bun binaries when building.')),
+    run: Flag.Boolean('run').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Run this install's update command (npm, pnpm, nix, binary rebuild); printed only without --yes."),
+    ),
+    yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Confirm --run: execute the update command.')),
+  },
+  config =>
+    run(upgradeModule, module =>
+      module.upgradeCommand.upgrade({
+        version,
+        mode: config.check ? 'check' : 'apply',
+        from: config.from,
+        source: config.source,
+        binaries: !config.noBinaries,
+        run: config.run,
+        yes: config.yes,
+      }),
+    ),
+).pipe(described('upgrade'))
 
 const lkg = (generated: Generated) =>
   Command.make('lkg').pipe(
@@ -1490,7 +1665,9 @@ const tui = Command.make(
     url: Flag.optional(Flag.String('url')).pipe(Flag.withDescription('Drive a server started with `mao serve` instead of this installation.')),
     tokenEnv: Flag.optional(Flag.String('token-env')).pipe(Flag.withDescription('The environment variable holding the server token (default MAOCODE_TOKEN).')),
     color: Flag.optional(Flag.Literals('color', tuiColors)).pipe(Flag.withDescription('Color depth; auto reads NO_COLOR, COLORTERM and TERM.')),
-    mouse: Flag.Boolean('mouse').pipe(Flag.withDefault(false), Flag.withDescription('Wheel scrolling and clicks (turns off the terminal text selection).')),
+    mouse: Flag.optional(Flag.Boolean('mouse')).pipe(
+      Flag.withDescription('Clicks and wheel scrolling (default: the tui.mouse setting, on); --no-mouse leaves plain drag to select text.'),
+    ),
   },
   config =>
     run(
@@ -1500,7 +1677,7 @@ const tui = Command.make(
           url: Option.getOrUndefined(config.url),
           tokenEnv: Option.getOrUndefined(config.tokenEnv),
           color: Option.getOrUndefined(config.color),
-          mouse: config.mouse,
+          mouse: Option.getOrUndefined(config.mouse),
         }),
     ),
 ).pipe(described('tui'))
@@ -1615,7 +1792,7 @@ const rootHandler = (config: {
     if (plain && (yield* defaultInterface) === 'tui')
       return yield* run(
         () => import('./commands/tui.ts'),
-        module => module.tui({ url: undefined, tokenEnv: undefined, color: undefined, mouse: false }),
+        module => module.tui({ url: undefined, tokenEnv: undefined, color: undefined, mouse: undefined }),
       )
     return yield* run(
       () => import('./commands/repl.ts'),
@@ -1706,6 +1883,7 @@ const makeCli = (generated: Generated) => {
     threads(generated),
     generatedCommands.attach(generated, chat),
     runs(generated),
+    drafts(generated),
     generatedCommands.attach(generated, wake),
     triggers(generated),
     usage(generated),
@@ -1728,10 +1906,12 @@ const makeCli = (generated: Generated) => {
     envelopes(generated),
     budgets(generated),
     mcp(generated),
+    page(generated),
     generatedCommands.attach(generated, tools),
     generatedCommands.attach(generated, tool),
     memory(generated),
     fleet(generated),
+    compute(generated),
     worker(generated),
     tests(generated),
     federation(generated),
@@ -1743,6 +1923,7 @@ const makeCli = (generated: Generated) => {
     configCommand(generated),
     generatedCommands.attach(generated, identity),
     lkg(generated),
+    upgrade,
     sessions(generated),
   ]
   const onlyGenerated = generatedCommands.topLevel(generated, new Set(handWritten.map(command => command.name)))
@@ -1750,7 +1931,7 @@ const makeCli = (generated: Generated) => {
   // subcommands would be the one that always runs (effect/cli 4.1.5).
   return Command.make('mao', root, rootHandler).pipe(
     Command.withDescription(describeCommand('')),
-    Command.withGlobalFlags([jsonSetting, quietSetting, noColorSetting]),
+    Command.withGlobalFlags([jsonSetting, quietSetting, noColorSetting, safeSetting]),
     Command.withSubcommands(onlyGenerated.length === 0 ? handWritten : [...handWritten, { group: generatedCommands.heading, commands: onlyGenerated }]),
   )
 }
@@ -1758,15 +1939,24 @@ const makeCli = (generated: Generated) => {
 /** `make`: the tree for one set of generated commands; `handWritten`: the tree alone (tests, the table invariants). */
 export const cliTree = { make: makeCli, handWritten: makeCli(generatedCommands.none) }
 
-const usageCodes: Readonly<Record<string, ErrorCode>> = {
-  UnrecognizedOption: 'unknown_option',
-  DuplicateOption: 'invalid_value',
-  MissingOption: 'missing_required',
-  MissingArgument: 'missing_required',
-  UnexpectedArgument: 'unexpected_argument',
-  InvalidValue: 'invalid_value',
-  UnknownSubcommand: 'unknown_command',
-  ValidationError: 'invalid_value',
+const usageCodeOf = (tag: string): ErrorCode | undefined => {
+  switch (tag) {
+    case 'UnrecognizedOption':
+      return 'unknown_option'
+    case 'DuplicateOption':
+    case 'InvalidValue':
+    case 'ValidationError':
+      return 'invalid_value'
+    case 'MissingOption':
+    case 'MissingArgument':
+      return 'missing_required'
+    case 'UnexpectedArgument':
+      return 'unexpected_argument'
+    case 'UnknownSubcommand':
+      return 'unknown_command'
+    default:
+      return undefined
+  }
 }
 
 /** effect/cli's parse errors become the same `CliFailure` every other error is: one renderer, exit 2. */
@@ -1786,7 +1976,7 @@ const fromParseError = (error: CliError.ShowHelp) =>
     return cliErrors.failure(
       message.length === 0 ? `invalid invocation of ${path}` : message,
       `Run \`${path} --help\` for its arguments and flags; \`mao guide commands\` lists every command.`,
-      usageCodes[first?._tag ?? ''] ?? 'invalid_value',
+      usageCodeOf(first?._tag ?? '') ?? 'invalid_value',
     )
   })
 
@@ -1810,9 +2000,12 @@ export interface RunCliOptions {
  * The `mao` command line. Effect log records (plugin-load warnings, failed boot recovery) are diagnostics: stderr,
  * never results. Usage errors and help become a `CliFailure` / success here, so `main` owns every exit code.
  */
-export const runCli = (args: ReadonlyArray<string>, options: RunCliOptions = {}) => {
-  const settings = settingsFromArgs(args, options.environment ?? { stdoutIsTerminal: false, noColor: false, dumbTerminal: false })
-  return Effect.gen(function* () {
+export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {}) => {
+  const settings = settingsFromArgs(argv, options.environment ?? { stdoutIsTerminal: false, noColor: false, dumbTerminal: false })
+  const leading = leadingOptions(argv)
+  const safe = leading.safe
+  const args = leading.args
+  const command = Effect.gen(function* () {
     const generated = yield* generatedFor.args(args)
     const command = makeCli(generated)
     if (args[0] === '__complete') {
@@ -1834,6 +2027,28 @@ export const runCli = (args: ReadonlyArray<string>, options: RunCliOptions = {})
       Effect.provideService(CliOutput.Formatter, formatter),
     )
   }).pipe(Effect.provideService(Logger.LogToStderr, true), Effect.provideService(CliSettings, settings))
+  const profile = leading.profile
+  return Effect.gen(function* () {
+    if (profile === '')
+      return yield* Effect.fail(
+        cliErrors.failure('--profile needs a name', 'Run `mao profiles list` to see them: `mao --profile <name> <command>`.', 'invalid_value'),
+      )
+    const current = yield* ConfigProvider.ConfigProvider
+    const fromEnv: Record<string, string> = {}
+    if (profile !== undefined) fromEnv['MAOCODE_PROFILE'] = profile
+    if (safe) fromEnv['MAOCODE_SAFE'] = '1'
+    const injected = Object.keys(fromEnv).length === 0 ? current : ConfigProvider.orElse(ConfigProvider.fromEnv({ env: fromEnv }), current)
+    // `MAOCODE_SAFE` may already be in the environment (a shell, a test's provider): read it through the same provider
+    // the runtime does, so `--safe` and the variable mean the same boot.
+    const envSafe = Option.getOrElse(yield* Config.option(Config.String('MAOCODE_SAFE')), () => '')
+    if (safe || envSafe !== '') {
+      const out = yield* Output
+      yield* out.status(
+        'safe mode: core plugins only, no profile or project plugins (no profile settings, no project config, no plugin files). Drop --safe or unset MAOCODE_SAFE to boot normally.',
+      )
+    }
+    return yield* command.pipe(Effect.provideService(ConfigProvider.ConfigProvider, injected))
+  })
 }
 
 /**

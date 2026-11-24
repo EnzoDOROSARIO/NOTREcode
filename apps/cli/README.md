@@ -19,7 +19,17 @@ It is a thin boundary. Commands parse argv with `effect/cli`, boot a runtime pro
 | `mao <group> <command>`                    | One-shot commands, below. `mao guide commands [group] [--json]` prints them all with what they call.                         |
 
 Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--no-color` (also `NO_COLOR`,
-`TERM=dumb`), `--help`, `--version`.
+`TERM=dumb`), `--safe` (the recovery boot, below), `--help`, `--version`. `mao --profile <name> <command>` (before the command only, so a command's own
+`--profile` keeps its meaning) runs that one command with a user profile, like `MAOCODE_PROFILE=<name>`;
+`mao profiles list|show|create|use|diff|export|import|remove` manage them ([config README](../../plugins/config/README.md#named-user-profiles-profiles),
+recorded in [artifacts/profiles-session.txt](artifacts/profiles-session.txt)).
+
+**Safe mode.** `mao --safe <command>` (or `MAOCODE_SAFE=1`) is the recovery boot: no user profile, no project config,
+no plugin files — only the runtime's core built-ins and the command's own compiled capabilities. `--safe` is a global
+flag, so it also works after the command (`mao serve --safe`). It prints `safe mode: core plugins only, no profile or
+project plugins …` on stderr with how to leave it (drop `--safe` or unset `MAOCODE_SAFE`). Use it when a profile setting
+or a plugin file stops the boot, fix the file, then boot normally. Recorded:
+[artifacts/safe-mode.txt](artifacts/safe-mode.txt).
 
 ## Commands
 
@@ -73,6 +83,7 @@ Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--n
 | `mao config diff [--plugin a,b]` / `search <words…> [--modified]` / `schema [--plugin --key]`                                                                            | `config.diff` / `config.search` / `config.schema`                                 | `{groups, count}` / `{hits, total}` / `{plugins}`                                                |
 | `mao config export [--plugin --key --out --share --no-plugins]` / `import <file\|mao1.…\|-> [--apply --yes --replace]` / `edit [--scope]`                                | `config.export` / `config.import` / `config.location` + `config.write`            | `ConfigExport` / `ImportResult` / `WriteResult`                                                  |
 | `mao serve [--port]`                                                                                                                                                     | the runtime's server profile                                                      | (long-running)                                                                                   |
+| `mao page tools [--devtools <url\|port>] [--launch <url>] [--page <match>]` / `mao page call <tool> [--input <json>]`                                                    | `page.tools` / `page.call` (WebMCP over the Chrome DevTools protocol)             | `{devtools, page, tools}` / `{devtools, page, tool, text, structuredContent?}`                   |
 | `mao fleet enroll\|workers [--url]`, `mao tests run <files…>`                                                                                                            | `fleet.*`, `tests.*` over the transport                                           | as the operation                                                                                 |
 | `mao worker join <url> --token <t>`                                                                                                                                      | `@maocode/fleet` worker daemon                                                    | (daemon)                                                                                         |
 | `mao federation id`, `mao share <thread> --with <did>`, `mao accept <json>`                                                                                              | `installation.info`, `capabilities.*`                                             | as the operation                                                                                 |
@@ -83,7 +94,7 @@ Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--n
 
 `mao op …` still works (`op` is an alias of `ops`). `[<id>]` arguments default to `$MAO_THREAD_ID` / `$MAO_RUN_ID`.
 
-**Plugins.** `mao plugins …`, `mao packs …` and `mao setup` boot every capability with plugin files loaded once, so the list shows what a working session serves and an enable, disable or configure is applied (and checked) as one generation before the command returns; each prints the files it wrote and the generation's `+added -removed ~changed` plugins. `remove` and `packs install` ask first (`--yes` answers; a pipe or `--json` fails with that hint). `mao setup` is the first run: it adopts the CLI logins already on the machine (`ai-accounts`), picks the cheapest available model (else the `offline/default` fallback, which answers how to add an account), records the approval mode, checks project trust and the network sandbox, offers the session archive and a first thread. On a terminal it is the guided wizard (each pending step: run it, skip it, or later; it resumes where it stopped); `--yes` runs every pending step whose `unattended` is `run` with its defaults and lists the ones left for the user; `--skip`/`--unskip <plugin>/<id>` record a choice; otherwise it prints the steps with their command and operation (`--json`: `onboarding.status`, or `{ outcomes, report }` with `--yes`). It boots the `sessions` and `ai-accounts` capabilities on top of the full profile. Recorded output: `artifacts/setup-first-run.txt`, `artifacts/setup-yes.txt` (`test/setup.test.ts`, a temp `HOME` with fake CLI profiles). Recorded output: `artifacts/plugins-*.txt`, `artifacts/packs-*.txt`, `artifacts/setup.txt` (refreshed by `test/plugins.test.ts` with `MAOCODE_SCREENSHOTS=1`). Details: [plugins/plugin-manager](../../plugins/plugin-manager/README.md).
+**Plugins.** `mao plugins …`, `mao packs …` and `mao setup` boot every capability with plugin files loaded once, so the list shows what a working session serves and an enable, disable or configure is applied (and checked) as one generation before the command returns; each prints the files it wrote and the generation's `+added -removed ~changed` plugins. `remove` and `packs install` ask first (`--yes` answers; a pipe or `--json` fails with that hint). `mao setup` is the first run: it adopts the CLI logins already on the machine (`ai-accounts`), picks the cheapest available model (else the `offline/default` fallback, which answers how to add an account), records the approval mode, checks project trust and the network sandbox, offers the session archive and a first thread. On a terminal it is the guided wizard (each pending step: run it, skip it, or later; it resumes where it stopped); `--yes` runs every pending step whose `unattended` is `run` with its defaults and lists the ones left for the user; `--skip`/`--unskip <plugin>/<id>` record a choice; otherwise it prints the steps with their command and operation (`--json`: `onboarding.status`, or `{ outcomes, report }` with `--yes`). It boots the `sessions` and `ai-accounts` capabilities on top of the full profile. Recorded output: `artifacts/setup-first-run.txt`, `artifacts/setup-yes.txt` (`test/setup.test.ts`, a temp `HOME` with fake CLI profiles). `mao setup --web [--port <n>]` serves the docs site's profile builder on 127.0.0.1 with a one-time token and applies the reviewed choice through `config.import` / `profiles.import` (Check → Preset → Review → Apply → Done; a plan that drifted since its review is refused): [docs/README.md](../../docs/README.md#setting-maocode-up-from-outside-it), `artifacts/setup-web.txt`, `docs/test/setup-web.system.test.ts`. Recorded output: `artifacts/plugins-*.txt`, `artifacts/packs-*.txt`, `artifacts/setup.txt` (refreshed by `test/plugins.test.ts` with `MAOCODE_SCREENSHOTS=1`). Details: [plugins/plugin-manager](../../plugins/plugin-manager/README.md).
 
 ## The command table
 
@@ -110,17 +121,19 @@ request-changes`, `mcp.servers.list` → `mao mcp servers list`. A third-party p
 shows up in `mao --help` under **GENERATED (exposed operations)**, in its group's help, in completion and in
 `mao guide commands`.
 
-| From the input JSON Schema                   | On the command line                                                                       |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| string, integer, number, boolean             | `--<kebab-name> <value>` (`--max-calls 5`, `--archived` / `--no-archived`)                |
-| string enum, union of string constants       | a choice flag; completion lists the values                                                |
-| array of scalars                             | a repeatable flag (`--tags a --tags b`)                                                   |
-| object (one level)                           | dotted flags (`--scope.operations x --scope.max-calls 5`)                                 |
-| anything else (unions of objects, open `{}`) | `--<name> '<json>'`                                                                       |
-| the whole input                              | `--input '<json>'` or `--input -` (stdin); flags set on top of it win                     |
-| a required `id`, `thread` or `<x>Id` string  | also the first argument (`mao notes get n2`); completes from `<group>.list` / `<x>s.list` |
-| the exposure's `cli` block                   | the path, unlisted aliases, flag names and aliases, ordered/variadic/env arguments        |
-| `confirm: true` (the destructive opt-in)     | no flag: `--yes`, or a y/n on a terminal; a pipe or `--json` fails with the `--yes` hint  |
+| From the input JSON Schema                   | On the command line                                                                                                                                                      |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| string, integer, number, boolean             | `--<kebab-name> <value>` (`--max-calls 5`, `--archived` / `--no-archived`)                                                                                               |
+| string enum, union of string constants       | a choice flag; completion lists the values                                                                                                                               |
+| array of scalars                             | a repeatable flag (`--tags a --tags b`)                                                                                                                                  |
+| object (one level)                           | dotted flags (`--scope.operations x --scope.max-calls 5`)                                                                                                                |
+| anything else (unions of objects, open `{}`) | `--<name> '<json>'`                                                                                                                                                      |
+| the whole input                              | `--input '<json>'` or `--input -` (stdin); flags set on top of it win                                                                                                    |
+| a required `id`, `thread` or `<x>Id` string  | also the first argument (`mao notes get n2`); completes from `<group>.list` / `<x>s.list`                                                                                |
+| the exposure's `cli` block                   | the path, unlisted aliases, flag names and aliases, ordered/variadic/env arguments                                                                                       |
+| `confirm: true` (the destructive opt-in)     | no flag: `--yes`, or a y/n on a terminal; a pipe or `--json` fails with the `--yes` hint                                                                                 |
+| a boolean `wait` on a mutation               | `true` unless `--no-wait`: work forked into a one-shot `mao` dies when it exits; with `--remote` it stays unset and a returned `runId` prints `mao runs watch <id>`      |
+| every generated command                      | `--remote` (or `--remote-url <url>` after `mao serve --port 0`): the call runs on the installation's `mao serve` over `POST /invoke/<id>` with its `server.tokens` token |
 
 Help text is the operation's description, `Calls <id> (read-only | changes state | destructive …)` and the `--json`
 shape; flag help is the property's description and bounds. Output is the encoded result with `--json`; otherwise the
@@ -412,6 +425,11 @@ never read and its plugin directories never count. When plugin files exist, the 
 (`agent.run`, `models.invoke`…) and a missing target would reject the whole plugin set. `mao serve` honours
 `plugins.load` (default `watch`): an edited plugin becomes a new generation without a restart. `mao runs approve|cancel`
 boot every capability, so answering an agent turn from another shell resumes it on the plugins it pinned.
+
+**Safe mode** (`mao --safe`, `MAOCODE_SAFE=1`) skips all of that: the runtime loads with no profile and no project
+document (`ConfigLayers.load({ safe: true })`), one-shot plugin discovery answers `off` without reading a plugin file, and
+`mao serve` starts no plugin host. It still serves the command's compiled capabilities, so `mao --safe threads list`,
+`mao --safe config set …` and `mao --safe serve` work while a broken profile or plugin file is fixed.
 
 Each command is a dynamic `import()` from `src/cli.ts`, and `profile.ts` (the only module that imports provider modules)
 is itself imported at run time by `withCliRuntime`. The rolldown bundle keeps those as separate chunks, so the laziness
@@ -810,8 +828,9 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
 23. `test/lifecycle.test.ts` (`artifacts/backup.txt`): `mao backup create` on a home with a thread, `backup preview --home <fresh>` writes nothing, `backup restore` refused without `--yes`, then restored, and `mao threads list` on the fresh home shows the thread.
 24. `test/plugins-create.system.test.ts` (spawns vitest; `artifacts/plugins-create.txt`): `mao plugins create notes-demo --activate` scaffolds, its test passes, it is installed, and `mao ops run notes-demo.hello` answers in the next process.
 25. `test/upgrade.test.ts`: install-kind detection for a checkout, its bundle, npm (also run inside a checkout), pnpm, a Bun binary and nix; version order; `--run` names one runnable command per kind, spawns nothing without `--yes` and runs it with `--yes` (exit code and output kept). `test/upgrade.system.test.ts` (one rolldown build; `artifacts/upgrade.txt`): `--check` lists a migration the data misses as pending and promotes nothing, `mao upgrade --from <dist>` promotes through the LKG gate, a migration from a newer build makes `--check` say it would refuse and `mao upgrade` refuse (exit 5) with the `mao lkg rollback` hint.
+26. `test/page-cli.system.test.ts` (real processes; `artifacts/page-cli.txt`): the dev web app on ephemeral ports and Chromium with native WebMCP and `--remote-debugging-port`; `mao page tools --devtools` lists the page actions and exposed operation tools the open page registered; `mao page call page.state` reads the connected app; `mao page call page.layout.open '{"kind":"settings"}'` adds the Settings panel in the real shell; `mao page call page.layout.reset` without `confirm` is refused (the page's own text, exit 1); `mao page tools --launch <dev-url>` and `mao page call page.state --launch` drive the Chromium the CLI opened itself. The pages the app serves are allowed by default (loopback), and `plugins/webmcp/test/webmcp.test.ts` covers the served-origin rule and the page channel's exposure.
 
-Recorded output (golden rule 9) lives in [`artifacts/`](artifacts): `threads-digest.txt`, `threads-messages.txt`, `identity.txt`, `watchtower-scan.txt`, `lkg.txt` (`test/lkg.system.test.ts`), with ids, paths and times replaced by placeholders. Refresh them with `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/cli/test/w2-threads.test.ts apps/cli/test/identity.test.ts apps/cli/test/watchtower.test.ts`; a normal run never rewrites them. Sample:
+Recorded output (golden rule 9) lives in [`artifacts/`](artifacts): `threads-digest.txt`, `threads-messages.txt`, `identity.txt`, `watchtower-scan.txt`, `lkg.txt` (`test/lkg.system.test.ts`), `page-cli.txt` (`test/page-cli.system.test.ts`), with ids, paths and times replaced by placeholders. Refresh them with `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/cli/test/w2-threads.test.ts apps/cli/test/identity.test.ts apps/cli/test/watchtower.test.ts`; a normal run never rewrites them. Sample:
 
 ```text
 $ mao threads digest <thread>

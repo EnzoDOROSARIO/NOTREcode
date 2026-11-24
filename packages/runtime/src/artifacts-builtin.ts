@@ -2,6 +2,7 @@ import { ArtifactsOptions as ArtifactsConfig } from '@maocode/artifacts/options'
 import { definePlugin } from '@maocode/kernel'
 import { Effect, Path } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { RuntimeConfig } from './config.ts'
 import { PluginControl } from './plugin-control.ts'
 
 /**
@@ -18,7 +19,7 @@ export const artifactsBuiltin = (): BuiltinPlugin =>
     config: ArtifactsConfig,
     manifest: { name: 'Artifacts', requires: { plugins: ['threads'] }, capabilities: { operations: ['artifacts.*'], permissions: ['fs', 'net'] } },
     load: async config => {
-      const { artifactsPlugin } = await import('@maocode/artifacts')
+      const [{ artifactsPlugin }, NodeDns] = await Promise.all([import('@maocode/artifacts'), import('@effect/platform-node/NodeDns')])
       return [
         definePlugin({
           id: 'artifacts',
@@ -34,6 +35,9 @@ export const artifactsBuiltin = (): BuiltinPlugin =>
               baseDir: control.project ?? undefined,
               // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
               expose: active.builtin.includes('mcp'),
+              // Only the installation's own identity reads `path` sources anywhere; token, relay and MCP callers are remote.
+              localParticipant: (yield* RuntimeConfig).participant,
+              dns: NodeDns.layer,
             }).setup
           }),
         }),

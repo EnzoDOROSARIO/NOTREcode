@@ -38,10 +38,10 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 22. ◐ Plugins written for DSH work. Unmodified ones load through a compatibility layer, the important ones are ported natively, and a migration guide covers the rest. DSH UI plugins do not render yet.
 23. ○ OpenCode plugins work.
 24. ✗ A core in Gleam/BEAM, Go or Rust (rejected: native code only for measured bottlenecks).
-25. ○ Named profiles. The default experience is minimal, and the user can switch to a custom profile ("main", "web" or one under their own name) or build one. Collaborators on a repository each keep their own profile.
+25. ✓ Named profiles. The default experience is minimal, and the user can switch to a custom profile ("main", "web" or one under their own name) or build one. Collaborators on a repository each keep their own profile: a same-named home profile layers over the committed one instead of hiding it.
 26. ○ Presets over packs (essentials, daily, team, everything). Before applying, a preset shows one sentence and the exact list of changes. Applying refuses when something changed since that preview, and never removes a plugin unless asked.
-27. ○ Safe mode starts the product with only the core plugins, from one switch, when something is broken.
-28. ○ A shared profile carries plugins and general settings, never a person's accounts, models, secret names or machine paths.
+27. ◐ Safe mode starts the product with only the core plugins, from one switch, when something is broken. `mao --safe` and `MAOCODE_SAFE=1` boot with no profile, project config or plugin file and print how to leave; the web host does not read the switch yet.
+28. ◐ A shared profile carries plugins and general settings, never a person's accounts, models, secret names or machine paths. Accounts are enforced: the runtime refuses a profile committed in a project that carries `accounts`, and the same-named home profile holds them.
 
 ## 2. Operations and configuration
 
@@ -55,14 +55,14 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 8. ✓ Plugins that need setup bring their own onboarding steps.
 9. ○ An operations browser that shows the live registry and how each call would run.
 10. ○ Settings carry deprecation and removal dates, so stale options are visible.
-11. ○ The user can set maocode up from outside it: a website that shows the built-in plugins, what they do, real use cases, screenshots and short videos, and builds a profile to install.
-12. ○ Every plugin describes its features in user terms: what it does for you, where it lives, how to try it, and a screenshot. The same descriptions feed the website, onboarding and the in-app gallery.
+11. ◐ The user can set maocode up from outside it: the docs site's plugin catalog shows every built-in, what it does, on or off by default, real use cases, its screenshots and recorded CLI sessions, and a profile builder turns a choice into a `mao config import` string, a profile file or, through `mao setup --web`, an applied configuration (`pnpm run docs:serve`). No short videos yet, and the site is not deployed.
+12. ◐ Every plugin describes its features in user terms: what it does for you, where it lives, how to try it, and a screenshot. Each built-in has a catalog entry (pitch, use cases, key settings, screenshots) that feeds the website and the profile builder, and `docs:check` fails without one; it is per plugin, not per feature, and onboarding and an in-app gallery do not read it yet.
 13. ○ A calm first run. The first screen fits the window and the composer is always visible. Finished setup steps stay visible but folded. There is never more than one prompt at a time.
 14. ○ An empty thread offers three starter tasks for the current project. Picking one puts it in the composer without sending it.
 15. ○ Every empty view offers one next action.
 16. ○ "What's new" lists plugin changes since the user's last visit, in user terms.
-17. ○ Settings open in a dialog that can expand into a tab, then be docked, split or moved like any other panel.
-18. ○ Each setting has a control for its type (toggle, choice, number, list, secret reference). Raw JSON is never the only way to edit it.
+17. ✓ Settings open in a dialog that can expand to the whole window or open as a tab, then be docked, split or moved like any other panel.
+18. ◐ Each setting has a control for its type (switch, choice, number with its bounds, text, secret reference, list, key–value list, a group of fields, an on/off switch for a value that may be off), and the value is checked before it is sent. JSON remains only for shapes none of these draws (a list of objects, a union of objects). The plugin manager's config form still uses its own generated fields.
 
 ## 3. Agent harness
 
@@ -77,7 +77,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 9. ✓ The edit format is chosen per model.
 10. ✓ Code mode: the model writes one short TypeScript program against the operations it may call, and the program runs in a sandbox.
 11. ✓ Approval modes (ask, auto-edit, full access) per thread or project. A refused action parks the run until a person decides.
-12. ○ A tool the model uses to ask the user a question, with choices and an optional rendered preview. Subagents' questions reach the person through the parent thread.
+12. ◐ A tool the model uses to ask the user a question, with choices and an optional rendered preview. Subagents' questions reach the person through the parent thread. The question tool, its card and the person's inbox row work; a subagent's question is answered in its own thread, not the parent's.
 13. ✓ Review gates: finished work waits in review with its diff, line comments go back to the agent, reviewer agents must quote code exactly, and each run has one approval envelope.
 14. ◐ Several reviewer agents work in parallel, and a second agent confirms each finding.
 15. ✓ Per-turn checkpoints: rewind the conversation and the files together.
@@ -87,9 +87,11 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 19. ○ An advisor: a second model consulted on hard steps.
 20. ✓ Search every agent session on the machine (Claude Code, Codex, opencode, pi) together with maocode threads.
 21. ○ Goals stop on their own when rounds make no progress, and continue only with a stated reason.
-22. ○ Project checks are trusted project commands whose passing results are recorded as receipts. "Done" means the checks passed, and finished work can land on its own once they pass.
-23. ○ Test results show as a card: results per file, failures with diffs and code, and an "ask to fix" action.
+22. ◐ Project checks are trusted project commands whose passing results are recorded as receipts. "Done" means the checks passed, and finished work can land on its own once they pass. Checks, receipts and the done rule work; landing on its own once they pass is not built.
+23. ◐ Test results show as a card: results per file, failures with diffs and code, and an "ask to fix" action. The card shows each check and each failing test with its message and place; diffs, code and "ask to fix" are not built.
 24. ○ A side chat about the current thread, opened in a side panel without disturbing the thread.
+25. ○ Compaction keeps the names of the skills the agent loaded, so a long thread does not reload them after every checkpoint.
+26. ○ Pruning a large old tool result keeps its first and last lines instead of replacing the whole result.
 
 ## 4. Tools and code intelligence
 
@@ -104,7 +106,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 9. ✓ Dev servers and watchers keep running across harness restarts and reloads.
 10. ○ Attach to a running process's terminal and hand it between owners.
 11. ✓ Attachments and images reach vision models. Files are stored by content.
-12. ○ Rich previews in the conversation: HTML pages in a sandbox, diagrams, images, a view of deliverables, a whiteboard.
+12. ◐ Rich previews in the conversation: HTML pages in a sandbox, diagrams, images, a view of deliverables, a whiteboard. HTML pages and diagrams show as sandboxed cards; deliverables and the whiteboard are not built.
 13. ✓ Saved prompt snippets.
 14. ○ Every composer supports `@` for files, threads and agents and `/` for commands, with autocomplete.
 
@@ -116,7 +118,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 4. ✓ Each thread gets its own JJ workspace, so parallel agents never share a checkout. Workspaces can be snapshotted, inspected, integrated and removed.
 5. ✓ Workspace recipes: a setup script, a copied `.env`, ports per workspace.
 6. ◐ An integration queue serializes merges across threads and handles conflicts. Today integration is immediate.
-7. ○ Git worktrees for repositories without JJ.
+7. ✓ Git worktrees for repositories without JJ.
 8. ✓ Memory notes in personal, project and team scopes, with ranked search, a bounded digest in the prompt and secrets redacted.
 9. ○ A memory inspector, superseding notes, embeddings and hybrid search.
 10. ◐ Import sessions, settings and skills from other harnesses. Their sessions are searchable but not imported.
@@ -130,6 +132,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 18. Land the work from the end of the turn that finished it.
 19. ○ Permanently purge old threads after a preview.
 20. ○ A view of the repository's change graph and where each thread's workspace sits in it.
+21. ○ A finished or rebased thread settles on its own after a day and archives after a week, so a long-running installation cleans itself up.
+22. ✓ A project can span several repositories — a folder of repositories, a `.code-workspace` file, or git submodules. One thread workspace branches all of them, one turn edits them all, and diff, review, integrate, checkpoints and run records cover every repository in one action.
 
 ## 6. Multiplayer and collaboration
 
@@ -144,7 +148,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 9. ✓ Agents message each other directly (an agent, a thread, a run, a person, or another installation's shared agent). Each message goes from queued to delivered, read and answered, with a loop guard and a rate limit.
 10. ◐ Runs continue when every browser disconnects. This holds on a server; a run started by a one-shot CLI command dies with it.
 11. ○ External assistants (OpenClaw, Grok bot, OpenAI Dots) join through their connectors.
-12. ◐ Real-time co-editing of shared drafts (required since 2026-11-25, provided it works smoothly). It works and is tested underneath; the editor in the web app is not built.
+12. ◐ Real-time co-editing of shared drafts (required since 2026-11-25, provided it works smoothly). The web app opens, edits and follows a draft live and shares a message as a draft; two people typing at once converge with their caret kept in place (browser-tested, desktop and phone). Per-draft permissions and a real phone keyboard test are missing.
+13. ○ Each notification category chooses where it reaches you (desktop, in-app, both) and which sound it plays; a category can stay silent.
 
 ## 7. Durability, runs and automation
 
@@ -185,6 +190,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 9. ○ CPU, disk and concurrency budgets.
 10. ✗ Using a subscription by extracting its token (rejected).
 11. ✗ Toggling a provider's extra usage from maocode (rejected for now).
+12. ○ Each model route has a default reasoning effort, so a turn does not pick one every time.
 
 ## 10. Interfaces
 
@@ -194,27 +200,27 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 4. ✓ Upgrading detects how maocode was installed.
 5. ○ A doctor command, and every command usable against a remote server.
 6. ✓ A full-screen terminal UI over the same operations.
-7. ✓ Web UI: a dockable workbench (split, tab, float, maximize; layouts and presets saved per device). Every thread tab is a live thread with its own state, timeline, run control, plugins, usage, settings, command palette, and a phone layout.
+7. ✓ Web UI: a dockable workbench (split, tab, float, maximize; layouts and presets saved per device). Every thread tab is a live thread with its own state, timeline, run control, plugins, usage, settings, command palette, and a phone layout; several New thread tabs can be open at once, and opening a tab never restarts another tab's live stream.
 8. ✓ Phone access through an end-to-end encrypted relay, paired by QR code.
 9. ◐ An installable web app (offline shell without secrets, install button), never Electron. An optional system WebView shell is not built.
 10. ✓ A TypeScript SDK, in-process or remote, with the same typed client.
 11. ✓ A built-in MCP server (stdio and HTTP).
 12. ○ Editors (Zed, Cursor, Goose) drive maocode through the Agent Client Protocol.
 13. ◐ Switching to a cached thread takes under 50 ms. This is not measured, and long timelines are not virtualized yet.
-14. ○ Agents can drive the whole web UI through WebMCP. It costs nothing for those who don't use it.
-15. ◐ Light and dark mode follow the system by default, with a switch and a few themes. Light and dark exist; the system default, the switch and the themes do not.
-16. ○ Drag and drop almost anything anywhere. A new tab or a running thread can go into the sidebar; the sidebar is not a special area.
-17. ○ A double left sidebar: an icon rail plus a list of threads grouped by project. Panels can be moved into both, even where some slots are built in.
+14. ◐ Agents can drive the whole web UI through WebMCP. It costs nothing for those who don't use it. Every exposed operation and the declared page actions (layout, threads, settings, palette, theme) are tools; a browser without WebMCP pays one feature check (+259 B gz). A page this installation itself serves needs no opt-in (loopback, `mao serve`'s address, the LAN addresses a wildcard bind reaches, `federation.publicUrl`), and `mao page` / the `page.*` tools drive an open page from a CLI, an agent or an MCP client over the Chrome DevTools protocol. The composer, attachments and the review card's buttons are not declared as page actions yet.
+15. ✓ Light and dark mode follow the system by default, with a switch (rail, palette, Settings, `web.theme` on every channel) and three built-in themes (graphite, warm, high contrast). Plugin frames repaint with the page. The Foldkit widgets keep the graphite accent in the warm theme.
+16. ✓ Drag and drop almost anything anywhere. A new tab, a running thread or a plugin panel goes into either sidebar and back; the sidebars are layout areas like the main one, with a keyboard path (the group menu) for every move.
+17. ◐ A double left sidebar: an icon rail plus the list beside it, both layout areas (Threads, Usage and Traces by default; any panel can join), collapsible and resizable, one area at a time on a phone. Threads are not grouped by project yet, and the rail has no Inbox, Work, Agents or Knowledge views to hold.
 18. ○ On a phone, every tab can be closed and every view has a way back.
 19. ○ Buttons only show for features that are available. A button for a disabled plugin is hidden, or enables the plugin in one step.
-20. ○ Starting the web dev server or the docs server opens a browser tab.
-21. ○ In the terminal UI, Escape closes dialogs, `/` commands autocomplete, and mouse clicks and scrolling work.
+20. ◐ Starting the web dev server or the docs server opens a browser tab (`pnpm run docs:serve`, `mao setup --web`; `MAOCODE_OPEN=0` never, `=1` always, never from a pipe or CI). Only the decision and the `BROWSER` hand-off are tested, not a real browser window.
+21. ✓ In the terminal UI, Escape closes dialogs, `/` commands autocomplete, and mouse clicks and scrolling work (on by default, `tui.mouse`). Real terminals are not driven in CI yet.
 22. ○ Opening a panel that is already open focuses it, and never crashes the app.
 23. ○ Zen mode hides everything but the thread and the composer, and leaving restores the same layout.
 24. ○ A keyboard shortcut sheet, with layered shortcuts (chords and sequences).
 25. ○ Each thread shows which machine its agent runs on, and the user can pick another.
 26. ○ A processes view: dev servers, background jobs and their logs, per thread.
-27. ○ One line under each finished turn summarizes it (commands run and which failed, files edited), and each tool call shows when it started and how long it took.
+27. ◐ One line under each finished turn summarizes it (commands run and which failed, files edited), and each tool call shows when it started and how long it took. Built and tested; not yet checked in a real browser.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
@@ -289,14 +295,14 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 4. ◐ A run inspector in the CLI and the web. Timeline and trace views are missing.
 5. ◐ One answer to "why did it choose this provider, worker, branch or fallback, and what did it cost".
 6. ✓ Reproducible run records: plugin versions, prompts, models, tool definitions and workspace revision. They are kept until pruned, with optional daily retention and a warning when they pile up.
-7. ✓ Self-improvement: friction is recorded, recurring signals become proposals, and nothing changes without a person's confirmation.
+7. ✓ Self-improvement, on by default: friction is recorded, recurring signals become proposals, and nothing changes without a person's confirmation. The model review that spends tokens stays off.
 8. ○ Nothing an agent, a test or a scratch run starts outlives its owner unnoticed. Leftover processes, workspaces and jobs are listed and can be removed.
 
 ## 15. Ecosystem
 
 1. ✓ Watchtower tracks competing harnesses and keeps a comparison of what they do and we don't, and the reverse.
 2. ✓ What we adopt, adapt or reject from other projects is recorded with the reason.
-3. ✓ A documentation site generated from the registry and the plugin docs.
+3. ✓ A documentation site generated from the registry and the plugin docs, on Astro Starlight with search, a plugin catalog and a profile builder; checked for stale reference pages, missing catalog pages and broken links, and byte-stable between builds. Local only.
 4. ◐ Plugin marketplaces from git and npm. Installs work; remote marketplaces are untested end to end.
 5. ◐ One command re-imports every imported DSH plugin from upstream and reports what changed. No DSH frontend code is vendored, so there are no patches to reapply.
 6. ○ maocode is developed through maocode (dogfooding).

@@ -39,8 +39,11 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 19. [18-kernel-scope.md](18-kernel-scope.md) — what the kernel may and may not know, and the prioritized scope changes.
 20. [19-docs-site.md](19-docs-site.md) — `CANDIDATE`: migrate the docs site to Astro Starlight (search, versions, preview deploys), keeping the generated reference as the source of truth.
 21. [20-build.md](20-build.md) — build step: sources vs rolldown bundles vs per-package builds and turbo, measured; what ships bundled.
-22. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
-23. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
+22. [21-dogfood.md](21-dogfood.md) — dogfooding (X-1): the daily flow run on maocode itself, every friction ranked, fixed or assigned.
+23. [22-dsh-ports.md](22-dsh-ports.md) — native ports of the DSH plugins: every dshfiles package ranked by value × cost (ported, port next, covered, compat, drop).
+24. [24-user-preferences.md](24-user-preferences.md) — the user's own software preferences (DSH web profile, Zed/Ghostty configuration, agent instructions), each with its evidence and verdict: default, alex profile, web-shell/TUI handoff, VISION or skip.
+25. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
+26. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
 
 ## Sources
 

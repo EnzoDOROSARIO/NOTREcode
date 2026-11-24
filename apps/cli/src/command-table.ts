@@ -56,6 +56,9 @@ export const commandGroups: Readonly<Record<string, string>> = {
   skills: 'Skills: SKILL.md folders installed by packs or kept in the project (.agents/skills), read on demand.',
   workspaces: "One JJ workspace per thread: create, inspect, snapshot, integrate a thread's work onto its base, remove.",
   memory: 'Durable notes and ranked search.',
+  drafts: 'Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed.',
+  layout: "The web panel layout: this device's arrangement, reset to the default, named presets.",
+  ui: 'The UI plugins contribute: panel kinds and slot items, with their order and where their code loads from.',
   budgets:
     'Budgets: limits on cost, tokens, calls, wall time or subscription quota per installation, project, thread, agent, participant, trigger or run tree.',
   config: 'Settings: what differs from the defaults and where each value comes from; set, unset, search, export, import, edit.',
@@ -63,16 +66,24 @@ export const commandGroups: Readonly<Record<string, string>> = {
   processes: 'Long-running processes (dev servers, watchers) under a supervisor that survives restarts.',
   code: 'Code intelligence: language-server diagnostics.',
   mcp: 'MCP: serve the exposed tools to MCP clients, and use MCP servers as operations.',
+  page: 'An open maocode web page: list and call the WebMCP tools it registered, through the Chrome DevTools protocol.',
   fleet: "This installation's fleet coordinator (fleet.enabled in config.json, hosted by `mao serve`).",
   worker: 'Fleet workers: dial out to a coordinator and serve its work.',
+  compute: 'On-demand workers (fleet.compute): provision a machine with a provider (local, ssh, docker), list, show, release.',
   tests: 'Run test files through the fleet: planned here or sharded across workers.',
   federation: 'Share individual threads with another installation (federation.enabled in config.json).',
+  discovery: 'Public discovery over federation: opt-in signed entries for agents, skills, packs and compute offers; search peers.',
   devices: 'Phones and other devices paired through the relay: list them, revoke one.',
   relay: 'The end-to-end encrypted relay this installation is reachable through.',
   artifacts: 'Stored files and images: attachments, tool screenshots; put, get, list, remove and prune them.',
   watchtower: 'Watch related harnesses (t3code, OpenCode, DSH, pi, Claude Code, Codex, dshfiles) and keep the comparison current.',
   sessions: 'Search archive of Claude Code, Codex, opencode and pi sessions and maocode threads: local, read only, redacted.',
   lkg: 'Last known good build: a pinned, health-gated copy of the CLI that `mao-lkg` runs when the main build is broken.',
+  compositions: 'Compositions: how operations compose, as versioned data; history, diff, rollback, proposals a person approves, building blocks.',
+  hooks: 'Claude Code / Codex hooks (hooks.json, .claude/settings.json) running as contributions: list, approve, revoke, history.',
+  backup: 'Back up the whole installation to one archive (database, config, plugins, lockfile, trust) and restore it into this or a fresh home.',
+  traces: 'Traces the tracing plugin kept locally: list them, open one as a span tree; `mao runs inspect` joins them with a run.',
+  health: 'Background failures that would otherwise only be logged, each with a recovery hint; dismiss one once fixed.',
 }
 
 const turnOperations = [
@@ -241,6 +252,15 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('runs.watch'),
     json: 'JSONL: RunEvent {cursor, runId, at, event}',
     complete: 'run',
+    repl: false,
+  },
+  {
+    // A subscription, so it is not a generated command (a tool is a unary call); it prints the same DraftEvent stream.
+    path: 'drafts watch',
+    summary: 'Follow one shared draft: a snapshot, then one event per co-editing edit, resuming with --after <seq>.',
+    target: ops('drafts.watch'),
+    json: 'JSONL: DraftEvent {_tag, draft, seq, text, state|update}',
+    complete: { list: 'drafts.list', rows: 'drafts' },
     repl: false,
   },
   {
@@ -459,7 +479,8 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'setup',
-    summary: "Guided setup: trust, a model account, a first thread and each plugin's onboarding; --json (or a pipe) prints the steps.",
+    summary:
+      "Guided setup: trust, a model account, a first thread and each plugin's onboarding; --json (or a pipe) prints the steps; --web serves the profile builder to pick, review and apply plugins and settings.",
     target: ops('onboarding.status'),
     json: 'OnboardingReport {complete, steps: [{plugin, id, title, status, optional, hint, command, action}]}',
   },
@@ -550,6 +571,18 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: '{marked: number}',
   },
   {
+    path: 'page tools',
+    summary: 'The tools an open maocode page registered (WebMCP), listed over the Chrome DevTools protocol: --devtools <url|port>, or --launch <url> to open Playwright\'s Chromium with WebMCP.',
+    target: ops('page.tools'),
+    json: '{devtools, page: {id, title, url}, tools: {name, title, description, readOnly, consequential, inputSchema}[]}',
+  },
+  {
+    path: 'page call',
+    summary: 'Call one tool an open maocode page registered (page.state, a page.layout.* action or an exposed operation): --input <json>.',
+    target: ops('page.call'),
+    json: '{devtools, page: {id, title, url}, tool, text, structuredContent?}',
+  },
+  {
     path: 'tools',
     summary: 'Exposed tools and resources: what plugins mark, the same list agents and MCP clients get (--include adds ids or prefix.*).',
     target: ops('tools.list'),
@@ -588,6 +621,31 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Workers connected to the coordinator, with capabilities and cached blobs.',
     target: ops('fleet.workers'),
     json: 'Worker[]',
+  },
+  {
+    path: 'compute providers',
+    summary: 'Compute providers the enabled adapters offer: configured or not (with the fix), cost per hour, spec fields honoured.',
+    target: ops('compute.providers'),
+    json: 'ProviderInfo[]',
+  },
+  {
+    path: 'compute provision',
+    summary: 'Provision a machine and wait until its worker joined (one-time token, durable run). Spends money or machine time.',
+    target: ops('compute.provision'),
+    json: 'Machine',
+  },
+  {
+    path: 'compute list',
+    summary: 'Provisioned machines, newest first: state, labels, accrued cost.',
+    target: ops('compute.list'),
+    json: 'Machine[]',
+  },
+  { path: 'compute show', summary: 'One machine: state, worker, provisioning run, reason, cost.', target: ops('compute.get'), json: 'Machine' },
+  {
+    path: 'compute release',
+    summary: 'Drain, destroy and record the cost of a machine (--confirm).',
+    target: ops('compute.release'),
+    json: 'Machine',
   },
   {
     path: 'worker join',
@@ -773,6 +831,14 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: '{autoFallback, keep, gateTests}',
   },
   {
+    path: 'upgrade',
+    summary:
+      'How this mao was installed (source checkout, npm, Bun binary, nix) and the command that updates it; from a checkout or --from <dist>, preview the migrations the new build applies, refuse a downgrade and promote it through the LKG gate. --check changes nothing; --run prints the update command of this install (npm, pnpm, nix, binary rebuild) and --run --yes runs it.',
+    target: local('Install-kind detection, a build of the checkout and the LKG gate (CLI-local: it acts on the running binary, not on installation state)'),
+    json: '--check: {installation: {kind, evidence, update, builds}, current, candidate: {version, dist, pending, unknown}|null, downgrade, applied}; --run: {installation, current, command, ran, exitCode, output}; otherwise the `lkg promote` result',
+    repl: false,
+  },
+  {
     path: '__complete',
     summary: 'Completion candidates for the words after `mao`, one per line (used by the completion scripts).',
     target: local('candidate listing from this table, the registry and live ids'),
@@ -812,6 +878,25 @@ export const replCommands: ReadonlyArray<{ readonly name: string; readonly usage
     usage: '/rewind [checkpointId]',
     summary: "This thread's checkpoints; with an id, restore the files and continue in a fork at that point.",
     target: ops('checkpoints.list', 'checkpoints.rewind'),
+  },
+  {
+    name: 'fork',
+    usage: '/fork [seq]',
+    summary: 'Branch this thread at a message seq (default: all of it) and continue in the branch; the source keeps its history.',
+    target: ops('threads.fork'),
+  },
+  { name: 'tree', usage: '/tree', summary: "This thread's branches: forks, imports, subagents and handoffs as one tree.", target: ops('threads.tree') },
+  {
+    name: 'diff',
+    usage: '/diff [otherThreadId]',
+    summary: 'What this branch and its parent (or another thread) each have after the fork point.',
+    target: ops('threads.diff'),
+  },
+  {
+    name: 'handoff',
+    usage: '/handoff <agent> [summarize|continue] [note]',
+    summary: 'Hand the thread to another agent or runtime: a new thread from a brief (summarize), or this one with its history (continue).',
+    target: ops('threads.handoff', 'agent.run'),
   },
   { name: 'compact', usage: '/compact', summary: "Shrink the thread's prompt now.", target: ops('context.compact') },
   {

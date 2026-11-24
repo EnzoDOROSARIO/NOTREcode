@@ -1,12 +1,16 @@
 packages:
   - packages/*
   - plugins/*
+  # A test suite that boots the runtime or other plugins is its own package, so its dependencies cannot close a cycle.
+  - packages/*/test
+  - plugins/*/test
   - apps/*
   - deploy
   - acceptance
   - evals
   - verification
   - poc/*
+  - docs
 
 saveExact: true
 

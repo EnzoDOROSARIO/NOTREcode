@@ -1,8 +1,24 @@
 # 19 — Documentation site: migrate to Astro Starlight
 
-Status: `CANDIDATE` (proposed 2026-11-25; the user asked for a plan, not for the migration). Not now: the current
-generator serves the site and the CI gate, so this is a path, not a decision to start. Promote it only when search,
-versioned docs or preview deploys are actually needed, or when the generator costs more than the toolchain it avoids.
+Status: phases 0–2 `DECIDED` and built (2026-11-25: the user asked to build the site now, with a plugin catalog and a
+profile builder, local only); phases 3–6 (guide split, versions, deploy, previews) stay `CANDIDATE`, not now.
+
+## Progress
+
+| Phase                           | State       | Evidence                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0 — spike                       | done        | Astro 7.3.1 + Starlight 0.42.0 + starlight-links-validator 0.26.0 as `@maocode/docs` dependencies (no new workspace package); Astro's own Vite coexists with the catalog's 8.3.8; `astro build` 137 pages + Pagefind in 9 s, `docs:build` ≈25 s end to end (Apple M4, arm64, at load average ~30 shared with other agents); Pagefind index 2.2 MB, `dist` 21 MB (4.4 MB of copied screenshots) |
+| 1 — reference through Starlight | done        | `docs/src/starlight.ts` writes `src/content/docs/**.md` with front matter; `docs/reference/*.md` stays checked in, `docs:check` unchanged in guarantee and extended (catalog.json, catalog pages, links)                                                                                                                                                                                       |
+| 2 — source pages                | done        | README/PRINCIPLES/AGENTS/guide/package/plugin/app pages through the prebuild; relative links → page routes, `/media/` copies or GitHub URLs; missing targets and broken anchors fail the build (generator + links validator); `marked` and `Site.render` deleted, their tests ported to `Starlight.generate`                                                                                   |
+| + plugin catalog                | done        | one page per built-in from `docs/reference/catalog.json` + `docs/catalog/<id>.md` (use cases, key settings, screenshots, CLI recordings as terminal blocks); `docs:check` fails on a built-in without a page                                                                                                                                                                                   |
+| + profile builder               | done        | `/builder/`, client-side: presets (`minimal`/`full` from `profiles.list`, everything on), toggles, validated key settings, diff vs defaults, `mao1.` and `maoprofile1.` strings, profile file, `config set` lines, state in the URL fragment                                                                                                                                                   |
+| + `mao setup --web`             | done        | same page served on 127.0.0.1 with a one-time token; Check → Preset → Review → Apply → Done through `config.import` / `profiles.import` / `profiles.use`; drift refused (409)                                                                                                                                                                                                                  |
+| 3 — guide split                 | `CANDIDATE` |                                                                                                                                                                                                                                                                                                                                                                                                |
+| 4 — versions                    | `CANDIDATE` | no release yet                                                                                                                                                                                                                                                                                                                                                                                 |
+| 5 — deploy, previews            | `CANDIDATE` | no credentials on this machine; not attempted                                                                                                                                                                                                                                                                                                                                                  |
+
+Resume here: phase 3 (split the plugin-author guide into pages) or short GIF/webm clips for the catalog (Playwright
+`recordVideo` + ffmpeg); deploy only when asked.
 
 Sources: `docs/` at this revision (generator, tests, README), the yumcss checkout (`~/dev/yumcss`, read 2026-11-25), the
 installed `@alchemy.run/cloudflare` 2.0.0-beta.87 (source read), and the Starlight documentation pages linked below.
@@ -164,10 +180,11 @@ Total ≈5–7 working days; phases 0–2 alone (≈2 days) are the minimum that
 ## Open questions
 
 1. One site for product docs, the plugin-author guide and the reference, or the guide on its own site? (yumcss keeps its
-   contributing and reference pages on one site: precedent for one.)
+   contributing and reference pages on one site: precedent for one.) Answered 2026-11-25: one site.
 2. Version the reference pages per release, or serve only `next` + latest?
 3. Which Astro/Starlight versions, and does Astro's Vite conflict with the repo's Vite 8.3 catalog pin? (yumcss:
-   astro 7.3.1, starlight 0.42.0, TypeScript 6.)
+   astro 7.3.1, starlight 0.42.0, TypeScript 6.) Answered 2026-11-25: the yumcss pair; no conflict (Astro resolves its
+   own Vite; the root typecheck does not include `docs/site`).
 4. Docs inside the existing `maocode-cloudflare` stack or its own `maocode-docs` stack (previews then never touch the
    production Worker)?
 5. Ship per-page OG images (yumcss generates them) or start without them?

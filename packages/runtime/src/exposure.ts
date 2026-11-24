@@ -7,6 +7,8 @@ import { defaultExposure } from './config.ts'
 export const clientOperations: ReadonlyArray<string> = [
   'runtime.info',
   'operations.explain',
+  // JSON Schema contracts with fingerprints: what a client or plugin in another language checks compatibility against.
+  'operations.contracts',
   'trust.status',
   // Effective settings for a thread (references and variable names only, never a secret value).
   'config.resolve',
@@ -35,6 +37,19 @@ export const clientOperations: ReadonlyArray<string> = [
   'runs.list',
   'runs.watch',
   'runs.kinds',
+  // The run inspector: timeline and child tree, skipping a failed activity, undoing a run (confirm required).
+  'runs.timeline',
+  'runs.children',
+  'runs.skip',
+  'runs.compensate',
+  // Run records and deterministic replay (read-only).
+  'runs.record',
+  'runs.diffRecords',
+  'runs.replay',
+  // A "what if" branch of a run and deleting settled runs (confirm required).
+  'runs.fork',
+  'runs.prune',
+  'runs.storage',
   'plugins.history',
   'plugins.outcomes',
   // The plugin manager's reads: what the Plugins page and the first-run screen show.
@@ -55,6 +70,12 @@ export const clientOperations: ReadonlyArray<string> = [
   'skills.get',
   'usage.report',
   'decisions.recent',
+  // The Traces page and the run inspector (tracing plugin), and background failures (health).
+  'traces.list',
+  'traces.get',
+  'runs.inspect',
+  'health.list',
+  'health.dismiss',
   // Settings › Budgets and the thread header's indicator; writes refuse a caller that is not a person.
   'budgets.list',
   'budgets.get',
@@ -106,8 +127,53 @@ export const clientOperations: ReadonlyArray<string> = [
   'backlog.reconcile',
   'backlog.sync',
   'backlog.sources',
+  // Agent messages and task collaboration: the panels read them; a person sends, publishes, claims, contributes, verifies.
+  'agents.send',
+  'agents.read',
+  'agents.mail',
+  'agents.mail.watch',
+  'tasks.publish',
+  'tasks.list',
+  'tasks.get',
+  'tasks.claim',
+  'tasks.contribute',
+  'tasks.verify',
+  'tasks.receipts',
+  // Public discovery (discovery built-in, off by default): signed opt-in entries and peer search; peers call discovery.peerSearch.
+  'discovery.publish',
+  'discovery.list',
+  'discovery.search',
+  'discovery.revoke',
+  // Shared drafts (drafts built-in, off by default): the co-editing view opens, follows and edits one draft; removal and
+  // compaction stay with the caller that asked.
+  'drafts.list',
+  'drafts.get',
+  'drafts.watch',
+  'drafts.create',
+  'drafts.update',
   // A paired phone sees itself and can revoke itself; listing or revoking other devices stays @admin.
   'devices.self',
+  // Membership (members built-in): reads for members, writes refused in the plugin unless the caller's role allows them.
+  'orgs.list',
+  'orgs.get',
+  'orgs.projects.add',
+  'orgs.projects.remove',
+  'orgs.roles.list',
+  'orgs.roles.set',
+  'orgs.roles.remove',
+  'members.list',
+  'members.me',
+  'members.add',
+  'members.update',
+  'members.remove',
+  'members.invite',
+  'members.invitations',
+  'members.uninvite',
+  'members.accept',
+  'members.candidates',
+  'threads.access',
+  'threads.share',
+  'threads.unshare',
 ]
 
 /**
@@ -117,6 +183,11 @@ export const clientOperations: ReadonlyArray<string> = [
 export const adminOperations: ReadonlyArray<string> = [
   'plugins.revert',
   'plugins.install',
+  'plugins.create',
+  // A backup holds the whole installation; a restore replaces it.
+  'installation.backup',
+  'installation.restorePreview',
+  'installation.restore',
   'plugins.update',
   'plugins.sync',
   'plugins.remove',
@@ -139,6 +210,9 @@ export const adminOperations: ReadonlyArray<string> = [
   'devices.list',
   'devices.revoke',
   'relay.status',
+  // Creating an organization turns membership on for everyone; removing one deletes its memberships.
+  'orgs.create',
+  'orgs.remove',
 ]
 
 export const adminExposure = '@admin'
@@ -161,6 +235,22 @@ export const uiOperations: ReadonlyArray<string> = [
   'tools.list',
   'tools.search',
   'threads.search',
+  // The thread header's branch tree, the branch compare view and its handoff action.
+  'threads.tree',
+  'threads.diff',
+  'threads.fork',
+  'threads.handoff',
+  'handoff.list',
+  // Layout: this device's panel arrangement, named presets, and the UI plugins contribute (panel kinds, slot items, their files).
+  'docklayout.get',
+  'docklayout.set',
+  'docklayout.presets.list',
+  'docklayout.presets.get',
+  'docklayout.presets.save',
+  'ui.contributions',
+  'ui.module',
+  // WebMCP: whether this page's origin registers tools (plugins/webmcp).
+  'webmcp.page',
 ]
 
 export const uiExposure = '@ui'

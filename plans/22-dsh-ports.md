@@ -31,6 +31,10 @@ Read cheaply from the user's DSH profile `~/.dsh/profiles/web` (names only, no v
    [14-gap-audit.md](14-gap-audit.md) and [11-feature-gap.md](11-feature-gap.md) over call counts. Missing analytics do
    not prove a plugin unused.
 
+## Porting rule (user, 2026-11-25)
+
+Port only what is worthwhile for maocode; the goal is not to bring back tech debt. "Port next" is a candidate list, not a queue: each item is re-checked before work starts (do users need it, does an existing plugin cover it with a small extension) and may end as drop. All or none is fine.
+
 ## Ranking
 
 Value: **H** a daily need of a coding harness or a safety property, **M** a useful workflow, **L** niche. Cost: **S**
@@ -125,11 +129,13 @@ few users to port:
 
 ## Progress
 
-| Step                                                              | Status                                                                                   |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Ranking of all packages                                           | done (this file)                                                                         |
-| policies, references, agent-plan ported, built-ins off by default | done: `packages/runtime/src/dsh-ports-builtins.ts`, tests in each plugin, CLI recordings |
-| Compat and ports coexist (ids, one kernel)                        | done: `plugins/dsh-compat/test/native-ports.test.ts`                                     |
-| Pinned-step screenshots (desktop + phone)                         | open: plans/17 DP1                                                                       |
+| Step                                                                                                                                                       | Status                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ranking of all packages                                                                                                                                    | done (this file)                                                                                                                                                                               |
+| policies, references, agent-plan ported, built-ins off by default (agent-plan on by default since 2026-11-25, like the todo tool of Claude Code and Codex) | done: `packages/runtime/src/dsh-ports-builtins.ts`, tests in each plugin, CLI recordings                                                                                                       |
+| Compat and ports coexist (ids, one kernel)                                                                                                                 | done: `plugins/dsh-compat/test/native-ports.test.ts`                                                                                                                                           |
+| Pinned-step screenshots (desktop + phone)                                                                                                                  | open: plans/17 DP1                                                                                                                                                                             |
+| Profile policy rules → native policies (`dsh.policies`, `dsh.import` `nativePort` preview)                                                                 | done 2026-11-25: `plugins/dsh-compat/src/policies.ts`, `apps/cli/artifacts/dsh-policies.txt`; the user's web profile has no rules (plans/17 UP5)                                               |
+| #4 goal-stall-guard, #5 project-checks, #6 turn-summary, #9 test-runs, #15 mermaid, #16 html-render, #19 tool-meta, tool-ask-user                          | done 2026-11-25: goals rules, `plugins/project-checks`, agent-loop `turns.*` and `questions.*`, artifacts card ([23 §9](23-dshfiles-review.md#9-built-top-10-items-4-6-7-9-2026-11-25-wave-3)) |
 
-Resume here: port #4 `goal-stall-guard`, then #5 `project-checks`.
+Resume here: #7 `git-worktrees`, then #10 `diffs-review`. `tool-ask-user` moved from covered to ported (agent-loop `questions.*`): inbox and approvals carried no choices back to the call.
