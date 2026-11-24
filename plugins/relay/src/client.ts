@@ -1,0 +1,286 @@
+import { KeyIdentities } from '@maocode/federation/identity'
+import { Cause, Effect, Exit, Fiber, Layer, Queue, Schema } from 'effect'
+import { Base64Url } from 'effect/encoding'
+import { Socket } from 'effect/socket'
+import { Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type PairingMode, relayCryptoLayer, type SecureSession, startClient } from './channel.ts'
+import { type PairingLink, parseRelayUrl, relayUrlOf } from './link.ts'
+
+export { PairingLinks, parseRelayUrl, relayUrlOf, type PairingLink } from './link.ts'
+export { relayCryptoLayer } from './channel.ts'
+
+/**
+ * Everything a paired device keeps: where the installation is, which did to pin, its own Ed25519 seed and its token.
+ * The browser stores it in `localStorage`; it never leaves the device.
+ */
+export const DeviceCredentials = Schema.Struct({
+  relay: Schema.String,
+  rendezvous: Schema.String,
+  installation: Schema.String,
+  deviceId: Schema.String,
+  name: Schema.String,
+  /** The device's Ed25519 seed, base64url. */
+  seed: Schema.String,
+  token: Schema.String,
+})
+export type DeviceCredentials = typeof DeviceCredentials.Type
+
+/** The `relay://` / `relays://` transport URL to `connect` to with these credentials. */
+const transportUrlOf = (credentials: DeviceCredentials) =>
+  relayUrlOf({ relay: credentials.relay, rendezvous: credentials.rendezvous, installation: credentials.installation })
+
+const handshakeFailed = (message: string) => channelError('handshake', message)
+
+/** One open relay socket with the handshake done: read the next record, send sealed ones. */
+const openChannel = Effect.fn('relay channel open')(function* (options: {
+  readonly socketUrl: string
+  readonly rendezvous: string
+  readonly installation: string
+  readonly mode: PairingMode
+  readonly pairing?: { readonly id: string; readonly secret: Uint8Array } | undefined
+  readonly rekeyEvery?: number | undefined
+}) {
+  const makeWebSocket = yield* Socket.WebSocketConstructor
+  const raw = yield* Socket.fromWebSocket(
+    Effect.acquireRelease(
+      Effect.try({
+        try: () => makeWebSocket(options.socketUrl),
+        catch: cause => new Socket.SocketError({ reason: new Socket.SocketOpenError({ kind: 'Unknown', cause }) }),
+      }),
+      webSocket => Effect.sync(() => webSocket.close(1000)),
+    ),
+    { disableReconnects: true },
+  )
+  const pull = yield* Socket.readerString(raw)
+  const writer = yield* raw.writer
+  const pending: Array<string> = []
+  const next = Effect.gen(function* () {
+    while (pending.length === 0) pending.push(...(yield* pull))
+    const text = pending.shift() ?? ''
+    const bytes = Bytes.fromBase64Url(text)
+    if (bytes === undefined) return yield* channelError('tampered', 'a relay frame is not base64url')
+    return bytes
+  })
+  const sendRaw = (bytes: Uint8Array) => writer.write(Base64Url.encode(bytes))
+  const start = yield* startClient({
+    rendezvous: options.rendezvous,
+    installationDid: options.installation,
+    mode: options.mode,
+    pairing: options.pairing,
+    rekeyEvery: options.rekeyEvery,
+  })
+  yield* sendRaw(start.hello)
+  const session: SecureSession = yield* Effect.flatMap(next, start.finish)
+  return {
+    session,
+    next: Effect.flatMap(next, session.open),
+    send: (plaintext: Uint8Array) => session.send(plaintext, sendRaw),
+  }
+})
+
+/**
+ * Pairs this device from a link: a fresh device key, the pair-mode handshake (the link's one-time secret is mixed into
+ * the keys, the installation's did is pinned), then the installation registers the device and returns its token.
+ */
+export const pairDevice = Effect.fn('relay device pair')(function* (options: { readonly link: PairingLink; readonly name: string }) {
+  const secret = Bytes.fromBase64Url(options.link.secret)
+  if (secret === undefined) return yield* handshakeFailed('the pairing link secret is malformed; open the link again')
+  const identities = yield* KeyIdentities
+  const device = yield* identities.generate
+  const channel = yield* openChannel({
+    socketUrl: `${options.link.relay.replace(/\/+$/, '')}/v1/rendezvous/${options.link.rendezvous}?role=client`,
+    rendezvous: options.link.rendezvous,
+    installation: options.link.installation,
+    mode: 'pair',
+    pairing: { id: options.link.pairing, secret },
+  })
+  const auth: ClientAuth = {
+    _tag: 'Pair',
+    device: device.did,
+    name: options.name,
+    sig: yield* device.sign(ChannelMessages.devicePayload(channel.session.transcriptHash)),
+  }
+  yield* channel.send(ChannelMessages.encode(ClientAuth, auth))
+  const answer = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth))
+  if (answer._tag !== 'Paired') return yield* channelError('refused', answer._tag === 'Refused' ? answer.reason : 'unexpected answer')
+  const credentials: DeviceCredentials = {
+    relay: options.link.relay,
+    rendezvous: options.link.rendezvous,
+    installation: answer.installation,
+    deviceId: answer.deviceId,
+    name: options.name,
+    seed: Base64Url.encode(device.seed),
+    token: answer.token,
+  }
+  return credentials
+}, Effect.scoped)
+
+type Listener = (event: Socket.WebSocketEvent) => void
+type EventType = 'open' | 'message' | 'error' | 'close'
+
+/**
+ * A WebSocket that speaks the transport protocol to an installation behind a relay. To the transport client it is an
+ * ordinary socket; underneath it dials the relay, runs the resume handshake with the device key, and seals every frame.
+ * A `Refused` answer from the installation (revoked device) surfaces as the transport's own `Rejected` frame, so the
+ * client fails with `Unauthenticated` and stops retrying instead of reconnecting forever.
+ */
+class RelayWebSocket implements Socket.WebSocketLike {
+  readyState = 0
+  readonly #listeners = new Map<EventType, Set<Listener>>()
+  #outbound: Queue.Queue<string, Cause.Done> | undefined
+  #refusal: string | undefined
+  readonly #fiber: Fiber.Fiber<void, unknown>
+
+  constructor(options: {
+    readonly target: NonNullable<ReturnType<typeof parseRelayUrl>>
+    readonly credentials: DeviceCredentials
+    readonly underlying: Socket.WebSocketConstructor['Service']
+  }) {
+    const emit = (type: EventType, event: Socket.WebSocketEvent) => this.#emit(type, event)
+    const opened = () => this.#opened()
+    const refuse = (reason: string) => {
+      this.#refusal = reason
+    }
+    const attach = (outbound: Queue.Queue<string, Cause.Done>) => {
+      this.#outbound = outbound
+    }
+    const program = Effect.gen(function* () {
+      const identities = yield* KeyIdentities
+      const seed = Bytes.fromBase64Url(options.credentials.seed)
+      if (seed === undefined) return yield* handshakeFailed('the stored device key is malformed; pair this device again')
+      const device = yield* identities.restore(seed)
+      const channel = yield* openChannel({
+        socketUrl: options.target.socketUrl,
+        rendezvous: options.target.rendezvous,
+        installation: options.target.installation,
+        mode: 'resume',
+      })
+      yield* channel.send(
+        ChannelMessages.encode(ClientAuth, {
+          _tag: 'Resume',
+          device: device.did,
+          sig: yield* device.sign(ChannelMessages.devicePayload(channel.session.transcriptHash)),
+        }),
+      )
+      const answer = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth))
+      if (answer._tag === 'Refused') {
+        // Answered after the transport's Hello, like a server that refuses the token; the client then stops retrying.
+        refuse(answer.reason)
+        opened()
+        return yield* Effect.never
+      }
+      if (answer._tag !== 'Resumed') return yield* handshakeFailed('unexpected answer to Resume')
+      // audit-justified unbounded-queue: the transport client writes one frame per call it starts and stops at its own pending calls; the queue drains as fast as AES-GCM seals
+      const outbound = yield* Queue.unbounded<string, Cause.Done>()
+      attach(outbound)
+      opened()
+      yield* Queue.take(outbound).pipe(
+        Effect.flatMap(text => channel.send(Bytes.fromText(text))),
+        Effect.forever,
+        Effect.forkScoped,
+      )
+      yield* channel.next.pipe(
+        Effect.map(plaintext => emit('message', { type: 'message', data: Bytes.toText(plaintext) })),
+        Effect.forever,
+      )
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(Socket.WebSocketConstructor, options.underlying),
+      Effect.provide(relayCryptoLayer),
+      Effect.onExit(exit => Effect.sync(() => this.#finished(exit))),
+    )
+    this.#fiber = Effect.runFork(program)
+  }
+
+  #emit(type: EventType, event: Socket.WebSocketEvent) {
+    for (const listener of this.#listeners.get(type) ?? []) listener(event)
+  }
+
+  #opened() {
+    this.readyState = 1
+    this.#emit('open', { type: 'open' })
+  }
+
+  #finished(exit: Exit.Exit<unknown, unknown>) {
+    if (this.readyState === 3) return
+    const wasOpen = this.readyState === 1
+    this.readyState = 3
+    let code = this.#refusal === undefined ? 1000 : 4401
+    let reason = ''
+    if (Exit.isFailure(exit)) {
+      const error = Cause.squash(exit.cause)
+      if (Socket.isSocketError(error) && error.reason._tag === 'SocketCloseError') {
+        code = error.reason.code
+        reason = error.reason.closeReason ?? ''
+      } else if (!Cause.hasInterruptsOnly(exit.cause)) {
+        code = 4403
+        reason = error instanceof Error ? error.message : 'relay channel failed'
+        if (!wasOpen) this.#emit('error', { type: 'error', data: reason })
+      }
+    }
+    this.#emit('close', { type: 'close', code, reason })
+  }
+
+  addEventListener(type: EventType, listener: Listener, options?: { readonly once?: boolean }) {
+    const wrapped: Listener =
+      options?.once === true
+        ? event => {
+            this.removeEventListener(type, wrapped)
+            listener(event)
+          }
+        : listener
+    const set = this.#listeners.get(type) ?? new Set()
+    set.add(wrapped)
+    this.#listeners.set(type, set)
+  }
+
+  removeEventListener(type: EventType, listener: Listener) {
+    this.#listeners.get(type)?.delete(listener)
+  }
+
+  send(data: string | Uint8Array<ArrayBuffer>) {
+    const refusal = this.#refusal
+    if (refusal !== undefined) {
+      queueMicrotask(() => this.#emit('message', { type: 'message', data: JSON.stringify({ _tag: 'Rejected', reason: refusal }) }))
+      return
+    }
+    if (this.#outbound === undefined || this.readyState !== 1) throw new Error('the relay socket is not open')
+    Queue.offerUnsafe(this.#outbound, typeof data === 'string' ? data : Bytes.toText(data))
+  }
+
+  close() {
+    if (this.readyState >= 2) return
+    this.readyState = 2
+    Effect.runFork(Fiber.interrupt(this.#fiber))
+  }
+}
+
+/**
+ * A `Socket.WebSocketConstructor` that opens `relay://` and `relays://` URLs through the relay with these device
+ * credentials and leaves every other URL to `underlying`. With it, `connect(transportUrlOf(credentials), { token })`
+ * from `@maocode/transport/client` works unchanged in a browser or in Node.
+ */
+const relayWebSocketConstructor = (options: {
+  readonly credentials: DeviceCredentials
+  readonly underlying: Socket.WebSocketConstructor['Service']
+}): Socket.WebSocketConstructor['Service'] => {
+  return (url, protocols) => {
+    const target = parseRelayUrl(url)
+    if (target === undefined) return options.underlying(url, protocols)
+    if (target.rendezvous !== options.credentials.rendezvous || target.installation !== options.credentials.installation)
+      throw new Error(`no device credentials for ${url}: open a pairing link from \`mao pair\` on this device, then connect again`)
+    return new RelayWebSocket({ target, credentials: options.credentials, underlying: options.underlying })
+  }
+}
+
+/** Replaces the `Socket.WebSocketConstructor` in context with one that also opens `relay://` URLs. */
+const layerRelayWebSocket = (credentials: DeviceCredentials) =>
+  Layer.effect(
+    Socket.WebSocketConstructor,
+    Effect.map(Effect.service(Socket.WebSocketConstructor), underlying => relayWebSocketConstructor({ credentials, underlying })),
+  )
+
+/**
+ * Device-side sockets: `url` is the `relays://` transport URL of these credentials, `make` the `WebSocketConstructor`
+ * that opens it, `layer` swaps it into context. `connect(RelaySocket.url(c), { token: c.token })` then works unchanged.
+ */
+export const RelaySocket = { url: transportUrlOf, make: relayWebSocketConstructor, layer: layerRelayWebSocket }

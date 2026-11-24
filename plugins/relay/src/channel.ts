@@ -1,0 +1,380 @@
+import { canonicalJson, KeyIdentities, type KeyIdentity } from '@maocode/federation/identity'
+import { Effect, Layer, Result, Schema, Semaphore } from 'effect'
+import { Aead, Digest, Kdf, KeyAgreement, SecureRandom, Signature } from 'effect/crypto'
+import { Base64Url } from 'effect/encoding'
+
+/**
+ * The end-to-end channel between a device and the installation, carried by the relay as opaque strings.
+ *
+ * Handshake: the client sends its ephemeral X25519 key and a nonce; the installation answers with its own ephemeral key
+ * and an Ed25519 signature, by the installation's did:key, over the whole transcript. The client pins that did (it came
+ * from the pairing link), so a relay that swaps keys fails the signature. Both sides derive one AES-256-GCM key per
+ * direction with HKDF-SHA-256 over the X25519 secret (plus the one-time pairing secret in pair mode), salted with the
+ * transcript hash. Every record carries a 64-bit counter that must be exactly the next one: a replayed, dropped,
+ * reordered or reflected record ends the session. Keys ratchet forward (HKDF) every `rekeyEvery` records.
+ */
+export const protocolId = 'maocode-relay/1'
+
+const ChannelErrorReason = Schema.Literals(['handshake', 'tampered', 'replayed', 'refused'])
+
+export class ChannelError extends Schema.TaggedError<ChannelError>()('ChannelError', {
+  reason: ChannelErrorReason,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const channelHints: Record<typeof ChannelErrorReason.Type, string> = {
+  handshake: 'Check relay.url and that the link or stored device belongs to this installation; pair again with `mao pair` if it moved.',
+  tampered: 'Something between the device and the installation altered a frame; reconnect, and change relay if it keeps happening.',
+  replayed: 'A frame was replayed or lost on the way; reconnect to start a fresh session.',
+  refused: 'Pair this device again with a fresh link from `mao pair`, or ask the owner to check `mao devices list`.',
+}
+
+/** A channel failure with the recovery path its reason calls for. */
+export const channelError = (reason: typeof ChannelErrorReason.Type, message: string) => new ChannelError({ reason, message, hint: channelHints[reason] })
+
+const failChannel = channelError
+
+/** The crypto every side of the channel needs, all on WebCrypto, so the same code runs in Node, workerd and a browser. */
+export const relayCryptoLayer = Layer.mergeAll(
+  KeyAgreement.layerWebCrypto,
+  Kdf.layerWebCrypto,
+  Aead.layerWebCrypto,
+  Digest.layerWebCrypto,
+  KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto)),
+  Signature.layerWebCrypto,
+).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))
+
+export type RelayCrypto = Layer.Success<typeof relayCryptoLayer>
+
+const utf8 = new TextEncoder()
+const fromUtf8 = new TextDecoder()
+
+const bytesOfBase64Url = (text: string): Uint8Array | undefined => {
+  const decoded = Base64Url.decode(text)
+  return Result.isSuccess(decoded) ? decoded.success : undefined
+}
+
+const concat = (...parts: ReadonlyArray<Uint8Array>): Uint8Array => {
+  const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0))
+  let offset = 0
+  for (const part of parts) {
+    out.set(part, offset)
+    offset += part.length
+  }
+  return out
+}
+
+const counterBytes = (counter: bigint): Uint8Array => {
+  const bytes = new Uint8Array(8)
+  new DataView(bytes.buffer).setBigUint64(0, counter)
+  return bytes
+}
+
+const nonceOf = (direction: number, counter: bigint): Uint8Array => {
+  const nonce = new Uint8Array(12)
+  nonce[3] = direction
+  nonce.set(counterBytes(counter), 4)
+  return nonce
+}
+
+export const PairingMode = Schema.Literals(['pair', 'resume'])
+export type PairingMode = typeof PairingMode.Type
+
+const ClientHello = Schema.Struct({
+  v: Schema.Literal(1),
+  mode: PairingMode,
+  /** Ephemeral X25519 public key, base64url. */
+  e: Schema.String,
+  n: Schema.String,
+  /** Pair mode: which pending pairing the client holds the secret of. */
+  pairing: Schema.optional(Schema.String),
+})
+type ClientHello = typeof ClientHello.Type
+
+const HostHello = Schema.Struct({ e: Schema.String, did: Schema.String, sig: Schema.String })
+
+const decodeJson =
+  <S extends Schema.Codec<unknown, unknown>>(schema: S) =>
+  (bytes: Uint8Array) =>
+    Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(fromUtf8.decode(bytes)).pipe(
+      Effect.mapError(error => failChannel('handshake', `undecodable handshake message: ${error.message}`)),
+    )
+
+interface Transcript {
+  readonly protocol: string
+  readonly rendezvous: string
+  readonly mode: PairingMode
+  readonly clientKey: string
+  readonly clientNonce: string
+  readonly hostKey: string
+  readonly pairing: string | undefined
+}
+
+/** Who the device proves it is: a signature over the transcript hash, so the proof cannot be replayed into another session. */
+const devicePayload = (transcriptHash: string) => ({ purpose: `${protocolId} device`, transcript: transcriptHash })
+
+interface DirectionState {
+  key: Aead.Key
+  raw: Uint8Array
+  counter: bigint
+}
+
+export interface ChannelOptions {
+  /** Records per direction before both sides ratchet the key forward. Default 2^20. */
+  readonly rekeyEvery?: number | undefined
+}
+
+/**
+ * One established session. `send` seals and hands records to `write` in counter order, under a lock, so concurrent
+ * writers never put records on the wire out of order. `open` accepts only the next counter.
+ */
+export interface SecureSession {
+  /** base64url SHA-256 of the transcript: what the device signs to prove its key. */
+  readonly transcriptHash: string
+  readonly send: <E, R>(plaintext: Uint8Array, write: (record: Uint8Array) => Effect.Effect<void, E, R>) => Effect.Effect<void, E, R>
+  readonly open: (record: Uint8Array) => Effect.Effect<Uint8Array, ChannelError>
+}
+
+const makeSession = Effect.fn('relay session make')(function* (options: {
+  readonly transcriptHash: string
+  readonly sendKey: Uint8Array
+  readonly receiveKey: Uint8Array
+  readonly sendDirection: number
+  readonly rekeyEvery: number
+}) {
+  const aead = yield* Aead.Aead
+  const kdf = yield* Kdf.Kdf
+  const direction = (raw: Uint8Array) => Effect.map(Aead.key(Aead.aes256Gcm, raw), key => ({ key, raw, counter: 0n }) satisfies DirectionState)
+  const sending = yield* Effect.orDie(direction(options.sendKey))
+  const receiving = yield* Effect.orDie(direction(options.receiveKey))
+  const sendLock = yield* Semaphore.make(1)
+  const receiveLock = yield* Semaphore.make(1)
+  const rekeyEvery = BigInt(options.rekeyEvery)
+  const ratchet = (state: DirectionState) =>
+    Effect.gen(function* () {
+      if (state.counter === 0n || state.counter % rekeyEvery !== 0n) return
+      const raw = yield* kdf.derive(Kdf.hkdfSha256, state.raw, { salt: new Uint8Array(32), info: utf8.encode(`${protocolId} rekey`), length: 32 })
+      state.raw = raw
+      state.key = yield* Aead.key(Aead.aes256Gcm, raw)
+    }).pipe(Effect.orDie)
+
+  const session: SecureSession = {
+    transcriptHash: options.transcriptHash,
+    send: (plaintext, write) =>
+      sendLock.withPermit(
+        Effect.gen(function* () {
+          yield* ratchet(sending)
+          const counter = counterBytes(sending.counter)
+          const sealed = yield* Effect.orDie(aead.encrypt(sending.key, plaintext, { nonce: nonceOf(options.sendDirection, sending.counter), aad: counter }))
+          sending.counter += 1n
+          yield* write(concat(counter, sealed))
+        }),
+      ),
+    open: record =>
+      receiveLock.withPermit(
+        Effect.gen(function* () {
+          if (record.length < 8 + 16) return yield* failChannel('tampered', 'a record is shorter than its counter and tag')
+          const counter = new DataView(record.buffer, record.byteOffset, 8).getBigUint64(0)
+          if (counter !== receiving.counter)
+            return yield* failChannel('replayed', `record ${counter} arrived where ${receiving.counter} was expected; the session ends`)
+          yield* ratchet(receiving)
+          const plaintext = yield* aead
+            .decrypt(receiving.key, record.subarray(8), { nonce: nonceOf(1 - options.sendDirection, counter), aad: record.subarray(0, 8) })
+            .pipe(Effect.mapError(() => failChannel('tampered', 'a record failed authentication; the session ends')))
+          receiving.counter += 1n
+          return plaintext
+        }),
+      ),
+  }
+  return session
+})
+
+const deriveSession = Effect.fn('relay session derive')(function* (options: {
+  readonly transcript: Transcript
+  readonly shared: Uint8Array
+  readonly psk: Uint8Array
+  readonly side: 'client' | 'host'
+  readonly rekeyEvery: number
+}) {
+  const digest = yield* Digest.Digest
+  const kdf = yield* Kdf.Kdf
+  const salt = yield* Effect.orDie(digest.digest(Digest.sha256, utf8.encode(canonicalJson(options.transcript))))
+  const ikm = concat(options.shared, options.psk)
+  const derive = (label: string) => Effect.orDie(kdf.derive(Kdf.hkdfSha256, ikm, { salt, info: utf8.encode(`${protocolId} ${label}`), length: 32 }))
+  const clientToHost = yield* derive('c2s')
+  const hostToClient = yield* derive('s2c')
+  return yield* makeSession({
+    transcriptHash: Base64Url.encode(salt),
+    sendKey: options.side === 'client' ? clientToHost : hostToClient,
+    receiveKey: options.side === 'client' ? hostToClient : clientToHost,
+    sendDirection: options.side === 'client' ? 0 : 1,
+    rekeyEvery: options.rekeyEvery,
+  })
+})
+
+const defaultRekeyEvery = 2 ** 20
+
+const ephemeral = Effect.gen(function* () {
+  const agreement = yield* KeyAgreement.KeyAgreement
+  const pair = yield* Effect.orDie(agreement.generateKeyPair(KeyAgreement.x25519))
+  const publicBytes = yield* Effect.orDie(KeyAgreement.toBytes(pair.publicKey))
+  return { pair, publicKey: Base64Url.encode(publicBytes) }
+})
+
+const sharedSecret = (privateKey: KeyAgreement.PrivateKey<KeyAgreement.X25519>, peer: string) =>
+  Effect.gen(function* () {
+    const agreement = yield* KeyAgreement.KeyAgreement
+    const raw = bytesOfBase64Url(peer)
+    if (raw === undefined) return yield* failChannel('handshake', 'the peer key is not base64url')
+    const publicKey = yield* KeyAgreement.publicKey(KeyAgreement.x25519, raw).pipe(
+      Effect.mapError(() => failChannel('handshake', 'the peer key is not an X25519 key')),
+    )
+    return yield* agreement
+      .deriveSharedSecret(privateKey, publicKey)
+      .pipe(Effect.mapError(() => failChannel('handshake', 'the peer key gives no shared secret')))
+  })
+
+export interface ClientStart {
+  /** The first message, to send as is. */
+  readonly hello: Uint8Array
+  /** Verifies the installation's answer against the pinned did and derives the session. */
+  readonly finish: (hostHello: Uint8Array) => Effect.Effect<SecureSession, ChannelError, RelayCrypto>
+}
+
+/** The device's side. `installationDid` comes from the pairing link and is pinned: any other signer is refused. */
+export const startClient = Effect.fn('relay client handshake')(function* (
+  options: {
+    readonly rendezvous: string
+    readonly installationDid: string
+    readonly mode: PairingMode
+    /** Pair mode: the pending pairing id and its one-time secret from the link. */
+    readonly pairing?: { readonly id: string; readonly secret: Uint8Array } | undefined
+  } & ChannelOptions,
+) {
+  const random = yield* SecureRandom.SecureRandom
+  const own = yield* ephemeral
+  const nonce = Base64Url.encode(yield* random.randomBytes(16))
+  const hello: ClientHello = {
+    v: 1,
+    mode: options.mode,
+    e: own.publicKey,
+    n: nonce,
+    pairing: options.pairing?.id,
+  }
+  const start: ClientStart = {
+    hello: encodeMessage(ClientHello, hello),
+    finish: bytes =>
+      Effect.gen(function* () {
+        const reply = yield* decodeJson(HostHello)(bytes)
+        if (reply.did !== options.installationDid)
+          return yield* failChannel(
+            'handshake',
+            `the installation answered as ${reply.did}, not the paired ${options.installationDid}; pair again from a fresh link`,
+          )
+        const transcript: Transcript = {
+          protocol: protocolId,
+          rendezvous: options.rendezvous,
+          mode: options.mode,
+          clientKey: own.publicKey,
+          clientNonce: nonce,
+          hostKey: reply.e,
+          pairing: options.pairing?.id,
+        }
+        const identities = yield* KeyIdentities
+        const valid = yield* identities.verify({ did: options.installationDid, payload: transcript, signature: reply.sig })
+        if (!valid)
+          return yield* failChannel('handshake', 'the installation signature does not match the transcript; someone between you and it changed the keys')
+        const shared = yield* sharedSecret(own.pair.privateKey, reply.e)
+        return yield* deriveSession({
+          transcript,
+          shared,
+          psk: options.pairing?.secret ?? new Uint8Array(0),
+          side: 'client',
+          rekeyEvery: options.rekeyEvery ?? defaultRekeyEvery,
+        })
+      }),
+  }
+  return start
+})
+
+export interface HostAccepted {
+  readonly mode: PairingMode
+  readonly pairing: string | undefined
+  readonly reply: Uint8Array
+  readonly session: SecureSession
+}
+
+/** The installation's side: answers one client hello, signing the transcript with the installation key. */
+export const acceptClient = Effect.fn('relay host handshake')(function* (
+  options: {
+    readonly hello: Uint8Array
+    readonly rendezvous: string
+    readonly identity: KeyIdentity
+    /** The one-time secret of a pending pairing, or `undefined` when it does not exist or expired. */
+    readonly pairingSecret: (pairing: string) => Effect.Effect<Uint8Array | undefined>
+  } & ChannelOptions,
+) {
+  const hello = yield* decodeJson(ClientHello)(options.hello)
+  let psk: Uint8Array = new Uint8Array(0)
+  if (hello.mode === 'pair') {
+    if (hello.pairing === undefined) return yield* failChannel('refused', 'pair mode needs a pairing id')
+    const secret = yield* options.pairingSecret(hello.pairing)
+    if (secret === undefined) return yield* failChannel('refused', 'this pairing link expired or was already used; run mao pair again')
+    psk = secret
+  }
+  const own = yield* ephemeral
+  const transcript: Transcript = {
+    protocol: protocolId,
+    rendezvous: options.rendezvous,
+    mode: hello.mode,
+    clientKey: hello.e,
+    clientNonce: hello.n,
+    hostKey: own.publicKey,
+    pairing: hello.pairing,
+  }
+  const shared = yield* sharedSecret(own.pair.privateKey, hello.e)
+  const session = yield* deriveSession({ transcript, shared, psk, side: 'host', rekeyEvery: options.rekeyEvery ?? defaultRekeyEvery })
+  const signature = yield* options.identity.sign(transcript)
+  const accepted: HostAccepted = {
+    mode: hello.mode,
+    pairing: hello.pairing,
+    reply: encodeMessage(HostHello, { e: own.publicKey, did: options.identity.did, sig: signature }),
+    session,
+  }
+  return accepted
+})
+
+/** The first record a client sends: who the device is, proven by a signature over this session's transcript. */
+export const ClientAuth = Schema.Union([
+  Schema.TaggedStruct('Pair', { device: Schema.String, name: Schema.String.check(Schema.isMaxLength(80)), sig: Schema.String }),
+  Schema.TaggedStruct('Resume', { device: Schema.String, sig: Schema.String }),
+])
+export type ClientAuth = typeof ClientAuth.Type
+
+/** The installation's answer to `ClientAuth`; after `Paired` or `Resumed`, records carry transport frames. */
+export const HostAuth = Schema.Union([
+  Schema.TaggedStruct('Paired', { deviceId: Schema.String, token: Schema.String, installation: Schema.String }),
+  Schema.TaggedStruct('Resumed', { deviceId: Schema.String }),
+  Schema.TaggedStruct('Refused', { reason: Schema.String }),
+])
+export type HostAuth = typeof HostAuth.Type
+
+const encodeMessage = <S extends Schema.Codec<unknown, unknown>>(schema: S, value: S['Type']): Uint8Array =>
+  utf8.encode(Schema.encodeSync(Schema.fromJsonString(schema))(value))
+
+const decodeMessage =
+  <S extends Schema.Codec<unknown, unknown>>(schema: S) =>
+  (bytes: Uint8Array) =>
+    Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(fromUtf8.decode(bytes)).pipe(
+      Effect.mapError(error => failChannel('handshake', `undecodable channel message: ${error.message}`)),
+    )
+
+const textBytes = (text: string) => utf8.encode(text)
+const bytesText = (bytes: Uint8Array) => fromUtf8.decode(bytes)
+
+/** Byte and text conversions both ends of the channel use for relay frames. */
+export const Bytes = { fromBase64Url: bytesOfBase64Url, fromText: textBytes, toText: bytesText }
+
+/** Channel messages as JSON bytes, and what a device signs to prove its key on one session. */
+export const ChannelMessages = { encode: encodeMessage, decode: decodeMessage, devicePayload }

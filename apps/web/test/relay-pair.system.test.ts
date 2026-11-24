@@ -1,0 +1,82 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { inboxPlugin } from '@maocode/inbox'
+import { makeKernel, withInvocation } from '@maocode/kernel'
+import { relayPlugin } from '@maocode/relay'
+import { runsPlugin } from '@maocode/runs'
+import { devicesList, devicesPair, relayServe } from '@maocode/relay/contracts'
+import { serveRelay } from '@maocode/relay/node'
+import { exposureOf } from '@maocode/runtime'
+import { node } from '@maocode/storage-sqlite/node'
+import { threadsPlugin } from '@maocode/threads'
+import { threadsCreate } from '@maocode/threads/contracts'
+import { Deferred, Effect, FileSystem, Layer, Path, Stream } from 'effect'
+import { click, fill, openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+
+const owner = { participant: { id: 'owner', kind: 'human' as const }, scope: {}, correlationId: 'web-relay' }
+
+const phone: Viewport = { name: 'phone', width: 390, height: 844 }
+const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+
+/** A relay on loopback and an installation behind it (threads, runs, inbox, relay), as `mao serve` with the relay on would run. */
+const installationBehindRelay = Effect.gen(function* () {
+  const relay = yield* serveRelay({})
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const sqlite = yield* Layer.build(node({ filename: path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-relay-' }), 'installation.sqlite') }))
+  const kernel = yield* makeKernel([
+    threadsPlugin,
+    runsPlugin(),
+    inboxPlugin,
+    relayPlugin({ url: relay.wsUrl, appUrl: 'http://placeholder/', expandExposure: exposureOf }),
+  ]).pipe(Effect.provide(sqlite))
+  const connected = yield* Deferred.make<void>()
+  yield* kernel.stream(relayServe, {}).pipe(
+    Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),
+    Effect.forkScoped,
+  )
+  yield* Deferred.await(connected)
+  /** The fragment of a fresh pairing link, to open on the dev server's page. */
+  const fragment = Effect.map(kernel.invoke(devicesPair, {}), pairing => pairing.link.slice(pairing.link.indexOf('#')))
+  return { kernel, fragment }
+})
+
+describe('pairing a phone through the relay', () => {
+  it.layer(Layer.mergeAll(platform, NodeServices.layer), { excludeTestServices: true })(it => {
+    it.effect(
+      'the pairing page pairs in the browser (WebCrypto), then the app lists threads over relays://',
+      () =>
+        Effect.gen(function* () {
+          const { kernel, fragment } = yield* installationBehindRelay
+          yield* kernel.invoke(threadsCreate, { title: 'Reached from the phone' }).pipe(withInvocation(owner))
+          const { paths, openAt } = yield* openSession('[]')
+
+          const wide = yield* openAt(desktop, `/${yield* fragment}`)
+          yield* seeAttached(wide, '#pair[data-phase="ready"]')
+          yield* paths.shoot(wide, 'relay-desktop-01-pair.png')
+
+          const page = yield* openAt(phone, `/${yield* fragment}`)
+          yield* seeAttached(page, '#pair[data-phase="ready"]')
+          yield* seeText(page, '#pair-installation', 'did:key:z6Mk')
+          yield* paths.shoot(page, 'relay-phone-01-pair.png')
+          yield* fill(page, '#pair-name', 'Pixel 9')
+          yield* click(page, 'button', 'Pair')
+          yield* seeText(page, '#pair-status', 'Paired as Pixel 9.')
+          yield* paths.shoot(page, 'relay-phone-02-paired.png')
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(devicesList, {})).devices.map(device => device.name),
+            ['Pixel 9'],
+          )
+
+          // The app itself: the same transport client, now over relays:// with the stored device credentials.
+          yield* click(page, 'button', 'Open maocode')
+          yield* seeAttached(page, '#connection[data-status="connected"]')
+          yield* click(page, 'button', 'Threads')
+          yield* seeText(page, '#threads', 'Reached from the phone')
+          yield* paths.shoot(page, 'relay-phone-03-threads.png')
+        }).pipe(Effect.scoped),
+      // Justified: Vite and Chromium boot, then two pairings and an app load through a relay with WebCrypto handshakes.
+      60_000,
+    )
+  })
+})

@@ -1,0 +1,125 @@
+# @maocode/relay
+
+Reach an installation behind NAT from a phone, without opening a port: the installation dials out to a relay, the phone
+dials the same relay, and everything between them is end-to-end encrypted. The relay forwards opaque strings and never
+sees a key, a token or a plaintext frame. Pairing is a QR code (`mao pair`); each paired phone is a device with its own
+did:key, its own scoped token and its own exposure, listed and revocable. Inspired by Paseo's relay (PS2) and Happier's
+pairing (HA1); gaps H23 and F9 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md). Threat model:
+[plans/08-security.md](../../plans/08-security.md#relay-threat-model).
+
+```
+phone (browser)                    relay (Node or Durable Object)              installation (mao serve)
+ pairDevice / relays:// socket ──▶ /v1/rendezvous/<id>?role=client ◀── role=host, signed challenge ── relay.serve
+ X25519 + HKDF + AES-256-GCM        opaque base64url strings, bounded         acceptClient → transport serveSocket
+```
+
+## Entries
+
+| Entry                      | Exports                                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@maocode/relay`           | `relayPlugin(options)`, `RelayOptions`, `runRelayHost`, `installationAddress`, `makeRelayHub`, `makeRelayApp`, `rendezvousOf`, `PairingLinks`, `terminalQr`, `relayCryptoLayer` |
+| `@maocode/relay/contracts` | The operations below, `Device`, `Pairing`, `RelayStatus`, `RelayEvent`, `RelayFailure`                                                                                          |
+| `@maocode/relay/client`    | Browser-safe: `pairDevice`, `relayWebSocketConstructor`, `layerRelayWebSocket`, `transportUrlOf`, `DeviceCredentials`, `PairingLinks`, `relayCryptoLayer`                       |
+| `@maocode/relay/hub`       | Platform-neutral relay core (`makeRelayHub`, `parseRelayPath`, limits, close codes); the Durable Object (`deploy/src/relay-object.ts`) drives it                                |
+| `@maocode/relay/node`      | `serveRelay({ port?, host?, limits?, tap? })`; `node plugins/relay/src/node.ts` runs a standalone relay (`MAOCODE_RELAY_HOST`, `MAOCODE_RELAY_PORT`)                            |
+| `@maocode/relay/config`    | `RelayOptions` alone, so the runtime declares the built-in without loading the plugin                                                                                           |
+
+| Operation        | Kind     | Channels                                                | Notes                                                                                                                            |
+| ---------------- | -------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `devices.pair`   | mutation | tool, MCP, `mao pair`, `@admin`                         | Single-use link + terminal QR. `expose` defaults to `["@default"]`; `@admin` only when listed. `ttlSeconds` default 600.         |
+| `devices.list`   | query    | tool, MCP, `mao devices list`, `@admin`                 | Newest first; `includeRevoked` adds revoked ones.                                                                                |
+| `devices.revoke` | mutation | tool (destructive), MCP, `mao devices revoke`, `@admin` | `confirm: true` required. Open sessions of that device close at once in this process, within `revocationCheckSeconds` elsewhere. |
+| `relay.status`   | query    | tool, MCP, `mao relay status`, `@admin`                 | Relay URL, rendezvous, installation did, connection (`null` outside `mao serve`), sessions, devices, open links.                 |
+| `relay.serve`    | stream   | internal                                                | The outbound connection; the server profile runs it while it serves. Emits `Connecting`, `Connected`, `Disconnected`.            |
+
+## Use
+
+```sh
+mao plugins enable relay
+mao config set relay.url wss://relay.example.com       # a Node relay, or the Cloudflare Worker's RelayRoom
+mao config set relay.appUrl https://app.example.com/   # where the web app is hosted; the link opens it
+mao serve                                               # holds the relay connection (relay.serve)
+mao pair                                                # prints the QR code and the link (apps/cli/artifacts/relay-pair.txt)
+mao devices list
+mao devices revoke dev_… --yes
+```
+
+The phone opens the link; the page (`apps/web/src/web/pair.ts`) pairs in the browser and stores its credentials, then
+the app connects with the unchanged transport client over `relays://`:
+
+```ts
+const client = yield * connect(transportUrlOf(credentials), { token: credentials.token }).pipe(Effect.provide(layerRelayWebSocket(credentials)))
+const threads = yield * client.invoke(threadsList, {})
+```
+
+A standalone relay: `MAOCODE_RELAY_PORT=8787 node plugins/relay/src/node.ts` (put TLS in front), or the Cloudflare Worker in
+`deploy/` (one `RelayRoom` Durable Object per rendezvous, routed from `/v1/rendezvous/<id>`).
+
+## Protocol
+
+1. **Rendezvous.** `rendezvous = base64url(SHA-256("maocode-relay/1 rendezvous" ‖ installation Ed25519 key))[0..32]`. The
+   installation connects `?role=host`, gets `Challenge { nonce }`, answers `Auth { key, sig }`; the relay checks the key
+   hashes to the rendezvous and the signature, then sends `Ready`. A newer authenticated host replaces an older one
+   (`4409`), so a stale connection cannot lock the installation out; nobody else can host it.
+2. **Envelope.** Clients send raw strings; the relay assigns each client an id and tells the host `Open`, `Data`,
+   `Closed`. The host answers `Data { client, data }` or `Close { client, code, reason }`. `data` is base64url of a
+   handshake message or a record.
+3. **Handshake** (`channel.ts`). Client: `{ v, mode: pair|resume, e (X25519), n, pairing? }`. Host: `{ e, did, sig }`
+   where `sig` is the installation's Ed25519 signature over the canonical transcript
+   `{ protocol, rendezvous, mode, clientKey, clientNonce, hostKey, pairing }`. The client pins the did from the link.
+   Keys: `HKDF-SHA-256(ikm = X25519 secret ‖ pairing secret (pair mode only), salt = SHA-256(transcript), info = c2s|s2c)`.
+4. **Records.** `[u64 counter][AES-256-GCM(ciphertext‖tag)]`, nonce `[0,0,0,direction][counter]`, AAD = counter. The
+   receiver accepts only the next counter: a replay, a drop, a reorder or a reflection ends the session. Keys ratchet
+   (`HKDF(key, info = rekey)`) every `rekeyEvery` records on both sides.
+5. **Device auth** (first record). `Pair { device did, name, sig }` or `Resume { device did, sig }`, `sig` = the
+   device's Ed25519 signature over `{ purpose, transcript hash }`. Pair consumes the pairing and registers the device in
+   one transaction and answers `Paired { deviceId, token, installation }`; Resume answers `Resumed` or `Refused`.
+6. **Transport.** After `Resumed`, each record carries one transport frame. The host serves them with the transport's
+   own `serveSocket` (first-frame `Hello { token }`, exposure, typed errors), so nothing is relay-specific above the
+   socket. The token must belong to the device that proved its key on this channel.
+
+## Design decisions
+
+1. **WebCrypto everywhere** (`effect/crypto` layers): the same channel code runs in Node, workerd and Chromium; no
+   Noise library. AES-256-GCM because it is native on every WebCrypto (ChaCha20 would be pure JS).
+2. **The installation key is federation's.** `loadInstallationIdentity` reads the same `installation` key, so the
+   rendezvous and the signed transcript are bound to the did federation publishes, whether federation is on or not.
+3. **Shared state in SQLite** (`relay_devices`, `relay_pairings`): `mao pair` (a one-shot process) writes the pairing,
+   `mao serve` consumes it. Tokens are stored as SHA-256; the pairing secret is stored until used or expired (the host
+   needs it to derive the keys) and burns after 5 failed handshakes.
+4. **A refused resume looks like a refused token.** The device socket turns the installation's encrypted `Refused` into
+   the transport's `Rejected`, so a revoked device's client fails `Unauthenticated` and stops retrying.
+5. **Hub without XState.** The room lifecycle has three states (no host, host authenticating, host ready) kept as two
+   fields; a machine would put XState into the Worker bundle for no added check. Revisit if the room grows states.
+6. **QR by `uqr`** (MIT, zero dependencies), adopted: an encoder needs Reed-Solomon, masking and version selection, and
+   writing one would need a decoder to prove. The test decodes the matrix with `jsQR` (dev dependency).
+7. **Off by default** (PS2): the built-in dials a third party. `relay.serve` runs only in the server profile.
+
+## Tests
+
+`pnpm exec vitest run plugins/relay` (unit) and `--project system plugins/relay apps/cli/test/relay.system.test.ts
+apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
+
+1. `channel.test.ts`: matching keys and transcript, tampered record, replayed/skipped/reflected record, wrong pinned
+   did, swapped ephemeral key, wrong pairing secret, rekey in step (a non-ratcheting peer fails at record 2).
+2. `hub.test.ts`: only the key holder hosts, backlog bound, rate limit, frame size, full room.
+3. `qr.test.ts`: link fields round-trip, QR decoded by jsQR equals the link, relay URL mapping.
+4. `relay.system.test.ts` (Node relay, loopback): pairing end to end, `threads.list` over `relays://`, the relay's
+   frames hold no token, seed, pairing secret, title, operation name or `Hello`; `@admin` denied unless granted; a link
+   pairs once; revocation closes the session and refuses the reconnect; frames replayed by the relay are refused.
+5. `apps/cli/test/relay.system.test.ts`: `mao pair` QR → a device pairs → `devices list`, `relay status`, `revoke`
+   (recorded in `apps/cli/artifacts/relay-pair.txt`).
+6. `apps/web/test/relay-pair.system.test.ts`: Chromium pairs on the page (WebCrypto), then the app lists threads over
+   `relays://` (screenshots `apps/web/artifacts/relay-*.png`).
+7. `deploy/test/relay.system.test.ts`: the same pairing and call through the `RelayRoom` Durable Object in workerd; the
+   bundle stays free of `node:`.
+
+## Open
+
+1. No hibernation: the Durable Object keeps its sockets in memory (`accept`, not `acceptWebSocket`), so a room bills
+   while connected.
+2. One relay URL per installation; no relay failover or several relays at once.
+3. The device key lives in `localStorage`; a non-extractable WebCrypto key in IndexedDB would keep script-readable
+   storage from copying it.
+4. Rate limits are per connection; there is no per-IP limit on new connections (the Worker platform has its own).
+5. The transport's denial hint names `server.expose`; for a device, the fix is pairing it with a wider `--expose`.

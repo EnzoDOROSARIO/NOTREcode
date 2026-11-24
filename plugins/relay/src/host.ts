@@ -1,0 +1,279 @@
+import type { KeyIdentity } from '@maocode/federation/identity'
+import { KeyIdentities } from '@maocode/federation/identity'
+import { Kernel, type KernelShape } from '@maocode/kernel'
+import { Authenticate, serveSocket, Unauthenticated } from '@maocode/transport'
+import { Cause, Data, Duration, Effect, Option, type PubSub, Queue, Ref, Schedule, Stream } from 'effect'
+import { Digest, Signature } from 'effect/crypto'
+import { Base64Url } from 'effect/encoding'
+import { Socket } from 'effect/socket'
+import { acceptClient, Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type SecureSession } from './channel.ts'
+import type { Device, RelayEvent } from './contracts.ts'
+import { decodeRelayFrame, encodeHostFrame, type HostToRelay, Rendezvous, rendezvousOf } from './hub.ts'
+import type { DeviceStore } from './store.ts'
+
+/** Close codes the installation sends a device through the relay. */
+export const HostCloseCodes = {
+  /** Pairing done: reconnect in resume mode with the new credentials. */
+  paired: 4000,
+  /** Handshake, authentication or record failure; the reason says which. */
+  refused: 4403,
+  /** The device was revoked while connected. */
+  revoked: 4410,
+} as const
+
+/** Frames a device may have queued at the installation before it is dropped. */
+const mailboxCapacity = 256
+
+const defaultReconnect = Schedule.min([Schedule.exponential(Duration.millis(200)), Schedule.spaced(Duration.seconds(30))])
+
+/** The raw Ed25519 public key of the installation and its rendezvous id. */
+export const installationAddress = Effect.fn('relay installation address')(function* (identity: KeyIdentity) {
+  const signature = yield* Signature.Signature
+  const privateKey = yield* Effect.orDie(Signature.privateKey(Signature.ed25519, identity.seed))
+  const publicKey = yield* Effect.orDie(Effect.flatMap(signature.publicKeyOf(privateKey), Signature.toBytes))
+  return { privateKey, publicKey, rendezvous: yield* rendezvousOf(publicKey) }
+})
+
+export interface RelayHostOptions {
+  /** The relay's WebSocket base URL, such as `wss://relay.example.com`. */
+  readonly relay: string
+  readonly identity: KeyIdentity
+  readonly store: DeviceStore
+  /** The operation ids one device's calls may reach (its `expose` entries, expanded). */
+  readonly exposureOf: (device: Device) => ReadonlySet<string>
+  /** Device ids revoked in this process: their open sessions close at once. */
+  readonly revoked: PubSub.PubSub<string>
+  /** Open device sessions, for `relay.status`. */
+  readonly sessions: Ref.Ref<number>
+  readonly reconnect?: Schedule.Schedule<unknown> | undefined
+  readonly rekeyEvery?: number | undefined
+  /** How often an open session re-reads its device row, to see a revocation made by another process. Default 30 s. */
+  readonly revocationCheck?: Duration.Input | undefined
+  readonly helloTimeout?: Duration.Input | undefined
+}
+
+class LinkDropped extends Data.TaggedError('LinkDropped')<{ readonly message: string }> {}
+
+/**
+ * The installation's side of the relay, for as long as the returned effect runs: one outbound WebSocket to the relay,
+ * a handshake per device, and the transport protocol served over each decrypted channel. Reconnects with backoff.
+ */
+export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent) => Effect.Effect<void>) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const address = yield* installationAddress(options.identity)
+    const signature = yield* Signature.Signature
+    const socketUrl = `${options.relay.replace(/\/+$/, '')}/v1/rendezvous/${address.rendezvous}?role=host`
+
+    const link = Effect.gen(function* () {
+      yield* emit({ _tag: 'Connecting', relay: options.relay })
+      const makeWebSocket = yield* Socket.WebSocketConstructor
+      const socket = yield* Socket.fromWebSocket(
+        Effect.acquireRelease(
+          Effect.try({
+            try: () => makeWebSocket(socketUrl),
+            catch: cause => new Socket.SocketError({ reason: new Socket.SocketOpenError({ kind: 'Unknown', cause }) }),
+          }),
+          webSocket => Effect.sync(() => webSocket.close(1000)),
+        ),
+        { disableReconnects: true },
+      )
+      const pull = yield* Socket.readerString(socket)
+      const writer = yield* socket.writer
+      const send = (frame: HostToRelay) => writer.write(encodeHostFrame(frame))
+      const frames = pull.pipe(Effect.map(texts => texts.flatMap(text => Option.toArray(decodeRelayFrame(text)))))
+
+      const [challenge] = yield* frames
+      if (challenge?._tag !== 'Challenge') return yield* new LinkDropped({ message: 'the relay did not send a challenge' })
+      const sig = yield* Effect.orDie(signature.sign(address.privateKey, Rendezvous.challengePayload(address.rendezvous, challenge.nonce)))
+      yield* send({ _tag: 'Auth', key: Base64Url.encode(address.publicKey), sig: Base64Url.encode(sig) })
+      const [ready] = yield* frames
+      if (ready?._tag !== 'Ready') return yield* new LinkDropped({ message: 'the relay refused the installation key' })
+      yield* emit({ _tag: 'Connected', relay: options.relay, rendezvous: address.rendezvous })
+
+      const mailboxes = new Map<string, Queue.Queue<string, Cause.Done>>()
+      const closeClient = (client: string, code: number, reason: string) =>
+        send({ _tag: 'Close', client, code, reason }).pipe(Effect.ignore({ log: 'Debug' }), Effect.andThen(Effect.sync(() => mailboxes.delete(client))))
+
+      const open = Effect.fn('relay device open')(function* (client: string) {
+        const mailbox = yield* Queue.bounded<string, Cause.Done>(mailboxCapacity)
+        mailboxes.set(client, mailbox)
+        yield* serveDevice({ ...options, kernel, client, mailbox, send, rendezvous: address.rendezvous }).pipe(
+          Effect.catchTag('ChannelError', error =>
+            Effect.logDebug('relay device refused', error.reason).pipe(Effect.andThen(closeClient(client, HostCloseCodes.refused, error.message))),
+          ),
+          Effect.catchTag('DeviceClosed', closed => closeClient(client, closed.code, closed.reason)),
+          Effect.ensuring(Effect.sync(() => mailboxes.delete(client))),
+          Effect.forkScoped,
+        )
+      })
+
+      yield* frames.pipe(
+        Effect.flatMap(batch =>
+          Effect.forEach(
+            batch,
+            frame => {
+              switch (frame._tag) {
+                case 'Open':
+                  return open(frame.client)
+                case 'Data': {
+                  const mailbox = mailboxes.get(frame.client)
+                  if (mailbox === undefined || Queue.offerUnsafe(mailbox, frame.data)) return Effect.void
+                  return closeClient(frame.client, HostCloseCodes.refused, 'too many frames queued')
+                }
+                case 'Closed':
+                  return Effect.sync(() => {
+                    const mailbox = mailboxes.get(frame.client)
+                    if (mailbox !== undefined) Queue.endUnsafe(mailbox)
+                    mailboxes.delete(frame.client)
+                  })
+                case 'Challenge':
+                case 'Ready':
+                  return Effect.void
+              }
+            },
+            { discard: true },
+          ),
+        ),
+        Effect.forever,
+      )
+    }).pipe(Effect.scoped, Effect.withSpan('relay link'))
+
+    // A drop after `Ready` ends the attempt normally, so the backoff restarts; failures before it are retried with backoff.
+    const connected = yield* Ref.make(false)
+    const attempt = link.pipe(
+      Effect.tap(() => Ref.set(connected, true)),
+      Effect.catchCause(cause =>
+        Effect.gen(function* () {
+          const wasConnected = yield* Ref.getAndSet(connected, false)
+          yield* emit({ _tag: 'Disconnected', reason: Cause.pretty(cause).split('\n')[0] ?? 'dropped' })
+          if (!wasConnected) return yield* Effect.fail(cause)
+        }),
+      ),
+    )
+    return yield* Effect.forever(Effect.retry(attempt, { schedule: options.reconnect ?? defaultReconnect }))
+  })
+
+class DeviceClosed extends Data.TaggedError('DeviceClosed')<{ readonly code: number; readonly reason: string }> {}
+
+const refused = (message: string) => channelError('refused', message)
+
+/** One device, from its hello to its last frame. */
+const serveDevice = (
+  options: RelayHostOptions & {
+    readonly kernel: KernelShape
+    readonly client: string
+    readonly rendezvous: string
+    readonly mailbox: Queue.Queue<string, Cause.Done>
+    readonly send: (frame: HostToRelay) => Effect.Effect<void, Socket.SocketError>
+  },
+) =>
+  Effect.gen(function* () {
+    const identities = yield* KeyIdentities
+    const digest = yield* Digest.Digest
+    const next = Queue.take(options.mailbox).pipe(
+      Effect.catchTag('Done', () => Effect.fail(new DeviceClosed({ code: 1000, reason: 'closed' }))),
+      Effect.flatMap(text => {
+        const bytes = Bytes.fromBase64Url(text)
+        return bytes === undefined ? Effect.fail(channelError('tampered', 'a frame is not base64url')) : Effect.succeed(bytes)
+      }),
+    )
+    const sendRaw = (bytes: Uint8Array) => options.send({ _tag: 'Data', client: options.client, data: Base64Url.encode(bytes) })
+    const sealed = (session: SecureSession, plaintext: Uint8Array) => session.send(plaintext, sendRaw)
+
+    const accepted = yield* acceptClient({
+      hello: yield* next,
+      rendezvous: options.rendezvous,
+      identity: options.identity,
+      rekeyEvery: options.rekeyEvery,
+      pairingSecret: pairing =>
+        options.store
+          .pairingSecret(pairing)
+          .pipe(Effect.catchTag('RelayFailure', error => Effect.as(Effect.logWarning('relay pairing lookup failed', error.message), undefined))),
+    })
+    yield* sendRaw(accepted.reply)
+    const session = accepted.session
+    const auth = yield* Effect.flatMap(Effect.flatMap(next, session.open), ChannelMessages.decode(ClientAuth))
+    const proven = yield* identities.verify({ did: auth.device, payload: ChannelMessages.devicePayload(session.transcriptHash), signature: auth.sig })
+    if (!proven) return yield* refused('the device signature does not match this session')
+    const answer = (message: HostAuth) => sealed(session, ChannelMessages.encode(HostAuth, message))
+
+    if (auth._tag === 'Pair') {
+      if (accepted.mode !== 'pair' || accepted.pairing === undefined) return yield* refused('a Pair request needs a pair-mode handshake')
+      const paired = yield* options.store
+        .completePairing({ pairing: accepted.pairing, did: auth.device, name: auth.name })
+        .pipe(Effect.mapError(error => refused(error.message)))
+      if (paired === undefined) return yield* refused('this pairing link expired or was already used; run mao pair again')
+      yield* answer({ _tag: 'Paired', deviceId: paired.device.id, token: paired.token, installation: options.identity.did })
+      return yield* new DeviceClosed({ code: HostCloseCodes.paired, reason: 'paired; reconnect with the device credentials' })
+    }
+
+    if (accepted.mode !== 'resume') return yield* refused('a Resume request needs a resume-mode handshake')
+    const device = yield* options.store.byDid(auth.device).pipe(Effect.mapError(error => refused(error.message)))
+    if (device === undefined) return yield* refused('this device is not paired with the installation; pair it again with mao pair')
+    if (device.revokedAt !== null) {
+      yield* answer({ _tag: 'Refused', reason: 'this device was revoked; pair it again with mao pair' })
+      return yield* new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' })
+    }
+    yield* answer({ _tag: 'Resumed', deviceId: device.id })
+    yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
+    yield* Ref.update(options.sessions, count => count + 1)
+    yield* Effect.addFinalizer(() => Ref.update(options.sessions, count => count - 1))
+
+    // The transport sees an ordinary socket: decrypted frames in, frames sealed on their way out.
+    const inbound = yield* Queue.bounded<string, Cause.Done>(mailboxCapacity)
+    const writeError = (cause: unknown) => new Socket.SocketError({ reason: new Socket.SocketWriteError({ cause }) })
+    const write = (chunk: Uint8Array | string | Socket.CloseEvent): Effect.Effect<void, Socket.SocketError> => {
+      if (Socket.isCloseEvent(chunk)) return Effect.sync(() => Queue.endUnsafe(inbound))
+      return sealed(session, typeof chunk === 'string' ? Bytes.fromText(chunk) : chunk).pipe(Effect.mapError(writeError))
+    }
+    const socket = Socket.make({
+      reader: Effect.succeed({
+        pull: Queue.takeAll(inbound).pipe(
+          Effect.catchTag('Done', () => Effect.fail(new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1000 }) }))),
+        ),
+        upgrade: () => Effect.fail(new Socket.SocketError({ reason: new Socket.SocketUpgradeError({}) })),
+      }),
+      writer: Effect.succeed({ write, writeAll: chunks => Effect.forEach(chunks, write, { discard: true }) }),
+    })
+    const authenticate = Authenticate.of({
+      authenticate: token =>
+        options.store.byToken(token).pipe(
+          Effect.provideService(Digest.Digest, digest),
+          Effect.mapError(error => new Unauthenticated({ reason: error.message })),
+          Effect.flatMap(found =>
+            found === undefined || found.revokedAt !== null || found.id !== device.id
+              ? Effect.fail(new Unauthenticated({ reason: 'this token does not belong to the paired device; pair again with mao pair' }))
+              : Effect.succeed({ participant: { id: found.did, kind: 'human' as const }, scope: {} }),
+          ),
+        ),
+    })
+    const exposure = options.exposureOf(device)
+    const transport = serveSocket({
+      socket,
+      connectionId: `relay:${device.id}:${options.client}`,
+      expose: operation => exposure.has(operation.id),
+      helloTimeout: options.helloTimeout,
+    }).pipe(Effect.provideService(Kernel, options.kernel), Effect.provideService(Authenticate, authenticate))
+
+    const pump = next.pipe(
+      Effect.flatMap(session.open),
+      Effect.flatMap(plaintext => Queue.offer(inbound, Bytes.toText(plaintext))),
+      Effect.forever,
+    )
+    const revokedHere = Stream.fromPubSub(options.revoked).pipe(
+      Stream.filter(id => id === device.id),
+      Stream.runHead,
+    )
+    const revokedElsewhere = options.store.byId(device.id).pipe(
+      Effect.map(current => current === undefined || current.revokedAt !== null),
+      Effect.orElseSucceed(() => false),
+      Effect.repeat({ until: revoked => revoked, schedule: Schedule.spaced(options.revocationCheck ?? Duration.seconds(30)) }),
+    )
+    const revocation = revokedHere.pipe(
+      Effect.raceFirst(revokedElsewhere),
+      Effect.andThen(Effect.fail(new DeviceClosed({ code: HostCloseCodes.revoked, reason: 'device revoked' }))),
+    )
+    yield* pump.pipe(Effect.raceFirst(transport), Effect.raceFirst(revocation))
+    return yield* new DeviceClosed({ code: 1000, reason: 'session ended' })
+  }).pipe(Effect.scoped, Effect.withSpan('relay device serve', { attributes: { client: options.client } }))

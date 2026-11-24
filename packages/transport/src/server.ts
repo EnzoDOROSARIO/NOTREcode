@@ -209,6 +209,28 @@ const serveConnection = (options: {
     Effect.withSpan('connection serve', { attributes: { connection: options.connectionId } }),
   )
 
+/**
+ * Serves the frame protocol on one socket that is already open, such as a decrypted relay channel or an in-memory pipe.
+ * The same first-frame authentication, exposure and dispatch as a WebSocket upgrade; ends when the socket closes.
+ */
+export const serveSocket = Effect.fn('transport socket serve')(function* (options: {
+  readonly socket: Socket.Socket
+  readonly connectionId: string
+  readonly expose: Exposure
+  readonly helloTimeout?: Duration.Input | undefined
+}) {
+  const kernel = yield* Kernel
+  const authenticate = yield* Authenticate
+  yield* serveConnection({
+    socket: options.socket,
+    connectionId: options.connectionId,
+    kernel,
+    authenticate,
+    exposure: options.expose,
+    helloTimeout: options.helloTimeout ?? Duration.seconds(10),
+  })
+})
+
 const encodeWireError = Schema.encodeSync(WireError)
 
 const statusOf = (error: WireError): number => {

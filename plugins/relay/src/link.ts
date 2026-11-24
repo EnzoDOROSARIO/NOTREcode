@@ -1,0 +1,63 @@
+import { Schema } from 'effect'
+
+/**
+ * What a pairing link carries, in its URL fragment so the page that opens it never sends it to a server: the relay to
+ * dial, the rendezvous id, the installation did to pin, and the pending pairing with its one-time secret.
+ */
+export const PairingLink = Schema.Struct({
+  relay: Schema.String,
+  rendezvous: Schema.String,
+  installation: Schema.String.check(Schema.isStartingWith('did:key:z')),
+  pairing: Schema.String,
+  secret: Schema.String,
+})
+export type PairingLink = typeof PairingLink.Type
+
+const fields = { relay: 'relay', rendezvous: 'rv', installation: 'did', pairing: 'pid', secret: 'sk' } as const
+
+const decodeLink = Schema.decodeUnknownOption(PairingLink)
+
+export const PairingLinks = {
+  /** `<appUrl>#relay=…&rv=…&did=…&pid=…&sk=…`; any fragment `appUrl` had is replaced. */
+  format: (appUrl: string, link: PairingLink): string => {
+    const params = new URLSearchParams([
+      [fields.relay, link.relay],
+      [fields.rendezvous, link.rendezvous],
+      [fields.installation, link.installation],
+      [fields.pairing, link.pairing],
+      [fields.secret, link.secret],
+    ])
+    return `${appUrl.split('#')[0]}#${params.toString()}`
+  },
+  /** The link fields of a URL or a bare fragment; `None` when any is missing or malformed. */
+  parse: (urlOrFragment: string) => {
+    const hash = urlOrFragment.includes('#') ? urlOrFragment.slice(urlOrFragment.indexOf('#') + 1) : urlOrFragment
+    const params = new URLSearchParams(hash)
+    return decodeLink({
+      relay: params.get(fields.relay),
+      rendezvous: params.get(fields.rendezvous),
+      installation: params.get(fields.installation),
+      pairing: params.get(fields.pairing),
+      secret: params.get(fields.secret),
+    })
+  },
+}
+
+/** `relays://host[:port]/v1/rendezvous/<id>?installation=<did>`: the transport URL of an installation behind a relay. */
+export const relayUrlOf = (options: { readonly relay: string; readonly rendezvous: string; readonly installation: string }): string => {
+  const base = options.relay.replace(/^wss:/, 'relays:').replace(/^ws:/, 'relay:').replace(/\/+$/, '')
+  return `${base}/v1/rendezvous/${options.rendezvous}?installation=${encodeURIComponent(options.installation)}`
+}
+
+/** The relay WebSocket URL and pinned installation of a `relay://` / `relays://` URL; `undefined` for any other scheme. */
+export const parseRelayUrl = (url: string): { readonly socketUrl: string; readonly rendezvous: string; readonly installation: string } | undefined => {
+  const match = /^(relays?):\/\/([^/?#]+)\/v1\/rendezvous\/([A-Za-z0-9_-]+)\?installation=([^&#]+)$/.exec(url)
+  if (match === null) return undefined
+  const [, scheme, host, rendezvous, installation] = match
+  if (scheme === undefined || host === undefined || rendezvous === undefined || installation === undefined) return undefined
+  return {
+    socketUrl: `${scheme === 'relays' ? 'wss' : 'ws'}://${host}/v1/rendezvous/${rendezvous}?role=client`,
+    rendezvous,
+    installation: decodeURIComponent(installation),
+  }
+}

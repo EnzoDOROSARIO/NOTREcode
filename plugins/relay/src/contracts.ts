@@ -1,0 +1,117 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+/**
+ * Phone access through an end-to-end encrypted relay. `devices.pair` mints a one-time pairing link (and its QR code);
+ * the phone opens it, runs the handshake through the relay and gets its own device key and a scoped token. Each device
+ * is a participant with its own exposure, listed by `devices.list` and cut off by `devices.revoke`.
+ */
+export class RelayFailure extends Schema.TaggedError<RelayFailure>()('RelayFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const Timestamp = Schema.Number
+
+export const Device = Schema.Struct({
+  id: Schema.String,
+  /** The device's own did:key: the participant id its calls run as. */
+  did: Schema.String,
+  name: Schema.String,
+  /** Exposure entries (`@default`, `@admin`, operation ids) this device's calls may reach. */
+  expose: Schema.Array(Schema.String),
+  createdAt: Timestamp,
+  lastSeenAt: Schema.NullOr(Timestamp),
+  revokedAt: Schema.NullOr(Timestamp),
+})
+export type Device = typeof Device.Type
+
+export const Pairing = Schema.Struct({
+  id: Schema.String,
+  /** Open it on the phone: `<relay.appUrl>#<link fields>`. The fragment never reaches a web server. */
+  link: Schema.String,
+  /** The link as a terminal QR code (Unicode half blocks). */
+  qr: Schema.String,
+  expiresAt: Timestamp,
+  relay: Schema.String,
+  rendezvous: Schema.String,
+  installation: Schema.String,
+  expose: Schema.Array(Schema.String),
+})
+export type Pairing = typeof Pairing.Type
+
+export const devicesPair = defineOperation({
+  id: 'devices.pair',
+  kind: 'mutation',
+  description:
+    'Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here). Needs relay.url and relay.appUrl.',
+  input: Schema.Struct({
+    expose: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1))),
+    ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 86_400 }))),
+  }),
+  output: Pairing,
+  error: RelayFailure,
+})
+
+export const devicesList = defineOperation({
+  id: 'devices.list',
+  kind: 'query',
+  description: 'List the devices paired through the relay, newest first, with their exposure, last use and revocation. Read-only.',
+  input: Schema.Struct({ includeRevoked: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({ devices: Schema.Array(Device) }),
+  error: RelayFailure,
+})
+
+export const devicesRevoke = defineOperation({
+  id: 'devices.revoke',
+  kind: 'mutation',
+  description:
+    'Revoke one paired device: its token and key are refused from the next handshake or call, and its open relay sessions close. Runs only when the user asked; `confirm: true` is required. Pair again to restore access.',
+  input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
+  output: Device,
+  error: RelayFailure,
+})
+
+export const RelayStatus = Schema.Struct({
+  relay: Schema.NullOr(Schema.String),
+  rendezvous: Schema.String,
+  installation: Schema.String,
+  /** `null` when this process does not keep the relay connection (only `mao serve` does). */
+  connection: Schema.NullOr(Schema.Literals(['connecting', 'connected', 'reconnecting'])),
+  sessions: Schema.Int,
+  devices: Schema.Int,
+  pendingPairings: Schema.Int,
+})
+export type RelayStatus = typeof RelayStatus.Type
+
+export const relayStatus = defineOperation({
+  id: 'relay.status',
+  kind: 'query',
+  description:
+    'The relay this installation is reachable through: URL, rendezvous id, the installation did, whether this process holds the connection, open sessions and paired devices. Read-only.',
+  input: Schema.Struct({}),
+  output: RelayStatus,
+  error: RelayFailure,
+})
+
+export const RelayEvent = Schema.Union([
+  Schema.TaggedStruct('Connecting', { relay: Schema.String }),
+  Schema.TaggedStruct('Connected', { relay: Schema.String, rendezvous: Schema.String }),
+  Schema.TaggedStruct('Disconnected', { reason: Schema.String }),
+])
+export type RelayEvent = typeof RelayEvent.Type
+
+/**
+ * Keeps the installation's outbound connection to the relay and serves paired devices over it, reconnecting with
+ * backoff. The server profile runs it for as long as it serves; it is not exposed to clients.
+ */
+export const relayServe = defineOperation({
+  id: 'relay.serve',
+  kind: 'stream',
+  description: 'Hold the outbound relay connection and serve paired devices through it until interrupted. Internal: the server profile runs it.',
+  input: Schema.Struct({}),
+  output: RelayEvent,
+  error: RelayFailure,
+})
+
+export const operations = [devicesPair, devicesList, devicesRevoke, relayStatus, relayServe] as const

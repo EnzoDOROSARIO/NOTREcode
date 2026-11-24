@@ -1,0 +1,81 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel } from '@maocode/kernel'
+import { relayCryptoLayer, relayPlugin } from '@maocode/relay'
+import { pairDevice, PairingLinks } from '@maocode/relay/client'
+import { relayServe } from '@maocode/relay/contracts'
+import { serveRelay } from '@maocode/relay/node'
+import { node } from '@maocode/storage-sqlite/node'
+import { Deferred, Effect, Layer, Option, type Scope, Stream } from 'effect'
+import { Socket } from 'effect/socket'
+import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
+
+describe('mao pair, mao devices, mao relay', () => {
+  live(
+    'enable the relay, print a pairing QR, a phone pairs through a real relay, list and revoke it: one recorded session',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const relay = yield* serveRelay({})
+        const transcript: Array<string> = []
+        const mao = (args: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
+            const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
+            transcript.push(`$ mao ${args.join(' ')}\n${rendered}`)
+            return result
+          })
+
+        const off = yield* mao(['pair'])
+        assert.include(off.failure?.hint, 'mao plugins enable relay')
+        assert.isTrue((yield* mao(['config', 'set', 'relay.enabled', 'true'])).success)
+        assert.isTrue((yield* mao(['config', 'set', 'relay.url', relay.wsUrl])).success)
+        assert.isTrue((yield* mao(['config', 'set', 'relay.appUrl', 'https://app.maocode.test/'])).success)
+
+        const paired = yield* mao(['pair'])
+        assert.isTrue(paired.success, paired.output)
+        assert.include(paired.stdout, '█')
+        const linkLine = paired.stdout.split('\n').find(line => line.startsWith('https://app.maocode.test/#relay='))
+        const link = PairingLinks.parse(linkLine ?? '')
+        assert.isTrue(Option.isSome(link), paired.stdout)
+
+        // What `mao serve` does: the installation (same home, same SQLite file) holds the relay connection; the phone pairs.
+        const sqlite = yield* Layer.build(node({ filename: `${dirs.home}/data/maocode.sqlite` }))
+        const kernel = yield* makeKernel([relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/' })]).pipe(Effect.provide(sqlite))
+        const connected = yield* Deferred.make<void>()
+        yield* kernel.stream(relayServe, {}).pipe(
+          Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),
+          Effect.forkScoped,
+        )
+        yield* Deferred.await(connected)
+        yield* pairDevice({ link: Option.getOrThrow(link), name: 'pixel' }).pipe(
+          Effect.provide(Layer.mergeAll(Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)),
+        )
+
+        const listed = yield* mao(['devices', 'list'])
+        assert.include(listed.stdout, '\tpixel\t@default\t')
+        const id = listed.stdout.split('\t')[0] ?? ''
+        const status = yield* mao(['relay', 'status'])
+        assert.include(status.stdout, 'devices      1 paired')
+        assert.isTrue((yield* mao(['devices', 'revoke', id, '--yes'])).success)
+        assert.include((yield* mao(['devices', 'list', '--all'])).stdout, '\trevoked ')
+
+        yield* recordOutput({
+          name: 'relay-pair',
+          command: 'mao pair … (one session: enable the relay, pair a phone by QR, list, status, revoke)',
+          text: transcript.join('\n'),
+          replace: [
+            [dirs.root, '<tmp>'],
+            [relay.wsUrl, 'wss://relay.example.com'],
+            [encodeURIComponent(relay.wsUrl), encodeURIComponent('wss://relay.example.com')],
+            [id, 'dev_<id>'],
+          ],
+        })
+      }),
+    // Seven commands each boot a runtime on a temp home, plus a relay, an installation and a pairing handshake.
+    30_000,
+  )
+})
