@@ -1,0 +1,69 @@
+# Upstream issues
+
+Bugs found in dependencies, how maocode copes with each, and a draft issue for the user to file. Nothing here has been filed: **status for every row is "to file upstream by the user"**. When an issue is fixed upstream, upgrade, delete the local patch or workaround, and drop the row.
+
+| #   | Library        | Bug                                                                                                                                                                                                                    | Local handling                                                                                                                                                                             | Status                       |
+| --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- |
+| 1   | `yumcss` 0.0.0 | `define.preset` without its third (`web`) argument returns `web?: undefined`; under `exactOptionalPropertyTypes` `createCss` refuses it and every `css.class()` argument types as `{}` (no token or property checking) | Workaround, no patch: the maocode preset always passes `web` ([preset.ts](../apps/web/src/web/design/preset.ts))                                                                           | to file upstream by the user |
+| 2   | `yumcss` 0.0.0 | `yumcssExtractVite`'s `handleHotUpdate` adds the `yumcss:css` stylesheet module to the HMR update for **any** watched file, not only files its `include` scans                                                         | Patch [`patches/yumcss@0.0.0.patch`](../patches/yumcss@0.0.0.patch) (`patchedDependencies` in `pnpm-workspace.yaml`); regression test in [styles.test.ts](../apps/web/test/styles.test.ts) | to file upstream by the user |
+
+## 1. `define.preset` without `web` breaks `createCss` under `exactOptionalPropertyTypes`
+
+**Why a workaround and not a patch.** The bug only bites a preset defined without `web`. Ours defines globals, so passing `web` is complete and costs nothing; the earlier `{ ...preset, web: preset.web ?? {} }` restatement was redundant and is gone. A preset without globals (or a shipped preset, below) would need the patch in the draft.
+
+**Reproduction** (tsrs 7.1.0-beta.tsrs4 and tsc 7.0.2, `strict` + `exactOptionalPropertyTypes`):
+
+```ts
+import { createCss } from 'yumcss/css'
+import { csstypePreset, define, presetConditions, type CsstypePreset } from 'yumcss/preset'
+
+const config: CsstypePreset['_config'] = {}
+const theme = define.theme({ config, tokens: define.tokens({ colors: { red: '#f00' } }) })
+const preset = define.preset(theme, { conditions: presetConditions, properties: { $all: true, color: { $tokens: 'colors' } } })
+const css = createCss(preset) // TS2379: Types of property 'web' are incompatible. Type 'undefined' is not assignable to type 'PresetWeb'.
+css.class({ color: 'red' }) // also an error: the style type collapsed to Nested<{}>
+createCss(csstypePreset) // same TS2379: every shipped preset (default, csstype, tailwind, panda, chakra, shadcn) declares `web?: undefined`
+```
+
+**Draft issue (yumcss):**
+
+> **`define.preset` without a `web` argument is rejected by `createCss` under `exactOptionalPropertyTypes`**
+>
+> `define.preset(theme, preset)` returns `{ …; web?: TWeb }` with `TWeb` defaulting to `undefined`, so the result has `web?: undefined`. `CssPreset` declares `web?: PresetWeb`; with `exactOptionalPropertyTypes: true`, `undefined` is not assignable to `PresetWeb`, so `createCss(preset)` fails with TS2379 and the returned `css.class` parameter degrades to `Nested<{}>`: valid styles become errors and nothing is token-checked. The shipped presets (`defaultPreset`, `csstypePreset`, `tailwindPreset`, `pandaPreset`, `chakraPreset`, `shadcnPreset`) carry the same generated `web?: undefined` and fail the same way.
+>
+> Fix: in `define.preset`'s return type, `web?: Exclude<TWeb, undefined>` (an omitted `web` becomes `web?: never`, assignable to `web?: PresetWeb`); the shipped preset declarations regenerate as `web?: never`. A type test compiling `createCss(define.preset(theme, preset))` and `createCss(csstypePreset)` under `exactOptionalPropertyTypes` would keep it fixed.
+>
+> Tested patch (declarations only): `dist/types/define-preset.d.ts` `web?: TWeb` → `web?: Exclude<TWeb, undefined>`; `dist/preset/*.d.ts` `web?: undefined` → `web?: never`. After it, only the intended errors remain (`color: 'blue'` is not a token, `notAProp` is not a property).
+
+## 2. `yumcssExtractVite` pushes a stylesheet update for every watched file
+
+**Why a patch.** The workaround was `server.watch.ignored: ['**/artifacts/**', '**/.runtime/**', '**/dist/**']` in [vite-config.ts](../apps/web/src/vite-config.ts). It is partial: any other watched non-source change (a SQLite file outside `.runtime`, a `README.md`, a `.tmp/` scratch file, a plugin's data file) still pushed a CSS update into the open page, which re-applies the stylesheet and races with Playwright screenshots. The patch fixes the cause, so the ignore list is removed.
+
+**Reproduction** (Vite 8.3.8, a dev server with `yumcssExtractVite(css)` and the `yumcss:css` module loaded, calling the plugin's `handleHotUpdate`):
+
+| Changed file               | Unpatched                     | Patched                                 |
+| -------------------------- | ----------------------------- | --------------------------------------- |
+| `artifacts/desktop-01.png` | `[\0yumcss:css.css]` (update) | `undefined` (Vite's default: no update) |
+| `.runtime/home/maocode.db` | `[\0yumcss:css.css]` (update) | `undefined`                             |
+| `src/web/main.ts`          | `[\0yumcss:css.css]`          | `[\0yumcss:css.css]`                    |
+
+`apps/web/test/styles.test.ts` › "only a change to a scanned source pushes a stylesheet update" fails against the unpatched package (`["\0yumcss:css.css"]` for the `.png`) and passes with the patch.
+
+**Draft issue (yumcss):**
+
+> **`yumcssExtractVite` (and `yumcssUnpluginCss` under Vite) push a stylesheet HMR update for files outside `include`**
+>
+> `handleHotUpdate` always appends the `\0yumcss:css.css` virtual module to the returned modules, whatever `ctx.file` is. Vite calls the hook for every watched file, so writing a screenshot, a SQLite database or any non-source file under the root sends a CSS update to every open page. The extractor's own `include`/`exclude` (default `/\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/`, excluding `node_modules`, `dist`, `.git`) already says which files can change the sheet.
+>
+> Fix: return early (letting Vite apply its default) when the file is neither a composition dependency nor scanned:
+>
+> ```js
+> // css-core.js: expose the workspace filter
+> isScanned(file) { return workspace.isScanned(file.split(/[?#]/u, 1)[0]) },
+> // vite/css.js handleHotUpdate, after the composition check
+> if (!compositionChanged && !core.isScanned(ctx.file)) return
+> // unplugin.js yumcssUnpluginCss vite.handleHotUpdate
+> if (!core.isScanned(ctx.file)) return
+> ```
+>
+> Composition modules (the preset, `css.ts`) stay covered by the `compositionChanged` branch, so editing the preset still reloads the sheet.
