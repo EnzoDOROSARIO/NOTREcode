@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
+import * as NodePath from '@effect/platform-node/NodePath'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeStdio from '@effect/platform-node/NodeStdio'
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
@@ -7,6 +9,7 @@ import type { Connection } from '@maocode/sdk/client'
 import { Console, Deferred, Effect, Layer, Stdio, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { mouseEnabled, parseArguments, type TuiArguments, usage } from './arguments.ts'
+import { readMouseSetting } from './mouse-setting.ts'
 import { runTui } from './runtime.ts'
 
 /**
@@ -43,10 +46,11 @@ const run = (options: TuiArguments, env: Readonly<Record<string, string | undefi
     const connection = connectionFor(options)
     const ready = yield* Deferred.make<void>()
     const timings: Record<string, number> = {}
+    const setting = options.mouse === undefined ? yield* readMouseSetting({ home: options.home, env }) : undefined
     const tui = runTui({
       connection,
       color: options.color,
-      mouse: mouseEnabled({ flag: options.mouse, setting: undefined, env }),
+      mouse: mouseEnabled({ flag: options.mouse, setting, env }),
       onFrame: (_frame, model) =>
         Effect.gen(function* () {
           timings['firstFrameMs'] ??= performance.now()
@@ -78,4 +82,4 @@ const terminalLayer = Layer.effect(
   Terminal.Terminal,
   NodeTerminal.make(() => false),
 )
-NodeRuntime.runMain(program.pipe(Effect.provide(Layer.mergeAll(terminalLayer, NodeStdio.layer))))
+NodeRuntime.runMain(program.pipe(Effect.provide(Layer.mergeAll(terminalLayer, NodeStdio.layer, NodeFileSystem.layer, NodePath.layer))))
