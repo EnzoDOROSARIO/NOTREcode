@@ -190,7 +190,14 @@ describe.concurrent('fleet', () => {
           const workspace = yield* makeWorkspace(tests(1, 0))
           const input = { workspace: workspace.root }
 
-          const chosen = yield* cluster.kernel.invoke(fleetRun, { ...input, command: 'head -1 lib.mjs; exit 3', workerId: 'worker-2', cwd: 'src' })
+          // Shell builtins only: a spawned external binary goes through whatever `PATH` the host has, and a cold or
+          // page-starved one (Nix store, under memory pressure) can take seconds to exec.
+          const chosen = yield* cluster.kernel.invoke(fleetRun, {
+            ...input,
+            command: 'read -r first < lib.mjs; echo "$first"; exit 3',
+            workerId: 'worker-2',
+            cwd: 'src',
+          })
           assert.deepStrictEqual(chosen.placement, {
             chosen: 'remote',
             reason: 'chosen-worker',
@@ -203,7 +210,7 @@ describe.concurrent('fleet', () => {
           assert.strictEqual(chosen.result.cwd, 'src')
           assert.include(chosen.result.stdout, 'node:crypto')
 
-          const auto = yield* cluster.kernel.invoke(fleetRun, { ...input, command: 'ls src' })
+          const auto = yield* cluster.kernel.invoke(fleetRun, { ...input, command: 'for file in src/*; do echo "$file"; done' })
           assert.strictEqual(auto.placement.chosen, 'remote')
           assert.strictEqual(auto.placement.reason, 'auto-picked-worker')
           assert.strictEqual(auto.result.cwd, '.')
@@ -285,7 +292,7 @@ describe.concurrent('fleet', () => {
             Stream.runHead,
           )
           const watching = yield* Effect.forkScoped(commandFrame)
-          const ran = yield* kernel.invoke(fleetRun, { command: 'cat note.txt', workspace, placement: 'remote' })
+          const ran = yield* kernel.invoke(fleetRun, { command: 'read -r note < note.txt; echo "$note"', workspace, placement: 'remote' })
           assert.strictEqual(ran.result.ranOn, 'hosted-1')
           assert.strictEqual(ran.result.stdout, 'from the host\n')
           assert.isTrue((yield* Fiber.join(watching))._tag === 'Some', 'the worker observer saw the command frame')
