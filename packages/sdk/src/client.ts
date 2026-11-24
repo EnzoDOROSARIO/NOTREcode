@@ -1,0 +1,111 @@
+import {
+  isStreamingOperation,
+  isUnaryOperation,
+  type AnyOperation,
+  type OperationDef,
+  type Participant,
+  type StreamKind,
+  type UnaryKind,
+} from '@maocode/kernel'
+import { Cause, Effect, Exit, type Schema, Stream } from 'effect'
+import { chatEffect, type ChatOptions, type ChatResult } from './chat.ts'
+import { type Connection, decodeJsonInput } from './connection.ts'
+import type { OperationRegistry } from './registry.ts'
+import { surfaces, type Surfaces } from './surfaces.ts'
+
+/** An omitted input is `{}`: allowed exactly when the operation's input accepts an empty object. */
+type InputArgs<I> = {} extends I ? [input?: I] : [input: I]
+
+type Bound<Op> =
+  Op extends OperationDef<infer I, infer O, infer _E, infer K>
+    ? K extends UnaryKind
+      ? (...input: InputArgs<I>) => Promise<O>
+      : (...input: InputArgs<I>) => AsyncIterable<O>
+    : never
+
+type Namespaces = { readonly [Name in keyof Surfaces]: { readonly [Method in keyof Surfaces[Name]]: Bound<Surfaces[Name][Method]> } }
+
+type RegisteredId = Extract<keyof OperationRegistry, string>
+type Registered<K extends RegisteredId> = OperationRegistry[K]
+
+export interface MaocodeClient extends Namespaces {
+  readonly channel: 'local' | 'remote'
+  /** Who calls run as. Locally this boots the runtime. */
+  readonly participant: () => Promise<Participant>
+  /**
+   * One unary call. With a contract object the input and output keep their decoded types; with an id the values are
+   * JSON, typed from the generated registry (`pnpm run sdk:gen`) for exposed operations, `Schema.Json` otherwise.
+   * Rejects with the operation's own error class or a kernel/transport error (`errorHint(error)` says what to do).
+   */
+  readonly call: {
+    <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, ...input: InputArgs<I>): Promise<O>
+    <K extends RegisteredId>(operationId: K, ...input: InputArgs<Registered<K>['input']>): Promise<Registered<K>['output']>
+    <K extends string>(operationId: K extends RegisteredId ? never : K, input?: unknown): Promise<Schema.Json>
+  }
+  /** A stream or subscription as an `AsyncIterable`; `break` (or `return()`) cancels it on the server. */
+  readonly stream: {
+    <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, ...input: InputArgs<I>): AsyncIterable<O>
+    (operationId: string, input?: unknown): AsyncIterable<Schema.Json>
+  }
+  /** Posts `text` (to a thread id or `'new'`), runs the agent and resolves with the final reply; progress goes to `onEvent`. */
+  readonly chat: (target: string | 'new', text: string, options?: ChatOptions & { readonly signal?: AbortSignal }) => Promise<ChatResult>
+  /** The same channel as Effects and Streams, with typed errors, for Effect programs. */
+  readonly effect: Connection
+  /** Disconnects (remote) or closes the runtime (local: storage, plugins, servers). */
+  readonly close: () => Promise<void>
+  readonly [Symbol.asyncDispose]: () => Promise<void>
+}
+
+/** Runs a self-contained effect, rejecting with its typed failure (not a FiberFailure wrapper). */
+export const runPromise = <A, E>(effect: Effect.Effect<A, E>, options?: { readonly signal?: AbortSignal }): Promise<A> =>
+  Effect.runPromiseExit(effect, options).then(exit => {
+    if (Exit.isSuccess(exit)) return exit.value
+    throw Cause.squash(exit.cause)
+  })
+
+const emptyInput = (input: ReadonlyArray<unknown>) => (input.length === 0 || input[0] === undefined ? {} : input[0])
+
+/** Builds the Promise client over either channel; `connect` and `connectLocal` call it. */
+export const makeClient = (connection: Connection): MaocodeClient => {
+  const callOperation = (operation: AnyOperation, input: unknown) => {
+    if (isUnaryOperation(operation)) return runPromise(connection.invoke(operation, input))
+    if (isStreamingOperation(operation)) return Stream.toAsyncIterable(connection.stream(operation, input))
+    return Promise.reject(new TypeError(`${operation.id} has no known kind`))
+  }
+
+  const call = (target: string | OperationDef<unknown, unknown, unknown, UnaryKind>, ...input: ReadonlyArray<unknown>) =>
+    typeof target === 'string'
+      ? runPromise(Effect.flatMap(decodeJsonInput(target, emptyInput(input)), json => connection.invokeEncoded(target, json)))
+      : runPromise(connection.invoke(target, emptyInput(input)))
+
+  const stream = (target: string | OperationDef<unknown, unknown, unknown, StreamKind>, ...input: ReadonlyArray<unknown>) =>
+    typeof target === 'string'
+      ? Stream.toAsyncIterable(Stream.unwrap(Effect.map(decodeJsonInput(target, emptyInput(input)), json => connection.streamEncoded(target, json))))
+      : Stream.toAsyncIterable(connection.stream(target, emptyInput(input)))
+
+  const namespaces: Record<string, Record<string, (...input: ReadonlyArray<unknown>) => unknown>> = Object.fromEntries(
+    Object.entries(surfaces).map(([name, methods]) => [
+      name,
+      Object.fromEntries(
+        Object.entries(methods).map(([method, operation]) => [method, (...input: ReadonlyArray<unknown>) => callOperation(operation, emptyInput(input))]),
+      ),
+    ]),
+  )
+  const close = () => runPromise(connection.close)
+
+  return {
+    // SAFETY: built from `surfaces` with the same keys; each method dispatches on its operation's kind like `Bound` says.
+    ...(namespaces as Namespaces),
+    channel: connection.channel,
+    participant: () => runPromise(connection.participant),
+    // SAFETY: the overloads are typed views of one implementation that dispatches on a contract object or an id.
+    call: call as MaocodeClient['call'],
+    // SAFETY: as for `call`.
+    stream: stream as MaocodeClient['stream'],
+    chat: (target, text, options = {}) =>
+      runPromise(chatEffect(connection, target, text, options), options.signal === undefined ? {} : { signal: options.signal }),
+    effect: connection,
+    close,
+    [Symbol.asyncDispose]: close,
+  }
+}

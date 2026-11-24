@@ -1,0 +1,114 @@
+# @maocode/sdk
+
+Drive maocode from code. The SDK is one more channel beside the `mao` CLI, the MCP server, the web UI and agent tools: it calls the same kernel operations, under the same participants, guards, approvals and exposure rules, with one typed client over two connections.
+
+1. `connectLocal(options?)` boots the runtime in this process, lazily (on the first call), with the runtime's built-ins plus models, the agent loop, instructions and memory.
+2. `connect(url, { token })` dials a server (`mao serve`) over [`@maocode/transport`](../transport/README.md). Browser-safe from `@maocode/sdk/client`.
+
+Both return the same `MaocodeClient`.
+
+## Examples
+
+A local script (Node 24 runs it as is):
+
+```ts
+import { connectLocal, errorHint } from '@maocode/sdk'
+
+await using maocode = connectLocal({ project: process.cwd() })
+try {
+  const result = await maocode.chat('new', 'Summarize the open TODOs in this repo', {
+    onEvent: event => {
+      if (event._tag === 'TextDelta') process.stdout.write(event.delta)
+    },
+  })
+  console.log('\n', result.state, result.threadId)
+} catch (error) {
+  console.error(error, '\n→', errorHint(error))
+}
+```
+
+A remote server (token from `server.tokens` in its `config.json`; the operations used must be in its `server.expose`, e.g. `["@default", "agent.run", "agent.events", "tools.list"]`):
+
+```ts
+import { connect } from '@maocode/sdk'
+
+const maocode = await connect('http://127.0.0.1:7340', { token: process.env.MAOCODE_TOKEN ?? '' })
+const thread = await maocode.threads.create({ title: 'Nightly triage' })
+for await (const event of maocode.messages.watch({ thread: thread.id })) {
+  if (event._tag === 'Delta') console.log(event.message.parts)
+}
+```
+
+A browser (no Node module is imported; the global `WebSocket` is used):
+
+```ts
+import { connect } from '@maocode/sdk/client'
+
+const maocode = await connect('wss://maocode.example.com', { token })
+const { threads } = await maocode.threads.list({})
+```
+
+Effect programs use `client.effect` (or `localConnection` / `remoteConnection`): the same calls as `Effect` and `Stream` with the operation's typed error, plus `chatEffect`.
+
+## API
+
+| Member                                    | What                                                                                                                                                                                         |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `call(operation, input?)`                 | One unary call with a contract object (`threadsCreate` from `@maocode/threads/contracts`): decoded input and output types.                                                                   |
+| `call('<id>', input?)`                    | By id, with JSON values. Ids in `OperationRegistry` (generated, below) are typed; any other id takes and returns `Schema.Json`.                                                              |
+| `stream(operation \| '<id>', input?)`     | A stream or subscription as an `AsyncIterable`; leaving the loop cancels it on the server.                                                                                                   |
+| `threads.*`, `messages.*`, `presence.get` | `create get list search watch rename archive unarchive fork export import`; `send list watch`.                                                                                               |
+| `agent.*`, `agents.*`                     | `run steer interrupt events context tools compact`; `list get`.                                                                                                                              |
+| `runs.*`                                  | `start get list watch approve reject cancel pause resume retry kinds`.                                                                                                                       |
+| `tools.list/search`, `events.*`           | What is exposed (with JSON Schemas); the event hub (`watch recent publish`).                                                                                                                 |
+| `chat(threadId \| 'new', text, options?)` | Posts the text, runs the agent (`agent.run { wait: true }`) and resolves `{ threadId, runId, state, text, messages }`. `onEvent` gets live agent events and every stored reply as `Message`. |
+| `participant()`, `channel`, `close()`     | Who calls run as; `'local'` or `'remote'`; closes the runtime or the socket (`await using` works).                                                                                           |
+| `errorHint(error)`                        | The recovery path for any rejection: the error's own `hint`, or what to change for kernel/transport errors (expose the operation, fix the token, enable the plugin…).                        |
+
+`LocalOptions`: `home` (`MAOCODE_HOME`), `project` (default: cwd; `null` for none), `env` (config variables such as `MAOCODE_SECRET_<ALIAS>`, layered over the process environment), `profile: 'server'` (also binds the transport; its address is in `runtime.info`), `server`, `pluginLoad` (default `off`), `capabilities` (subset of `models`, `agent-loop`, `instructions`, `memory`), `scripted` (scripted model turns, made the default model), `builtins`, `plugins`, `platform`. The capability ids are `mao`'s, so one `config.json` (`plugins.builtin.<id>`) configures both.
+
+### Errors
+
+A call rejects with the error value itself, not a wrapper:
+
+1. A contract call (`call(op)`, the namespaces) fails with the operation's own class (`ThreadNotFound`, `AgentNotFound`…), locally and remotely alike: the transport decodes it with the operation's error Schema.
+2. A call by id fails with `OperationFailed { operationId, error }`, `error` being the encoded body, like the kernel's encoded boundary.
+3. Kernel and transport errors: `OperationDenied` (a guard, or `by: 'transport'` for an operation the server does not expose), `ApprovalRequired`, `ResolutionError` (not loaded), `InvalidInput`, `PlanDrift`, `Unauthenticated`, `Disconnected`, `ProtocolError`. A local boot failure (`InvalidConfig`, `SecretNotFound`) rejects the first call.
+
+## Typed access to every exposed operation: `pnpm run sdk:gen`
+
+`src/generated/operations.ts` types every operation `tools.list` exposes (input and output as JSON, from their JSON Schemas), so `call('<id>', …)` is checked. The generator boots a fresh installation with the first-party built-ins, sorts by id and hoists object shapes used more than once (named after the property, or the `_tag`, that holds them), so the file is small (about 15 KB for 28 operations) and byte-stable. `--check` fails when the file is stale; a test does the same through the generator.
+
+A plugin author types their own operations without touching the SDK:
+
+```sh
+# against an installation that loads the plugin (or --url ws://… with the token in $MAOCODE_TOKEN)
+pnpm run sdk:gen --home ~/.maocode --project . --only 'notes.*' --augment --out src/maocode-operations.ts
+```
+
+The `--augment` file adds the operations to `OperationRegistry` (`declare module '@maocode/sdk/registry'`), so `client.call('notes.list', …)` is typed in that project.
+
+## Design decisions
+
+1. **One core, two channels.** `Connection` (Effect) has `invoke`/`stream` with contract objects and `invokeEncoded`/`streamEncoded` by id. Locally they run `kernel.invoke` / `invokeEncoded` inside a `ManagedRuntime`; remotely the transport client (a by-id call uses a JSON stand-in contract, and the server still decodes with the real one). The Promise client is built once over that interface, so both channels share every method.
+2. **Lazy local boot.** `ManagedRuntime` builds the profile layer on the first call; boot recovery is awaited before any call (as `mao` does), and every call runs as the configured participant scoped to the project, with a fresh correlation id.
+3. **Promise first, Effect underneath**, like the opencode SDK; rejections are `Cause.squash` of the failure, so `instanceof` works. Streams are `AsyncIterable` (Claude Agent SDK, Codex SDK style); `chat` is the `query()` / `thread.run()` equivalent.
+4. **`chat` results come from the thread, not from live events.** Live `agent.events` are in-process and best effort over a socket; the result and the `Message` events come from `messages.list` and the resumable `messages.watch`, so nothing stored is missed. After the run returns, live events get `drain` (default 2 s) to arrive.
+5. **No new operation, no exposure bypass.** The SDK only calls operations; what a remote token reaches is `server.expose`.
+6. **Generated file is formatted by the generator**, not oxfmt (`packages/sdk/src/generated/**` is in `.oxfmtrc.json`'s ignore list), so `fmt` cannot make it stale.
+
+## Tests
+
+`pnpm exec vitest run packages/sdk`:
+
+1. `test/local.test.ts`: a lazily booted local client creates a thread and runs scripted chats (`'new'` and an existing thread) with text deltas, `TurnFinished` and every reply streamed to `onEvent`; a call by id typed from the registry; typed errors (`ThreadNotFound` by contract, `OperationFailed` by id, `ResolutionError` for an unloaded operation) with hints; a broken `config.json` rejects the first call with its hint; compile-time checks of the typed overloads.
+2. `test/remote.system.test.ts` (loopback sockets): a server-profile runtime with a configured token; a refused token is `Unauthenticated` with its hint; the remote client's participant and thread provenance come from the token; a scripted chat over the socket; a `messages.watch` loop exits cleanly; `ThreadNotFound` decodes to the same class; an unexposed operation is `OperationDenied` with the `server.expose` hint.
+3. `test/codegen.test.ts`: sorting, hoisting, optional keys and quoting; augment mode; the checked-in registry equals the generator's output from a fresh installation, twice in a row.
+
+## Open
+
+1. The capability built-ins (`models`, `agent-loop`, `instructions`, `memory`) duplicate a subset of `apps/cli/src/profile.ts`; moving that list into `@maocode/runtime` (or a shared package) would let the CLI, the SDK and tests share one composition. Tools (`fs.*`, `shell.*`) are not included: pass them through `builtins`.
+2. `chat` has no approval loop: a turn that parks (`state: 'waiting'`) resolves with that state and an `ApprovalNeeded` event; approve with `runs.approve` and wait on `runs.watch`.
+3. Promise rejections lose the error type at compile time; the Effect surface keeps it.
+4. The generated registry covers unary exposed operations (what `tools.list` lists); streams are typed through contract objects only.
+5. The augment output is checked by its text, not by compiling a consumer project.

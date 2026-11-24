@@ -1,0 +1,91 @@
+import {
+  agentContext,
+  agentEvents,
+  agentInterrupt,
+  agentRun,
+  agentsGet,
+  agentsList,
+  agentSteer,
+  agentTools,
+  contextCompact,
+} from '@maocode/agent-loop/contracts'
+import { eventsPublish, eventsRecent, eventsWatch, toolsList, toolsSearch } from '@maocode/mcp/contracts'
+import {
+  runsApprove,
+  runsCancel,
+  runsGet,
+  runsKinds,
+  runsList,
+  runsPause,
+  runsReject,
+  runsResume,
+  runsRetry,
+  runsStart,
+  runsWatch,
+} from '@maocode/runs/contracts'
+import {
+  messagesList,
+  messagesSend,
+  messagesWatch,
+  presenceGet,
+  threadsArchive,
+  threadsCreate,
+  threadsExport,
+  threadsFork,
+  threadsGet,
+  threadsImport,
+  threadsList,
+  threadsRename,
+  threadsSearch,
+  threadsUnarchive,
+  threadsWatch,
+} from '@maocode/threads/contracts'
+
+/**
+ * The stable first-party surfaces the namespaced client binds (`client.threads.create(...)`), by contract object, so
+ * inputs and outputs keep their decoded types (dates, unions, typed errors). Anything else is `client.call(op | id)`.
+ */
+export const surfaces = {
+  threads: {
+    create: threadsCreate,
+    get: threadsGet,
+    list: threadsList,
+    search: threadsSearch,
+    watch: threadsWatch,
+    rename: threadsRename,
+    archive: threadsArchive,
+    unarchive: threadsUnarchive,
+    fork: threadsFork,
+    export: threadsExport,
+    import: threadsImport,
+  },
+  messages: { send: messagesSend, list: messagesList, watch: messagesWatch },
+  presence: { get: presenceGet },
+  agent: {
+    run: agentRun,
+    steer: agentSteer,
+    interrupt: agentInterrupt,
+    events: agentEvents,
+    context: agentContext,
+    tools: agentTools,
+    compact: contextCompact,
+  },
+  agents: { list: agentsList, get: agentsGet },
+  runs: {
+    start: runsStart,
+    get: runsGet,
+    list: runsList,
+    watch: runsWatch,
+    approve: runsApprove,
+    reject: runsReject,
+    cancel: runsCancel,
+    pause: runsPause,
+    resume: runsResume,
+    retry: runsRetry,
+    kinds: runsKinds,
+  },
+  tools: { list: toolsList, search: toolsSearch },
+  events: { watch: eventsWatch, recent: eventsRecent, publish: eventsPublish },
+} as const
+
+export type Surfaces = typeof surfaces

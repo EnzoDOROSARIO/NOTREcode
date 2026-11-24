@@ -1,0 +1,66 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, type Schema } from 'effect'
+import { generateOperations } from '../src/codegen.ts'
+import { firstPartyOptions, generateFromClient } from '../src/generate.ts'
+import { connectLocal } from '../src/index.ts'
+import { attempt, scratch, scoped } from './harness.ts'
+
+const object = (properties: { readonly [key: string]: Schema.Json }, required: ReadonlyArray<string>): Schema.Json => ({ type: 'object', properties, required })
+
+const participant = object({ id: { type: 'string' }, kind: { type: 'string', enum: ['human', 'agent'] } }, ['id', 'kind'])
+
+const tools = [
+  {
+    operation: 'notes.list',
+    kind: 'query' as const,
+    inputSchema: object({ limit: { type: 'integer' } }, []),
+    outputSchema: { type: 'array', items: object({ by: participant, text: { type: 'string' } }, ['by', 'text']) },
+  },
+  {
+    operation: 'notes.add',
+    kind: 'mutation' as const,
+    inputSchema: object({ text: { type: 'string' }, tags: { anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'null' }] } }, ['text']),
+    outputSchema: object({ by: participant, id: { type: 'string' }, 'odd-key': { const: 1 } }, ['by', 'id']),
+  },
+]
+
+describe('sdk:gen', () => {
+  it('renders sorted entries and hoists a repeated shape under the name of the property that holds it', () => {
+    const source = generateOperations({ tools })
+    assert.strictEqual(generateOperations({ tools: [...tools].reverse() }), source, 'input order does not matter')
+    assert.include(source, 'export type By = { readonly id: string; readonly kind: "human" | "agent" }')
+    assert.isBelow(source.indexOf('"notes.add"'), source.indexOf('"notes.list"'))
+    assert.include(source, 'readonly input: { readonly text: string; readonly tags?: ReadonlyArray<string> | null }')
+    assert.include(source, 'readonly "odd-key"?: 1')
+    assert.include(source, 'readonly output: ReadonlyArray<{ readonly by: By; readonly text: string }>')
+  })
+
+  it('writes a declaration-merging file for a plugin author', () => {
+    const source = generateOperations({ tools, mode: 'augment' })
+    assert.include(source, "declare module '@maocode/sdk/registry' {")
+    assert.include(source, '  interface OperationRegistry {')
+    assert.notInclude(source, 'ExposedOperations')
+  })
+
+  it.layer(NodeServices.layer)(it => {
+    it.effect(
+      'the checked-in registry is what the generator produces from a fresh installation, run after run',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const dirs = yield* scratch
+          const client = yield* scoped(() => connectLocal(firstPartyOptions(dirs.home)))
+          const first = yield* attempt(() => generateFromClient(client))
+          const second = yield* attempt(() => generateFromClient(client))
+          assert.strictEqual(second, first, 'deterministic')
+          const file = path.join(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))), '..', 'src', 'generated', 'operations.ts')
+          assert.strictEqual(yield* fs.readFileString(file), first, 'stale: run `pnpm run sdk:gen` and commit the result')
+          assert.include(yield* attempt(() => generateFromClient(client, { only: ['threads.*'], mode: 'augment' })), "'@maocode/sdk/registry'")
+        }).pipe(Effect.scoped),
+      // Boots a runtime with every first-party built-in to read tools.list.
+      10_000,
+    )
+  })
+})

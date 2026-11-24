@@ -1,0 +1,44 @@
+import { defineOperation, InvalidInput, type OperationDef, type Participant, type StreamKind, type UnaryKind } from '@maocode/kernel'
+import { connect as connectTransport, type ConnectOptions } from '@maocode/transport/client'
+import { Effect, Schema, type Scope, Stream } from 'effect'
+import type { Socket } from 'effect/socket'
+import { asEncodedCallError, type Disconnected, type EncodedCallError, type ProtocolError, type SdkError, type Unauthenticated } from './errors.ts'
+
+/**
+ * The Effect core both channels implement: typed calls with an operation definition, and calls by id with JSON in and
+ * out (what generated wrappers and third-party operations use). Every effect is self-contained (no requirements).
+ */
+export interface Connection {
+  readonly channel: 'local' | 'remote'
+  /** Who calls run as: the token's participant remotely, the installation's configured participant locally. */
+  readonly participant: Effect.Effect<Participant>
+  readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) => Effect.Effect<O, E | SdkError>
+  readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) => Stream.Stream<O, E | SdkError>
+  readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<unknown, EncodedCallError>
+  readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<unknown, EncodedCallError>
+  readonly close: Effect.Effect<void>
+}
+
+/** A JSON-in, JSON-out stand-in for an operation the client knows only by id; the server decodes with the real contract. */
+const encodedOperation = <K extends UnaryKind | StreamKind>(id: string, kind: K) =>
+  defineOperation({ id, kind, input: Schema.Json, output: Schema.Json, error: Schema.Json })
+
+/** Checks a caller's value is JSON before it travels, failing like the kernel boundary would. */
+export const decodeJsonInput = (operationId: string, input: unknown) =>
+  Schema.decodeUnknownEffect(Schema.Json)(input).pipe(Effect.mapError(error => new InvalidInput({ operationId, by: 'sdk', message: error.message })))
+
+/** The remote channel: one authenticated, auto-reconnecting `@maocode/transport` connection. Closing the scope disconnects. */
+export const remoteConnection = (
+  url: string,
+  options: ConnectOptions,
+): Effect.Effect<Connection, Disconnected | Unauthenticated | ProtocolError, Scope.Scope | Socket.WebSocketConstructor> =>
+  Effect.map(connectTransport(url, options), client => ({
+    channel: 'remote',
+    participant: Effect.succeed(client.participant),
+    invoke: (operation, input) => client.invoke(operation, input),
+    stream: (operation, input) => client.stream(operation, input),
+    invokeEncoded: (operationId, input) => client.invoke(encodedOperation(operationId, 'query'), input).pipe(Effect.mapError(asEncodedCallError(operationId))),
+    streamEncoded: (operationId, input) =>
+      client.stream(encodedOperation(operationId, 'subscription'), input).pipe(Stream.mapError(asEncodedCallError(operationId))),
+    close: Effect.void,
+  }))
