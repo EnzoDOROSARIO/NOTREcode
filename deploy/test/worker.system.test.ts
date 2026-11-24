@@ -95,6 +95,11 @@ describe('Cloudflare profile: Worker + Durable Object SQLite in workerd', () => 
           const afterRestart = yield* withWorkerd({ config, persist }, worker =>
             Effect.gen(function* () {
               const listed = yield* call(worker, '/invoke/threads.list', { project: 'p1' }, { authorization: `Bearer ${token}` })
+              const health = yield* Effect.promise(async () => {
+                const response = await worker.fetch('http://maocode.local/health')
+                return { status: response.status, json: await response.json() }
+              })
+              assert.deepStrictEqual(health, { status: 200, json: { status: 'ok' } }, 'the same /health body as the VPS (the transport answers it)')
               const kernel = yield* probe(worker)
               assert.strictEqual(kernel.status, 200)
               const results = yield* decodeProbe(kernel.json)

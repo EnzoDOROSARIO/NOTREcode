@@ -18,10 +18,14 @@ const fingerprint = (path: string): Fingerprint | undefined => {
   return stat === undefined ? undefined : [path, stat.mtimeMs, stat.size]
 }
 
-const sizes = () => ({ path: workerBundlePath, bytes: statSync(workerBundlePath).size, gzipBytes: gzipSync(readFileSync(workerBundlePath)).length })
+const sizes = (file = workerBundlePath) => ({ path: file, bytes: statSync(file).size, gzipBytes: gzipSync(readFileSync(file)).length })
 
-/** Bundles the worker for workerd the way a deploy should: one ESM file, `cloudflare:` and `node:` left to the runtime. */
-export const buildWorker = async (options: { readonly minify: boolean }) => {
+/**
+ * Bundles the worker for workerd the way a deploy should: one ESM file, `cloudflare:` and `node:` left to the runtime.
+ * `file` writes the bundle elsewhere (a test that must not race `dist/worker.js`); only the default path keeps a manifest.
+ */
+export const buildWorker = async (options: { readonly minify: boolean; readonly file?: string }) => {
+  const file = options.file ?? workerBundlePath
   const started = performance.now()
   const output = await build({
     input: entryPath,
@@ -29,7 +33,7 @@ export const buildWorker = async (options: { readonly minify: boolean }) => {
     resolve: { conditionNames: ['workerd', 'worker', 'browser', 'import', 'default'] },
     external: [/^cloudflare:/, /^node:/],
     treeshake: { moduleSideEffects: keepSideEffects },
-    output: { file: workerBundlePath, format: 'esm', minify: options.minify },
+    output: { file, format: 'esm', minify: options.minify },
     logLevel: 'warn',
   })
   const milliseconds = Math.round(performance.now() - started)
@@ -39,8 +43,9 @@ export const buildWorker = async (options: { readonly minify: boolean }) => {
       const input = fingerprint(id)
       return input === undefined ? [] : [input]
     })
-  const bundle = fingerprint(workerBundlePath)
-  if (bundle === undefined) throw new Error(`rolldown reported success but wrote no ${workerBundlePath}`)
+  const bundle = fingerprint(file)
+  if (bundle === undefined) throw new Error(`rolldown reported success but wrote no ${file}`)
+  if (file !== workerBundlePath) return { ...sizes(file), milliseconds, reused: false }
   const manifest: Manifest = { minify: options.minify, bundle, inputs }
   writeFileSync(manifestPath, JSON.stringify(manifest))
   return { ...sizes(), milliseconds, reused: false }
@@ -69,4 +74,9 @@ const isFresh = (minify: boolean) => {
 export const ensureWorker = async (options: { readonly minify: boolean }) =>
   isFresh(options.minify) ? { ...sizes(), milliseconds: 0, reused: true } : buildWorker(options)
 
-if (import.meta.main) console.log(await buildWorker({ minify: process.argv.includes('--minify') }))
+if (import.meta.main) {
+  const out = process.argv.indexOf('--out')
+  const file = out === -1 ? undefined : process.argv[out + 1]
+  const minify = process.argv.includes('--minify')
+  console.log(await buildWorker(file === undefined ? { minify } : { minify, file }))
+}

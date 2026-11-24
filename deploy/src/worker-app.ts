@@ -47,22 +47,20 @@ export const makeWorkerApp = (options: WorkerAppOptions) => {
     token.length === 0 ? [] : [[token, { participant: participantOf(options.participantId ?? 'cloudflare-worker'), scope: {} }]],
   )
   const kernel = layer([threadsPlugin]).pipe(Layer.provide(durableObject(options.storage)))
+  // The transport app is built per request from the services in the route's context; building it costs two lookups.
+  // `GET /health` is the transport's own (`health: true`), so the Worker and the VPS answer it identically.
+  const transportRoute = HttpRouter.add('*', '/*', () => Effect.flatMap(makeTransportApp({ expose, health: true }), handler => handler))
   // The kernel probe is opt-in; registered before the catch-all so its path always wins.
-  const probeRoutes =
+  const routes =
     options.probe === true
-      ? [
+      ? Layer.mergeAll(
           HttpRouter.add(
             'GET',
             '/probe',
             Effect.map(runKernelProbe, results => HttpServerResponse.jsonUnsafe(results)),
           ),
-        ]
-      : []
-  // The transport app is built per request from the services in the route's context; building it costs two lookups.
-  const routes = Layer.mergeAll(
-    HttpRouter.add('GET', '/health', HttpServerResponse.json({ ok: true })),
-    ...probeRoutes,
-    HttpRouter.add('*', '/*', () => Effect.flatMap(makeTransportApp({ expose }), handler => handler)),
-  )
+          transportRoute,
+        )
+      : transportRoute
   return HttpRouter.toWebHandler(routes.pipe(Layer.provideMerge(Layer.mergeAll(kernel, layerStaticTokens(tokens)))), { disableLogger: true })
 }

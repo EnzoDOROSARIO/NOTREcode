@@ -44,7 +44,8 @@ Served operations (Worker): the allow-list above over `POST /invoke/<operation i
 <MAOCODE_TOKEN>`, plus an unauthenticated `GET /health`. `x-maocode-installation` picks the Durable Object (one isolated
 SQLite database per installation; default `default`). With `MAOCODE_PROBE=1` (or `probe: true`) an unauthenticated
 `GET /probe` runs the kernel probe and returns one `{ name, ok, detail }` per feature. VPS: the runtime's default
-exposure (`threads.*`, `messages.*`, `runs.*`, `runtime.info`, …), same HTTP contract, no `/health` route.
+exposure (`threads.*`, `messages.*`, `runs.*`, `runtime.info`, …), same HTTP contract. Both answer `GET /health` with
+`{ "status": "ok" }` from the transport itself (`health: true`), so a probe treats them alike.
 
 ## Use
 
@@ -157,8 +158,8 @@ curl -s -o /dev/null -w '%{http_code}\n' "http://my-vps.example.com:7340/"   # 4
 curl -X POST "http://my-vps.example.com:7340/invoke/threads.create" -H 'authorization: Bearer <the VPS secret>' -H 'content-type: application/json' -d '{"title":"Fix login","project":"p1"}'
 ```
 
-The runtime serves only `POST /invoke/<id>` (no `/health` route), so any HTTP status from `/` proves the server is up;
-`scripts/vps-deploy.sh` treats a non-`000` curl status as healthy.
+The runtime's server profile answers `GET /health` with `{ "status": "ok" }` (no token); `scripts/vps-deploy.sh` still
+treats any non-`000` curl status as healthy.
 
 ### AWS (deferred)
 
@@ -173,8 +174,8 @@ running `src/vps.ts`, with storage either `node:sqlite` on an EBS volume (single
    `durableObject(storage)` (the full storage handle, so `migrate`'s transactions and `_migrations` work), the VPS the
    runtime's Node driver. Row decoding and SQL are shared.
 2. **The Fetch surface is the transport's own.** `makeTransportApp` gives auth (bearer token), `POST /invoke/:id`,
-   exposure, `CurrentInvocation` provenance and the kernel's `WireError` status mapping. The Worker only adds `/health`
-   and installation routing; the VPS uses the runtime's bound server.
+   exposure, `CurrentInvocation` provenance, the kernel's `WireError` status mapping and `/health`. The Worker only adds
+   installation routing (and the opt-in probe); the VPS uses the runtime's bound server.
 3. **An allow-list, not everything.** `workerExposedOperations` is the Worker's exposure: an unlisted operation is 403
    even though the kernel loaded it.
 4. **One kernel per Durable Object instance.** Generations, in-flight counts and pins are memory-only and vanish on
@@ -222,8 +223,8 @@ No deploy was run, so there is no deployed latency number. The PoC's latency ben
    tokens), and the DO instance is chosen by a client-supplied header.
 4. **Detached `observe` taps can be cut.** Kernel observe contributions run in a `forkDetach` fiber; a tap still running
    when the Worker returns its Response may be cancelled unless forwarded to `ctx.waitUntil`. Not tested.
-5. **No `/health` in the runtime's server profile.** The VPS deploy checks that the port answers at all; a first-class
-   health operation or route would be cleaner.
+5. **`/health` is liveness only** on both profiles (the transport's route): it says the process answers HTTP, not that
+   SQLite or the kernel are healthy.
 6. **Two bundling paths share one rule, not one config.** `src/build-worker.ts` and `alchemy.cloudflare.ts` both import
    `src/bundle.ts` for the side-effect rule, but the rest of the rolldown settings are written twice; a change to the
    tested bundle settings must be mirrored in the stack (and vice versa). Deploying the prebuilt `dist/worker.js` with
