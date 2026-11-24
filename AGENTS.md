@@ -38,7 +38,7 @@ Verify against the installed version, not a README: read `node_modules/<pkg>` ty
 
 ## Golden rules (user `MUST`s)
 
-These are product requirements, not style preferences. A change that breaks one needs the user's explicit agreement.
+Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the decision test apply to every change. The rules below are the concrete product requirements that follow from them. A change that breaks one needs the user's explicit agreement.
 
 1. **Everything is a plugin**, on the same public API as third-party code: agent loop, storage, UI, CLI commands, transports.
 2. **Everything is configurable.** Behavior is an operation plugins and config can replace, guard, decorate or observe; options have a Schema, sensible defaults and are switchable per installation, project, thread or plugin.

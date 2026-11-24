@@ -1,0 +1,104 @@
+# Principles
+
+How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) says what we build, [AGENTS.md](AGENTS.md) turns these principles into working rules, and the plans record decisions. When a principle and a convenience conflict, the principle wins. Changing a principle needs the user's agreement.
+
+## The five axioms
+
+1. **Everything is a plugin.** Every capability, interface, policy and implementation is replaceable. First-party plugins get no privileged extension API.
+2. **Everything is an operation.** Every meaningful behavior, reads and UI interactions included, is a typed, discoverable, configurable operation that can be composed without modifying its source or callers.
+3. **Local-capable, distributed-capable, durable-capable, multiplayer-capable.** Complexity is opt-in, never imposed: going from local to distributed, personal to multiplayer or ephemeral to durable is a composition change, not a rewrite.
+4. **Everything shareable, nothing implicitly shared.** Ownership, autonomy, security and portability are preserved; sharing is explicit and permissioned.
+5. **Maximize capabilities, minimize mandatory complexity.** Never trade long-term correctness for short-term convenience, and never build for a use case nobody has.
+
+## Architecture
+
+1. **Composition over modification.** Extend, intercept, decorate, combine or replace behavior through contributions, never by forking it.
+2. **Contracts over implementations; capabilities over providers.** Consumers state what they need, not which service, machine or provider must do it.
+3. **Mechanism over policy.** Provide primitives for scheduling, allocation, execution and authorization; ship a policy as a replaceable default.
+4. **One contract, many entry points.** Humans, agents, the CLI, the web UI, MCP, APIs, automations and peers invoke the same operation. An exposed capability exists on every channel from one declaration; no business logic is duplicated per channel.
+5. **Everything has a default, nothing is hardcoded.** Useful, opinionated defaults, each individually overridable; nothing must be configured before the first run.
+6. **Everything meaningful is discoverable and programmable.** Operations, events, resources, plugins and their contracts are listable and callable by humans and agents, subject to permissions.
+7. **Dynamic by default.** Plugins, behaviors and resources are discovered, installed, configured, replaced and removed at runtime without unnecessary interruption.
+8. **The system can extend itself.** Authorized agents can discover, create, test, configure and activate new capabilities through the harness itself.
+9. **Uniform semantics, specialized execution.** One programming model; optimized implementations per environment (laptop, VPS, Durable Object, serverless, browser).
+10. **Compatibility at the boundaries.** Existing ecosystems (DSH, MCP, Claude/Codex hooks, other harnesses) enter through adapters; their limitations never shape the core.
+11. **No privileged first-party behavior, no special cases.** The CLI, the UI, the agent loop, storage and automations use the same extension model as third-party plugins.
+
+## Distribution, ownership and state
+
+1. **Decentralized by design.** No mandatory global authority; independent installations collaborate and share while keeping ownership.
+2. **Identity is independent of location.** Moving a thread, agent, user or resource keeps its identity and references valid.
+3. **Ownership, hosting and execution are independent.** Who owns a resource, where its state lives and where its work runs are separate decisions.
+4. **State is explicit.** No hidden authoritative state, implicit ownership or undocumented consistency guarantee. One source of truth per fact; caches and replicas are fine, conflicting authorities are not.
+5. **Consistency where necessary, availability where possible**, chosen per resource.
+6. **Portable by design; users own their data.** Identities, state, workflows, configuration and capabilities are exportable, importable and migratable, never tied to one machine, provider, storage engine or deployment.
+
+## Execution
+
+1. **Durable by construction.** Work survives failures, restarts, disconnections and migrations without losing progress or silently duplicating committed effects.
+2. **Failure is a normal path.** Design for interruption, partial failure and unavailable dependencies from the start; no silent failures, and every error says how to recover.
+3. **Degrade gracefully.** Losing an optional plugin, worker or service never disables unrelated capabilities.
+4. **Prefer reversible decisions.** Migration, rollback, replacement and recovery are supported; irreversible actions need explicit opt-in.
+5. **Move computation, not unnecessary data.** Locality first, incremental synchronization, caching and scheduling that weighs transfer cost.
+
+## Security and accountability
+
+1. **Secure by construction.** Explicit capabilities, delegated authority, isolation and enforceable trust boundaries; customization never bypasses mandatory protections.
+2. **Every side effect is accountable.** Who initiated it, under whose authority, what it consumed and what it produced.
+3. **Observable by default.** Operations, decisions, executions, failures and resource use are inspectable and attributable; automatic behavior is never hidden magic.
+4. **Explicit over implicit.** Dependencies, permissions, side effects, ownership and execution guarantees are declared.
+
+## Performance
+
+1. **Performance is a feature**, a requirement from the start, not a later optimization.
+2. **Pay only for what you use.** Disabled capabilities add no meaningful overhead or infrastructure.
+3. **Lazy by default, eager when it helps.** Load and compute only when needed, unless preloading improves responsiveness.
+4. **Incremental over exhaustive.** Process, sync, transmit and render only what changed.
+5. **Cache by correctness, not guesswork.** Reuse a result only when its validity is established.
+6. **Parallelize independent work; never block unnecessarily.** Stream progressive results and run background work where it fits.
+7. **Bound everything.** Memory, queues, concurrency, retries, caches and resource consumption.
+8. **Optimize the common path without compromising the uncommon one.** Local stays cheap while distributed stays possible.
+9. **Measure, don't assume.** Performance, correctness, recovery and compatibility claims are backed by executable tests and benchmarks.
+
+## Engineering
+
+1. **Build for the long term, not hypothetical needs.** No shortcut that becomes a foundation; no abstraction, layer or dependency without a real problem it solves.
+2. **Reuse before reinventing.** Adopt proven solutions unless they conflict with a requirement; requirements win over technology choices.
+3. **Make invalid states unrepresentable.** Strong types, validated contracts, explicit state transitions.
+4. **Correctness is verifiable.** Every guarantee is backed by a test that can fail; every user-visible feature ships with proof (tests, screenshots or recorded output).
+5. **Interoperability over lock-in.** Open, versioned contracts and portable data formats.
+6. **No artificial limitations.** A restriction needs a technical, security or policy reason.
+7. **Simple to use, powerful to extend.** The simplest installation is trivial; advanced compositions need no change to the foundation.
+
+## Shared vocabulary
+
+These name concepts of the harness; they are plugins and contracts, not necessarily kernel primitives.
+
+| Concept     | Defines                           |
+| ----------- | --------------------------------- |
+| Plugins     | which capabilities exist          |
+| Operations  | what can be done                  |
+| Workflows   | how operations compose            |
+| Automations | when operations run               |
+| Policies    | under which constraints they run  |
+| Principals  | who participates                  |
+| Resources   | what can be consumed or shared    |
+| Events      | what happened                     |
+| Artifacts   | the inputs and outputs of work    |
+| Receipts    | who contributed and consumed what |
+
+## Decision test
+
+Ask before adding a feature or making an architectural decision:
+
+1. Can it be replaced without modifying its consumers?
+2. Can its behavior be extended without forking it?
+3. Can humans, agents and automations use it through the same contract, on every channel?
+4. Does it work locally without unnecessary infrastructure?
+5. Can it take part in distributed and federated execution?
+6. Does it recover safely from interruption where that matters?
+7. Can it be selectively shared and permissioned?
+8. Can it be inspected, tested and debugged, and is there proof it works?
+9. Does it preserve or improve performance, and cost nothing when unused?
+10. Does its complexity solve a real problem?
+11. Does it create avoidable architectural debt?

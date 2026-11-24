@@ -1,5 +1,7 @@
 # Charter
 
+The charter says what we build; [PRINCIPLES.md](../PRINCIPLES.md) says how we must think while building it.
+
 ## North star
 
 **The same configurable, plugin-defined operation system powers a tiny local coding-agent CLI and a federated network where humans and agents collaborate, automate work, and share compute and model capacity — without changing the underlying application model.**

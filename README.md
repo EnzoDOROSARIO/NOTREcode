@@ -18,6 +18,8 @@ The same application model has to work at both ends:
 7. **Cheap to run anywhere.** Zero services locally; VPS, AWS and Cloudflare Durable Objects through Alchemy.
 8. **Resource sharing as plugins.** Compute pools, model capacity pools and optional reciprocity.
 
+How we build it is fixed by [PRINCIPLES.md](PRINCIPLES.md): five axioms, their corollaries and a decision test.
+
 ## How, briefly
 
 1. TypeScript with Effect exposed directly to plugins; contracts are Effect Schema so they serialize across processes, machines and languages (WASM and Lua later).
