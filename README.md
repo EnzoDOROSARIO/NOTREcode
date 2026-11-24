@@ -28,6 +28,8 @@ The same application model has to work at both ends:
 
 Details, statuses and open questions live in [plans/](plans/README.md). The first-milestone proofs live in [acceptance/](acceptance/README.md).
 
+How maocode compares with t3code, OpenCode, DSH, dshfiles, pi, Claude Code and Codex, kept current by the watchtower plugin: [COMPARISON.md](COMPARISON.md).
+
 ## Use it
 
 ```sh

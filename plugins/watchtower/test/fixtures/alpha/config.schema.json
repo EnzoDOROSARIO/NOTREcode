@@ -1,0 +1,1 @@
+{ "type": "object", "properties": { "compaction": { "type": "object", "properties": { "buffer": { "type": "string" } } }, "theme": { "type": "string" } } }

@@ -1,0 +1,82 @@
+# @maocode/watchtower
+
+Watches the harnesses maocode competes with — t3code, OpenCode, DSH, dshfiles, pi, Claude Code, Codex — and keeps a feature map current: what they do that we do not, and the reverse. The rendered map is [COMPARISON.md](../../COMPARISON.md) at the repository root (AGENTS.md golden rule 8).
+
+## What it provides
+
+| Operation               | Kind     | What it does                                                                                                                                                                                                                              |
+| ----------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `watchtower.sources`    | query    | Watched projects and when each was last scanned.                                                                                                                                                                                          |
+| `watchtower.scan`       | mutation | Per source: clone/fetch into `<home>/watchtower/sources/<id>` (read-only) or read the local checkout as is, run the extractors, store a snapshot, return new commits, the newest changelog section and features detected/lost. `offline`. |
+| `watchtower.featuremap` | query    | Features × projects, `yes`/`partial`/`no`/`unknown` with evidence, plus `ours` from the live operation registry and maocode's plugin READMEs. Curated statuses win; disagreements land in `review`.                                       |
+| `watchtower.report`     | mutation | Renders COMPARISON.md (matrix, “they have, we don’t” prioritized, “we have, they don’t”, recent notable changes, needs review), records it, writes it when `writeTo` is set.                                                              |
+| `watchtower.diff`       | query    | Since the last recorded report: commits and detected features per project, and feature-map status changes.                                                                                                                                |
+
+Plugins: `watchtowerPlugin(options)` (needs `SqlClient`, `FileSystem`, `Path`, `ChildProcessSpawner`; uses an `HttpClient` for `docsUrls` when one is provided) and `watchtowerWeeklyPlugin({ intervalDays, reportPath })`, which registers run kind `watchtower.weekly` for `@maocode/runs` (activities `due` → `scan` → `report`).
+
+## Use
+
+```ts
+import { runsPlugin } from '@maocode/runs'
+import { watchtowerPlugin, watchtowerWeeklyPlugin } from '@maocode/watchtower'
+
+makeKernel([runsPlugin(), watchtowerPlugin({ oursRoot: '~/dev/maocode' }), watchtowerWeeklyPlugin({ reportPath: '~/dev/maocode/COMPARISON.md' })])
+```
+
+```sh
+mao op run watchtower.scan                                   # all sources; '{"offline":true}' skips git fetches
+mao op run watchtower.report '{"writeTo":"COMPARISON.md"}'
+mao op run watchtower.diff
+node plugins/watchtower/scripts/generate-comparison.ts       # offline regeneration before the runtime registers the plugin
+```
+
+**Schedule.** There is no schedules plugin yet (plans/14 H17), so the durable weekly run is started from cron or launchd. The run skips when the newest scan is younger than `intervalDays` (default 7), so a daily trigger is cheap; `{"force":true}` scans anyway.
+
+```cron
+# crontab -e: every Monday 08:00
+0 8 * * 1  cd ~/dev/maocode && mao op run runs.start '{"kind":"watchtower.weekly","input":{}}'
+```
+
+```xml
+<!-- ~/Library/LaunchAgents/dev.maocode.watchtower.plist; launchctl load it -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.maocode.watchtower</string>
+  <key>ProgramArguments</key><array><string>/bin/sh</string><string>-lc</string>
+    <string>cd ~/dev/maocode &amp;&amp; mao op run runs.start '{"kind":"watchtower.weekly","input":{}}'</string></array>
+  <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>8</integer></dict>
+</dict></plist>
+```
+
+## Configuration (`WatchtowerOptions`)
+
+| Option             | Default                                                        | Effect                                                                                                                                                                                           |
+| ------------------ | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sources`          | `defaultSources` (7 projects, local reference checkouts + git) | `{ id, name, repo?, localPath?, docs?, packageDirs?, changelog?, configSchemas?, docsUrls?, help?, helpFiles? }`                                                                                 |
+| `home`             | `MAOCODE_HOME`, else `$HOME/.maocode`                          | Git cache in `<home>/watchtower/sources`.                                                                                                                                                        |
+| `maxCommits`       | 50                                                             | Commits kept per source per scan.                                                                                                                                                                |
+| `commandTimeoutMs` | 60 000                                                         | Kill a git or `--help` command after this.                                                                                                                                                       |
+| `oursRoot`         | unset                                                          | maocode checkout whose plugin/package READMEs feed the `ours` column next to the registry.                                                                                                       |
+| `curated`          | `[]`                                                           | `{ feature, project, status, evidence }` overrides of the built-in baseline.                                                                                                                     |
+| `summarize`        | off                                                            | `{ enabled, model = 'deepseek/deepseek-chat', maxOutputTokens = 400 }`: a `finalize` on `watchtower.scan` that summarizes each changed source through `models.invoke`. Spends tokens, hence off. |
+
+## Design
+
+1. **Deterministic first.** Extractors read doc headings (Markdown, HTML), `--help` commands and flags (three layouts: `Commands:`, `SUBCOMMANDS`, `<cli> <cmd>`), package/plugin directory names (scoped `@x/*` expanded), the newest changelog section and JSON Schema property paths. A catalog of 62 features (13 groups) matches them with regexes: a command, package or registry operation is proof (`yes`), one weak signal is `partial`, nothing is `no` — rendered `?`, because “not seen” proves nothing.
+2. **Curated baseline wins, extractors keep it honest.** `src/catalog.ts` holds the hand-checked status per project (dated `curatedAt`, evidence from plans/14-gap-audit.md, plans/13-cli.md, the checkouts and `--help`). When extractors strongly see a feature the baseline says is absent, the report lists it under “Needs review”. The first real run found t3code's scheduled tasks and `/goal` support this way.
+3. **Read-only.** A local checkout is read in place, never fetched or pulled; remote sources live in watchtower's own cache (blobless clone, `fetch --prune`, detached checkout of `origin/HEAD`). `GIT_TERMINAL_PROMPT=0` so a scheduled scan cannot hang on credentials. Nothing fails a scan: a missing path, failed clone or absent CLI becomes a warning with the fix.
+4. **Snapshots in SQLite** (`watchtower_scans`, `watchtower_snapshots` with the signals, `watchtower_reports` with the rendered map), so the feature map rebuilds without re-reading and `diff` compares against the last report.
+5. **The weekly run is a separate plugin**, so `watchtowerPlugin` loads without `@maocode/runs`; each step is a journaled activity, so a crash after the scan resumes at the report.
+6. **Spans:** `watchtower scan`, `watchtower source scan`, `watchtower source read`, `watchtower git sync`, `watchtower help read`, `watchtower page fetch`, `watchtower report` (ids and counts only).
+
+## Tests
+
+`pnpm exec vitest run plugins/watchtower`: extractors on real `--help` excerpts and fixture Markdown (`extract.test.ts`); feature map from fixture projects with the registry and README `ours` column, report rendering and write, diff between scans, model summary on/off with the scripted provider, the weekly run kind under `TestClock` (`watchtower.test.ts`); pure rendering and ranking (`report.test.ts`); two temp git repositories — one cloned and fetched, one read in place — across three scans, a report and a diff (`scan.system.test.ts`).
+
+## Open
+
+1. Register `watchtowerPlugin` / `watchtowerWeeklyPlugin` in the runtime builtins (owned by `packages/runtime`), so `mao op run watchtower.*` works and the script's `mao ops --json` registry mirror can go.
+2. A schedules plugin should start `watchtower.weekly` itself instead of cron/launchd.
+3. No release-feed reader (GitHub releases / RSS); `docsUrls` reads pages, the changelog file covers most projects. pi and Claude Code have no local checkout, so offline scans see only their `--help` until one online scan caches their repos.
+4. DSH's default `localPath` is the versioned pnpm store path of this machine; it breaks on a DSH upgrade (the scan then warns). The runtime knows the DSH checkout path and could pass it.
+5. Extra catalog features come from code (`catalog.ts`); configuration can override statuses but not add features yet.
+6. Detection is regex-based and English-only; the model summary is the place for nuance, and it is off until measured.

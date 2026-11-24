@@ -1,0 +1,224 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { modelsPlugin, scriptedModels } from '@maocode/models'
+import { runsGet, runsPlugin, runsStart } from '@maocode/runs'
+import { Effect, FileSystem, Schema } from 'effect'
+import { TestClock } from 'effect/testing'
+import { watchtowerDiff, watchtowerFeaturemap, watchtowerReport, watchtowerScan, watchtowerSources } from '../src/contracts.ts'
+import { watchtowerPlugin, watchtowerWeeklyPlugin, WeeklyResult } from '../src/index.ts'
+import type { WatchtowerOptions } from '../src/options.ts'
+import { copyFixture, database, fixturePath, temporaryDirectory } from './harness.ts'
+
+/** A plugin that registers an `mcp.*` operation, standing in for a future MCP plugin in the live registry. */
+const fixtureMcp = defineOperation({ id: 'mcp.servers', kind: 'query', description: 'Fixture.', input: Schema.Struct({}), output: Schema.Array(Schema.String) })
+const mcpPlugin = definePlugin({
+  id: 'fixture-mcp',
+  version: '1.0.0',
+  operations: [fixtureMcp],
+  setup: Effect.succeed([contribute(fixtureMcp).impl({ name: 'fixture', run: () => Effect.succeed([]) })]),
+})
+
+/** Two watched projects: `alpha` (a copy, so tests can edit it) and the `beta` fixture standing in for OpenCode's column. */
+const fixtureWorld = Effect.gen(function* () {
+  const home = yield* temporaryDirectory
+  const alpha = yield* copyFixture('alpha', `${home}/alpha`)
+  const beta = yield* fixturePath('beta')
+  const options: WatchtowerOptions = {
+    home,
+    sources: [
+      {
+        id: 'alpha',
+        name: 'Alpha',
+        localPath: alpha,
+        docs: ['README.md', 'docs'],
+        packageDirs: ['packages'],
+        helpFiles: ['alpha.txt'],
+        configSchemas: ['config.schema.json'],
+      },
+      { id: 'opencode', name: 'OpenCode', localPath: beta },
+    ],
+    curated: [{ feature: 'tui', project: 'alpha', status: 'no', evidence: 'checked by hand' }],
+  }
+  return { home, alpha, options }
+})
+
+describe('watchtower', () => {
+  it.effect('scans fixture projects and builds the feature map, with ours from the live registry', () =>
+    Effect.gen(function* () {
+      const world = yield* fixtureWorld
+      const kernel = yield* makeKernel([watchtowerPlugin(world.options), mcpPlugin])
+
+      const scan = yield* kernel.invoke(watchtowerScan, { offline: true })
+      const alpha = scan.sources.find(source => source.sourceId === 'alpha')
+      assert.isDefined(alpha)
+      assert.strictEqual(alpha?.head, null, 'a plain directory has no commit')
+      assert.deepStrictEqual(alpha?.changelog, [
+        'v2.0.0 — 2026-11-20',
+        'Worktrees: choose a worktree per session. (#12)',
+        'Compaction keeps 20% of the window free.',
+      ])
+      assert.deepStrictEqual(alpha?.warnings, [])
+      assert.deepStrictEqual(alpha?.featuresAdded, [], 'the first scan has nothing to compare against')
+
+      const map = yield* kernel.invoke(watchtowerFeaturemap, {})
+      assert.strictEqual(map.scanId, scan.scanId)
+      assert.deepStrictEqual(
+        map.projects.map(project => project.id),
+        ['alpha', 'opencode'],
+      )
+      const row = (id: string) => {
+        const found = map.rows.find(candidate => candidate.id === id)
+        if (found === undefined) throw new Error(`no row ${id}`)
+        return found
+      }
+
+      const mcp = row('mcp-client')
+      assert.strictEqual(mcp.cells.alpha?.status, 'yes', '`mcp` command in alpha.txt and the mcp-client package')
+      assert.strictEqual(mcp.cells.alpha?.origin, 'extracted')
+      assert.strictEqual(mcp.cells.opencode?.status, 'yes', 'curated baseline for OpenCode')
+      assert.strictEqual(mcp.cells.opencode?.origin, 'curated', 'the beta fixture shows nothing about MCP')
+      assert.strictEqual(mcp.ours.status, 'no', 'the curated baseline wins over the registry')
+      assert.include(mcp.ours.review ?? '', 'mcp.', 'the registry now has mcp.* operations: flagged for review')
+
+      const tui = row('tui')
+      assert.strictEqual(tui.cells.alpha?.status, 'no', 'a configured override')
+      assert.include(tui.cells.alpha?.review ?? '', 'tui')
+
+      assert.strictEqual(row('plan-mode').cells.alpha?.status, 'yes', '--plan flag and Plan mode heading')
+      assert.strictEqual(row('federation').cells.alpha?.status, 'unknown', 'not seen is not proof of absence')
+      assert.strictEqual(row('agent-loop').ours.status, 'yes')
+
+      const toolsOnly = yield* kernel.invoke(watchtowerFeaturemap, { group: 'tools' })
+      assert.isTrue(toolsOnly.rows.length > 0 && toolsOnly.rows.every(candidate => candidate.group === 'tools'))
+
+      const listed = yield* kernel.invoke(watchtowerSources, {})
+      assert.deepStrictEqual(
+        listed.map(entry => [entry.source.id, entry.lastScanAt]),
+        [
+          ['alpha', scan.at],
+          ['opencode', scan.at],
+        ],
+      )
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('reads maocode READMEs for the ours column when oursRoot is set', () =>
+    Effect.gen(function* () {
+      const world = yield* fixtureWorld
+      const fs = yield* FileSystem.FileSystem
+      const ours = `${world.home}/maocode`
+      yield* fs.makeDirectory(`${ours}/plugins/skills`, { recursive: true })
+      yield* fs.writeFileString(`${ours}/plugins/skills/README.md`, '# Skills\n')
+      const kernel = yield* makeKernel([watchtowerPlugin({ ...world.options, oursRoot: ours })])
+      const skills = (yield* kernel.invoke(watchtowerFeaturemap, {})).rows.find(row => row.id === 'skills')
+      assert.strictEqual(skills?.ours.status, 'no', 'curated')
+      assert.include(skills?.ours.review ?? '', 'plugins', 'the plugin directory is reported for review')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('renders the report, writes it, and diffs later scans against it', () =>
+    Effect.gen(function* () {
+      const world = yield* fixtureWorld
+      const fs = yield* FileSystem.FileSystem
+      const kernel = yield* makeKernel([watchtowerPlugin(world.options)])
+
+      const empty = yield* kernel.invoke(watchtowerDiff, {})
+      assert.strictEqual(empty.sinceReportId, null)
+
+      yield* kernel.invoke(watchtowerScan, { offline: true })
+      const target = `${world.home}/COMPARISON.md`
+      const report = yield* kernel.invoke(watchtowerReport, { writeTo: target })
+      assert.strictEqual(report.written, target)
+      assert.strictEqual(yield* fs.readFileString(target), report.markdown)
+      assert.include(report.markdown, 'Generated by **watchtower**')
+      assert.include(report.markdown, '| Feature | maocode | Alpha | OpenCode |')
+      const firstGap = report.markdown.split('## They have, we don’t (prioritized)')[1]?.trim().split('\n')[0] ?? ''
+      assert.match(firstGap, /^1\. \*\*Use MCP servers \(client\)\*\*/, 'priority 1 comes first')
+      assert.include(report.markdown, '- Worktrees: choose a worktree per session. (#12)')
+
+      const unchanged = yield* kernel.invoke(watchtowerDiff, {})
+      assert.strictEqual(unchanged.sinceReportId, report.reportId)
+      assert.deepStrictEqual([unchanged.sources, unchanged.statusChanges], [[], []])
+
+      yield* TestClock.adjust('1 hour')
+      yield* fs.writeFileString(`${world.alpha}/README.md`, `${yield* fs.readFileString(`${world.alpha}/README.md`)}\n## Subagents\n`)
+      const rescan = yield* kernel.invoke(watchtowerScan, { offline: true, sources: ['alpha'] })
+      assert.deepStrictEqual(rescan.sources[0]?.featuresAdded, ['subagents'])
+
+      const changed = yield* kernel.invoke(watchtowerDiff, {})
+      assert.deepStrictEqual(
+        changed.sources.map(source => [source.sourceId, source.featuresAdded]),
+        [['alpha', ['subagents']]],
+      )
+      assert.deepStrictEqual(changed.statusChanges, [{ featureId: 'subagents', projectId: 'alpha', before: 'unknown', after: 'partial' }])
+
+      const failed = yield* Effect.flip(kernel.invoke(watchtowerReport, { writeTo: `${world.home}/missing/dir/COMPARISON.md` }))
+      assert.strictEqual(failed._tag, 'ReportWriteFailed')
+      const unknown = yield* Effect.flip(kernel.invoke(watchtowerScan, { sources: ['nope'] }))
+      assert.strictEqual(unknown._tag, 'UnknownSource')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('summarizes changes with a model only when enabled', () =>
+    Effect.gen(function* () {
+      const world = yield* fixtureWorld
+      const off = yield* makeKernel([watchtowerPlugin(world.options), modelsPlugin({ usage: false }), scriptedModels({ turns: [] })])
+      const plain = yield* off.invoke(watchtowerScan, { offline: true })
+      assert.deepStrictEqual(
+        plain.sources.map(source => [source.summary, source.warnings]),
+        [
+          [null, []],
+          [null, []],
+        ],
+        'off by default: an exhausted script would have failed any call',
+      )
+
+      const on = yield* makeKernel([
+        watchtowerPlugin({ ...world.options, summarize: { enabled: true, model: 'scripted/default' } }),
+        modelsPlugin({ usage: false }),
+        scriptedModels({ turns: [{ text: ['- per-session ', 'worktrees'] }] }),
+      ])
+      const summarized = yield* on.invoke(watchtowerScan, { offline: true })
+      assert.deepStrictEqual(
+        summarized.sources.map(source => [source.sourceId, source.summary]),
+        [
+          ['alpha', '- per-session worktrees'],
+          ['opencode', null],
+        ],
+        'only a source with changes is summarized',
+      )
+      const report = yield* on.invoke(watchtowerReport, {})
+      assert.include(report.markdown, 'Summary: - per-session worktrees', 'the summary is stored with the snapshot')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('runs weekly: scans and reports, then skips until the interval elapses unless forced', () =>
+    Effect.gen(function* () {
+      const world = yield* fixtureWorld
+      const fs = yield* FileSystem.FileSystem
+      const reportPath = `${world.home}/weekly.md`
+      const kernel = yield* makeKernel([runsPlugin(), watchtowerPlugin(world.options), watchtowerWeeklyPlugin({ reportPath, intervalDays: 7 })])
+      const decode = Schema.decodeUnknownEffect(WeeklyResult)
+      const weekly = (input: { readonly force?: boolean }) =>
+        Effect.gen(function* () {
+          const run = yield* kernel.invoke(runsStart, { kind: 'watchtower.weekly', input: { offline: true, ...input } })
+          const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+          assert.strictEqual(detail.state, 'completed', detail.reason ?? '')
+          return yield* decode(detail.output)
+        })
+
+      const first = yield* weekly({})
+      assert.isFalse(first.skipped)
+      assert.isNotNull(first.scanId)
+      assert.isNotNull(first.reportId)
+      assert.include(yield* fs.readFileString(reportPath), '# Harness comparison')
+
+      yield* TestClock.adjust('6 days')
+      assert.deepStrictEqual(yield* weekly({}), { skipped: true, scanId: null, reportId: null })
+      assert.isFalse((yield* weekly({ force: true })).skipped)
+      yield* TestClock.adjust('7 days')
+      assert.isFalse((yield* weekly({})).skipped)
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+})

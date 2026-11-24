@@ -1,0 +1,10 @@
+Usage: alpha [options] [command]
+
+Options:
+  -p, --print            Non-interactive mode: process prompt and exit
+  --plan                 Start in plan mode (restricted exploration and planning)
+
+Commands:
+  mcp                    Manage MCP servers
+  plugin|plugins         Manage plugins
+  doctor                 Check the health of your installation

@@ -1,0 +1,264 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+/**
+ * Watchtower: a weekly watch of related harnesses (t3code, OpenCode, DSH, dshfiles, pi, Claude Code, Codex) that keeps
+ * a feature map — what they do that maocode does not, and the reverse — current. Every behavior is an operation, so the
+ * CLI (`mao op run watchtower.scan`), the weekly run kind and agents call the same code.
+ */
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+/** Lower-case id, used as a column key and a cache directory name. */
+export const SourceId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/))
+export type SourceId = typeof SourceId.Type
+
+/** A CLI whose `--help` lists commands and flags; run without a shell, killed after the plugin's `commandTimeoutMs`. */
+export const HelpCommand = Schema.Struct({
+  command: Schema.String.check(Schema.isNonEmpty()),
+  args: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type HelpCommand = typeof HelpCommand.Type
+
+/** One watched project. At least one of `repo`, `localPath`, `help`, `helpFiles` or `docsUrls` gives it content. */
+export const Source = Schema.Struct({
+  id: SourceId,
+  name: Schema.String.check(Schema.isNonEmpty()),
+  /** Git URL. Cloned read-only into `<home>/watchtower/sources/<id>` and fetched on each scan; never pushed. */
+  repo: Schema.optionalKey(Schema.String),
+  /** An existing checkout or directory (`~` expands). Read as is: watchtower never fetches or pulls a local checkout. */
+  localPath: Schema.optionalKey(Schema.String),
+  /** Markdown files or directories, relative to the checkout, whose headings are features. Default `README.md`, `docs`. */
+  docs: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Directories whose child names are packages or plugins. Default `packages`, `plugins`, `apps`, `extensions`. */
+  packageDirs: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Changelog path relative to the checkout. Default `CHANGELOG.md` when it exists. */
+  changelog: Schema.optionalKey(Schema.String),
+  /** JSON Schema files (relative) whose property names are configuration features. */
+  configSchemas: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Pages (Markdown or HTML) whose headings are features; fetched only when the entry point provides an `HttpClient`. */
+  docsUrls: Schema.optionalKey(Schema.Array(Schema.String)),
+  help: Schema.optionalKey(Schema.Array(HelpCommand)),
+  /** Captured `--help` output files (absolute, or relative to the checkout). */
+  helpFiles: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type Source = typeof Source.Type
+
+export const FeatureStatus = Schema.Literals(['yes', 'partial', 'no', 'unknown'])
+export type FeatureStatus = typeof FeatureStatus.Type
+
+export const SignalKind = Schema.Literals(['heading', 'command', 'flag', 'package', 'changelog', 'config', 'operation'])
+export type SignalKind = typeof SignalKind.Type
+
+/** One deterministic fact read from a project: a doc heading, a CLI command, a package name, a changelog line. */
+export const Signal = Schema.Struct({
+  kind: SignalKind,
+  text: Schema.String,
+  /** Where it came from: a relative path, `<cli> --help`, a URL, or `registry`. */
+  location: Schema.String,
+})
+export type Signal = typeof Signal.Type
+
+export const Commit = Schema.Struct({
+  hash: Schema.String,
+  at: Schema.String,
+  author: Schema.String,
+  subject: Schema.String,
+})
+export type Commit = typeof Commit.Type
+
+/** What one scan saw of one source. */
+export const SourceScan = Schema.Struct({
+  sourceId: SourceId,
+  /** Commit the content was read at; `null` for a directory that is not a git checkout or a CLI-only source. */
+  head: Schema.NullOr(Schema.String),
+  previousHead: Schema.NullOr(Schema.String),
+  /** Commits between the previous scan's head and this one (newest first, capped by `maxCommits`). */
+  commits: Schema.Array(Commit),
+  /** Top entries of the changelog's newest section. */
+  changelog: Schema.Array(Schema.String),
+  /** Catalog features the extractors detect now and did not at the previous scan, and the reverse. */
+  featuresAdded: Schema.Array(Schema.String),
+  featuresRemoved: Schema.Array(Schema.String),
+  signalCount: Count,
+  /** Model summary of the new commits and changelog, only when `summarize.enabled`. */
+  summary: Schema.NullOr(Schema.String),
+  /** Problems that did not stop the scan, each with what to do next. */
+  warnings: Schema.Array(Schema.String),
+})
+export type SourceScan = typeof SourceScan.Type
+
+export const ScanResult = Schema.Struct({
+  scanId: Schema.String,
+  at: Count,
+  sources: Schema.Array(SourceScan),
+})
+export type ScanResult = typeof ScanResult.Type
+
+export const Evidence = Schema.Struct({ text: Schema.String, link: Schema.optionalKey(Schema.String) })
+export type Evidence = typeof Evidence.Type
+
+/** `curated`: the hand-checked baseline; `extracted`: deterministic extractors only; `both`: they agree. */
+export const CellOrigin = Schema.Literals(['curated', 'extracted', 'both'])
+
+export const Cell = Schema.Struct({
+  status: FeatureStatus,
+  origin: CellOrigin,
+  evidence: Schema.Array(Evidence),
+  /** What the extractors saw when it disagrees with the curated status, so a human can re-check it. */
+  review: Schema.NullOr(Schema.String),
+})
+export type Cell = typeof Cell.Type
+
+export const FeatureGroup = Schema.Literals([
+  'agent loop',
+  'tools',
+  'context/compaction',
+  'sessions/threads',
+  'multiplayer',
+  'durability',
+  'plugins/extensibility',
+  'MCP',
+  'accounts/subscriptions',
+  'UI/CLI',
+  'deploy',
+  'codemode',
+  'evals',
+])
+export type FeatureGroup = typeof FeatureGroup.Type
+
+export const FeatureRow = Schema.Struct({
+  id: Schema.String,
+  group: FeatureGroup,
+  name: Schema.String,
+  /** Lower is more important when maocode lacks it; from the curated catalog. */
+  priority: Count,
+  ours: Cell,
+  cells: Schema.Record(Schema.String, Cell),
+})
+export type FeatureRow = typeof FeatureRow.Type
+
+export const ProjectColumn = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  head: Schema.NullOr(Schema.String),
+  scannedAt: Schema.NullOr(Count),
+})
+export type ProjectColumn = typeof ProjectColumn.Type
+
+export const FeatureMap = Schema.Struct({
+  at: Count,
+  /** The scan the map was built from; `null` before the first scan (curated baseline only). */
+  scanId: Schema.NullOr(Schema.String),
+  curatedAt: Schema.String,
+  projects: Schema.Array(ProjectColumn),
+  rows: Schema.Array(FeatureRow),
+})
+export type FeatureMap = typeof FeatureMap.Type
+
+export const StatusChange = Schema.Struct({
+  featureId: Schema.String,
+  projectId: Schema.String,
+  before: FeatureStatus,
+  after: FeatureStatus,
+})
+export type StatusChange = typeof StatusChange.Type
+
+export const SourceDiff = Schema.Struct({
+  sourceId: Schema.String,
+  fromHead: Schema.NullOr(Schema.String),
+  toHead: Schema.NullOr(Schema.String),
+  commits: Schema.Array(Commit),
+  featuresAdded: Schema.Array(Schema.String),
+  featuresRemoved: Schema.Array(Schema.String),
+})
+export type SourceDiff = typeof SourceDiff.Type
+
+export const WatchDiff = Schema.Struct({
+  /** The report compared against; `null` when no report was recorded yet (everything scanned counts as new). */
+  sinceReportId: Schema.NullOr(Schema.String),
+  sinceAt: Schema.NullOr(Count),
+  sources: Schema.Array(SourceDiff),
+  statusChanges: Schema.Array(StatusChange),
+})
+export type WatchDiff = typeof WatchDiff.Type
+
+export const Report = Schema.Struct({
+  reportId: Schema.String,
+  at: Count,
+  markdown: Schema.String,
+  /** Absolute path written, when `writeTo` was given. */
+  written: Schema.NullOr(Schema.String),
+})
+export type Report = typeof Report.Type
+
+export class WatchtowerStorageFailure extends Schema.TaggedError<WatchtowerStorageFailure>()('WatchtowerStorageFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class UnknownSource extends Schema.TaggedError<UnknownSource>()('UnknownSource', {
+  sourceId: Schema.String,
+  known: Schema.Array(Schema.String),
+  message: Schema.String,
+}) {}
+
+export class ReportWriteFailed extends Schema.TaggedError<ReportWriteFailed>()('ReportWriteFailed', {
+  path: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const watchtowerSources = defineOperation({
+  id: 'watchtower.sources',
+  kind: 'query',
+  description: 'The projects watchtower watches (id, name, git URL, local checkout, docs, CLIs) and when each was last scanned. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ source: Source, lastScanAt: Schema.NullOr(Count), lastHead: Schema.NullOr(Schema.String) })),
+  error: WatchtowerStorageFailure,
+})
+
+export const watchtowerScan = defineOperation({
+  id: 'watchtower.scan',
+  kind: 'mutation',
+  description:
+    'Scan the watched projects: fetch each git source into the watchtower cache (read-only; local checkouts are read as they are), run the deterministic extractors (doc headings, CLI --help, packages, changelog, config schemas), record a snapshot and return what changed since the previous scan. Runs only when the user asked or the weekly run fires. `sources` limits it to some ids; `offline: true` skips git fetches and URL reads. Spends tokens only when the model summary is enabled in configuration.',
+  input: Schema.Struct({
+    sources: Schema.optionalKey(Schema.Array(SourceId)),
+    offline: Schema.optionalKey(Schema.Boolean),
+  }),
+  output: ScanResult,
+  error: Schema.Union([WatchtowerStorageFailure, UnknownSource]),
+})
+
+export const watchtowerFeaturemap = defineOperation({
+  id: 'watchtower.featuremap',
+  kind: 'query',
+  description:
+    'The current feature map: features × projects with yes/partial/no/unknown and evidence, plus an `ours` column read from maocode’s live operation registry and its plugin READMEs. Curated statuses win; extractor disagreements are flagged in `review`. Read-only.',
+  input: Schema.Struct({ group: Schema.optionalKey(FeatureGroup) }),
+  output: FeatureMap,
+  error: WatchtowerStorageFailure,
+})
+
+export const watchtowerReport = defineOperation({
+  id: 'watchtower.report',
+  kind: 'mutation',
+  description:
+    'Render the COMPARISON.md content from the current feature map: the capability matrix, “they have, we don’t” (prioritized), “we have, they don’t”, and recent notable changes per project. Records the report so watchtower.diff compares against it. With `writeTo` it also writes the Markdown to that path (overwriting it). Runs only when the user asked or the weekly run fires.',
+  input: Schema.Struct({ writeTo: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())) }),
+  output: Report,
+  error: Schema.Union([WatchtowerStorageFailure, ReportWriteFailed]),
+})
+
+export const watchtowerDiff = defineOperation({
+  id: 'watchtower.diff',
+  kind: 'query',
+  description:
+    'What changed since the last recorded report: commits and detected features per project since the report’s scan, and feature-map status changes. Read-only.',
+  input: Schema.Struct({}),
+  output: WatchDiff,
+  error: WatchtowerStorageFailure,
+})
+
+export const watchtowerOperations = [watchtowerSources, watchtowerScan, watchtowerFeaturemap, watchtowerReport, watchtowerDiff]
