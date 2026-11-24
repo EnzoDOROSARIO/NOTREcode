@@ -2,7 +2,7 @@ import { assert, describe, layer } from '@effect/vitest'
 import { Cause, Context, Effect, Exit, FileSystem, Layer, Path } from 'effect'
 import { IsolatedPluginFault } from '../src/index.ts'
 import { born, explode, greet } from './fixtures.ts'
-import { emptyGrant, isolatedWorkspace } from './isolation.ts'
+import { emptyGrant, isolatedWorkspace, loopbackServer } from './isolation.ts'
 import { expectTag, platform } from './workspace.ts'
 
 /** The reason of the `IsolatedPluginFault` a call died with, or a description of what it ended with instead. */
@@ -15,7 +15,7 @@ const faultOf = <A, E>(exit: Exit.Exit<A, E>) => {
 /** One isolated plugin child shared by the tests below: spawning Node is the slow part, so it happens once per file. */
 class Isolated extends Context.Service<
   Isolated,
-  Effect.Success<ReturnType<typeof isolatedWorkspace>> & { readonly granted: string; readonly outside: string }
+  Effect.Success<ReturnType<typeof isolatedWorkspace>> & { readonly granted: string; readonly outside: string; readonly port: number }
 >()('test/Isolated') {
   static readonly layer = Layer.effect(
     Isolated,
@@ -33,7 +33,8 @@ class Isolated extends Context.Service<
         isolation: { resolveSecret: ref => Effect.succeed(`value of ${ref}`), callTimeout: '500 millis' },
       })
       yield* expectTag(yield* workspace.host.reload, 'Reloaded')
-      return { ...workspace, granted: path.join(granted, 'note.txt'), outside: path.join(outside, 'secret.txt') }
+      const port = yield* loopbackServer
+      return { ...workspace, granted: path.join(granted, 'note.txt'), outside: path.join(outside, 'secret.txt'), port }
     }),
   ).pipe(Layer.provideMerge(platform))
 }
@@ -93,6 +94,14 @@ layer(Isolated.layer, { excludeTestServices: true, timeout: '20 seconds' })('iso
         assert.include(String(yield* kernel.invokeEncoded('iso.secret', { ref: 'secret:OTHER' })), 'denied: Add "OTHER" to capabilities.access.secrets')
       }),
     )
+
+    it.effect('a plugin not granted net cannot open a connection to a loopback server: the OS wrapper refuses it', () =>
+      Effect.gen(function* () {
+        const { kernel, port } = yield* Isolated
+        // macOS Seatbelt answers EPERM; a Linux network namespace has only a downed loopback.
+        assert.match(String(yield* kernel.invokeEncoded('iso.connect', { port })), /^failed: (?:EPERM|ENETUNREACH)$/u)
+      }),
+    )
   })
 
   describe('faults', () => {
@@ -109,6 +118,57 @@ layer(Isolated.layer, { excludeTestServices: true, timeout: '20 seconds' })('iso
       }),
     )
   })
+})
+
+layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('isolated plugin network', it => {
+  it.effect(
+    'a plugin granted net connects to the loopback server',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const port = yield* loopbackServer
+          const { kernel, host } = yield* isolatedWorkspace({ id: 'online', grant: { ...emptyGrant, net: true } })
+          yield* expectTag(yield* host.reload, 'Reloaded')
+          assert.strictEqual(yield* kernel.invokeEncoded('online.connect', { port }), 'connected')
+        }),
+      ),
+    // Its own child, one Node boot with the kernel and Effect.
+    10_000,
+  )
+
+  it.effect('without a network-deny wrapper a plugin not granted net is refused, with the ways out in the hint', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const missing = path.join(import.meta.dirname, 'no-such-sandbox')
+        const { host } = yield* isolatedWorkspace({ id: 'nowrap', grant: emptyGrant, isolation: { network: { denyWrapper: [missing] } } })
+        const outcome = yield* expectTag(yield* host.reload, 'Kept')
+        assert.include(outcome.reason, 'not granted network access')
+        assert.include(outcome.reason, `${missing} does not exist`)
+        assert.include(outcome.reason, 'allowUnenforced', 'the reason carries the recovery hint')
+      }),
+    ),
+  )
+
+  it.effect(
+    'allowUnenforced runs it unwrapped, with the network, when no wrapper exists',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const port = yield* loopbackServer
+          const { kernel, host } = yield* isolatedWorkspace({
+            id: 'unwrapped',
+            grant: emptyGrant,
+            isolation: { network: { denyWrapper: [path.join(import.meta.dirname, 'no-such-sandbox')], allowUnenforced: true } },
+          })
+          yield* expectTag(yield* host.reload, 'Reloaded')
+          assert.strictEqual(yield* kernel.invokeEncoded('unwrapped.connect', { port }), 'connected')
+        }),
+      ),
+    // Its own child, one Node boot with the kernel and Effect.
+    10_000,
+  )
 })
 
 layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('a crashing isolated plugin', it => {

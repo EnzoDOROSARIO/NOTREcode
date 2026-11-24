@@ -82,6 +82,13 @@ const metaOf = (index: number, contribution: Contribution): ContributionMeta => 
   }
 }
 
+/** A codec's JSON Schema with its `$defs` at the root, for the host to publish; nothing when the Schema has no JSON form. */
+const jsonSchemaOf = (codec: Schema.Top) =>
+  Effect.try(() => {
+    const document = Schema.toJsonSchemaDocument(codec)
+    return Object.keys(document.definitions).length === 0 ? document.schema : { ...document.schema, $defs: document.definitions }
+  }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Json))), Effect.option)
+
 /** The host proxies only unary `around` and `impl` (streaming ones are refused when the plugin loads). */
 const unaryOf = <A, E, R>(result: Effect.Effect<A, E, R> | Stream.Stream<A, E, R>): Effect.Effect<A, E, R> =>
   Effect.isEffect(result) ? result : Effect.die(new BridgeFault({ reason: 'a streaming contribution was called through the isolation bridge' }))
@@ -303,12 +310,20 @@ const main = Effect.gen(function* () {
         contributions.push(contribution.spec)
         operationIds.push(contribution.operationId)
       }
-      const operations: Array<OperationMeta> = (plugin.operations ?? []).map(operation => ({
-        id: operation.id,
-        kind: operation.kind,
-        ...(operation.description === undefined ? {} : { description: operation.description }),
-        ...(operation.version === undefined ? {} : { version: operation.version }),
-      }))
+      const operations: ReadonlyArray<OperationMeta> = yield* Effect.forEach(plugin.operations ?? [], operation =>
+        Effect.gen(function* () {
+          const inputSchema = yield* jsonSchemaOf(operation.input)
+          const outputSchema = yield* jsonSchemaOf(operation.output)
+          return {
+            id: operation.id,
+            kind: operation.kind,
+            ...(operation.description === undefined ? {} : { description: operation.description }),
+            ...(operation.version === undefined ? {} : { version: operation.version }),
+            ...(Option.isNone(inputSchema) ? {} : { inputSchema: inputSchema.value }),
+            ...(Option.isNone(outputSchema) ? {} : { outputSchema: outputSchema.value }),
+          }
+        }),
+      )
       yield* send({ t: 'ready', operations, contributions: metas })
     }).pipe(Effect.catchCause(cause => send({ t: 'setup-failed', message: messageOf(cause) })))
 

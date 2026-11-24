@@ -34,8 +34,16 @@ export const session = <A, E>(options: {
     ),
   )
 
-/** A plugin source: `greet.say` with a config Schema (`greeting`), read through `PluginControl.settingsOf`, and one onboarding step. */
-export const writeGreeter = (options: { readonly directory: string; readonly version?: string; readonly greeting?: string }) =>
+/**
+ * A plugin source: `greet.say` with a config Schema (`greeting`), read through `PluginControl.settingsOf`, and one
+ * onboarding step. `requiresGreeting` makes `greeting` required, so its defaults are not a valid config.
+ */
+export const writeGreeter = (options: {
+  readonly directory: string
+  readonly version?: string
+  readonly greeting?: string
+  readonly requiresGreeting?: boolean
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -79,7 +87,7 @@ import { PluginControl } from '@maocode/runtime'
 import { Effect, Schema } from 'effect'
 
 export const configSchema = Schema.Struct({
-  greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
+  greeting: ${options.requiresGreeting === true ? 'Schema.String.check(Schema.isMinLength(1))' : 'Schema.optionalKey(Schema.String.check(Schema.isMinLength(1)))'},
   times: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 }))),
 })
 

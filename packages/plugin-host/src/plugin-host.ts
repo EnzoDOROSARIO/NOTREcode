@@ -16,10 +16,10 @@ import {
   Stream,
   SubscriptionRef,
 } from 'effect'
-import { Host } from '@maocode/host'
+import { denyNetworkWrapper, Host } from '@maocode/host'
 import { ChildProcessSpawner } from 'effect/process'
 import { type PluginEvent, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
-import { type IsolationSettings, makeIsolatedPlugin } from './isolation/isolated-plugin.ts'
+import { type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from './isolation/isolated-plugin.ts'
 import { BridgeFault, IsolatedSpec } from './isolation/protocol.ts'
 import { makeDefectMeter } from './defect-meter.ts'
 import { type EntryStatus, type FileHashes, type HistoryEntry, isPluginFile, makePluginHistory, type PluginSource } from './history.ts'
@@ -62,6 +62,15 @@ export interface IsolationOptions {
   readonly resolveSecret?: (ref: string) => Effect.Effect<string, unknown>
   /** A plugin's own config, for `PluginControl.settingsOf` in the child. */
   readonly settingsOf?: (id: string) => Effect.Effect<Schema.Json | undefined, unknown>
+  /** How children not granted `net` lose the network; see the README's isolation section. */
+  readonly network?: IsolationNetwork
+}
+
+export interface IsolationNetwork {
+  /** Command prefix that denies the network to the command after it. Absent or null: `denyNetworkWrapper` for this platform. */
+  readonly denyWrapper?: ReadonlyArray<string> | null
+  /** With no wrapper available, run plugins not granted `net` with the network anyway. Default false: they are refused. */
+  readonly allowUnenforced?: boolean
 }
 
 class PluginLoadFailed extends Schema.TaggedError<PluginLoadFailed>()('PluginLoadFailed', {
@@ -198,9 +207,33 @@ export const makePluginHost = (options: PluginHostOptions) =>
               }),
             )),
         settingsOf: isolation.settingsOf ?? (() => Effect.succeed(undefined)),
+        network: yield* networkDenial(isolation.network ?? {}),
       }
       return isolationSettings
     })
+
+    const networkDenial = (network: IsolationNetwork) =>
+      Effect.gen(function* () {
+        const allowUnenforced = network.allowUnenforced ?? false
+        const configured = network.denyWrapper
+        const prefix =
+          configured === undefined || configured === null
+            ? yield* denyNetworkWrapper(host.platform).pipe(Effect.provideService(FileSystem.FileSystem, fs))
+            : Option.some(configured)
+        const [program, ...rest] = Option.getOrElse(prefix, () => [])
+        if (program === undefined)
+          return {
+            _tag: 'Unavailable',
+            reason:
+              configured === undefined || configured === null
+                ? `no network sandbox was found for ${host.platform} (sandbox-exec on macOS, unshare on Linux)`
+                : 'the configured denyWrapper is empty',
+            allowUnenforced,
+          } satisfies NetworkDenial
+        if (path.isAbsolute(program) && !(yield* fs.exists(program).pipe(Effect.orElseSucceed(() => false))))
+          return { _tag: 'Unavailable', reason: `the network-deny wrapper ${program} does not exist`, allowUnenforced } satisfies NetworkDenial
+        return { _tag: 'Wrapped', prefix: [program, ...rest] } satisfies NetworkDenial
+      })
 
     /** The installation root that holds `effect` (and with it the kernel): what an isolated child must read to import them. */
     const defaultRuntimeRoots = (runner: string) =>

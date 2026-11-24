@@ -1,4 +1,5 @@
 import { makeKernel } from '@maocode/kernel'
+import { NodeSocketServer } from '@effect/platform-node'
 import { Effect, FileSystem, Path } from 'effect'
 import { makePluginHost, type IsolationGrant, type IsolationOptions } from '../src/index.ts'
 import { basePlugin } from './fixtures.ts'
@@ -9,6 +10,7 @@ import { basePlugin } from './fixtures.ts'
  */
 const isolatedSource = (options: { readonly id: string; readonly fixtures: string }) => `
 import { contribute, defineOperation, definePlugin, invoke } from '@maocode/kernel'
+import { NodeSocket } from '@effect/platform-node'
 import { Context, Effect, FileSystem, Option, Redacted, Schema } from 'effect'
 import { born, explode, greet } from '${options.fixtures}'
 
@@ -21,13 +23,20 @@ const secret = defineOperation({ id: '${options.id}.secret', kind: 'query', inpu
 const crash = defineOperation({ id: '${options.id}.crash', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 const hang = defineOperation({ id: '${options.id}.hang', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 const ping = defineOperation({ id: '${options.id}.ping', kind: 'query', input: Schema.Struct({}), output: Schema.String })
+const connect = defineOperation({ id: '${options.id}.connect', kind: 'query', input: Schema.Struct({ port: Schema.Int }), output: Schema.String })
+
+/** The errno a failed connect ended with (EPERM under the sandbox, ECONNREFUSED with nothing listening). */
+const codeOf = (error: unknown) => {
+  const cause = typeof error === 'object' && error !== null && 'reason' in error && typeof error.reason === 'object' && error.reason !== null && 'cause' in error.reason ? error.reason.cause : error
+  return typeof cause === 'object' && cause !== null && 'code' in cause ? String(cause.code) : String(cause)
+}
 
 const explain = (error: unknown) => 'denied: ' + (typeof error === 'object' && error !== null && 'hint' in error ? String(error.hint) : String(error))
 
 export default definePlugin({
   id: '${options.id}',
   version: '1.0.0',
-  operations: [read, call, secret, crash, hang, ping],
+  operations: [read, call, secret, crash, hang, ping, connect],
   setup: Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const secrets = yield* Secrets
@@ -51,10 +60,27 @@ export default definePlugin({
       contribute(crash).impl({ name: 'crash', run: () => Effect.sync(() => globalThis.process.exit(3)) }),
       contribute(hang).impl({ name: 'hang', run: () => Effect.never }),
       contribute(ping).impl({ name: 'ping', run: () => Effect.succeed('pong') }),
+      contribute(connect).impl({
+        name: 'connect',
+        run: input =>
+          NodeSocket.makeNet({ host: '127.0.0.1', port: input.port, openTimeout: 1_000 }).pipe(
+            Effect.flatMap(socket => Effect.scoped(socket.reader)),
+            Effect.as('connected'),
+            Effect.catch(error => Effect.succeed('failed: ' + codeOf(error))),
+          ),
+      }),
     ]
   }),
 })
 `
+
+/** A loopback TCP server that accepts and closes each connection: what an isolated plugin tries to reach. */
+export const loopbackServer = Effect.gen(function* () {
+  const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
+  yield* Effect.forkScoped(server.run(() => Effect.void))
+  if (server.address._tag !== 'InetAddressV4') return yield* Effect.die(new Error('the loopback server has no TCP port'))
+  return server.address.port
+})
 
 export const emptyGrant: IsolationGrant = { read: [], write: [], childProcess: false, net: false, secrets: [], operations: [] }
 

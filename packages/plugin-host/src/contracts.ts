@@ -2,6 +2,8 @@ import { defineOperation } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import { HistoryEntry } from './history.ts'
 
+export { HistoryEntry }
+
 /** The kernel's `GenerationInfo.changes`: plugin ids added, removed or changed relative to the previous generation. */
 const Changes = Schema.Struct({
   added: Schema.Array(Schema.String),

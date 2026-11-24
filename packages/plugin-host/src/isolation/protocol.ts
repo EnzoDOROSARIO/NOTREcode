@@ -4,8 +4,8 @@ import { Effect, Schema } from 'effect'
 /**
  * What the user granted an isolated plugin, resolved to absolute paths by the plugin manager. `read` and `write` become
  * `--allow-fs-read` / `--allow-fs-write`, `childProcess` becomes `--allow-child-process`; `secrets` and `operations`
- * are checked by the host on every request. `net` is recorded only: Node 24's permission model does not restrict the
- * network (see the README's threat model).
+ * are checked by the host on every request. Without `net` the child runs under an OS wrapper that denies the network,
+ * which Node 24's permission model cannot (see the README's isolation section).
  */
 export const IsolationGrant = Schema.Struct({
   read: Schema.Array(Schema.String),
@@ -61,6 +61,9 @@ export const OperationMeta = Schema.Struct({
   kind: Schema.Literals(['query', 'mutation', 'stream', 'subscription']),
   description: Schema.optionalKey(Schema.String),
   version: Schema.optionalKey(Schema.String),
+  /** JSON Schema of the real input and output, so tools.list, MCP and generated `mao` flags describe the operation. */
+  inputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+  outputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
 })
 export type OperationMeta = typeof OperationMeta.Type
 

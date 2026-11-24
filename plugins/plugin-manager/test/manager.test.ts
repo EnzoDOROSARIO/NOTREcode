@@ -137,6 +137,39 @@ describe('plugin manager', () => {
   )
 
   it.live(
+    'a plugin whose defaults are not a valid config needs one before it can be enabled',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source, requiresGreeting: true })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(pluginsInstall, { source, enable: false })
+            const refused = yield* Effect.flip(kernel.invoke(pluginsEnable, { id: 'greeter' }))
+            assert.strictEqual(refused._tag, 'PluginConfigInvalid')
+            if (refused._tag !== 'PluginConfigInvalid') return
+            assert.include(refused.message, 'greeter needs a config before it can be enabled')
+            assert.deepStrictEqual(
+              refused.issues.map(issue => issue.path),
+              ['greeting'],
+            )
+            assert.include(refused.hint, 'mao plugins configure greeter')
+            assert.notInclude(yield* registered, 'greet.say', 'a refused enable changes nothing')
+
+            yield* kernel.invoke(pluginsConfigure, { id: 'greeter', config: { greeting: 'hey' } })
+            yield* kernel.invoke(pluginsEnable, { id: 'greeter' })
+            assert.strictEqual(yield* greet('ada'), 'hey ada', 'configured first, it enables and serves')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
     'enable and disable apply live, per scope, with requirement checks that say how to fix them',
     () =>
       Effect.gen(function* () {

@@ -11,6 +11,6 @@ export {
   Unchanged,
 } from './contracts.ts'
 export { EntryStatus, HistoryEntry, type PluginSource } from './history.ts'
-export { makePluginHost, type IsolationOptions, type PluginHost, type PluginHostOptions } from './plugin-host.ts'
+export { makePluginHost, type IsolationNetwork, type IsolationOptions, type PluginHost, type PluginHostOptions } from './plugin-host.ts'
 export { IsolatedPluginFault } from './isolation/isolated-plugin.ts'
 export { IsolatedSpec, IsolationGrant, matchesOperation } from './isolation/protocol.ts'
