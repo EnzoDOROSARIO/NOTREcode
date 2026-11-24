@@ -1,15 +1,18 @@
-import { type ParticipantKind, makeKernel } from '@maocode/kernel'
+import { type ParticipantKind, type Plugin, makeKernel } from '@maocode/kernel'
 import { migrate } from '@maocode/storage-sqlite'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
-import { Context, Effect, Layer, PubSub, type Scope } from 'effect'
+import { Context, Effect, type FileSystem, Layer, type Path, PubSub, type Scope } from 'effect'
+import type { SecureRandom } from 'effect/crypto'
+import type { HttpClient } from 'effect/http'
+import type { ChildProcessSpawner } from 'effect/process'
 import { FetchHttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
 import { identitiesEnsure, type SignedHostRecord } from './contracts.ts'
 import { KeyIdentities } from './identity.ts'
 import { nodeFederationLayer } from './platform.ts'
-import { federationPlugin } from './plugin.ts'
+import { type FederationOptions, makeFederationPlugin } from './plugin.ts'
 import { bindFederationServer } from './server.ts'
 import { FederationEvents, LocalInstallation, layerFederationEvents } from './services.ts'
 import { installationIdentity, makeFederationStore, migrations } from './store.ts'
@@ -20,7 +23,23 @@ export interface InstallationOptions {
   readonly host?: string | undefined
   /** How far a signed request's `issuedAt` may drift. Defaults to 60 seconds. */
   readonly requestWindowMs?: number | undefined
+  /** Federation's own options (redaction). */
+  readonly federation?: FederationOptions | undefined
+  /** More plugins in the installation kernel (runs, a fleet coordinator, a plugin sharing its own peer operations). */
+  readonly plugins?: ReadonlyArray<Plugin<InstallationServices>> | undefined
 }
+
+/** What an extra plugin's setup may require from `startInstallation`. */
+export type InstallationServices =
+  | SqlClient.SqlClient
+  | KeyIdentities
+  | LocalInstallation
+  | FederationEvents
+  | HttpClient.HttpClient
+  | SecureRandom.SecureRandom
+  | FileSystem.FileSystem
+  | Path.Path
+  | ChildProcessSpawner.ChildProcessSpawner
 
 /**
  * One independent installation on Node: its own sqlite file, its own Ed25519 installation key, its own loopback port,
@@ -42,7 +61,7 @@ export const startInstallation = Effect.fn('federation installation')(function* 
     // audit-justified unbounded-queue: one record per owner-signed thread move; rare by construction
     const moved = yield* PubSub.unbounded<SignedHostRecord>()
     const events = { moved }
-    const kernel = yield* makeKernel([threadsPlugin, federationPlugin]).pipe(
+    const kernel = yield* makeKernel([threadsPlugin, makeFederationPlugin(options.federation), ...(options.plugins ?? [])]).pipe(
       Effect.provideService(LocalInstallation, { identity: installation, url: server.url }),
       Effect.provideService(FederationEvents, events),
     )

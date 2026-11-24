@@ -1,6 +1,7 @@
 import { type ParticipantKind, defineOperation } from '@maocode/kernel'
 import { Message, Thread } from '@maocode/threads/contracts'
 import { Context, Schema } from 'effect'
+import { FederationError } from './errors.ts'
 import { Did, HostUrl, ResourceId } from './resources.ts'
 
 export { Did, HostUrl, ResourceId, ResourceIds } from './resources.ts'
@@ -22,12 +23,12 @@ export const FederatedParticipant: Schema.Codec<FederatedParticipant> = Schema.S
   onBehalfOf: Schema.optionalKey(Schema.suspend((): Schema.Codec<FederatedParticipant> => FederatedParticipant)),
 })
 
-/** The only operations a peer may invoke on another installation. Everything else is local, whatever its signature. */
+/** The thread operations a thread invitation names. The full peer allowlist is `peers.operations` (`./peers.ts`). */
 export const federatedOperations = ['messages.send', 'messages.list', 'messages.watch'] as const
 export const FederatedOperationId = Schema.Literals(federatedOperations)
 export type FederatedOperationId = typeof FederatedOperationId.Type
 
-/** The security floor: peers reach exactly these three operations, whatever their signature says. */
+/** The thread operations: what `mao share` grants and what `messages.*` routing checks. */
 export class FederatedOperations {
   static readonly includes = (value: string): value is FederatedOperationId => Schema.is(FederatedOperationId)(value)
 }
@@ -38,7 +39,8 @@ export const Capability = Schema.Struct({
   resource: ResourceId,
   issuer: Did,
   grantee: Did,
-  operations: Schema.Array(FederatedOperationId),
+  /** Operation ids from `peers.operations` whose resource kind matches the resource; checked when granting. */
+  operations: Schema.Array(Schema.NonEmptyString),
   expiresAt: Schema.Int,
 })
 export type Capability = typeof Capability.Type
@@ -90,30 +92,7 @@ export type SignedRevocation = typeof SignedRevocation.Type
 export const HostLocation = Schema.Union([Schema.TaggedStruct('Local', {}), Schema.TaggedStruct('Remote', { host: SignedHostRecord })])
 export type HostLocation = typeof HostLocation.Type
 
-export class UnknownResource extends Schema.TaggedError<UnknownResource>()('UnknownResource', {
-  resource: Schema.String,
-  reason: Schema.String,
-  hint: Schema.String,
-}) {}
-
-export class HostUnreachable extends Schema.TaggedError<HostUnreachable>()('HostUnreachable', {
-  url: Schema.String,
-  reason: Schema.String,
-  hint: Schema.String,
-}) {}
-
-export class InvalidRecord extends Schema.TaggedError<InvalidRecord>()('InvalidRecord', {
-  reason: Schema.String,
-  hint: Schema.String,
-}) {}
-
-export class FederationStorageFailure extends Schema.TaggedError<FederationStorageFailure>()('FederationStorageFailure', {
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
-
-export const FederationError = Schema.Union([UnknownResource, HostUnreachable, InvalidRecord, FederationStorageFailure])
-export type FederationError = typeof FederationError.Type
+export { FederationError, FederationStorageFailure, HostUnreachable, InvalidRecord, PeerCallFailed, ShareTargetMissing, UnknownResource } from './errors.ts'
 
 const Name = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(100))
 
@@ -133,11 +112,11 @@ export const capabilitiesGrant = defineOperation({
   id: 'capabilities.grant',
   kind: 'mutation',
   description:
-    'Sign a capability letting one participant of another installation use the federated operations on a resource this installation owns. Returns an invitation to hand over out of band. Runs only when the user asked.',
+    'Sign a capability letting one participant of another installation use peer operations (`peers.operations`) on a resource this installation owns. Returns an invitation to hand over out of band. Runs only when the user asked.',
   input: Schema.Struct({
     resource: ResourceId,
     grantee: Did,
-    operations: Schema.NonEmptyArray(FederatedOperationId),
+    operations: Schema.NonEmptyArray(Schema.NonEmptyString),
     ttlMs: TtlMillis,
   }),
   output: Invitation,
@@ -218,7 +197,7 @@ export const installationInfo = defineOperation({
 /** One capability another installation granted this one, as `mao threads remote list` shows it. */
 export const HeldCapability = Schema.Struct({
   resource: ResourceId,
-  operations: Schema.Array(FederatedOperationId),
+  operations: Schema.Array(Schema.String),
   expiresAt: Schema.Int,
   /** Where the resource is hosted now, from the newest owner-signed host record. */
   host: HostUrl,
@@ -260,4 +239,9 @@ export const operations = [
 ] as const
 
 /** Present only while serving an authenticated request from another installation. Local calls never see it. */
-export class FederatedRequest extends Context.Service<FederatedRequest, { readonly capability: SignedCapability }>()('maocode/federation/FederatedRequest') {}
+export class FederatedRequest extends Context.Service<FederatedRequest, { readonly capability: SignedCapability | undefined; readonly installation: string }>()(
+  'maocode/federation/FederatedRequest',
+) {}
+
+export * from './peer-contracts.ts'
+export * from './sharing-contracts.ts'

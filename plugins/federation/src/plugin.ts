@@ -1,4 +1,5 @@
-import { type InvokeError, CurrentInvocation, Kernel, OperationDenied, Verdict, WireError, contribute, definePlugin } from '@maocode/kernel'
+import { type InvokeError, CurrentInvocation, Kernel, OperationDenied, Verdict, WireError, contribute, contributeEach, definePlugin } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
 import {
   type Message,
   type MessagesEvent,
@@ -7,10 +8,12 @@ import {
   messagesList,
   messagesSend,
   messagesWatch,
+  Thread,
   threadsCreate,
+  threadsGet,
 } from '@maocode/threads/contracts'
 import { migrate } from '@maocode/storage-sqlite'
-import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, PubSub, Schema, Stream } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
 import { SqlClient } from 'effect/sql'
@@ -43,7 +46,26 @@ import {
   resourcesResolve,
   revocationsAccept,
 } from './contracts.ts'
+import { federationExposures } from './exposures.ts'
 import { KeyIdentities } from './identity.ts'
+import { PeerClient } from './peer-client.ts'
+import { peersAuthorize, peersCall, peersDiscover, peersOffers, peersOperations, peersRedact, peersWatch } from './peer-contracts.ts'
+import { type RedactionSettings, makeRedactor } from './redaction.ts'
+import { sharingContributions } from './sharing.ts'
+import {
+  agentsRemoteDescribe,
+  agentsRemoteEvents,
+  agentsRemoteRun,
+  agentsShare,
+  federationSpread,
+  redactionPreview,
+  sharesAudit,
+  sharesList,
+  sharesRevoke,
+  workersRemoteDescribe,
+  workersRemoteRun,
+  workersShare,
+} from './sharing-contracts.ts'
 import { Records } from './records.ts'
 import { ResourceIds } from './resources.ts'
 import { type FederationDeps, RemoteThreads } from './remote.ts'
@@ -59,596 +81,695 @@ const decodeFederationError = Schema.decodeUnknownOption(
 
 const asThreadsFailure = (error: FederationStorageFailure) => new ThreadsStorageFailure({ message: error.message, hint: error.hint })
 
+const decodeThread = Schema.decodeUnknownEffect(Schema.toCodecJson(Thread))
+
+/** `plugins.builtin.federation` / `federation.*` in the installation file: what leaves this installation, and how. */
+export interface FederationOptions {
+  /** Redaction applied to everything leaving through federation. Default: on, built-in secret shapes plus the home path. */
+  readonly redaction?: RedactionSettings | undefined
+}
+
 /**
  * Location transparency for threads: callers keep invoking `messages.*` with a thread id. A plain id stays local; an
  * owner-keyed `mao://…` id resolves to the current host, and only the host writes. The local `threads` writer stays the
  * implementation for local work, so federation never re-implements storage.
  */
-export const federationPlugin = definePlugin({
-  id: 'federation',
-  version: '0.1.0',
-  operations: [
-    identitiesEnsure,
-    capabilitiesGrant,
-    capabilitiesRevoke,
-    capabilitiesAccept,
-    resourcesAnnounce,
-    resourcesResolve,
-    hostingExport,
-    hostingImport,
-    revocationsAccept,
-    installationInfo,
-    capabilitiesList,
-  ],
-  setup: Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    yield* migrate({ plugin: 'federation', migrations })
-    const identities = yield* KeyIdentities
-    const store = makeFederationStore({ sql, identities })
-    const local = yield* LocalInstallation
-    const self = local.identity
-    const events = yield* FederationEvents
-    const client = yield* HttpClient.HttpClient
-    const random = yield* SecureRandom.SecureRandom
-    const deps: FederationDeps = { store, identity: self, client, random }
-    const now = Clock.currentTimeMillis
+export const makeFederationPlugin = (options: FederationOptions = {}) =>
+  definePlugin({
+    id: 'federation',
+    version: '0.2.0',
+    operations: [
+      identitiesEnsure,
+      capabilitiesGrant,
+      capabilitiesRevoke,
+      capabilitiesAccept,
+      resourcesAnnounce,
+      resourcesResolve,
+      hostingExport,
+      hostingImport,
+      revocationsAccept,
+      installationInfo,
+      capabilitiesList,
+      peersOperations,
+      peersAuthorize,
+      peersRedact,
+      peersCall,
+      peersWatch,
+      peersOffers,
+      peersDiscover,
+      agentsShare,
+      workersShare,
+      sharesList,
+      sharesRevoke,
+      sharesAudit,
+      agentsRemoteDescribe,
+      agentsRemoteRun,
+      agentsRemoteEvents,
+      workersRemoteDescribe,
+      workersRemoteRun,
+      redactionPreview,
+      federationSpread,
+    ],
+    setup: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'federation', migrations })
+      const identities = yield* KeyIdentities
+      const store = makeFederationStore({ sql, identities })
+      const local = yield* LocalInstallation
+      const self = local.identity
+      const events = yield* FederationEvents
+      const client = yield* HttpClient.HttpClient
+      const random = yield* SecureRandom.SecureRandom
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const redactor = yield* makeRedactor(options.redaction)
+      const deps: FederationDeps = { store, identity: self, client, random, redactor }
+      const now = Clock.currentTimeMillis
 
-    const signHostRecord = (record: HostRecord): Effect.Effect<SignedHostRecord> => Effect.map(self.sign(record), signature => ({ record, signature }))
+      const signHostRecord = (record: HostRecord): Effect.Effect<SignedHostRecord> => Effect.map(self.sign(record), signature => ({ record, signature }))
 
-    const announceLocalThread = (resource: string): Effect.Effect<SignedHostRecord, FederationError> =>
-      Effect.gen(function* () {
-        const parsed = ResourceIds.parse(resource)
-        const owner = parsed === undefined ? undefined : ResourceIds.ownerOf(resource)
-        if (parsed === undefined || owner !== self.did) {
-          return yield* new UnknownResource({
-            resource,
-            reason: 'this installation does not own the resource, so it cannot sign a host record for it',
-            hint: 'only the owner can announce or redirect a resource; ask the owner for an invitation',
-          })
-        }
-        const thread = yield* ThreadsMirror.readThread({ sql, thread: parsed.thread })
-        if (thread === undefined) {
-          return yield* new UnknownResource({
-            resource,
-            reason: 'the thread is not stored on this installation',
-            hint: 'create the thread here, or accept an invitation from the installation that hosts it',
-          })
-        }
-        const record: HostRecord = { resource, installation: self.did, url: local.url, version: 1, issuedAt: yield* now }
-        const signed = yield* signHostRecord(record)
-        yield* store.saveHostRecord(signed)
-        return signed
-      })
-
-    const ensureHostRecord = (resource: string): Effect.Effect<SignedHostRecord, FederationError> =>
-      Effect.gen(function* () {
-        const known = yield* store.hostRecord(resource)
-        if (known !== undefined) return known
-        return yield* announceLocalThread(resource)
-      })
-
-    const hostRecordOf = (resource: string): Effect.Effect<SignedHostRecord | undefined, ThreadsStorageFailure> =>
-      store.hostRecord(resource).pipe(Effect.mapError(asThreadsFailure))
-
-    /** Local work, a peer call on this host, or a forward to the installation named by the newest owner-signed record. */
-    const routeOf = (resource: string): Effect.Effect<'local' | 'remote' | 'peer-only', ThreadsStorageFailure> =>
-      Effect.gen(function* () {
-        const parsed = ResourceIds.parse(resource)
-        if (parsed === undefined) return 'local' as const
-        const peer = Option.isSome(yield* Effect.serviceOption(FederatedRequest))
-        if (peer) return 'peer-only' as const
-        const known = yield* hostRecordOf(resource)
-        if (known !== undefined) return known.record.installation === self.did ? ('local' as const) : ('remote' as const)
-        return parsed.owner === self.did ? ('local' as const) : ('remote' as const)
-      })
-
-    const peerRoute = (resource: string): Effect.Effect<'local' | 'refused', ThreadNotFound | ThreadsStorageFailure> =>
-      Effect.gen(function* () {
-        const parsed = ResourceIds.parse(resource)
-        if (parsed === undefined) {
-          return yield* new ThreadNotFound({
-            thread: resource,
-            hint: 'a federated call must name an owner-keyed resource id (mao://…/thread/…), not a local thread id',
-          })
-        }
-        const known = yield* hostRecordOf(resource)
-        if (known === undefined) return parsed.owner === self.did ? ('local' as const) : ('refused' as const)
-        return known.record.installation === self.did ? ('local' as const) : ('refused' as const)
-      })
-
-    const localThread = (resource: string): string => ResourceIds.parse(resource)?.thread ?? resource
-
-    /** A caller that used a resource id gets every answer in terms of that resource id, never the host's local id. */
-    const resourceMessage = (resource: string, message: Message): Message => ({ ...message, thread: resource })
-    const resourcePage = (resource: string, page: { readonly messages: ReadonlyArray<Message>; readonly next: number | null }) => ({
-      messages: page.messages.map(message => resourceMessage(resource, message)),
-      next: page.next,
-    })
-    const resourceEvent = (resource: string, event: MessagesEvent): MessagesEvent =>
-      event._tag === 'Snapshot'
-        ? { ...event, thread: resource, messages: event.messages.map(message => resourceMessage(resource, message)) }
-        : { _tag: 'Delta', message: resourceMessage(resource, event.message), cursor: event.cursor }
-
-    const capabilityGuard =
-      (operation: FederatedOperationId) =>
-      (input: { readonly thread: string }): Effect.Effect<Verdict, never, Kernel> =>
+      const announceLocalThread = (resource: string): Effect.Effect<SignedHostRecord, FederationError> =>
         Effect.gen(function* () {
-          const request = yield* Effect.serviceOption(FederatedRequest)
-          if (Option.isNone(request)) return Verdict.allow
-          const invocation = yield* CurrentInvocation
-          if (ResourceIds.parse(input.thread) === undefined) {
-            return Verdict.deny('a federated call must name an owner-keyed resource id, not a local thread id')
-          }
-          const denial = yield* Records.capabilityDenial({
-            identities,
-            signed: request.value.capability,
-            resource: input.thread,
-            grantee: invocation.participant.id,
-            operation,
-            now: yield* now,
-          })
-          if (denial !== undefined) return Verdict.deny(denial)
-          return yield* store.isRevoked(request.value.capability.capability.id).pipe(
-            Effect.map(revoked => (revoked ? Verdict.deny('capability was revoked by the owner; ask the owner for a new invitation') : Verdict.allow)),
-            Effect.catch(error => Effect.succeed(Verdict.deny(`federation could not read its revocation list: ${error.message}; ${error.hint}`))),
-          )
-        })
-
-    const responseFailure = (response: HttpClientResponse.HttpClientResponse, host: string): Effect.Effect<never, FederationError | OperationDenied> =>
-      Effect.gen(function* () {
-        const json = yield* response.json.pipe(
-          Effect.mapError(
-            cause =>
-              new HostUnreachable({
-                url: host,
-                reason: `reading the answer failed: ${String(cause)}`,
-                hint: 'check that the host is running and speaks the federation protocol, then retry',
-              }),
-          ),
-        )
-        const wire = decodeWireError(json)
-        if (Option.isSome(wire)) {
-          const error = wire.value
-          if (error._tag === 'OperationDenied') {
-            return yield* new OperationDenied({ operationId: error.operationId, reason: error.reason, by: `${host}:${error.by}`, hint: error.hint })
-          }
-          if (error._tag === 'OperationFailed') {
-            const domain = decodeFederationError(error.error)
-            if (Option.isSome(domain)) return yield* Effect.fail(domain.value)
-          }
-        }
-        return yield* new HostUnreachable({
-          url: host,
-          reason: `the host answered ${response.status} with a body this client cannot decode: ${JSON.stringify(json).slice(0, 500)}`,
-          hint: 'both installations must run the same federation contract; update the lagging one and retry',
-        })
-      })
-
-    const postOwnerSigned = (options: { readonly url: string; readonly path: string; readonly body: unknown }) =>
-      client.execute(HttpClientRequest.post(`${options.url}${options.path}`).pipe(HttpClientRequest.bodyJsonUnsafe(options.body))).pipe(
-        Effect.mapError(
-          cause =>
-            new HostUnreachable({
-              url: options.url,
-              reason: cause.message,
-              hint: 'check that the target installation is running at the url in its host record, then retry',
-            }),
-        ),
-        Effect.withSpan('federation owner push', { attributes: { path: options.path } }),
-      )
-
-    const pushBundle = (options: { readonly host: HostRecord; readonly signed: SignedBundle }): Effect.Effect<void, FederationError | OperationDenied> =>
-      Effect.gen(function* () {
-        const response = yield* postOwnerSigned({ url: options.host.url, path: '/federation/import', body: encodeSignedBundle(options.signed) })
-        if (response.status === 204) return
-        return yield* responseFailure(response, options.host.url)
-      })
-
-    const pushRevocation = (options: {
-      readonly host: HostRecord
-      readonly signed: SignedRevocation
-    }): Effect.Effect<void, FederationError | OperationDenied> =>
-      Effect.gen(function* () {
-        const response = yield* postOwnerSigned({ url: options.host.url, path: '/federation/revoke', body: encodeSignedRevocation(options.signed) })
-        if (response.status === 204) return
-        return yield* responseFailure(response, options.host.url)
-      })
-
-    return [
-      contribute(identitiesEnsure).impl({
-        name: 'store',
-        strength: 'default',
-        run: input => Effect.map(store.identity(`participant:${input.name}`), identity => ({ did: identity.did })),
-      }),
-
-      contribute(installationInfo).impl({
-        name: 'local',
-        strength: 'default',
-        run: () => Effect.succeed({ did: self.did, url: local.url }),
-      }),
-
-      contribute(capabilitiesList).impl({
-        name: 'store',
-        strength: 'default',
-        run: () =>
-          Effect.gen(function* () {
-            const held = yield* store.heldCapabilities()
-            return yield* Effect.forEach(held, signed =>
-              Effect.map(store.hostRecord(signed.capability.resource), host => ({
-                resource: signed.capability.resource,
-                operations: signed.capability.operations,
-                expiresAt: signed.capability.expiresAt,
-                host: host?.record.url ?? local.url,
-              })),
-            )
-          }),
-      }),
-
-      contribute(threadsCreate).finalize({
-        name: 'sign-host-record',
-        band: 'default',
-        map: output =>
-          Effect.gen(function* () {
-            const record: HostRecord = {
-              resource: ResourceIds.of({ owner: self.did, thread: output.id }),
-              installation: self.did,
-              url: local.url,
-              version: 1,
-              issuedAt: yield* now,
-            }
-            const signed = yield* signHostRecord(record)
-            yield* store.saveHostRecord(signed).pipe(Effect.mapError(asThreadsFailure))
-            return output
-          }),
-      }),
-
-      contribute(resourcesResolve).impl({
-        name: 'store',
-        strength: 'default',
-        run: input =>
-          Effect.gen(function* () {
-            const known = yield* store.hostRecord(input.resource)
-            if (known !== undefined)
-              return (known.record.installation === self.did ? { _tag: 'Local' as const } : { _tag: 'Remote' as const, host: known }) satisfies HostLocation
-            const parsed = ResourceIds.parse(input.resource)
-            if (parsed !== undefined && parsed.owner === self.did) {
-              const thread = yield* ThreadsMirror.readThread({ sql, thread: parsed.thread })
-              if (thread !== undefined) return { _tag: 'Local' as const } satisfies HostLocation
-            }
+          const parsed = ResourceIds.parse(resource)
+          const owner = parsed === undefined ? undefined : ResourceIds.ownerOf(resource)
+          if (parsed === undefined || owner !== self.did) {
             return yield* new UnknownResource({
-              resource: input.resource,
-              reason: 'no owner-signed host record is known for this resource',
-              hint: 'ask its owner for an invitation and accept it here first',
+              resource,
+              reason: 'this installation does not own the resource, so it cannot sign a host record for it',
+              hint: 'only the owner can announce or redirect a resource; ask the owner for an invitation',
             })
-          }),
-      }),
+          }
+          const thread = yield* ThreadsMirror.readThread({ sql, thread: parsed.thread })
+          if (thread === undefined) {
+            return yield* new UnknownResource({
+              resource,
+              reason: 'the thread is not stored on this installation',
+              hint: 'create the thread here, or accept an invitation from the installation that hosts it',
+            })
+          }
+          const record: HostRecord = { resource, installation: self.did, url: local.url, version: 1, issuedAt: yield* now }
+          const signed = yield* signHostRecord(record)
+          yield* store.saveHostRecord(signed)
+          return signed
+        })
 
-      contribute(resourcesAnnounce).impl({
-        name: 'verify',
-        strength: 'default',
-        run: signed => Records.announceHostRecord({ identities, store, signed }),
-      }),
+      const ensureHostRecord = (resource: string): Effect.Effect<SignedHostRecord, FederationError> =>
+        Effect.gen(function* () {
+          const known = yield* store.hostRecord(resource)
+          if (known !== undefined) return known
+          if (ResourceIds.parse(resource) !== undefined) return yield* announceLocalThread(resource)
+          // Agents and workers never move: the owner is the host, version 1, for good.
+          const signed = yield* signHostRecord({ resource, installation: self.did, url: local.url, version: 1, issuedAt: yield* now })
+          yield* store.saveHostRecord(signed)
+          return signed
+        })
 
-      contribute(capabilitiesGrant).impl({
-        name: 'sign',
-        strength: 'default',
-        run: input =>
+      const hostRecordOf = (resource: string): Effect.Effect<SignedHostRecord | undefined, ThreadsStorageFailure> =>
+        store.hostRecord(resource).pipe(Effect.mapError(asThreadsFailure))
+
+      /** Local work, a peer call on this host, or a forward to the installation named by the newest owner-signed record. */
+      const routeOf = (resource: string): Effect.Effect<'local' | 'remote' | 'peer-only', ThreadsStorageFailure> =>
+        Effect.gen(function* () {
+          const parsed = ResourceIds.parse(resource)
+          if (parsed === undefined) return 'local' as const
+          const peer = Option.isSome(yield* Effect.serviceOption(FederatedRequest))
+          if (peer) return 'peer-only' as const
+          const known = yield* hostRecordOf(resource)
+          if (known !== undefined) return known.record.installation === self.did ? ('local' as const) : ('remote' as const)
+          return parsed.owner === self.did ? ('local' as const) : ('remote' as const)
+        })
+
+      const peerRoute = (resource: string): Effect.Effect<'local' | 'refused', ThreadNotFound | ThreadsStorageFailure> =>
+        Effect.gen(function* () {
+          const parsed = ResourceIds.parse(resource)
+          if (parsed === undefined) {
+            return yield* new ThreadNotFound({
+              thread: resource,
+              hint: 'a federated call must name an owner-keyed resource id (mao://…/thread/…), not a local thread id',
+            })
+          }
+          const known = yield* hostRecordOf(resource)
+          if (known === undefined) return parsed.owner === self.did ? ('local' as const) : ('refused' as const)
+          return known.record.installation === self.did ? ('local' as const) : ('refused' as const)
+        })
+
+      const localThread = (resource: string): string => ResourceIds.parse(resource)?.thread ?? resource
+
+      /** A caller that used a resource id gets every answer in terms of that resource id, never the host's local id. */
+      const resourceMessage = (resource: string, message: Message): Message => ({ ...message, thread: resource })
+      const resourcePage = (resource: string, page: { readonly messages: ReadonlyArray<Message>; readonly next: number | null }) => ({
+        messages: page.messages.map(message => resourceMessage(resource, message)),
+        next: page.next,
+      })
+      const resourceEvent = (resource: string, event: MessagesEvent): MessagesEvent =>
+        event._tag === 'Snapshot'
+          ? { ...event, thread: resource, messages: event.messages.map(message => resourceMessage(resource, message)) }
+          : { _tag: 'Delta', message: resourceMessage(resource, event.message), cursor: event.cursor }
+
+      const capabilityGuard =
+        (operation: FederatedOperationId) =>
+        (input: { readonly thread: string }): Effect.Effect<Verdict, never, Kernel> =>
           Effect.gen(function* () {
-            yield* Records.requireOwner({ resource: input.resource, did: self.did })
-            const host = yield* ensureHostRecord(input.resource)
-            const capability: Capability = {
-              id: yield* random.uuidV4(),
-              resource: input.resource,
-              issuer: self.did,
-              grantee: input.grantee,
-              operations: input.operations,
-              expiresAt: (yield* now) + input.ttlMs,
+            const request = yield* Effect.serviceOption(FederatedRequest)
+            if (Option.isNone(request)) return Verdict.allow
+            const invocation = yield* CurrentInvocation
+            if (ResourceIds.parse(input.thread) === undefined) {
+              return Verdict.deny('a federated call must name an owner-keyed resource id, not a local thread id')
             }
-            return {
-              capability: { capability, signature: yield* self.sign(capability) },
-              host,
-            } satisfies Invitation
-          }),
-      }),
-
-      contribute(capabilitiesAccept).impl({
-        name: 'verify',
-        strength: 'default',
-        run: invitation =>
-          Effect.gen(function* () {
-            const capability = invitation.capability.capability
-            const [operation] = capability.operations
-            if (operation === undefined) {
-              return yield* new InvalidRecord({
-                reason: 'the capability lists no operations',
-                hint: 'ask the owner for a new invitation naming messages.send, messages.list or messages.watch',
-              })
-            }
+            const capability = request.value.capability
+            if (capability === undefined) return Verdict.deny('the request carries no capability; accept an invitation for this thread first')
             const denial = yield* Records.capabilityDenial({
               identities,
-              signed: invitation.capability,
-              resource: capability.resource,
-              grantee: capability.grantee,
+              signed: capability,
+              resource: input.thread,
+              grantee: invocation.participant.id,
               operation,
               now: yield* now,
             })
-            if (denial !== undefined) {
-              return yield* new InvalidRecord({
-                reason: denial,
-                hint: 'ask the owner for a fresh invitation, then accept it before using the resource',
-              })
-            }
-            if (invitation.host.record.resource !== capability.resource) {
-              return yield* new InvalidRecord({
-                reason: 'the invitation host record names another resource',
-                hint: 'ask the owner for the invitation again; the host record and the capability must name the same resource',
-              })
-            }
-            const holder = yield* store.identityByDid(capability.grantee)
-            if (holder === undefined) {
-              return yield* new InvalidRecord({
-                reason: `this installation holds no key for ${capability.grantee}`,
-                hint: "the invitation must be accepted on the installation that holds the grantee's key; create the participant here or have it accept there",
-              })
-            }
-            yield* Records.announceHostRecord({ identities, store, signed: invitation.host })
-            yield* store.holdCapability(invitation.capability)
-          }),
-      }),
-
-      contribute(capabilitiesRevoke).impl({
-        name: 'local',
-        strength: 'default',
-        run: input =>
-          Effect.gen(function* () {
-            yield* Records.requireOwner({ resource: input.resource, did: self.did })
-            yield* store.revoke({ resource: input.resource, capabilityId: input.capabilityId })
-            const host = yield* store.hostRecord(input.resource)
-            if (host === undefined || host.record.installation === self.did) return
-            const revocation: Revocation = {
-              resource: input.resource,
-              capabilityId: input.capabilityId,
-              revokedAt: yield* now,
-            }
-            const signed: SignedRevocation = { revocation, signature: yield* self.sign(revocation) }
-            yield* pushRevocation({ host: host.record, signed })
-          }),
-      }),
-
-      contribute(revocationsAccept).impl({
-        name: 'verify',
-        strength: 'default',
-        run: signed =>
-          Effect.gen(function* () {
-            const revocation = signed.revocation
-            const owner = ResourceIds.ownerOf(revocation.resource)
-            if (owner === undefined || !(yield* identities.verify({ did: owner, payload: revocation, signature: signed.signature }))) {
-              return yield* new InvalidRecord({
-                reason: 'the revocation is not signed by the resource owner',
-                hint: 'only the owner can revoke a capability; ask the owner to send it again',
-              })
-            }
-            yield* store.revoke({ resource: revocation.resource, capabilityId: revocation.capabilityId })
-          }),
-      }),
-
-      contribute(hostingExport).impl({
-        name: 'handoff',
-        strength: 'default',
-        run: input =>
-          Effect.gen(function* () {
-            yield* Records.requireOwner({ resource: input.resource, did: self.did })
-            if (input.to.installation === self.did) {
-              return yield* new InvalidRecord({
-                reason: 'the thread already lives on this installation',
-                hint: 'choose another installation as the new host',
-              })
-            }
-            const parsed = ResourceIds.parse(input.resource)
-            if (parsed === undefined) {
-              return yield* new UnknownResource({
-                resource: input.resource,
-                reason: 'the resource id is malformed',
-                hint: 'use an owner-keyed id of the form mao://<owner key>/thread/<thread id>',
-              })
-            }
-            const thread = yield* ThreadsMirror.readThread({ sql, thread: parsed.thread })
-            const current = yield* store.hostRecord(input.resource)
-            if (thread === undefined) {
-              return yield* new UnknownResource({
-                resource: input.resource,
-                reason: 'this installation does not store the thread, so it cannot export it',
-                hint: 'export from the installation that currently hosts the thread',
-              })
-            }
-            if (current !== undefined && current.record.installation !== self.did) {
-              return yield* new UnknownResource({
-                resource: input.resource,
-                reason: 'this installation is no longer the host of the thread',
-                hint: 'export from the installation that currently hosts it',
-              })
-            }
-            const record: HostRecord = {
-              resource: input.resource,
-              installation: input.to.installation,
-              url: input.to.url,
-              version: (current?.record.version ?? 0) + 1,
-              issuedAt: yield* now,
-            }
-            const host = yield* signHostRecord(record)
-            // Fence first: from now on resource calls route to the new host, so there is never a second writer.
-            yield* store.saveHostRecord(host)
-            const bundle: ThreadBundle = {
-              host,
-              thread,
-              messages: yield* ThreadsMirror.readMessages({ sql, thread: parsed.thread }),
-              revoked: yield* store.revokedFor(input.resource),
-            }
-            const signed: SignedBundle = { bundle, signature: yield* self.sign(bundle) }
-            yield* pushBundle({ host: record, signed }).pipe(
-              // The new host did not take over: lift the fence so this installation keeps writing.
-              Effect.tapError(() => (current === undefined ? store.clearHostRecord(input.resource) : store.saveHostRecord(current))),
+            if (denial !== undefined) return Verdict.deny(denial)
+            return yield* store.isRevoked(capability.capability.id).pipe(
+              Effect.map(revoked => (revoked ? Verdict.deny('capability was revoked by the owner; ask the owner for a new invitation') : Verdict.allow)),
+              Effect.catch(error => Effect.succeed(Verdict.deny(`federation could not read its revocation list: ${error.message}; ${error.hint}`))),
             )
-            yield* PubSub.publish(events.moved, host)
-            return signed
-          }),
-      }),
+          })
 
-      contribute(hostingImport).impl({
-        name: 'adopt',
-        strength: 'default',
-        run: signed =>
-          Effect.gen(function* () {
-            const record = yield* Records.verifyHostRecord(identities, signed.bundle.host)
-            const owner = ResourceIds.ownerOf(record.resource)
-            if (owner === undefined || !(yield* identities.verify({ did: owner, payload: signed.bundle, signature: signed.signature }))) {
-              return yield* new InvalidRecord({
-                reason: 'the bundle is not signed by the resource owner',
-                hint: 'discard it and export again from the current host, which holds the owner-signed bundle',
-              })
+      const responseFailure = (response: HttpClientResponse.HttpClientResponse, host: string): Effect.Effect<never, FederationError | OperationDenied> =>
+        Effect.gen(function* () {
+          const json = yield* response.json.pipe(
+            Effect.mapError(
+              cause =>
+                new HostUnreachable({
+                  url: host,
+                  reason: `reading the answer failed: ${String(cause)}`,
+                  hint: 'check that the host is running and speaks the federation protocol, then retry',
+                }),
+            ),
+          )
+          const wire = decodeWireError(json)
+          if (Option.isSome(wire)) {
+            const error = wire.value
+            if (error._tag === 'OperationDenied') {
+              return yield* new OperationDenied({ operationId: error.operationId, reason: error.reason, by: `${host}:${error.by}`, hint: error.hint })
             }
-            if (record.installation !== self.did) {
-              return yield* new InvalidRecord({
-                reason: 'the bundle hands the thread to another installation',
-                hint: 'this installation is not the redirect target; push the bundle to the installation named in its host record',
-              })
+            if (error._tag === 'OperationFailed') {
+              const domain = decodeFederationError(error.error)
+              if (Option.isSome(domain)) return yield* Effect.fail(domain.value)
             }
-            const parsed = ResourceIds.parse(record.resource)
-            if (parsed === undefined || parsed.thread !== signed.bundle.thread.id) {
-              return yield* new InvalidRecord({
-                reason: 'the bundle thread does not match the resource id it claims',
-                hint: 'the bundle is inconsistent; discard it and export again from the current host',
-              })
-            }
-            const known = yield* store.hostRecord(record.resource)
-            if (known !== undefined && known.record.version > record.version) {
-              return yield* new InvalidRecord({
-                reason: `a newer host record (version ${known.record.version}) already exists`,
-                hint: 'the owner signed a newer redirect; apply that one instead',
-              })
-            }
-            if (known !== undefined && known.record.version === record.version && known.signature !== signed.bundle.host.signature) {
-              return yield* new InvalidRecord({
-                reason: `conflicting host records at version ${record.version}`,
-                hint: 'ask the owner to sign a newer redirect, then retry',
-              })
-            }
-            // Replaying the bundle that made this installation the host must not roll the thread back to that snapshot.
-            if (known !== undefined && known.record.version === record.version && known.record.installation === self.did) return
-            yield* ThreadsMirror.importThread({ sql, thread: signed.bundle.thread, messages: signed.bundle.messages })
-            yield* store.saveHostRecord(signed.bundle.host)
-            yield* Effect.forEach(signed.bundle.revoked, capabilityId => store.revoke({ resource: record.resource, capabilityId }), {
-              discard: true,
-              concurrency: 1,
-            })
-          }),
-      }),
+          }
+          return yield* new HostUnreachable({
+            url: host,
+            reason: `the host answered ${response.status} with a body this client cannot decode: ${JSON.stringify(json).slice(0, 500)}`,
+            hint: 'both installations must run the same federation contract; update the lagging one and retry',
+          })
+        })
 
-      contribute(messagesSend).admit({ name: 'capability', guard: capabilityGuard('messages.send') }),
-      contribute(messagesList).admit({ name: 'capability', guard: capabilityGuard('messages.list') }),
-      contribute(messagesWatch).admit({ name: 'capability', guard: capabilityGuard('messages.watch') }),
+      const postOwnerSigned = (options: { readonly url: string; readonly path: string; readonly body: unknown }) =>
+        client.execute(HttpClientRequest.post(`${options.url}${options.path}`).pipe(HttpClientRequest.bodyJsonUnsafe(options.body))).pipe(
+          Effect.mapError(
+            cause =>
+              new HostUnreachable({
+                url: options.url,
+                reason: cause.message,
+                hint: 'check that the target installation is running at the url in its host record, then retry',
+              }),
+          ),
+          Effect.withSpan('federation owner push', { attributes: { path: options.path } }),
+        )
 
-      contribute(messagesSend).impl({
-        name: 'route',
-        strength: 'normal',
-        run: (input, previous) =>
-          Effect.gen(function* () {
-            const parsed = ResourceIds.parse(input.thread)
-            const route = yield* routeOf(input.thread)
-            if (route === 'peer-only') {
-              const peer = yield* peerRoute(input.thread)
-              if (peer === 'refused') {
-                return yield* new ThreadNotFound({
-                  thread: input.thread,
-                  hint: 'the thread moved; retry so the peer follows the owner-signed redirect itself',
+      const pushBundle = (options: { readonly host: HostRecord; readonly signed: SignedBundle }): Effect.Effect<void, FederationError | OperationDenied> =>
+        Effect.gen(function* () {
+          const response = yield* postOwnerSigned({ url: options.host.url, path: '/federation/import', body: encodeSignedBundle(options.signed) })
+          if (response.status === 204) return
+          return yield* responseFailure(response, options.host.url)
+        })
+
+      const pushRevocation = (options: {
+        readonly host: HostRecord
+        readonly signed: SignedRevocation
+      }): Effect.Effect<void, FederationError | OperationDenied> =>
+        Effect.gen(function* () {
+          const response = yield* postOwnerSigned({ url: options.host.url, path: '/federation/revoke', body: encodeSignedRevocation(options.signed) })
+          if (response.status === 204) return
+          return yield* responseFailure(response, options.host.url)
+        })
+
+      return [
+        contribute(identitiesEnsure).impl({
+          name: 'store',
+          strength: 'default',
+          run: input => Effect.map(store.identity(`participant:${input.name}`), identity => ({ did: identity.did })),
+        }),
+
+        contribute(installationInfo).impl({
+          name: 'local',
+          strength: 'default',
+          run: () => Effect.succeed({ did: self.did, url: local.url }),
+        }),
+
+        contribute(capabilitiesList).impl({
+          name: 'store',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const held = yield* store.heldCapabilities()
+              return yield* Effect.forEach(held, signed =>
+                Effect.map(store.hostRecord(signed.capability.resource), host => ({
+                  resource: signed.capability.resource,
+                  operations: signed.capability.operations,
+                  expiresAt: signed.capability.expiresAt,
+                  host: host?.record.url ?? local.url,
+                })),
+              )
+            }),
+        }),
+
+        contribute(threadsCreate).finalize({
+          name: 'sign-host-record',
+          band: 'default',
+          map: output =>
+            Effect.gen(function* () {
+              const record: HostRecord = {
+                resource: ResourceIds.of({ owner: self.did, thread: output.id }),
+                installation: self.did,
+                url: local.url,
+                version: 1,
+                issuedAt: yield* now,
+              }
+              const signed = yield* signHostRecord(record)
+              yield* store.saveHostRecord(signed).pipe(Effect.mapError(asThreadsFailure))
+              return output
+            }),
+        }),
+
+        contribute(resourcesResolve).impl({
+          name: 'store',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const known = yield* store.hostRecord(input.resource)
+              if (known !== undefined)
+                return (known.record.installation === self.did ? { _tag: 'Local' as const } : { _tag: 'Remote' as const, host: known }) satisfies HostLocation
+              const parsed = ResourceIds.parse(input.resource)
+              if (parsed !== undefined && parsed.owner === self.did) {
+                const thread = yield* ThreadsMirror.readThread({ sql, thread: parsed.thread })
+                if (thread !== undefined) return { _tag: 'Local' as const } satisfies HostLocation
+              }
+              return yield* new UnknownResource({
+                resource: input.resource,
+                reason: 'no owner-signed host record is known for this resource',
+                hint: 'ask its owner for an invitation and accept it here first',
+              })
+            }),
+        }),
+
+        contribute(resourcesAnnounce).impl({
+          name: 'verify',
+          strength: 'default',
+          run: signed => Records.announceHostRecord({ identities, store, signed }),
+        }),
+
+        contribute(capabilitiesGrant).impl({
+          name: 'sign',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              yield* Records.requireOwner({ resource: input.resource, did: self.did })
+              const host = yield* ensureHostRecord(input.resource)
+              const capability: Capability = {
+                id: yield* random.uuidV4(),
+                resource: input.resource,
+                issuer: self.did,
+                grantee: input.grantee,
+                operations: input.operations,
+                expiresAt: (yield* now) + input.ttlMs,
+              }
+              return {
+                capability: { capability, signature: yield* self.sign(capability) },
+                host,
+              } satisfies Invitation
+            }),
+        }),
+
+        contribute(capabilitiesAccept).impl({
+          name: 'verify',
+          strength: 'default',
+          run: invitation =>
+            Effect.gen(function* () {
+              const capability = invitation.capability.capability
+              const [operation] = capability.operations
+              if (operation === undefined) {
+                return yield* new InvalidRecord({
+                  reason: 'the capability lists no operations',
+                  hint: 'ask the owner for a new invitation naming messages.send, messages.list or messages.watch',
                 })
               }
-              const message = yield* Option.match(previous, {
-                onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
-                onSome: next => next({ ...input, thread: localThread(input.thread) }),
+              const denial = yield* Records.capabilityDenial({
+                identities,
+                signed: invitation.capability,
+                resource: capability.resource,
+                grantee: capability.grantee,
+                operation,
+                now: yield* now,
               })
-              return resourceMessage(input.thread, message)
-            }
-            if (route === 'local') {
-              const message = yield* Option.match(previous, {
-                onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
-                onSome: next => next(parsed === undefined ? input : { ...input, thread: localThread(input.thread) }),
-              })
-              return parsed === undefined ? message : resourceMessage(input.thread, message)
-            }
-            const invocation = yield* CurrentInvocation
-            return yield* RemoteThreads.send(deps, { input, participant: invocation.participant, correlationId: invocation.correlationId })
-          }),
-      }),
-
-      contribute(messagesList).impl({
-        name: 'route',
-        strength: 'normal',
-        run: (input, previous) =>
-          Effect.gen(function* () {
-            const parsed = ResourceIds.parse(input.thread)
-            const route = yield* routeOf(input.thread)
-            if (route === 'peer-only') {
-              const peer = yield* peerRoute(input.thread)
-              if (peer === 'refused') {
-                return yield* new ThreadNotFound({
-                  thread: input.thread,
-                  hint: 'the thread moved; retry so the peer follows the owner-signed redirect itself',
+              if (denial !== undefined) {
+                return yield* new InvalidRecord({
+                  reason: denial,
+                  hint: 'ask the owner for a fresh invitation, then accept it before using the resource',
                 })
               }
-              const page = yield* Option.match(previous, {
-                onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
-                onSome: next => next({ ...input, thread: localThread(input.thread) }),
-              })
-              return resourcePage(input.thread, page)
-            }
-            if (route === 'local') {
-              const page = yield* Option.match(previous, {
-                onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
-                onSome: next => next(parsed === undefined ? input : { ...input, thread: localThread(input.thread) }),
-              })
-              return parsed === undefined ? page : resourcePage(input.thread, page)
-            }
-            const invocation = yield* CurrentInvocation
-            return yield* RemoteThreads.list(deps, { input, participant: invocation.participant, correlationId: invocation.correlationId })
-          }),
-      }),
+              if (invitation.host.record.resource !== capability.resource) {
+                return yield* new InvalidRecord({
+                  reason: 'the invitation host record names another resource',
+                  hint: 'ask the owner for the invitation again; the host record and the capability must name the same resource',
+                })
+              }
+              const holder = yield* store.identityByDid(capability.grantee)
+              if (holder === undefined) {
+                return yield* new InvalidRecord({
+                  reason: `this installation holds no key for ${capability.grantee}`,
+                  hint: "the invitation must be accepted on the installation that holds the grantee's key; create the participant here or have it accept there",
+                })
+              }
+              yield* Records.announceHostRecord({ identities, store, signed: invitation.host })
+              yield* store.holdCapability(invitation.capability)
+            }),
+        }),
 
-      contribute(messagesWatch).impl({
-        name: 'route',
-        strength: 'normal',
-        run: (input, previous) => {
-          const localWatch = (thread: string): Stream.Stream<MessagesEvent, ThreadNotFound | ThreadsStorageFailure | InvokeError, Kernel> =>
-            Option.match(previous, {
-              onNone: () => Stream.die('@maocode/federation requires @maocode/threads in the same kernel'),
-              onSome: next => next({ ...input, thread }),
-            })
-          return Stream.unwrap(
+        contribute(capabilitiesRevoke).impl({
+          name: 'local',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              yield* Records.requireOwner({ resource: input.resource, did: self.did })
+              yield* store.revoke({ resource: input.resource, capabilityId: input.capabilityId })
+              const host = yield* store.hostRecord(input.resource)
+              if (host === undefined || host.record.installation === self.did) return
+              const revocation: Revocation = {
+                resource: input.resource,
+                capabilityId: input.capabilityId,
+                revokedAt: yield* now,
+              }
+              const signed: SignedRevocation = { revocation, signature: yield* self.sign(revocation) }
+              yield* pushRevocation({ host: host.record, signed })
+            }),
+        }),
+
+        contribute(revocationsAccept).impl({
+          name: 'verify',
+          strength: 'default',
+          run: signed =>
+            Effect.gen(function* () {
+              const revocation = signed.revocation
+              const owner = ResourceIds.ownerOf(revocation.resource)
+              if (owner === undefined || !(yield* identities.verify({ did: owner, payload: revocation, signature: signed.signature }))) {
+                return yield* new InvalidRecord({
+                  reason: 'the revocation is not signed by the resource owner',
+                  hint: 'only the owner can revoke a capability; ask the owner to send it again',
+                })
+              }
+              yield* store.revoke({ resource: revocation.resource, capabilityId: revocation.capabilityId })
+            }),
+        }),
+
+        contribute(hostingExport).impl({
+          name: 'handoff',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              yield* Records.requireOwner({ resource: input.resource, did: self.did })
+              if (input.to.installation === self.did) {
+                return yield* new InvalidRecord({
+                  reason: 'the thread already lives on this installation',
+                  hint: 'choose another installation as the new host',
+                })
+              }
+              const parsed = ResourceIds.parse(input.resource)
+              if (parsed === undefined) {
+                return yield* new UnknownResource({
+                  resource: input.resource,
+                  reason: 'the resource id is malformed',
+                  hint: 'use an owner-keyed id of the form mao://<owner key>/thread/<thread id>',
+                })
+              }
+              const thread = yield* ThreadsMirror.readThread({ sql, thread: parsed.thread })
+              const current = yield* store.hostRecord(input.resource)
+              if (thread === undefined) {
+                return yield* new UnknownResource({
+                  resource: input.resource,
+                  reason: 'this installation does not store the thread, so it cannot export it',
+                  hint: 'export from the installation that currently hosts the thread',
+                })
+              }
+              if (current !== undefined && current.record.installation !== self.did) {
+                return yield* new UnknownResource({
+                  resource: input.resource,
+                  reason: 'this installation is no longer the host of the thread',
+                  hint: 'export from the installation that currently hosts it',
+                })
+              }
+              const record: HostRecord = {
+                resource: input.resource,
+                installation: input.to.installation,
+                url: input.to.url,
+                version: (current?.record.version ?? 0) + 1,
+                issuedAt: yield* now,
+              }
+              const host = yield* signHostRecord(record)
+              // Fence first: from now on resource calls route to the new host, so there is never a second writer.
+              yield* store.saveHostRecord(host)
+              const bundle: ThreadBundle = {
+                host,
+                thread,
+                messages: yield* ThreadsMirror.readMessages({ sql, thread: parsed.thread }),
+                revoked: yield* store.revokedFor(input.resource),
+              }
+              const signed: SignedBundle = { bundle, signature: yield* self.sign(bundle) }
+              yield* pushBundle({ host: record, signed }).pipe(
+                // The new host did not take over: lift the fence so this installation keeps writing.
+                Effect.tapError(() => (current === undefined ? store.clearHostRecord(input.resource) : store.saveHostRecord(current))),
+              )
+              yield* PubSub.publish(events.moved, host)
+              return signed
+            }),
+        }),
+
+        contribute(hostingImport).impl({
+          name: 'adopt',
+          strength: 'default',
+          run: signed =>
+            Effect.gen(function* () {
+              const record = yield* Records.verifyHostRecord(identities, signed.bundle.host)
+              const owner = ResourceIds.ownerOf(record.resource)
+              if (owner === undefined || !(yield* identities.verify({ did: owner, payload: signed.bundle, signature: signed.signature }))) {
+                return yield* new InvalidRecord({
+                  reason: 'the bundle is not signed by the resource owner',
+                  hint: 'discard it and export again from the current host, which holds the owner-signed bundle',
+                })
+              }
+              if (record.installation !== self.did) {
+                return yield* new InvalidRecord({
+                  reason: 'the bundle hands the thread to another installation',
+                  hint: 'this installation is not the redirect target; push the bundle to the installation named in its host record',
+                })
+              }
+              const parsed = ResourceIds.parse(record.resource)
+              if (parsed === undefined || parsed.thread !== signed.bundle.thread.id) {
+                return yield* new InvalidRecord({
+                  reason: 'the bundle thread does not match the resource id it claims',
+                  hint: 'the bundle is inconsistent; discard it and export again from the current host',
+                })
+              }
+              const known = yield* store.hostRecord(record.resource)
+              if (known !== undefined && known.record.version > record.version) {
+                return yield* new InvalidRecord({
+                  reason: `a newer host record (version ${known.record.version}) already exists`,
+                  hint: 'the owner signed a newer redirect; apply that one instead',
+                })
+              }
+              if (known !== undefined && known.record.version === record.version && known.signature !== signed.bundle.host.signature) {
+                return yield* new InvalidRecord({
+                  reason: `conflicting host records at version ${record.version}`,
+                  hint: 'ask the owner to sign a newer redirect, then retry',
+                })
+              }
+              // Replaying the bundle that made this installation the host must not roll the thread back to that snapshot.
+              if (known !== undefined && known.record.version === record.version && known.record.installation === self.did) return
+              yield* ThreadsMirror.importThread({ sql, thread: signed.bundle.thread, messages: signed.bundle.messages })
+              yield* store.saveHostRecord(signed.bundle.host)
+              yield* Effect.forEach(signed.bundle.revoked, capabilityId => store.revoke({ resource: record.resource, capabilityId }), {
+                discard: true,
+                concurrency: 1,
+              })
+            }),
+        }),
+
+        contribute(threadsGet).impl({
+          name: 'route',
+          strength: 'normal',
+          run: (input, previous) =>
+            Effect.gen(function* () {
+              const parsed = ResourceIds.parse(input.thread)
+              const route = yield* routeOf(input.thread)
+              const local = (thread: string) =>
+                Option.match(previous, {
+                  onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
+                  onSome: next => next({ thread }),
+                })
+              if (route === 'peer-only' && (yield* peerRoute(input.thread)) === 'refused') {
+                return yield* new ThreadNotFound({ thread: input.thread, hint: 'the thread moved; retry so the peer follows the owner-signed redirect itself' })
+              }
+              if (route !== 'remote') {
+                const thread = yield* local(parsed === undefined ? input.thread : parsed.thread)
+                return parsed === undefined ? thread : { ...thread, id: input.thread }
+              }
+              const invocation = yield* CurrentInvocation
+              const json = yield* PeerClient.call(deps, {
+                resource: input.thread,
+                operation: threadsGet.id,
+                input: { thread: input.thread },
+                participant: invocation.participant,
+                correlationId: invocation.correlationId,
+              }).pipe(
+                Effect.catchTag('UnknownResource', error => Effect.fail(new ThreadNotFound({ thread: input.thread, hint: error.hint }))),
+                Effect.catchTag(['HostUnreachable', 'InvalidRecord', 'FederationStorageFailure', 'PeerCallFailed'], error =>
+                  Effect.fail(
+                    new ThreadsStorageFailure({ message: `reading the remote thread failed: ${error._tag}`, hint: 'hint' in error ? error.hint : 'retry' }),
+                  ),
+                ),
+              )
+              const thread = yield* decodeThread(json).pipe(
+                Effect.mapError(
+                  error =>
+                    new ThreadsStorageFailure({
+                      message: `the host answered threads.get with an unreadable thread: ${error.message}`,
+                      hint: 'update the lagging installation',
+                    }),
+                ),
+              )
+              // The project is the owner's; tools here run in this installation's own workspace.
+              return { ...thread, id: input.thread, project: null }
+            }),
+        }),
+
+        contribute(messagesSend).admit({ name: 'capability', guard: capabilityGuard('messages.send') }),
+        contribute(messagesList).admit({ name: 'capability', guard: capabilityGuard('messages.list') }),
+        contribute(messagesWatch).admit({ name: 'capability', guard: capabilityGuard('messages.watch') }),
+
+        contribute(messagesSend).impl({
+          name: 'route',
+          strength: 'normal',
+          run: (input, previous) =>
             Effect.gen(function* () {
               const parsed = ResourceIds.parse(input.thread)
               const route = yield* routeOf(input.thread)
               if (route === 'peer-only') {
                 const peer = yield* peerRoute(input.thread)
                 if (peer === 'refused') {
-                  return Stream.fail(
-                    new ThreadNotFound({
-                      thread: input.thread,
-                      hint: 'the thread moved; retry so the peer follows the owner-signed redirect itself',
-                    }),
-                  )
+                  return yield* new ThreadNotFound({
+                    thread: input.thread,
+                    hint: 'the thread moved; retry so the peer follows the owner-signed redirect itself',
+                  })
                 }
-                return localWatch(localThread(input.thread)).pipe(Stream.map(event => resourceEvent(input.thread, event)))
+                const message = yield* Option.match(previous, {
+                  onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
+                  onSome: next => next({ ...input, thread: localThread(input.thread) }),
+                })
+                return resourceMessage(input.thread, message)
               }
               if (route === 'local') {
-                const stream = localWatch(parsed === undefined ? input.thread : localThread(input.thread))
-                return parsed === undefined ? stream : stream.pipe(Stream.map(event => resourceEvent(input.thread, event)))
+                const message = yield* Option.match(previous, {
+                  onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
+                  onSome: next => next(parsed === undefined ? input : { ...input, thread: localThread(input.thread) }),
+                })
+                return parsed === undefined ? message : resourceMessage(input.thread, message)
               }
               const invocation = yield* CurrentInvocation
-              return RemoteThreads.watch(deps, { input, participant: invocation.participant, correlationId: invocation.correlationId })
+              return yield* RemoteThreads.send(deps, { input, participant: invocation.participant, correlationId: invocation.correlationId })
             }),
-          )
-        },
-      }),
-    ]
-  }),
-})
+        }),
+
+        contribute(messagesList).impl({
+          name: 'route',
+          strength: 'normal',
+          run: (input, previous) =>
+            Effect.gen(function* () {
+              const parsed = ResourceIds.parse(input.thread)
+              const route = yield* routeOf(input.thread)
+              if (route === 'peer-only') {
+                const peer = yield* peerRoute(input.thread)
+                if (peer === 'refused') {
+                  return yield* new ThreadNotFound({
+                    thread: input.thread,
+                    hint: 'the thread moved; retry so the peer follows the owner-signed redirect itself',
+                  })
+                }
+                const page = yield* Option.match(previous, {
+                  onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
+                  onSome: next => next({ ...input, thread: localThread(input.thread) }),
+                })
+                return resourcePage(input.thread, page)
+              }
+              if (route === 'local') {
+                const page = yield* Option.match(previous, {
+                  onNone: () => Effect.die('@maocode/federation requires @maocode/threads in the same kernel'),
+                  onSome: next => next(parsed === undefined ? input : { ...input, thread: localThread(input.thread) }),
+                })
+                return parsed === undefined ? page : resourcePage(input.thread, page)
+              }
+              const invocation = yield* CurrentInvocation
+              return yield* RemoteThreads.list(deps, { input, participant: invocation.participant, correlationId: invocation.correlationId })
+            }),
+        }),
+
+        contribute(messagesWatch).impl({
+          name: 'route',
+          strength: 'normal',
+          run: (input, previous) => {
+            const localWatch = (thread: string): Stream.Stream<MessagesEvent, ThreadNotFound | ThreadsStorageFailure | InvokeError, Kernel> =>
+              Option.match(previous, {
+                onNone: () => Stream.die('@maocode/federation requires @maocode/threads in the same kernel'),
+                onSome: next => next({ ...input, thread }),
+              })
+            return Stream.unwrap(
+              Effect.gen(function* () {
+                const parsed = ResourceIds.parse(input.thread)
+                const route = yield* routeOf(input.thread)
+                if (route === 'peer-only') {
+                  const peer = yield* peerRoute(input.thread)
+                  if (peer === 'refused') {
+                    return Stream.fail(
+                      new ThreadNotFound({
+                        thread: input.thread,
+                        hint: 'the thread moved; retry so the peer follows the owner-signed redirect itself',
+                      }),
+                    )
+                  }
+                  return localWatch(localThread(input.thread)).pipe(Stream.map(event => resourceEvent(input.thread, event)))
+                }
+                if (route === 'local') {
+                  const stream = localWatch(parsed === undefined ? input.thread : localThread(input.thread))
+                  return parsed === undefined ? stream : stream.pipe(Stream.map(event => resourceEvent(input.thread, event)))
+                }
+                const invocation = yield* CurrentInvocation
+                return RemoteThreads.watch(deps, { input, participant: invocation.participant, correlationId: invocation.correlationId })
+              }),
+            )
+          },
+        }),
+
+        ...sharingContributions({ self, store, deps, identities, redactor, fs, path }).map(contribution =>
+          // `runs.body` / `runs.kinds` exist only when the runs plugin is loaded; without it federation.spread reports that.
+          contribution.operationId.startsWith('runs.')
+            ? contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })
+            : contribution,
+        ),
+        // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
+        ...[exposeTools({ name: 'federation', entries: federationExposures })].map(contribution =>
+          contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec }),
+        ),
+      ]
+    }),
+  })
+
+/** Federation with the default options: redaction on with the built-in rules. */
+export const federationPlugin = makeFederationPlugin()

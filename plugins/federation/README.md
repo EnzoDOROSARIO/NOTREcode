@@ -1,6 +1,6 @@
 # @maocode/federation
 
-Federation for maocode: independent installations share individual threads without a central authority. Replaces the retired `poc/federation` spike, rebuilt on `@maocode/kernel`, `@maocode/threads`, `@maocode/storage-sqlite` and
+Federation for maocode: independent installations share individual threads, agents and fleet workers without a central authority. Replaces the retired `poc/federation` spike, rebuilt on `@maocode/kernel`, `@maocode/threads`, `@maocode/storage-sqlite` and
 Effect 4.
 
 An installation keeps its own Ed25519 key, its own sqlite file, its own HTTP port and its own kernel. A thread is named
@@ -33,6 +33,33 @@ and `@effect/platform-node`, so the plugin itself stays platform-neutral.
 | `revocations.accept`  | mutation | Applies an owner-signed revocation on whichever installation currently hosts the resource.                                |
 | `installation.info`   | query    | This installation's `did:key` and the URL it publishes in host records (`mao federation id`).                             |
 | `capabilities.list`   | query    | Capabilities another installation granted here, with operations, expiry and the current host (`mao threads remote list`). |
+
+Sharing agents and workers, discovery, redaction and the cross-installation run (`src/sharing-contracts.ts`,
+`src/peer-contracts.ts`, impls in `src/sharing.ts`):
+
+| Operation                                         | Kind                    | Notes                                                                                                                                                                                                                     |
+| ------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agents.share`                                    | mutation                | Signs a capability over `mao://<this>/agent/<agent>` for a peer did. `invoke` = describe + run + events; `observe` = describe + events. Returns the invitation and the did the agent acts as over federation.             |
+| `workers.share`                                   | mutation                | Same over `mao://<this>/worker/<worker>` for a worker connected to this fleet coordinator. `invoke` = describe + run.                                                                                                     |
+| `shares.list`                                     | query                   | Every grant issued here (thread, agent, worker), with grantee, operations, expiry and `revoked`.                                                                                                                          |
+| `shares.revoke`                                   | mutation                | Revokes one grant by capability id (`capabilities.revoke` underneath); the host refuses the next call. Destructive mark; share again to reverse.                                                                          |
+| `shares.audit`                                    | query                   | Newest-first trail: `granted`, `revoked`, and every peer call `allowed` / `denied` with the caller's did.                                                                                                                 |
+| `peers.discover`                                  | mutation                | Asks a peer url, signed as the caller, what it shares with **this** caller (`peers.offers` on the peer); `accept: true` accepts every offer. A stranger sees an empty list.                                               |
+| `agents.remote.describe`                          | query                   | Description, model and participant did of a shared agent.                                                                                                                                                                 |
+| `agents.remote.run`                               | mutation                | Runs a shared agent on its owner: with `text` the owner opens a thread; with `thread` (one of the caller's `mao://` threads) the loop runs on the owner, the thread stays with the caller (VT1). Reply redacted.          |
+| `agents.remote.events`                            | subscription            | Streams the owner's agent events for a shared run, redacted: `Subscribed`, agent events, then `RunEnded` from the run journal.                                                                                            |
+| `workers.remote.describe`                         | query                   | Platform, slots and tools of a shared worker, as its coordinator sees it now.                                                                                                                                             |
+| `workers.remote.run`                              | mutation                | Ships files with the call; the owner materializes them in a temp dir and runs the command through its own `fleet.run` on that worker. stdout/stderr redacted.                                                             |
+| `federation.spread`                               | mutation                | One durable run (`runs` kind `federation.spread`): edits a workspace here, then ships it to every named shared worker and runs the command there in parallel; results join in the run output (VT2). Capped at 32 workers. |
+| `redaction.preview`                               | query                   | What the redaction rules would remove from a text, and which rules fired.                                                                                                                                                 |
+| `peers.call` / `peers.watch`                      | mutation / subscription | Generic signed call to an allowlisted operation of a peer resource (for plugins that add peer operations with `allowPeerOperations`).                                                                                     |
+| `peers.operations`                                | query                   | The peer allowlist: operation, resource kind and field. Grants are checked against it, so a thread grant cannot name `hosting.export` and an agent grant cannot name `messages.send`.                                     |
+| `peers.offers`, `peers.authorize`, `peers.redact` | internal                | Served to peers / called by the peer app: the offers for the calling did, the capability gate (audited), the answer redaction.                                                                                            |
+
+Every `Tool` entry is marked with `exposeTools` (`src/exposures.ts`) only when the generation has `tools.exposed` (the
+mcp plugin), so it is an agent tool, an MCP tool, a generated `mao` command with a text render (`mao agents share`,
+`mao peers discover`, `mao shares list|revoke|audit`, `mao agents remote run`, `mao workers remote run`,
+`mao redaction preview`, …) and a palette action; recorded output in `apps/cli/artifacts/federation-*.txt`.
 
 `messages.send`, `messages.list` and `messages.watch` are not redefined: the plugin contributes a capability `admit`
 guard and a routing `impl` (strength `normal`, over `@maocode/threads`' `sqlite` impl) to those existing operations, so
@@ -100,6 +127,34 @@ Then, with `mao serve` running on both installations:
 4. On B: `mao accept '<invitation>'`, then `mao threads remote list` shows the resource and its host.
 5. B calls `messages.send` / `messages.list` with the owner-keyed `mao://…` id (`mao op run messages.send '{"thread":"mao://…","parts":[…]}'`);
    A remains the single writer and B stores no message rows. `capabilities.revoke` on A cuts B off from the next call.
+
+### Sharing an agent or a worker
+
+1. On A: `mao agents share default --with <bob did> --scope invoke` (or `mao workers share a-worker …` with `mao serve`
+   hosting the fleet). The grant is a normal signed capability over an owner-keyed `agent` / `worker` resource.
+2. On B: `mao peers discover <A url> --accept` lists what A shares with bob and accepts it; nothing travels by chat.
+3. On B: `mao agents remote run mao://<A>/agent/default --text '…'` — A runs `agent.run` as the agent's own participant
+   (`agent:<name>` on behalf of bob), so **A's** model accounts, tools, workspace, approval guards and budgets apply;
+   only the redacted reply and events come back. A run parked on an approval returns `waitingApproval`; bob follows it
+   with `agents.remote.events` until A's owner approves.
+4. VT1, the loop on another machine for my thread: `agents.remote.run { agent, thread: mao://<B>/thread/<id> }` from B
+   grants the agent's did that thread for an hour, then A runs the loop; every read and write of the thread goes back to
+   B over federation, so B's database holds every message and A's holds none.
+5. VT2, edit here, test there: `federation.spread { workspace, edits, command, workers: [B's, C's] }` is one `runs` run
+   with activities `edit`, `test:0`, `test:1`; each test activity ships the edited workspace (text files, bounded 8 MB,
+   `node_modules`/`.git`/`.jj`/`dist` skipped) to a shared worker.
+6. `mao shares list`, `mao shares audit`, `mao shares revoke <id>` on the owner. Revocation is checked on every call; an
+   in-flight run finishes.
+
+### Redaction
+
+Everything leaving the installation over federation passes the redaction rules: the input of every outgoing signed
+request (before it is signed, so the peer never stores it), every answer and every streamed element of the peer app,
+remote agent replies and remote command output. Settings: `federation.redaction` in the installation file
+(`{ enabled?, rules?, extraRules? }`); default on with `Secrets` (private keys, Anthropic/OpenAI/GitHub/AWS/Slack
+tokens, bearer, JWT, `*_TOKEN=` assignments) and `Paths` (the home directory → `~`). `Env { names }` redacts the values
+of named environment variables, `Pattern { name, pattern }` any regex. `mao redaction preview '<text>'` shows what fires.
+Signatures are not rewritten. Redaction is a floor for accidents, not a guarantee: a secret in an unknown shape crosses.
 
 ## Trust model
 
@@ -171,7 +226,7 @@ above, but nothing here imports it today.
 
 ## Tests
 
-`pnpm exec vitest run plugins/federation`: 18 in-process tests across three files, each test starting two or three real
+`pnpm exec vitest run plugins/federation`: 26 in-process tests across five files, each test starting two or three real
 installations with separate temp sqlite files and loopback ports (no mocks).
 
 - `test/federation.test.ts` — B's participant posts to A's thread and both read the same messages, only A writes, the
@@ -182,6 +237,18 @@ installations with separate temp sqlite files and loopback ports (no mocks).
 - `test/security.test.ts` — a correct signed request is accepted with B participant provenance; wrong audience, stale
   timestamp, reused nonce, tampered signature, expired/mis-granted/under-scoped capability, a local thread id in a peer
   call and a non-allowlisted operation are all refused.
+- `test/sharing.test.ts` — grants are checked against `peers.operations`; discovery by grant (bob sees and accepts his
+  offer, a stranger sees none); a planted key, token, env value and home path never cross in either direction and never
+  land in the other sqlite file, while an installation with redaction off leaks the token (the control that proves the
+  check can fail); B and C share fleet workers with alice on A, A dispatches to both, `federation.spread` edits on A and
+  tests on B and C as one durable run, revoking B's share refuses the next call while C still runs, B's audit shows it.
+- `test/agents.test.ts` — alice on A discovers and runs B's agent (run lives on B, reply redacted, observe scope denied,
+  audit shows both); B's approval guard parks the shared agent's write and A follows the events until B approves; VT1:
+  the loop runs on B for A's thread, B's tool writes in B's workspace, every message is in A's database and none in B's.
+- `acceptance/test/10-two-installations-share-thread.test.ts` — two `mao serve` processes share a thread, an agent and a
+  worker through the real CLI (`mao agents share`, `mao workers share`, `mao peers discover --accept`,
+  `mao agents remote run`, `workers.remote.run`), planted key redacted, revocation holds; records the CLI samples with
+  `MAOCODE_SCREENSHOTS=1`.
 - `test/identities.test.ts` — did:key sign/verify/restore, tamper rejection, resource id round-trip and malformed ids,
   exact allowlist and grant schema, installation and participant keys stable across restarts of the same database.
 
@@ -203,15 +270,20 @@ installations with separate temp sqlite files and loopback ports (no mocks).
 7. Participant and installation seeds are stored unencrypted in sqlite; no key rotation, recovery or hardware-backed
    keys.
 8. Only `messages.*` is location-transparent. `threads.create/get/list/watch/rename/archive` stay local, so a remote
-   thread does not appear in `threads.list`; `mao threads remote list` reads the held capabilities instead, and there is no
-   discovery or resource directory beyond invitations and host records.
+   thread does not appear in `threads.list`; `mao threads remote list` reads the held capabilities instead. Discovery is
+   by grant and by url (`peers.discover`): there is no public directory, gossip or DHT (VT16).
 9. A caller's own open watch on a locally hosted thread keeps reading the old copy if the thread moves under it; peers'
    watches follow the in-band `Moved` redirect. Local watchers must re-resolve and resubscribe.
 10. Moves copy the whole thread in one bundle (memory bound by thread size); no chunking, no incremental transfer.
-11. No redaction before sharing (plan 04's privacy OPEN item): a move and a capability expose the thread's messages to
-    the host and participants they grant.
-12. Watch reconnect has no heartbeat/backpressure policy; a dead TCP connection surfaces when the next write fails.
-13. Public-key participants only: a participant acting over federation must be a `did:key` participant with a key on its
+11. Redaction covers federation traffic only, and a **move** (`hosting.export`) ships the thread bundle unredacted: the
+    new host is trusted with the thread. No UI consent step before a share yet; the CLI prints what was granted.
+12. Shared agents: the remote loop's thread grant lasts one hour, and `agents.remote.events` follows only runs started
+    through the share. Budgets apply because the owner runs `agent.run` itself; no test attaches a budget yet
+    (plans/17).
+13. `federation.spread` ships text files only (binary skipped), capped at 8 MB and 2 000 files per worker, and does not
+    carry uncommitted VCS state beyond the files themselves.
+14. Watch reconnect has no heartbeat/backpressure policy; a dead TCP connection surfaces when the next write fails.
+15. Public-key participants only: a participant acting over federation must be a `did:key` participant with a key on its
     installation; app-local ids (`local`, `alice`) work only locally.
 
 ## Kernel changes wanted

@@ -11,6 +11,12 @@ const tables = [
   'CREATE TABLE IF NOT EXISTS revocations (capability_id TEXT PRIMARY KEY, resource TEXT NOT NULL)',
 ]
 
+const sharingTables = [
+  'CREATE TABLE IF NOT EXISTS issued_capabilities (id TEXT PRIMARY KEY, resource TEXT NOT NULL, grantee TEXT NOT NULL, operations TEXT NOT NULL, granted_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, signed TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS share_audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, resource TEXT NOT NULL, participant TEXT NOT NULL, operation TEXT NOT NULL, outcome TEXT NOT NULL, detail TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS shared_runs (run_id TEXT PRIMARY KEY, resource TEXT NOT NULL, capability_id TEXT NOT NULL)',
+]
+
 /** This plugin's own tables. Threads and messages belong to `@maocode/threads`; federation never owns thread rows. */
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -19,11 +25,36 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.forEach(tables, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
     ),
   },
+  {
+    id: '002-federation-sharing',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(sharingTables, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
+    ),
+  },
 ]
 
 const SeedRow = Schema.Struct({ seed: Schema.Uint8Array })
 const SignedRow = Schema.Struct({ signed: Schema.String })
 const IdRow = Schema.Struct({ capability_id: Schema.String })
+const NameRow = Schema.Struct({ name: Schema.String })
+const IssuedRow = Schema.Struct({ signed: Schema.String, granted_at: Schema.Number, revoked: Schema.Number })
+const AuditRow = Schema.Struct({
+  at: Schema.Number,
+  resource: Schema.String,
+  participant: Schema.String,
+  operation: Schema.String,
+  outcome: Schema.Literals(['granted', 'revoked', 'allowed', 'denied']),
+  detail: Schema.String,
+})
+const SharedRunRow = Schema.Struct({ resource: Schema.String, capability_id: Schema.String })
+
+export interface IssuedRecord {
+  readonly signed: SignedCapability
+  readonly grantedAt: number
+  readonly revoked: boolean
+}
+
+export type AuditRecord = typeof AuditRow.Type
 
 import { rowFailure, storageFailure } from './storage-errors.ts'
 
@@ -85,6 +116,18 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
         const stored = yield* decodeSeed(yield* failStorage(sql`SELECT seed FROM identities WHERE name = ${name}`))
         return yield* identities.restore(stored ?? created.seed)
       }),
+    /** An existing key by name; never creates one. */
+    identityNamed: (name: string) =>
+      Effect.gen(function* () {
+        const seed = yield* decodeSeed(yield* failStorage(sql`SELECT seed FROM identities WHERE name = ${name}`))
+        return seed === undefined ? undefined : yield* identities.restore(seed)
+      }),
+    /** The key name a did was created under here (`participant:agent:default`), if any. */
+    nameByDid: (did: string) =>
+      failStorage(sql`SELECT name FROM identities WHERE did = ${did}`).pipe(
+        Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(NameRow))(rows).pipe(Effect.mapError(rowFailure))),
+        Effect.map(rows => rows[0]?.name),
+      ),
     identityByDid: (did: string) =>
       Effect.gen(function* () {
         const seed = yield* decodeSeed(yield* failStorage(sql`SELECT seed FROM identities WHERE did = ${did}`))
@@ -118,6 +161,47 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
         const rows = yield* failStorage(sql`SELECT signed FROM held_capabilities WHERE resource = ${options.resource} AND grantee = ${options.grantee}`)
         return yield* decodeSignedCapability(rows)
       }),
+    recordIssued: (options: { readonly signed: SignedCapability; readonly grantedAt: number }) =>
+      failStorage(
+        sql`INSERT OR REPLACE INTO issued_capabilities (id, resource, grantee, operations, granted_at, expires_at, signed) VALUES (${options.signed.capability.id}, ${options.signed.capability.resource}, ${options.signed.capability.grantee}, ${JSON.stringify(options.signed.capability.operations)}, ${options.grantedAt}, ${options.signed.capability.expiresAt}, ${encodeCapability(options.signed)})`,
+      ).pipe(Effect.asVoid),
+    /** Grants this installation issued, newest first, with whether each was revoked. */
+    issued: (filter: {
+      readonly capabilityId?: string | undefined
+      readonly grantee?: string | undefined
+    }): Effect.Effect<ReadonlyArray<IssuedRecord>, FederationStorageFailure> =>
+      Effect.gen(function* () {
+        const rows = yield* failStorage(
+          sql`SELECT i.signed, i.granted_at, CASE WHEN r.capability_id IS NULL THEN 0 ELSE 1 END AS revoked FROM issued_capabilities i LEFT JOIN revocations r ON r.capability_id = i.id WHERE (${filter.capabilityId ?? null} IS NULL OR i.id = ${filter.capabilityId ?? null}) AND (${filter.grantee ?? null} IS NULL OR i.grantee = ${filter.grantee ?? null}) ORDER BY i.granted_at DESC, i.id`,
+        )
+        return yield* Effect.forEach(rows, row =>
+          Effect.gen(function* () {
+            const decoded = yield* Schema.decodeUnknownEffect(IssuedRow)(row).pipe(Effect.mapError(rowFailure))
+            const signed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SignedCapability))(decoded.signed).pipe(Effect.mapError(signedFailure))
+            return { signed, grantedAt: decoded.granted_at, revoked: decoded.revoked === 1 }
+          }),
+        )
+      }),
+    audit: (entry: AuditRecord) =>
+      failStorage(
+        sql`INSERT INTO share_audit (at, resource, participant, operation, outcome, detail) VALUES (${entry.at}, ${entry.resource}, ${entry.participant}, ${entry.operation}, ${entry.outcome}, ${entry.detail.slice(0, 500)})`,
+      ).pipe(Effect.asVoid),
+    auditTrail: (filter: {
+      readonly resource?: string | undefined
+      readonly limit: number
+    }): Effect.Effect<ReadonlyArray<AuditRecord>, FederationStorageFailure> =>
+      failStorage(
+        sql`SELECT at, resource, participant, operation, outcome, detail FROM share_audit WHERE (${filter.resource ?? null} IS NULL OR resource = ${filter.resource ?? null}) ORDER BY seq DESC LIMIT ${filter.limit}`,
+      ).pipe(Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(AuditRow))(rows).pipe(Effect.mapError(rowFailure)))),
+    recordSharedRun: (options: { readonly runId: string; readonly resource: string; readonly capabilityId: string }) =>
+      failStorage(
+        sql`INSERT OR IGNORE INTO shared_runs (run_id, resource, capability_id) VALUES (${options.runId}, ${options.resource}, ${options.capabilityId})`,
+      ).pipe(Effect.asVoid),
+    sharedRun: (runId: string) =>
+      failStorage(sql`SELECT resource, capability_id FROM shared_runs WHERE run_id = ${runId}`).pipe(
+        Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(SharedRunRow))(rows).pipe(Effect.mapError(rowFailure))),
+        Effect.map(rows => rows[0]),
+      ),
     /** Every capability granted to a participant whose key lives here, in resource order. */
     heldCapabilities: (): Effect.Effect<ReadonlyArray<SignedCapability>, FederationStorageFailure> =>
       failStorage(sql`SELECT signed FROM held_capabilities ORDER BY resource`).pipe(Effect.flatMap(rows => Effect.forEach(rows, decodeCapabilityRow))),

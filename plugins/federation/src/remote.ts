@@ -21,7 +21,8 @@ import {
   resourcesAnnounce,
 } from './contracts.ts'
 import type { KeyIdentity } from './identity.ts'
-import { participantToWire } from './participant.ts'
+import { PeerClient } from './peer-client.ts'
+import type { Json, Redactor } from './redaction.ts'
 import type { FederationStore } from './store.ts'
 import { Redirect, StreamLine, encodeRequestPayload } from './wire.ts'
 
@@ -32,6 +33,7 @@ export interface FederationDeps {
   readonly identity: KeyIdentity
   readonly client: HttpClient.HttpClient
   readonly random: SecureRandom.SecureRandom['Service']
+  readonly redactor: Redactor
 }
 
 type RemoteError = ThreadNotFound | ThreadArchived | ThreadsStorageFailure | InvokeError
@@ -59,6 +61,27 @@ const encodeWatchInput = Schema.encodeSync(Schema.toCodecJson(messagesWatch.inpu
 const decodeMessage = Schema.decodeUnknownEffect(Schema.toCodecJson(messagesSend.output))
 const decodePage = Schema.decodeUnknownEffect(Schema.toCodecJson(messagesList.output))
 const decodeWatchEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(messagesWatch.output))
+
+/**
+ * An agent (`agent:default`) signs as the did of the key created for it, so the host records that did. Reading the
+ * thread back, this installation shows its own agents under their local ids again: an agent loop running here for a
+ * remote thread recognises its own messages.
+ */
+const localAuthors = (deps: FederationDeps, messages: ReadonlyArray<Message>): Effect.Effect<ReadonlyArray<Message>> =>
+  Effect.gen(function* () {
+    const names = new Map<string, string | undefined>()
+    const localOf = (did: string) =>
+      Effect.gen(function* () {
+        if (!did.startsWith('did:key:')) return did
+        if (!names.has(did)) names.set(did, yield* deps.store.nameByDid(did).pipe(Effect.orElseSucceed(() => undefined)))
+        const name = names.get(did)
+        // Only agent keys: a human acting as a did keeps the did, which is its id everywhere.
+        return name?.startsWith('participant:agent:') === true ? name.slice('participant:'.length) : did
+      })
+    return yield* Effect.forEach(messages, message =>
+      Effect.map(localOf(message.author.id), id => (id === message.author.id ? message : { ...message, author: { ...message.author, id } })),
+    )
+  })
 
 /** The host stores the thread under its local id; the caller wrote a resource id, so the answer names the resource. */
 const withResource =
@@ -138,7 +161,7 @@ const signedRequest = (
   deps: FederationDeps,
   options: {
     readonly operation: FederatedOperationId
-    readonly encodedInput: unknown
+    readonly encodedInput: Json
     readonly resource: string
     readonly host: HostRecord
     readonly participant: Participant
@@ -146,16 +169,16 @@ const signedRequest = (
   },
 ): Effect.Effect<{ readonly payload: unknown; readonly signature: string }, OperationDenied | FederationStorageFailure> =>
   Effect.gen(function* () {
-    const signer = yield* deps.store.identityByDid(options.participant.id)
+    const signer = yield* PeerClient.resolveSigner(deps, options.participant)
     if (signer === undefined) {
       return yield* new OperationDenied({
         operationId: options.operation,
         reason: `participant ${options.participant.id} holds no key on this installation`,
         by: 'federation',
-        hint: 'Create an identity key on this installation and act as it.',
+        hint: `Create an identity key on this installation (identities.ensure { name: "${options.participant.id}" }) and act as it.`,
       })
     }
-    const capability = yield* deps.store.heldCapability({ resource: options.resource, grantee: options.participant.id })
+    const capability = yield* deps.store.heldCapability({ resource: options.resource, grantee: signer.key.did })
     if (capability === undefined) {
       return yield* new OperationDenied({
         operationId: options.operation,
@@ -166,15 +189,15 @@ const signedRequest = (
     }
     const payload = encodeRequestPayload({
       operation: options.operation,
-      input: options.encodedInput,
-      participant: participantToWire(options.participant, deps.identity.did),
+      input: deps.redactor.json(options.encodedInput),
+      participant: signer.wire,
       capability,
       audience: options.host.installation,
       correlationId: options.correlationId,
       nonce: yield* deps.random.uuidV4(),
       issuedAt: Date.now(),
     })
-    return { payload, signature: yield* signer.sign(payload) }
+    return { payload, signature: yield* signer.key.sign(payload) }
   })
 
 const announce = (signed: SignedHostRecord): Effect.Effect<void, RemoteError, Kernel> =>
@@ -193,7 +216,7 @@ const followRedirect = (json: unknown): Effect.Effect<void, RemoteError, Kernel>
 interface UnaryOptions<O> {
   readonly operation: FederatedOperationId
   readonly resource: string
-  readonly encodedInput: unknown
+  readonly encodedInput: Json
   readonly decodeOutput: (json: unknown) => Effect.Effect<O, ThreadsStorageFailure>
   readonly participant: Participant
   readonly correlationId: string
@@ -258,6 +281,7 @@ export class RemoteThreads {
         decodeMessage(json).pipe(
           Effect.mapError(error => protocolFailure('messages.send', error.message)),
           Effect.map(withResource(options.input.thread)),
+          Effect.flatMap(message => Effect.map(localAuthors(deps, [message]), ([local]) => local ?? message)),
         ),
       participant: options.participant,
       correlationId: options.correlationId,
@@ -274,7 +298,9 @@ export class RemoteThreads {
       decodeOutput: json =>
         decodePage(json).pipe(
           Effect.mapError(error => protocolFailure('messages.list', error.message)),
-          Effect.map(page => ({ messages: page.messages.map(withResource(options.input.thread)), next: page.next })),
+          Effect.flatMap(page =>
+            Effect.map(localAuthors(deps, page.messages.map(withResource(options.input.thread))), messages => ({ messages, next: page.next })),
+          ),
         ),
       participant: options.participant,
       correlationId: options.correlationId,
@@ -342,10 +368,14 @@ export class RemoteThreads {
                     Stream.runForEach(line =>
                       Effect.gen(function* () {
                         if (line._tag === 'Element') {
-                          const event = yield* decodeWatchEvent(line.output).pipe(
+                          const decoded = yield* decodeWatchEvent(line.output).pipe(
                             Effect.mapError(error => protocolFailure('messages.watch', error.message)),
                             Effect.map(resourceEvent(resource)),
                           )
+                          const event: MessagesEvent =
+                            decoded._tag === 'Snapshot'
+                              ? { ...decoded, messages: yield* localAuthors(deps, decoded.messages) }
+                              : { ...decoded, message: (yield* localAuthors(deps, [decoded.message]))[0] ?? decoded.message }
                           yield* Ref.set(cursor, event.cursor)
                           yield* Queue.offer(queue, event)
                           return

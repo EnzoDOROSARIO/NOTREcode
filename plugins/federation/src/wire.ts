@@ -5,13 +5,14 @@ import { Did, FederatedParticipant, SignedBundle, SignedCapability, SignedHostRe
 /**
  * Signed by the participant key. `audience` pins it to one host so a captured request cannot be replayed elsewhere;
  * `input` is the operation's input in its JSON codec form, so the host decodes it with that operation's own codec.
- * The host serves only `federatedOperations`; any other id is denied before the kernel sees it.
+ * The host serves only the operations `peers.operations` lists; any other id is denied before the kernel sees it.
  */
 export const RequestPayload = Schema.Struct({
   operation: Schema.String,
   input: Schema.Unknown,
   participant: FederatedParticipant,
-  capability: SignedCapability,
+  /** Absent only for resource-free peer operations (discovery); every resource operation needs one. */
+  capability: Schema.optionalKey(SignedCapability),
   audience: Did,
   correlationId: Schema.String,
   nonce: Schema.String,
@@ -23,6 +24,8 @@ export const SignedRequest = Schema.Struct({ payload: RequestPayload, signature:
 export type SignedRequest = typeof SignedRequest.Type
 
 export const encodeRequestPayload = Schema.encodeSync(RequestPayload)
+export const encodeCapability = Schema.encodeSync(Schema.toCodecJson(SignedCapability))
+export const decodeCapability = Schema.decodeUnknownOption(SignedCapability)
 
 /** A non-federated call still addressed to an installation that no longer hosts the resource: follow the owner-signed record. */
 export const Redirect = Schema.TaggedStruct('Redirect', { host: SignedHostRecord })

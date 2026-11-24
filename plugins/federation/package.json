@@ -8,14 +8,25 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./identity": "./src/identity.ts",
-    "./node": "./src/node.ts"
+    "./node": "./src/node.ts",
+    "./redaction": "./src/redaction.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/runs": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/fleet": "workspace:*",
+    "@maocode/instructions": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/tools-core": "workspace:*"
   }
 }
