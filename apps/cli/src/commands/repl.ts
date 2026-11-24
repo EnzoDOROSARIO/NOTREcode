@@ -9,6 +9,9 @@ import { shellRun } from '@maocode/tools-core/contracts'
 import { Cause, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Stdio, Stream, Terminal } from 'effect'
 import { commandTable, replCommands } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
+import { generatedFor } from '../exposed/load.ts'
+import { exposedManifest } from '../exposed/manifest.ts'
+import { exposedPlan } from '../exposed/plan.ts'
 import { type EditorKey, type EditorState, lineEditor } from '../line-editor.ts'
 import { expandMentions } from '../mentions.ts'
 import { Output } from '../output.ts'
@@ -109,6 +112,8 @@ export const runRepl = (options: ReplOptions) =>
         const stdio = yield* Stdio.Stdio
         const shared: SharedRuntimeShape = { services: { kernel, runtime, project }, context: yield* Effect.context<Kernel | Runtime | Secrets>() }
         const session = yield* Ref.make<Session>({ threadId: null, agent: options.agent, model: options.model, runId: null })
+        // A plugin reloaded while the REPL is open changes the generated commands; `/help` and `mao --help` see it.
+        yield* Effect.forkScoped(exposedManifest.follow(kernel))
         // Triggers fire while the REPL is open (`plugins.builtin.triggers.config.supervise`); one supervisor per process.
         if (TriggersRuntime.supervise(runtime.config) && (yield* kernel.operations).some(operation => operation.id === 'triggers.run'))
           yield* Effect.forkScoped(
@@ -311,7 +316,10 @@ export const runRepl = (options: ReplOptions) =>
         const tableCommand = (words: ReadonlyArray<string>): Effect.Effect<void, never, CliRequirements> =>
           Effect.gen(function* () {
             const [first] = words
-            const entry = commandTable.find(candidate => candidate.path.split(' ')[0] === first && candidate.hidden !== true)
+            const generated = yield* generatedFor.current.pipe(Effect.provideService(SharedRuntime, shared))
+            const entry =
+              commandTable.find(candidate => candidate.path.split(' ')[0] === first && candidate.hidden !== true) ??
+              exposedPlan.entries(generated.commands).find(candidate => candidate.path.split(' ')[0] === first)
             if (entry === undefined) return yield* out.status(`unknown command /${words.join(' ')}; /help lists what you can run.`)
             if (entry.repl === false) return yield* out.status(`/${entry.path} cannot run inside the REPL; run \`mao ${entry.path}\` in another shell.`)
             const { runMain } = yield* Effect.promise(() => import('../cli.ts'))
@@ -324,7 +332,8 @@ export const runRepl = (options: ReplOptions) =>
           yield* out.line(`${'@path'.padEnd(28)}Attach a file's content to your message.`)
           yield* out.line('')
           yield* out.line('Every command runs as /<command> too:')
-          for (const entry of commandTable)
+          const generated = yield* generatedFor.current.pipe(Effect.provideService(SharedRuntime, shared))
+          for (const entry of [...commandTable, ...exposedPlan.entries(generated.commands)])
             if (entry.repl !== false && entry.hidden !== true && entry.path.length > 0) yield* out.line(`  /${entry.path.padEnd(26)}${entry.summary}`)
         })
 

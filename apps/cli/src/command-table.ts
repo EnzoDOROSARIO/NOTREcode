@@ -11,8 +11,11 @@ export type CommandTarget =
   | { readonly kind: 'any-operation' }
   | { readonly kind: 'local'; readonly action: string }
 
-/** Live candidates for the first positional argument, resolved by `mao __complete`. */
-export type ArgumentCompletion = 'operation' | 'thread' | 'run' | 'agent' | 'shell' | 'chapter' | 'group'
+/**
+ * Live candidates for the first positional argument, resolved by `mao __complete`. `{ list }`: the ids an exposed list
+ * operation returns (generated commands).
+ */
+export type ArgumentCompletion = 'operation' | 'thread' | 'run' | 'agent' | 'shell' | 'chapter' | 'group' | { readonly list: string }
 
 export interface CommandEntry {
   /** Words after `mao`, space-separated (`threads list`). The root command is the empty path. */
@@ -26,6 +29,13 @@ export interface CommandEntry {
   readonly hidden?: boolean
   /** Long-running or process-owning commands cannot run as a REPL slash command. */
   readonly repl?: false
+  /**
+   * Exposed operations this hand-written command stands in for at another path, so no `mao <group> <verb>` is generated
+   * for them (`wake` replaces `wake.me`). A hand-written command at the generated path overrides it without this.
+   */
+  readonly replaces?: ReadonlyArray<string>
+  /** Generated from an exposed operation (`exposed/plan.ts`), never written in this file. */
+  readonly generated?: true
 }
 
 const ops = (...operations: ReadonlyArray<string>): CommandTarget => ({ kind: 'operations', operations })
@@ -96,6 +106,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'status',
     summary: 'What the runtime booted: profile, home, participant, project, database, plugins, approvals, trust, inbox counts, context variables.',
     target: ops('runtime.info', 'inbox.counts'),
+    replaces: ['runtime.info'],
     json: 'RuntimeInfo & {inbox: InboxCounts|null}: {profile, home, project, participant, sqlite, plugins, approvals, trust, bootMillis, server, inbox}',
   },
   {
@@ -140,6 +151,13 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     complete: 'operation',
   },
   {
+    path: 'ops exposed',
+    summary:
+      'The exposed operations `mao` turns into `<group> <verb>` commands, from the cached manifest; --refresh boots the runtime and rewrites it (after editing a plugin in a checkout).',
+    target: ops('tools.list'),
+    json: '{file, fresh, commands: [{path, operation, destructive, flags}], overridden: [{operation, by}]}',
+  },
+  {
     path: 'threads list',
     summary: 'List threads, most recently updated first, one page at a time.',
     target: ops('threads.list'),
@@ -163,6 +181,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'threads messages',
     summary: "One page of a thread's messages, oldest first (--order desc: newest first); --cursor is the previous page's `next`.",
     target: ops('messages.list'),
+    replaces: ['messages.list'],
     json: '{messages: Message[], next: number|null}',
     complete: 'thread',
   },
@@ -170,6 +189,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'threads send',
     summary: 'Post a message to a thread as you without starting a turn (- reads the text from stdin).',
     target: ops('messages.send'),
+    replaces: ['messages.send'],
     json: 'Message',
     complete: 'thread',
   },
@@ -209,11 +229,12 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'Thread',
     complete: 'thread',
   },
-  { path: 'threads new', summary: 'Create a thread and print its id.', target: ops('threads.create'), json: 'Thread' },
+  { path: 'threads new', summary: 'Create a thread and print its id.', target: ops('threads.create'), json: 'Thread', replaces: ['threads.create'] },
   {
     path: 'threads show',
     summary: 'Show one thread and its newest messages (default: $MAO_THREAD_ID).',
     target: ops('threads.get', 'messages.list'),
+    replaces: ['threads.get'],
     json: '{thread: Thread, messages: Message[], next: number|null}',
     complete: 'thread',
   },
@@ -262,6 +283,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'runs show',
     summary: 'Show one run: state, pending approval, input, output, committed activities (default: $MAO_RUN_ID).',
     target: ops('runs.get'),
+    replaces: ['runs.get'],
     json: 'RunDetail',
     complete: 'run',
   },
@@ -320,11 +342,18 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary:
       'Wake a thread’s agent when something happens: `mao wake <thread> on timer 30m`, `on pr owner/repo#12 --event merged`, `on script ./check.sh`, `on run <id>`, `on thread <id>`, `on process <name>`, `on tests`, `on event mcp:github`, `on poll "<cmd>"`, `on webhook github --secret secret:GH`.',
     target: ops('wake.me'),
+    replaces: ['wake.me'],
     json: '{trigger, summary}',
     complete: 'thread',
   },
   { path: 'triggers list', summary: 'Every trigger: id, on/off, source, what it watches, fires, name.', target: ops('triggers.list'), json: 'Trigger[]' },
-  { path: 'triggers show', summary: 'One trigger: source, filter, action, limits and counters.', target: ops('triggers.get'), json: 'Trigger' },
+  {
+    path: 'triggers show',
+    summary: 'One trigger: source, filter, action, limits and counters.',
+    target: ops('triggers.get'),
+    json: 'Trigger',
+    replaces: ['triggers.get'],
+  },
   {
     path: 'triggers history',
     summary: 'Why each trigger fired or did not: fired, failed, deduped, rateLimited, loop, rejected, dryRun, newest first.',
@@ -517,6 +546,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'plugins onboarding',
     summary: "One plugin's onboarding steps and whether each is done.",
     target: ops('onboarding.status'),
+    replaces: ['onboarding.status'],
     json: 'OnboardingReport {complete, steps}',
   },
   {
@@ -561,6 +591,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'skills show',
     summary: "One skill's instructions (its SKILL.md body) and files.",
     target: ops('skills.get'),
+    replaces: ['skills.get'],
     json: 'SkillDetail {name, description, origin, path, files, pack, instructions, contents}',
   },
   {
@@ -660,31 +691,42 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'review list',
     summary: 'Reviews waiting for a decision (--all for decided ones, --thread to narrow).',
     target: ops('reviews.list'),
+    replaces: ['reviews.list'],
     json: 'ReviewSummary[] {id, runId, threadId, agent, mode, status, round, createdAt, files, comments}',
   },
   {
     path: 'review show',
     summary: 'One review: summary, commands and tests run, the diff with line numbers, comments, decision.',
     target: ops('reviews.get'),
+    replaces: ['reviews.get'],
     json: 'Review {id, runId, threadId, status, summary, changes, commands, comments, agentVerdict, integration}',
   },
   {
     path: 'review accept',
     summary: 'Accept the work: the held run completes; --integrate also lands the thread workspace on its base.',
     target: ops('reviews.accept'),
+    replaces: ['reviews.accept'],
     json: 'Review',
   },
   {
     path: 'review changes',
     summary: 'Request changes: --text and the pending line comments go to the agent, whose turn continues.',
     target: ops('reviews.requestChanges'),
+    replaces: ['reviews.requestChanges'],
     json: 'Review',
   },
-  { path: 'review reject', summary: 'Reject the work: the held turn ends, nothing is integrated.', target: ops('reviews.reject'), json: 'Review' },
+  {
+    path: 'review reject',
+    summary: 'Reject the work: the held turn ends, nothing is integrated.',
+    target: ops('reviews.reject'),
+    json: 'Review',
+    replaces: ['reviews.reject'],
+  },
   {
     path: 'review comment',
     summary: 'Comment on file:line of the reviewed diff (--old for a deleted line); it reaches the agent with the next message.',
     target: ops('reviews.comment'),
+    replaces: ['reviews.comment'],
     json: 'ReviewComment {id, file, line, side, body, delivered}',
   },
   {
@@ -694,7 +736,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'Envelope {id, threadId, runId, scope, approvedBy, expiresAt, uses}',
   },
   { path: 'envelopes list', summary: 'Active envelopes (--all for ended ones, --thread to narrow).', target: ops('envelopes.list'), json: 'Envelope[]' },
-  { path: 'envelopes show', summary: 'One envelope with every call it admitted.', target: ops('envelopes.get'), json: 'Envelope' },
+  { path: 'envelopes show', summary: 'One envelope with every call it admitted.', target: ops('envelopes.get'), json: 'Envelope', replaces: ['envelopes.get'] },
   { path: 'envelopes revoke', summary: 'End an envelope now; later calls ask again.', target: ops('envelopes.revoke'), json: 'Envelope' },
   { path: 'ps', summary: 'Every managed process: name, status, pid, command (same as `processes list`).', target: ops('processes.list'), json: 'Process[]' },
   { path: 'processes list', summary: 'Every managed process, running first.', target: ops('processes.list'), json: 'Process[]' },
@@ -721,6 +763,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'inbox',
     summary: 'What needs you: approvals, failures, mentions, finished runs and notifications, "needs you" first (--all: read ones too).',
     target: ops('inbox.list'),
+    replaces: ['inbox.list'],
     json: '{items: AttentionItem[]}',
   },
   {
@@ -733,6 +776,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'tools',
     summary: 'Exposed tools and resources: what plugins mark, the same list agents and MCP clients get (--include adds ids or prefix.*).',
     target: ops('tools.list'),
+    replaces: ['tools.list'],
     json: '{tools: ToolDescriptor[], resources: ResourceDescriptor[]}',
   },
   {
@@ -753,6 +797,7 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     path: 'mcp list',
     summary: 'Configured MCP servers: state, registered tool operations, last error.',
     target: ops('mcp.servers.list'),
+    replaces: ['mcp.servers.list'],
     json: 'ServerStatus[]: {name, transport, target, state, error, operations, serverInfo}',
   },
   {

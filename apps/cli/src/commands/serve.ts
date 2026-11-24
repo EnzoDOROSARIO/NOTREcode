@@ -1,6 +1,7 @@
 import { Runtime } from '@maocode/runtime'
 import { Effect, Option } from 'effect'
 import { cliErrors } from '../errors.ts'
+import { exposedManifest } from '../exposed/manifest.ts'
 import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { whenStopped } from '../stop.ts'
@@ -15,8 +16,10 @@ export interface ServeOptions {
  */
 export const runServe = (options: ServeOptions) =>
   withCliRuntime(
-    () =>
+    ({ kernel }) =>
       Effect.gen(function* () {
+        // Each hot reload rewrites the generated-command manifest, so the next `mao --help` shows what changed.
+        yield* Effect.forkChild(exposedManifest.follow(kernel))
         const out = yield* Output
         const runtime = yield* Runtime
         const running = Option.getOrNull(runtime.server)

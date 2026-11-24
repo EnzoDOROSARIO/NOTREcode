@@ -102,6 +102,59 @@ argument completes to. Four consumers read it, so they cannot disagree:
 `plugins.*` included), every parsed command is in the table (groups in `commandGroups`) and every table entry is
 parsed, and every visible command's `--help` shows its JSON shape.
 
+## Generated commands: exposure is the command table
+
+Every operation a plugin marks exposed (`exposeTools`, the list `tools.list` returns, the same one agents and MCP
+clients get) is a `mao <group> <verb>` command, with no CLI edit: `reviews.requestChanges` → `mao reviews
+request-changes`, `mcp.servers.list` → `mao mcp servers list`. A third-party plugin installed with `mao plugins install`
+shows up in `mao --help` under **GENERATED (exposed operations)**, in its group's help, in completion and in
+`mao guide commands`.
+
+| From the input JSON Schema                   | On the command line                                                                       |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| string, integer, number, boolean             | `--<kebab-name> <value>` (`--max-calls 5`, `--archived` / `--no-archived`)                |
+| string enum, union of string constants       | a choice flag; completion lists the values                                                |
+| array of scalars                             | a repeatable flag (`--tags a --tags b`)                                                   |
+| object (one level)                           | dotted flags (`--scope.operations x --scope.max-calls 5`)                                 |
+| anything else (unions of objects, open `{}`) | `--<name> '<json>'`                                                                       |
+| the whole input                              | `--input '<json>'` or `--input -` (stdin); flags set on top of it win                     |
+| a required `id`, `thread` or `<x>Id` string  | also the first argument (`mao notes get n2`); completes from `<group>.list` / `<x>s.list` |
+| `confirm: true` (the destructive opt-in)     | no flag: `--yes`, or a y/n on a terminal; a pipe or `--json` fails with the `--yes` hint  |
+
+Help text is the operation's description, `Calls <id> (read-only | changes state | destructive …)` and the `--json`
+shape; flag help is the property's description and bounds. Output is the encoded result (`--json`: bare; otherwise
+pretty JSON, a string result as text); failures are the usual envelope and exit codes (`missing_required` 2 names the
+flag, the kernel's `invalid_value` for Schema failures, `not_found` 4). A field named like a global flag (`json`,
+`input`, `yes`, …) is spelled `--<name>-value`.
+
+**Hand-written commands override explicitly.** They stay where they add UX beyond one call (chat, `-p`, the REPL,
+`serve`, `setup`, `lkg`, `wake`, `threads tail`, tables and hints). A hand-written command at the generated path wins
+(its table entry must name the operation: `test/generated.test.ts` checks it); one at another path lists the operation
+in its `replaces` field (`wake` replaces `wake.me`, `review show` replaces `reviews.get`, `tools` replaces
+`tools.list`). A hand-written group gets the remaining generated verbs as subcommands (`mao triggers create`), so
+does a hand-written leaf without arguments (`mao tools search`); a leaf with a positional argument (`wake <thread>`)
+cannot also take verbs, so such operations stay reachable with `mao tool <id>`. `mao ops exposed [--json]` lists the
+generated commands and which hand-written command overrides each other exposed operation.
+
+**Lazy: a cached manifest per generation.** Building the table needs `tools.list`, which needs the plugins. So the
+exposed operations (id, kind, description, flags, input schema) are cached in
+`$MAOCODE_HOME/cache/cli-commands/<project hash>.json`, keyed by a stat signature (path, mtime, size) of what decides
+exposure: `config.json`, `trust.json`, `plugins.lock.json`, the plugin directories of the home and the project, the
+project's `.maocode/config.json` and the CLI build itself. Each `mao` reads it (about 1 ms, `bench/generated-table.ts`).
+Help, completion and a path the hand-written tree does not know need it current: when the signature differs, the full
+runtime boots once, calls `tools.list` and rewrites it (about 0.4 s on this machine), then the command runs. Hand-written
+commands, `-p` and prompts use it as it is and never boot for it. `mao serve` and the REPL rewrite it on every kernel
+generation (`kernel.generations`), so a hot reload shows in the next `--help`. After editing a plugin's contract in a
+checkout without touching those files, `mao ops exposed --refresh` rewrites it.
+
+**Isolated plugins publish their schemas.** An installed plugin runs isolated, and the host used to register its
+operations as plain `Schema.Json`, so `tools.list`, MCP and these flags saw an empty input schema. The child now sends
+the JSON Schema of each operation's input and output with its `ready` frame (`OperationMeta.inputSchema` /
+`outputSchema`), and the host attaches it to its `Schema.Json` contract (validation stays in the child).
+
+Recorded output: `artifacts/generated-command.txt`, `artifacts/generated-help.txt`,
+`artifacts/generated-destructive.txt` (refreshed by `test/generated.test.ts` with `MAOCODE_SCREENSHOTS=1`).
+
 ## JSON contract and exit codes
 
 Plan 13 decision 2: with `--json`, success prints the **bare operation output** on stdout (streams print JSONL); a
@@ -509,8 +562,23 @@ command (`agents`, `models`, `usage`, `decisions`) is another dynamic `import()`
 `__complete agents show …` boots the agent-loop capability (agent ids come from its settings); thread/run completions keep
 the core profile.
 
+Generated commands (sources, Apple M4, hyperfine `-N --warmup 3 --runs 15`, loaded machine: σ 10–20 %, so the A/B
+deltas are inside the noise). Before = a copy of `src/` with the five changed files taken from the parent revision and no
+`exposed/`, run alternately with the new tree on one home whose manifest is current:
+
+| Command (sources)          | Before mean | After mean | Δ      |
+| -------------------------- | ----------: | ---------: | ------ |
+| `--help`                   |    579.8 ms |   570.9 ms | −1.5 % |
+| `ops`                      |    607.7 ms |   677.1 ms | +11 %  |
+| `__complete -- threads ''` |    716.2 ms |   682.5 ms | −4.7 % |
+| `__complete -- ''`         |    531.4 ms |   570.5 ms | +7.4 % |
+
+In process (`node apps/cli/bench/generated-table.ts 50`, 10 generated commands): reading the manifest 0.98 ms median
+(with the staleness check 0.95 ms), building the tree 1.1–2.0 ms with or without the generated commands. A stale or
+missing manifest before `--help` costs one runtime boot: 809 ms mean against 448 ms current (5 runs).
+
 What keeps it lazy: `src/cli.ts` imports only `effect/cli`, the command table (plain data), `errors.ts`, `output.ts`
-and `settings.ts`; every handler is a dynamic `import()` of its command module; `ops`/`describe`/`guide`/`completions`
+and `settings.ts`, plus `exposed/` (the manifest reader and the schema-to-flags mapping, no runtime); every handler is a dynamic `import()` of its command module; `ops`/`describe`/`guide`/`completions`
 never boot a runtime; `__complete` is dispatched before parsing; the headless, REPL, turn and line-editor modules are
 only imported by `-p`, the REPL and `chat`. The bundle keeps them as separate chunks.
 
@@ -564,6 +632,7 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
 18. `test/lkg.system.test.ts` (one rolldown build, real processes, every command run outside the checkout; `artifacts/lkg.txt`): a working bundle passes `boots`/`ops`/`storage`/`migrations` on a home holding a thread; a deliberately broken bundle is refused (exit 5) even with `autoFallback` on, `current` does not move and the log stays; a second build moves `current`, `rollback` goes back and forward by id prefix; `install-shim`, then the promoted build directories are deleted and `mao-lkg` runs from a PATH of only Node and `/bin`, seeing the same thread; a bundle with a broken `start` chunk re-runs `ops --json` on the LKG with `autoFallback` on and only prints the `mao-lkg ops --json` hint with it off; a migration newer than the LKG makes the launcher warn, `rollback` refuse without `--force` and the gate refuse a build that does not know it. Mutation check: dropping the data comparison in the gate fails it.
 19. `test/sessions.test.ts`: on a fixture home, `sessions sources` lists every source disabled but maocode, `enable` four, `index` reads four sessions and reports one compressed rollout unsupported, a second `index` reads nothing, `search` ranks the session holding both words first, `show` redacts a key, `import` creates a thread, `--json` is the bare output; samples in `artifacts/sessions-*.txt`.
 20. `test/repl.test.ts` (steering): `/steer --now` on a parked turn prints `[steer sent now]`, then `[steer delivered (now)]` before `[steer applied (now)]` once `/approve` resumes it (`artifacts/repl-steer.txt`); typed-line parsing (`ReplInput.steerLine`).
+21. `test/generated.test.ts`: the schema-to-flags mapping (scalars, enums, `$ref`, nullable, repeated arrays, dotted objects, JSON fallback, the confirm opt-in), the plan (one command per exposed operation, overrides by path and `replaces`, reserved flag names, positional ids and their list operation), the merged parse tree, which invocations need a current manifest; then a third-party `notes` plugin installed (isolated) into a temp home: a hand-written command writes no manifest, `--help` lists `notes`, `notes add --help` shows the flags from its Schema, a call with repeated, choice and dotted flags (`--json` deep-equal), `--input -` merged with flags, a positional id, a missing flag (2, `missing_required` naming `--text`), `notes remove` refused without `--yes` and called with it (`confirm: true`), completion of verbs, choices and ids from `notes.list`, `ops exposed` (every other exposed operation overridden by a command that names it), and `notes` gone from `--help` after `plugins disable`. Without the plugin-host change the help showed only `--input` (the isolated plugin's schema was empty).
 
 Recorded output (golden rule 9) lives in [`artifacts/`](artifacts): `threads-digest.txt`, `threads-messages.txt`, `identity.txt`, `watchtower-scan.txt`, `lkg.txt` (`test/lkg.system.test.ts`), with ids, paths and times replaced by placeholders. Refresh them with `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/cli/test/w2-threads.test.ts apps/cli/test/identity.test.ts apps/cli/test/watchtower.test.ts`; a normal run never rewrites them. Sample:
 
@@ -661,6 +730,12 @@ $ mao threads digest <thread>
 20. **`threads steer`/`interrupt` act on the thread's active `agent.turn`** (`runs.list` with the active states) and
     refuse with exit 4 when none runs, instead of letting `agent.steer` start a new turn in a one-shot process that
     would exit under it.
+21. **Exposure is the command table** (gap P-9/P-13, golden rule 3). Generated commands are `effect/cli` commands built
+    from `tools.list` at startup (adopt the parser, build the mapping); hand-written commands override explicitly (same
+    path naming the operation, or `replaces`). Built-in hand-written commands that only call one operation were kept:
+    each renders a table or hints the generated JSON output lacks, so replacing them would be a UX regression. The
+    manifest cache is keyed by file stats, not by a generation id, because a one-shot command must decide staleness
+    without booting a kernel.
 
 ## Open
 

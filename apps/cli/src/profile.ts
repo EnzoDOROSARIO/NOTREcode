@@ -211,6 +211,8 @@ const workspaceEntry = (options: EntryOptions): BuiltinPlugin =>
 const CheckpointsConfig = Schema.Struct({
   /** `false` keeps manual `checkpoints.create` and skips the automatic checkpoint at every turn start. */
   eachTurn: Schema.optionalKey(Schema.Boolean),
+  /** Checkpoints kept per thread (default 100); older ones go with the blobs only they used. */
+  retention: Schema.optionalKey(Schema.Struct({ maxPerThread: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))) })),
 })
 
 /** After runs, threads (runtime) and workspace-jj (above): its turn seam wraps `runs.start`, its rewind reads the JJ workspace. */

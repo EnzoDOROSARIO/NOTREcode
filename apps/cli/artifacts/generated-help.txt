@@ -1,0 +1,25 @@
+$ mao notes add --help
+DESCRIPTION
+  Adds a note. Runs only when the user asked.
+
+Calls notes.add (changes state).
+
+--json: the operation's encoded output (`mao ops describe notes.add` has its schema)
+
+USAGE
+  mao notes add [flags]
+
+FLAGS
+  --input string         The whole input as one JSON object, or - for stdin; flags set on top of it win.
+  --text string          (required) What to remember.
+  --tags string          Repeat the flag for each value.
+  --priority choice       (choices: low, high)
+  --due.day integer      
+  --due.month integer    
+
+GLOBAL FLAGS
+  --help, -h       Show help information
+  --version, -v    Show version information
+  --json           Results as JSON on stdout (the bare operation output; JSONL for streams); failures as a JSON envelope on stderr.
+  --quiet, -q      No human success output; JSON and errors unchanged.
+  --no-color       No ANSI styling (also NO_COLOR or TERM=dumb).

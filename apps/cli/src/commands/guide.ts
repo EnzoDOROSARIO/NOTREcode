@@ -1,6 +1,8 @@
 import { Effect } from 'effect'
 import { commandGroups, type CommandEntry, visibleCommands } from '../command-table.ts'
 import { cliErrors } from '../errors.ts'
+import { generatedFor } from '../exposed/load.ts'
+import { exposedPlan } from '../exposed/plan.ts'
 import { Output, render } from '../output.ts'
 
 /** Concept chapters (BB's `guide`): what the pieces are and how they fit, not a flag reference. */
@@ -107,11 +109,14 @@ const groupOf = (entry: CommandEntry) => entry.path.split(' ')[0] ?? ''
 const commands = (group: string | undefined) =>
   Effect.gen(function* () {
     const out = yield* Output
-    const entries = visibleCommands.filter(entry => group === undefined || groupOf(entry) === group)
+    // The generated commands too: exposure is part of the command table.
+    const generated = yield* generatedFor.current
+    const all = [...visibleCommands, ...exposedPlan.entries(generated.commands)]
+    const entries = all.filter(entry => group === undefined || groupOf(entry) === group)
     if (entries.length === 0)
       return yield* cliErrors.failure(
         `no command group named ${group}`,
-        `Groups: ${[...new Set(visibleCommands.map(groupOf).filter(name => name.length > 0))].join(', ')}.`,
+        `Groups: ${[...new Set(all.map(groupOf).filter(name => name.length > 0))].join(', ')}.`,
         'not_found',
       )
     yield* render(

@@ -5,7 +5,7 @@ import { pluginsHistory, pluginsRevert } from '@maocode/plugin-host'
 import { definePlugin } from '@maocode/kernel'
 import { CommandSpec } from 'effect/cli'
 import { Effect, Option, Schema, type Scope } from 'effect'
-import { cli } from '../src/cli.ts'
+import { cliTree } from '../src/cli.ts'
 import { commandGroups, commandTable, replCommands, visibleCommands } from '../src/command-table.ts'
 import { contractsPlugin } from '../src/registry.ts'
 import { runCliIn, runMainIn, scratch } from './harness.ts'
@@ -25,7 +25,7 @@ const registeredIds = Effect.scoped(
 /** Every command path in the parsed tree (`threads list`, …), groups included, root excluded. */
 const treePaths = (): ReadonlyArray<{ readonly path: string; readonly leaf: boolean }> => {
   const walk = (path: ReadonlyArray<string>): ReadonlyArray<{ readonly path: string; readonly leaf: boolean }> => {
-    const spec = Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', ...path]))
+    const spec = Option.getOrUndefined(CommandSpec.resolve(cliTree.handWritten, ['mao', ...path]))
     if (spec === undefined) return []
     const here = path.length === 0 ? [] : [{ path: path.join(' '), leaf: spec.subcommands.length === 0 }]
     return [...here, ...spec.subcommands.flatMap(sub => walk([...path, sub.name]))]
@@ -249,10 +249,18 @@ describe.concurrent('guide and context', () => {
       const overview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide'] })
       assert.include(overview.stdout, 'mao -p "<prompt>"')
       const table = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'commands', '--json'] })
-      const entries = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ path: Schema.String, json: Schema.String }))))(table.stdout)
+      const entries = Schema.decodeUnknownSync(
+        Schema.fromJsonString(Schema.Array(Schema.Struct({ path: Schema.String, json: Schema.String, generated: Schema.optionalKey(Schema.Boolean) }))),
+      )(table.stdout)
       assert.deepStrictEqual(
-        entries.map(entry => entry.path),
+        entries.slice(0, visibleCommands.length).map(entry => entry.path),
         visibleCommands.map(entry => entry.path),
+      )
+      // Then one row per generated command (exposed operations no hand-written command overrides).
+      assert.isTrue(entries.slice(visibleCommands.length).every(entry => entry.generated === true))
+      assert.include(
+        entries.map(entry => entry.path),
+        'triggers create',
       )
       const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'commands', 'runs'] })
       assert.include(runs.stdout, 'mao runs reject')

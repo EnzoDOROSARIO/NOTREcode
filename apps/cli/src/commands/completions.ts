@@ -2,9 +2,11 @@ import { agentsList } from '@maocode/agent-loop/contracts'
 import { runsList } from '@maocode/runs'
 import { threadsList } from '@maocode/threads/contracts'
 import { type Command, CommandSpec } from 'effect/cli'
-import { Effect, Option } from 'effect'
-import { type ArgumentCompletion, commandEntry } from '../command-table.ts'
+import { Effect, Option, Schema } from 'effect'
+import { type ArgumentCompletion, type CommandEntry, commandTable } from '../command-table.ts'
 import { cliErrors } from '../errors.ts'
+import type { Generated } from '../exposed/commands.ts'
+import { exposedPlan } from '../exposed/plan.ts'
 import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { chapterNames } from './guide.ts'
@@ -27,7 +29,37 @@ const agentIds = withCliRuntime(({ kernel }) => kernel.invoke(agentsList, {}).pi
   pluginLoad: 'off',
 })
 
+const Listed = Schema.Struct({ id: Schema.optionalKey(Schema.String), name: Schema.optionalKey(Schema.String) })
+const listedId = (element: unknown, singular: string): ReadonlyArray<string> => {
+  const fields = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))(element))
+  const own = fields?.[`${singular}Id`]
+  if (typeof own === 'string') return [own]
+  const listed = Option.getOrUndefined(Schema.decodeUnknownOption(Listed)(element))
+  const id = listed?.id ?? listed?.name
+  return id === undefined ? [] : [id]
+}
+
+/**
+ * Ids an exposed list operation returns: its output is an array, or an object whose first array holds the rows; each
+ * row's `id` (or `<singular>Id`, or `name`). Boots the full profile, since a plugin may provide the list.
+ */
+const listIds = (operationId: string) =>
+  withCliRuntime(({ kernel }) =>
+    kernel.invokeEncoded(operationId, {}).pipe(
+      Effect.map(output => {
+        const singular = (operationId.split('.')[0] ?? '').replace(/s$/u, '')
+        const asArray = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
+        const fields = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))(output))
+        const rows = Option.getOrElse(asArray(output), () =>
+          Option.getOrElse(Option.firstSomeOf(Object.values(fields ?? {}).map(value => asArray(value))), (): ReadonlyArray<unknown> => []),
+        )
+        return rows.flatMap(row => listedId(row, singular))
+      }),
+    ),
+  )
+
 const argumentCandidates = (completion: ArgumentCompletion) => {
+  if (typeof completion === 'object') return listIds(completion.list)
   switch (completion) {
     case 'operation':
       return ops.operationIds
@@ -46,10 +78,12 @@ const argumentCandidates = (completion: ArgumentCompletion) => {
   }
 }
 
-/** Flags whose value is an id get live candidates; choice flags list their literals. */
-const flagValueCandidates = (flag: CommandSpec.Flag) => {
+/** Flags whose value is an id get live candidates (generated commands name their list operation); choice flags list their literals. */
+const flagValueCandidates = (flag: CommandSpec.Flag, idLists: Readonly<Record<string, string>>) => {
   if (flag.type._tag === 'Choice') return Effect.succeed([...flag.type.values])
   if (flag.name === 'resume') return threadIds
+  const list = idLists[flag.name]
+  if (list !== undefined) return listIds(list)
   return Effect.succeed<ReadonlyArray<string>>([])
 }
 
@@ -62,8 +96,10 @@ const findFlag = (spec: CommandSpec.Spec, token: string): CommandSpec.Flag | und
  * Candidates for the last word, given the words before it. Walks the command tree with the same spec effect/cli parses
  * with, so completion and parsing cannot disagree; positional candidates come from the command table.
  */
-const candidates = (options: { readonly command: Command.Command.Any; readonly words: ReadonlyArray<string> }) =>
+const candidates = (options: { readonly command: Command.Command.Any; readonly words: ReadonlyArray<string>; readonly generated: Generated }) =>
   Effect.gen(function* () {
+    const entries: ReadonlyArray<CommandEntry> = [...commandTable, ...exposedPlan.entries(options.generated.commands)]
+    const commandEntry = (path: string) => entries.find(entry => entry.path === path)
     const words = options.words.length === 0 ? [''] : options.words
     const current = words[words.length - 1] ?? ''
     const before = words.slice(0, -1)
@@ -94,7 +130,9 @@ const candidates = (options: { readonly command: Command.Command.Any; readonly w
     const spec = Option.getOrUndefined(specAt(path))
     if (spec === undefined) return []
     const matching = (values: ReadonlyArray<string>) => values.filter(value => value.startsWith(current))
-    if (pendingFlag !== undefined) return matching(yield* flagValueCandidates(pendingFlag))
+    const here = path.slice(1).join(' ')
+    const idLists = options.generated.commands.find(command => command.path.join(' ') === here)?.idLists ?? {}
+    if (pendingFlag !== undefined) return matching(yield* flagValueCandidates(pendingFlag, idLists))
     if (current.startsWith('-')) return matching(spec.flags.filter(flag => !flag.hidden).flatMap(flagNames))
     if (positional === 0 && spec.subcommands.length > 0) {
       const subcommands = spec.subcommands.filter(sub => !sub.unlisted).map(sub => sub.name)
@@ -107,7 +145,7 @@ const candidates = (options: { readonly command: Command.Command.Any; readonly w
     return matching(yield* argumentCandidates(entry.complete))
   }).pipe(Effect.mapError(cliErrors.renderError))
 
-const printCandidates = (options: { readonly command: Command.Command.Any; readonly words: ReadonlyArray<string> }) =>
+const printCandidates = (options: { readonly command: Command.Command.Any; readonly words: ReadonlyArray<string>; readonly generated: Generated }) =>
   Effect.gen(function* () {
     const out = yield* Output
     // A completion must never print an error into the user's prompt line: no candidates instead.

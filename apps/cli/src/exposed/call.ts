@@ -1,0 +1,104 @@
+import { Effect, Option, Schema } from 'effect'
+import { confirm } from '../confirm.ts'
+import { cliErrors } from '../errors.ts'
+import { formats } from '../format.ts'
+import { Output, render } from '../output.ts'
+import { withCliRuntime } from '../runtime.ts'
+import { readInput } from '../stdin.ts'
+import type { GeneratedCommand } from './plan.ts'
+import type { FieldSpec } from './schema-fields.ts'
+
+const InputObject = Schema.Record(Schema.String, Schema.Unknown)
+type InputObject = typeof InputObject.Type
+
+const objectOf = (value: unknown): InputObject | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(InputObject)(value))
+
+/** `{a: {b: 1}}` with `['a', 'c']` set to 2 is `{a: {b: 1, c: 2}}`; nothing is mutated. */
+const setAt = (target: InputObject, key: ReadonlyArray<string>, value: unknown): InputObject => {
+  const [head, ...rest] = key
+  if (head === undefined) return target
+  return { ...target, [head]: rest.length === 0 ? value : setAt(objectOf(target[head]) ?? {}, rest, value) }
+}
+
+const getAt = (target: InputObject, key: ReadonlyArray<string>): unknown => {
+  const [head, ...rest] = key
+  if (head === undefined) return target
+  const value = target[head]
+  return rest.length === 0 ? value : getAt(objectOf(value) ?? {}, rest)
+}
+
+const parseJson = (options: { readonly text: string; readonly what: string; readonly operationId: string }) =>
+  formats
+    .parseJsonPayload(options.text)
+    .pipe(
+      Effect.mapError(error =>
+        cliErrors.failure(
+          `${options.what} is not JSON: ${error.message}`,
+          `Pass JSON (quote it for the shell), or see the schema with \`mao ops describe ${options.operationId}\`.`,
+          'invalid_value',
+        ),
+      ),
+    )
+
+/** `--input`: one JSON object (or `-` for stdin) the flags are applied on top of. */
+const baseInput = (options: { readonly input: string | undefined; readonly operationId: string }) =>
+  Effect.gen(function* () {
+    if (options.input === undefined) return {}
+    const text = yield* readInput(options.input)
+    const parsed = yield* parseJson({ text: text.trim().length === 0 ? '{}' : text, what: '--input', operationId: options.operationId })
+    const object = objectOf(parsed)
+    if (object === undefined)
+      return yield* cliErrors.failure('--input must be a JSON object', `Pass '{"key": "value"}', or use the flags \`--help\` lists.`, 'invalid_value')
+    return object
+  })
+
+const valueOf = (options: { readonly field: FieldSpec; readonly raw: unknown; readonly operationId: string }) =>
+  options.field.type === 'json' && typeof options.raw === 'string'
+    ? parseJson({ text: options.raw, what: `--${options.field.flag}`, operationId: options.operationId })
+    : Effect.succeed(options.raw)
+
+/**
+ * One generated command: the input from `--input`, the positional id and the flags; required fields checked with the
+ * flag that sets them; destructive calls confirmed (`--yes`, or a y/n on a terminal); then one `invokeEncoded`, so the
+ * kernel validates the input against the operation's Schema exactly as for MCP and agents.
+ */
+export const callGenerated = (options: {
+  readonly command: GeneratedCommand
+  readonly values: ReadonlyArray<unknown>
+  readonly positional: string | undefined
+  readonly input: string | undefined
+  readonly yes: boolean
+}) =>
+  Effect.gen(function* () {
+    const command = options.command
+    const operationId = command.exposed.operation
+    const usage = `mao ${command.path.join(' ')}`
+    const base = yield* baseInput({ input: options.input, operationId })
+    const withFlags = yield* Effect.reduce(
+      command.fields.map((field, index) => ({ field, raw: options.values[index] })),
+      (): InputObject => base,
+      (input, { field, raw }) =>
+        raw === undefined ? Effect.succeed(input) : Effect.map(valueOf({ field, raw, operationId }), value => setAt(input, field.key, value)),
+    )
+    const input =
+      command.positional === undefined || options.positional === undefined ? withFlags : setAt(withFlags, command.positional.key, options.positional)
+    const missing = command.fields.filter(field => field.required && getAt(input, field.key) === undefined)
+    if (missing.length > 0)
+      return yield* cliErrors.failure(
+        `${usage} needs ${missing.map(field => `--${field.flag}`).join(', ')}`,
+        `Pass ${missing.map(field => `--${field.flag} <${field.type}>`).join(' ')}${command.positional === undefined ? '' : ` (or the ${command.positional.flag} as the first argument)`}, or the whole input with --input; \`${usage} --help\` lists every flag.`,
+        'missing_required',
+      )
+    if (command.destructive) {
+      const accepted = yield* confirm({
+        yes: options.yes,
+        question: `${operationId} ${JSON.stringify(input)}: ${command.exposed.description}`,
+        unattended: { message: `${usage} is destructive and needs a confirmation`, hint: `Re-run with --yes once you are sure: \`${usage} … --yes\`.` },
+      })
+      if (!accepted) return yield* cliErrors.failure(`${operationId} was not called`, 'Nothing changed. Re-run with --yes to confirm.', 'not_applied')
+    }
+    const final = command.confirmKey === undefined ? input : setAt(input, [command.confirmKey], true)
+    const output = yield* withCliRuntime(({ kernel }) => kernel.invokeEncoded(operationId, final).pipe(Effect.mapError(cliErrors.renderWireError)))
+    const out = yield* Output
+    yield* render(output, typeof output === 'string' ? out.line(output) : Effect.flatMap(formats.prettyJson(output), text => out.line(text)))
+  })

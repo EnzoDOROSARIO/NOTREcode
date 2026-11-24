@@ -1,0 +1,10 @@
+$ mao notes add --text 'buy milk' --tags home --tags today --priority high --due.day 3 --due.month 12
+{
+  "id": "n3",
+  "text": "buy milk",
+  "tags": [
+    "home",
+    "today"
+  ],
+  "priority": "high"
+}

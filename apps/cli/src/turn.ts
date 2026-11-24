@@ -1,4 +1,4 @@
-import { agentEvents, agentInterrupt, agentRun, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
+import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
 import { type KernelShape } from '@maocode/kernel'
 import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs'
 import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
@@ -202,6 +202,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     const emit = (event: TurnEvent) => Effect.flatMap(Ref.get(currentRun), runId => options.emit({ runId, event }))
 
     const events = yield* kernel.stream(agentEvents, { threadId: options.threadId }).pipe(
+      Stream.filter(isAgentProgress),
       Stream.onStart(Deferred.succeed(subscribed, undefined)),
       Stream.runForEach(event =>
         Effect.gen(function* () {

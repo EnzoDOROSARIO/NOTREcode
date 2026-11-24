@@ -1,0 +1,116 @@
+import { type CommandEntry, commandTable } from '../command-table.ts'
+import type { ExposedOperation } from './manifest.ts'
+import { type FieldSpec, fieldsOf, kebab } from './schema-fields.ts'
+
+/** One `mao <group> <verb>` generated from an exposed operation. */
+export interface GeneratedCommand {
+  /** `reviews.requestChanges` → `['reviews', 'request-changes']`. */
+  readonly path: ReadonlyArray<string>
+  readonly exposed: ExposedOperation
+  /** Flags, in schema order; the confirm opt-in is not among them (`--yes` sets it). */
+  readonly fields: ReadonlyArray<FieldSpec>
+  /** The id the command acts on, also accepted as its first argument (`mao reviews get <reviewId>`). */
+  readonly positional: FieldSpec | undefined
+  /** The input key `--yes` sets to `true`, when the operation has the destructive opt-in. */
+  readonly confirmKey: string | undefined
+  /** Destructive (marked so, or it takes the opt-in): a terminal asks first, anything else needs `--yes`. */
+  readonly destructive: boolean
+  /** Flag name → the exposed list operation whose results complete it (`review-id` → `reviews.list`). */
+  readonly idLists: Readonly<Record<string, string>>
+}
+
+/** Global and generated flags a field must not shadow; a field that would is spelled `--<name>-value`. */
+const reserved = new Set(['json', 'quiet', 'q', 'no-color', 'help', 'h', 'version', 'input', 'yes'])
+
+const idField = /^(?:id|thread|[a-z][A-Za-z]*Id)$/u
+
+/**
+ * `id` in `<group>.<verb>` lists from `<group>.list`; `thread`/`threadId` from `threads.list`; `<x>Id` from `<x>s.list`.
+ * Only exposed list operations count, so completing never calls something the channel does not offer.
+ */
+const listFor = (options: { readonly group: string; readonly field: string; readonly exposed: ReadonlySet<string> }) => {
+  const candidate =
+    options.field === 'id'
+      ? `${options.group}.list`
+      : options.field === 'thread' || options.field === 'threadId'
+        ? 'threads.list'
+        : `${options.field.slice(0, -2)}s.list`
+  return options.exposed.has(candidate) ? candidate : undefined
+}
+
+const pathOf = (operationId: string) => operationId.split('.').map(kebab)
+
+/** What the hand-written commands stand in for: their paths, and the operations they name in `replaces`. */
+export interface HandWritten {
+  readonly paths: ReadonlySet<string>
+  readonly replaces: ReadonlySet<string>
+}
+
+const handWritten = (table: ReadonlyArray<CommandEntry> = commandTable): HandWritten => ({
+  paths: new Set(table.map(entry => entry.path)),
+  replaces: new Set(table.flatMap(entry => entry.replaces ?? [])),
+})
+
+/**
+ * Every exposed operation as a command, except where a hand-written command overrides it explicitly: one at the same
+ * path (its table entry must name the operation), or one that lists it in `replaces` (`wake` replaces `wake.me`).
+ */
+const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => {
+  const written = options.handWritten ?? handWritten()
+  const exposed = new Set(options.operations.map(each => each.operation))
+  return options.operations.flatMap((operation): ReadonlyArray<GeneratedCommand> => {
+    const path = pathOf(operation.operation)
+    if (path.length < 2 || written.paths.has(path.join(' ')) || written.replaces.has(operation.operation)) return []
+    const all = fieldsOf(operation.inputSchema).map(field => (reserved.has(field.flag) ? { ...field, flag: `${field.flag}-value` } : field))
+    const confirm = all.find(field => field.confirm)
+    const fields = all.filter(field => !field.confirm)
+    const group = operation.operation.split('.')[0] ?? ''
+    const idLists = Object.fromEntries(
+      fields.flatMap(field => {
+        const [name] = field.key
+        const list =
+          field.key.length === 1 && field.type === 'string' && name !== undefined && idField.test(name) ? listFor({ group, field: name, exposed }) : undefined
+        return list === undefined ? [] : [[field.flag, list] as const]
+      }),
+    )
+    const positional = fields.find(
+      field => field.key.length === 1 && field.type === 'string' && !field.repeated && field.required && idField.test(field.key[0] ?? ''),
+    )
+    return [
+      {
+        path,
+        exposed: operation,
+        fields,
+        positional,
+        confirmKey: confirm?.key[0],
+        destructive: operation.destructive || confirm !== undefined,
+        idLists,
+      },
+    ]
+  })
+}
+
+/** The title, or the description's first sentence: the one line help and `mao guide commands` list. */
+const summaryOf = (command: GeneratedCommand) => {
+  const text = command.exposed.title ?? command.exposed.description
+  const end = text.search(/\.(?:\s|$)/u)
+  return end === -1 ? text : text.slice(0, end + 1)
+}
+
+const jsonShape = (operationId: string) => `the operation's encoded output (\`mao ops describe ${operationId}\` has its schema)`
+
+/** Table rows for the generated commands, so `mao guide commands`, completion and the REPL read them like the rest. */
+const generatedEntries = (commands: ReadonlyArray<GeneratedCommand>): ReadonlyArray<CommandEntry> =>
+  commands.map(command => ({
+    path: command.path.join(' '),
+    summary: summaryOf(command),
+    target: { kind: 'operations', operations: [command.exposed.operation] },
+    json: jsonShape(command.exposed.operation),
+    generated: true,
+    ...(command.positional !== undefined && command.idLists[command.positional.flag] !== undefined
+      ? { complete: { list: command.idLists[command.positional.flag] ?? '' } }
+      : {}),
+  }))
+
+/** Exposed operations → command plan, and the table rows and help text that describe it. */
+export const exposedPlan = { pathOf, handWritten, commands: planCommands, summaryOf, jsonShape, entries: generatedEntries }
