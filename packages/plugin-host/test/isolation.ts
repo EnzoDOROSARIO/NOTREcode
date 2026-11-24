@@ -1,0 +1,90 @@
+import { makeKernel } from '@maocode/kernel'
+import { Effect, FileSystem, Path } from 'effect'
+import { makePluginHost, type IsolationGrant, type IsolationOptions } from '../src/index.ts'
+import { basePlugin } from './fixtures.ts'
+
+/**
+ * The plugin an isolated child runs: implements `demo.greet` through its `previous`, wraps `demo.explode`, and defines
+ * its own operations that probe the sandbox (read a file, invoke an operation, resolve a secret, crash, hang, ping).
+ */
+const isolatedSource = (options: { readonly id: string; readonly fixtures: string }) => `
+import { contribute, defineOperation, definePlugin, invoke } from '@maocode/kernel'
+import { Context, Effect, FileSystem, Option, Redacted, Schema } from 'effect'
+import { born, explode, greet } from '${options.fixtures}'
+
+// The same key as @maocode/runtime's Secrets: the child provides it.
+const Secrets = Context.Service<{ readonly resolve: (ref: string) => Effect.Effect<Redacted.Redacted<string>, unknown> }>('maocode/runtime/Secrets')
+
+const read = defineOperation({ id: '${options.id}.read', kind: 'query', input: Schema.Struct({ path: Schema.String }), output: Schema.String })
+const call = defineOperation({ id: '${options.id}.call', kind: 'query', input: Schema.Struct({ target: Schema.Literals(['greet', 'born']) }), output: Schema.String })
+const secret = defineOperation({ id: '${options.id}.secret', kind: 'query', input: Schema.Struct({ ref: Schema.String }), output: Schema.String })
+const crash = defineOperation({ id: '${options.id}.crash', kind: 'query', input: Schema.Struct({}), output: Schema.String })
+const hang = defineOperation({ id: '${options.id}.hang', kind: 'query', input: Schema.Struct({}), output: Schema.String })
+const ping = defineOperation({ id: '${options.id}.ping', kind: 'query', input: Schema.Struct({}), output: Schema.String })
+
+const explain = (error: unknown) => 'denied: ' + (typeof error === 'object' && error !== null && 'hint' in error ? String(error.hint) : String(error))
+
+export default definePlugin({
+  id: '${options.id}',
+  version: '1.0.0',
+  operations: [read, call, secret, crash, hang, ping],
+  setup: Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const secrets = yield* Secrets
+    return [
+      contribute(greet).impl({
+        name: 'isolated',
+        run: (input, previous) =>
+          Option.match(previous, { onNone: () => Effect.succeed('alone ' + input.name), onSome: next => Effect.map(next(input), text => 'isolated(' + text + ')') }),
+      }),
+      contribute(explode).around({ name: 'shout', wrap: next => input => Effect.map(next(input), text => text.toUpperCase()) }),
+      contribute(read).impl({ name: 'fs', run: input => fs.readFileString(input.path).pipe(Effect.catch(error => Effect.succeed('denied: ' + error.message))) }),
+      contribute(call).impl({
+        name: 'call',
+        run: input =>
+          (input.target === 'greet' ? invoke(greet, { name: 'nested' }) : Effect.map(invoke(born, {}), String)).pipe(Effect.catch(error => Effect.succeed(explain(error)))),
+      }),
+      contribute(secret).impl({
+        name: 'secret',
+        run: input => secrets.resolve(input.ref).pipe(Effect.map(Redacted.value), Effect.catch(error => Effect.succeed(explain(error)))),
+      }),
+      contribute(crash).impl({ name: 'crash', run: () => Effect.sync(() => globalThis.process.exit(3)) }),
+      contribute(hang).impl({ name: 'hang', run: () => Effect.never }),
+      contribute(ping).impl({ name: 'ping', run: () => Effect.succeed('pong') }),
+    ]
+  }),
+})
+`
+
+export const emptyGrant: IsolationGrant = { read: [], write: [], childProcess: false, net: false, secrets: [], operations: [] }
+
+/**
+ * A plugin source holding one generated shim (`<id>.plugin.ts`, exporting `isolated`) and the plugin's content next to
+ * it, inside this package so the child resolves `@maocode/kernel` and `effect` like an installed plugin does.
+ */
+export const isolatedWorkspace = (options: { readonly id: string; readonly grant: IsolationGrant; readonly isolation?: IsolationOptions }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    const source = path.join(root, 'installed')
+    yield* fs.makeDirectory(path.join(source, 'content'), { recursive: true })
+    yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+    const fixtures = (yield* path.toFileUrl(path.join(import.meta.dirname, 'fixtures.ts'))).href
+    yield* fs.writeFileString(path.join(source, 'content', 'plugin.ts'), isolatedSource({ id: options.id, fixtures }))
+    const writeShim = (grant: IsolationGrant) =>
+      fs.writeFileString(
+        path.join(source, `${options.id}.plugin.ts`),
+        `export const isolated = ${JSON.stringify({ id: options.id, version: '1.0.0', root: './content', entry: 'plugin.ts', grant })}\n`,
+      )
+    yield* writeShim(options.grant)
+    const kernel = yield* makeKernel([basePlugin])
+    const host = yield* makePluginHost({
+      kernel,
+      sources: [{ name: 'installed', directory: source }],
+      historyDirectory: path.join(root, 'history'),
+      base: [basePlugin],
+      ...(options.isolation === undefined ? {} : { isolation: options.isolation }),
+    })
+    return { kernel, host, writeShim, owner: (hash: string) => `${options.id}@1.0.0+${hash.slice(0, 12)}` }
+  })

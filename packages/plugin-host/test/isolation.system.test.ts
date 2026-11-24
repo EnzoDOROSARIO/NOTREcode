@@ -1,0 +1,137 @@
+import { assert, describe, layer } from '@effect/vitest'
+import { Cause, Context, Effect, Exit, FileSystem, Layer, Path } from 'effect'
+import { IsolatedPluginFault } from '../src/index.ts'
+import { born, explode, greet } from './fixtures.ts'
+import { emptyGrant, isolatedWorkspace } from './isolation.ts'
+import { expectTag, platform } from './workspace.ts'
+
+/** The reason of the `IsolatedPluginFault` a call died with, or a description of what it ended with instead. */
+const faultOf = <A, E>(exit: Exit.Exit<A, E>) => {
+  if (Exit.isSuccess(exit)) return `succeeded with ${JSON.stringify(exit.value)}`
+  const defect = Cause.squash(exit.cause)
+  return defect instanceof IsolatedPluginFault ? `${defect.plugin}: ${defect.reason}` : String(defect)
+}
+
+/** One isolated plugin child shared by the tests below: spawning Node is the slow part, so it happens once per file. */
+class Isolated extends Context.Service<
+  Isolated,
+  Effect.Success<ReturnType<typeof isolatedWorkspace>> & { readonly granted: string; readonly outside: string }
+>()('test/Isolated') {
+  static readonly layer = Layer.effect(
+    Isolated,
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      // Temp directories live outside the repository, which the child may read to import maocode and Effect.
+      const granted = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'iso-granted-' }))
+      const outside = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'iso-outside-' }))
+      yield* fs.writeFileString(path.join(granted, 'note.txt'), 'granted content')
+      yield* fs.writeFileString(path.join(outside, 'secret.txt'), 'must not leak')
+      const workspace = yield* isolatedWorkspace({
+        id: 'iso',
+        grant: { ...emptyGrant, read: [granted], secrets: ['TOKEN'], operations: ['demo.born'] },
+        isolation: { resolveSecret: ref => Effect.succeed(`value of ${ref}`), callTimeout: '500 millis' },
+      })
+      yield* expectTag(yield* workspace.host.reload, 'Reloaded')
+      return { ...workspace, granted: path.join(granted, 'note.txt'), outside: path.join(outside, 'secret.txt') }
+    }),
+  ).pipe(Layer.provideMerge(platform))
+}
+
+/** Boots Node with the kernel and Effect in a child: longer than the 2 s default, still one child for the file. */
+layer(Isolated.layer, { excludeTestServices: true, timeout: '20 seconds' })('isolated plugins', it => {
+  describe('the bridge', () => {
+    it.effect("an isolated impl serves through the bridge and reaches the host's previous impl", () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* Isolated
+        assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'isolated(hello ada)')
+      }),
+    )
+
+    it.effect("an isolated around wraps the host's impl", () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* Isolated
+        assert.strictEqual(yield* kernel.invoke(explode, {}), 'CALM')
+      }),
+    )
+
+    it.effect('operations the isolated plugin defines are registered and callable on every channel', () =>
+      Effect.gen(function* () {
+        const { kernel, granted } = yield* Isolated
+        assert.include(
+          (yield* kernel.operations).map(operation => operation.id),
+          'iso.read',
+        )
+        assert.strictEqual(yield* kernel.invokeEncoded('iso.read', { path: granted }), 'granted content')
+      }),
+    )
+  })
+
+  describe('the grant', () => {
+    it.effect('reading a file outside the granted paths fails in the child', () =>
+      Effect.gen(function* () {
+        const { kernel, outside } = yield* Isolated
+        const answer = String(yield* kernel.invokeEncoded('iso.read', { path: outside }))
+        assert.match(answer, /^denied: /)
+        assert.notInclude(answer, 'must not leak')
+      }),
+    )
+
+    it.effect('invoking an operation the grant does not list is OperationDenied, naming the manifest field to add', () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* Isolated
+        const answer = String(yield* kernel.invokeEncoded('iso.call', { target: 'greet' }))
+        assert.include(answer, 'denied: Add "demo.greet" to capabilities.access.operations')
+        assert.strictEqual(yield* kernel.invokeEncoded('iso.call', { target: 'born' }), '0', 'a granted operation runs')
+      }),
+    )
+
+    it.effect('secrets resolve host-side only by granted alias', () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* Isolated
+        assert.strictEqual(yield* kernel.invokeEncoded('iso.secret', { ref: 'secret:TOKEN' }), 'value of secret:TOKEN')
+        assert.include(String(yield* kernel.invokeEncoded('iso.secret', { ref: 'secret:OTHER' })), 'denied: Add "OTHER" to capabilities.access.secrets')
+      }),
+    )
+  })
+
+  describe('faults', () => {
+    it.effect('a call past its timeout is a defect of the plugin, and the child keeps serving', () =>
+      Effect.gen(function* () {
+        const { kernel, host } = yield* Isolated
+        assert.include(faultOf(yield* Effect.exit(kernel.invokeEncoded('iso.hang', {}))), 'iso: a call did not finish within')
+        const defects = yield* host.defects
+        assert.isAtLeast(
+          [...defects].filter(([owner]) => owner.startsWith('iso@')).reduce((sum, [, count]) => sum + count, 0),
+          1,
+        )
+        assert.strictEqual(yield* kernel.invoke(greet, { name: 'bob' }), 'isolated(hello bob)')
+      }),
+    )
+  })
+})
+
+layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('a crashing isolated plugin', it => {
+  it.effect(
+    'is attributed to the plugin and does not take the kernel down',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { kernel, host } = yield* isolatedWorkspace({ id: 'boom', grant: emptyGrant })
+          yield* expectTag(yield* host.reload, 'Reloaded')
+          assert.include(faultOf(yield* Effect.exit(kernel.invokeEncoded('boom.crash', {}))), 'boom: its process exited with code 3')
+          const defects = [...(yield* host.defects)].filter(([owner]) => owner.startsWith('boom@'))
+          assert.isAtLeast(
+            defects.reduce((sum, [, count]) => sum + count, 0),
+            1,
+            'the defect is charged to the crashed plugin',
+          )
+          // The kernel keeps serving: the crashed plugin's calls fail fast, everything else answers.
+          assert.include(faultOf(yield* Effect.exit(kernel.invoke(greet, { name: 'ada' }))), 'boom: its process exited', 'its impl fails fast after the crash')
+          assert.strictEqual(yield* kernel.invoke(born, {}), 0)
+        }),
+      ),
+    // Starts its own child (the shared one must survive the other tests): one Node boot with the kernel and Effect.
+    10_000,
+  )
+})

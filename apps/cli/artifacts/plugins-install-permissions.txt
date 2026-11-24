@@ -1,0 +1,7 @@
+$ mao plugins install /Users/astahmer/dev/maocode-threads/thread-410c9f/apps/cli/.runtime/grants-1795531742405-sjpd95waqr/vault
+vault asks for:
+  fs.write:$data
+  secret:TOKEN
+error: vault needs permissions that were not granted: fs.write:$data, secret:TOKEN
+hint: Re-run with --grant 'fs.write:$data' --grant 'secret:TOKEN', or --yes to accept them.
+[exit 1]

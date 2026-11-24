@@ -43,8 +43,28 @@ export const OnboardingStep = Schema.Struct({
 })
 export type OnboardingStep = typeof OnboardingStep.Type
 
-export const Permission = Schema.Literals(['fs', 'net', 'process', 'secrets'])
+export const Permission = Schema.Literals(['fs', 'net', 'process', 'secrets', 'operations'])
 export type Permission = typeof Permission.Type
+
+/**
+ * What an installed plugin asks to do when it runs isolated. The user grants it at install or enable time; the plugin
+ * host enforces it (file paths and child processes through Node's permission model, operations and secrets on every
+ * request). Paths are absolute or start with `$data` (the plugin's own data directory under the maocode home).
+ */
+export const PluginAccess = Schema.Struct({
+  fs: Schema.optionalKey(
+    Schema.Struct({ read: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)), write: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)) }),
+  ),
+  /** Spawn child processes. */
+  process: Schema.optionalKey(Schema.Boolean),
+  /** Open network connections. Recorded and shown; Node 24 cannot enforce it (see plans/08-security.md). */
+  net: Schema.optionalKey(Schema.Boolean),
+  /** Secret aliases (`GITHUB` for `secret:GITHUB`), resolved by the host. */
+  secrets: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /** Operation ids (or `prefix.*`) the plugin invokes. */
+  operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+})
+export type PluginAccess = typeof PluginAccess.Type
 
 /**
  * What a plugin says about itself. Built-ins carry it as data (`builtin({ manifest })`); an installed plugin ships it
@@ -70,6 +90,7 @@ export const PluginManifest = Schema.Struct({
       /** Operation ids (or `prefix.*`) the plugin serves. */
       operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
       permissions: Schema.optionalKey(Schema.Array(Permission)),
+      access: Schema.optionalKey(PluginAccess),
     }),
   ),
   onboarding: Schema.optionalKey(Schema.Array(OnboardingStep)),

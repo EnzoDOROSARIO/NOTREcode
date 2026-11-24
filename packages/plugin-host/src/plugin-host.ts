@@ -16,7 +16,11 @@ import {
   Stream,
   SubscriptionRef,
 } from 'effect'
+import { Host } from '@maocode/host'
+import { ChildProcessSpawner } from 'effect/process'
 import { type PluginEvent, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
+import { type IsolationSettings, makeIsolatedPlugin } from './isolation/isolated-plugin.ts'
+import { BridgeFault, IsolatedSpec } from './isolation/protocol.ts'
 import { makeDefectMeter } from './defect-meter.ts'
 import { type EntryStatus, type FileHashes, type HistoryEntry, isPluginFile, makePluginHistory, type PluginSource } from './history.ts'
 
@@ -39,6 +43,25 @@ export interface PluginHostOptions {
   readonly checkTimeout?: Duration.Input
   /** Coalesces the several events one editor save fires. Default 30 millis. */
   readonly debounce?: Duration.Input
+  /** How plugin files that export `isolated` (installed, untrusted plugins) run: see the README's isolation section. */
+  readonly isolation?: IsolationOptions
+}
+
+export interface IsolationOptions {
+  /** Node binary for isolated plugins. Default: the one running the host. */
+  readonly nodePath?: string
+  /** What every isolated child may read to import maocode and Effect. Default: the installation root holding `effect`. */
+  readonly runtimeRoots?: ReadonlyArray<string>
+  /** Default 30 seconds per phase call. */
+  readonly callTimeout?: Duration.Input
+  /** How long the child may take to import and set up. Default 15 seconds. */
+  readonly readyTimeout?: Duration.Input
+  /** Heap cap per child. Default 512. */
+  readonly maxMemoryMb?: number
+  /** Resolves a granted `secret:ALIAS`; without it no secret resolves for an isolated plugin. */
+  readonly resolveSecret?: (ref: string) => Effect.Effect<string, unknown>
+  /** A plugin's own config, for `PluginControl.settingsOf` in the child. */
+  readonly settingsOf?: (id: string) => Effect.Effect<Schema.Json | undefined, unknown>
 }
 
 class PluginLoadFailed extends Schema.TaggedError<PluginLoadFailed>()('PluginLoadFailed', {
@@ -144,18 +167,96 @@ export const makePluginHost = (options: PluginHostOptions) =>
 
     const lockedHistory = lock.withPermit(history.read)
 
+    const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
+    const host = yield* Host
+    /** Resolved on the first isolated plugin, so a host that never isolates never computes it. */
+    let isolationSettings: IsolationSettings | undefined
+    const settingsForIsolation = Effect.gen(function* () {
+      if (isolationSettings !== undefined) return isolationSettings
+      if (Option.isNone(spawner))
+        return yield* new PluginLoadFailed({
+          reason: 'isolated plugins need a process spawner, and this host has none; provide NodeServices.layer to the host',
+        })
+      const isolation = options.isolation ?? {}
+      const runner = yield* Effect.orDie(path.fromFileUrl(new URL('./isolation/isolate-runner.ts', import.meta.url)))
+      const runtimeRoots = isolation.runtimeRoots ?? (yield* defaultRuntimeRoots(runner))
+      isolationSettings = {
+        spawner: spawner.value,
+        node: isolation.nodePath ?? host.execPath,
+        runner,
+        runtimeRoots,
+        callTimeout: isolation.callTimeout ?? '30 seconds',
+        readyTimeout: isolation.readyTimeout ?? '15 seconds',
+        maxMemoryMb: isolation.maxMemoryMb ?? 512,
+        resolveSecret:
+          isolation.resolveSecret ??
+          (ref =>
+            Effect.fail(
+              new BridgeFault({
+                reason: `this host has no secret resolver, so ${ref} cannot resolve for an isolated plugin`,
+                hint: 'Pass isolation.resolveSecret to makePluginHost.',
+              }),
+            )),
+        settingsOf: isolation.settingsOf ?? (() => Effect.succeed(undefined)),
+      }
+      return isolationSettings
+    })
+
+    /** The installation root that holds `effect` (and with it the kernel): what an isolated child must read to import them. */
+    const defaultRuntimeRoots = (runner: string) =>
+      Effect.gen(function* () {
+        const files = yield* Effect.forEach([import.meta.resolve('effect'), import.meta.resolve('@maocode/kernel')], url =>
+          Effect.flatMap(Effect.orDie(path.fromFileUrl(new URL(url))), file => fs.realPath(file)),
+        )
+        const roots: Array<string> = []
+        for (const file of [...files, runner]) {
+          const at = file.indexOf(`${path.sep}node_modules${path.sep}`)
+          const root = at < 0 ? path.dirname(path.dirname(file)) : file.slice(0, at)
+          if (!roots.some(each => root === each || root.startsWith(`${each}${path.sep}`))) roots.push(root)
+        }
+        return roots.filter(root => !roots.some(other => other !== root && root.startsWith(`${other}${path.sep}`)))
+      }).pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `the isolation read roots could not be resolved: ${error.message}` })))
+
+    /** A shim exporting `isolated`: no plugin code runs here; the plugin runs in its own permission-limited child. */
+    const isolatedModule = (request: { readonly key: string; readonly hash: string; readonly file: string; readonly isolated: unknown }) =>
+      Effect.gen(function* () {
+        const spec = yield* Schema.decodeUnknownEffect(IsolatedSpec)(request.isolated).pipe(
+          Effect.mapError(error => new PluginLoadFailed({ reason: `${request.key}: the isolated export is invalid: ${error.message}; reinstall the plugin` })),
+        )
+        const settings = yield* settingsForIsolation
+        // Node checks permissions against real paths (macOS temp directories live under the /var -> /private/var link).
+        const real = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => file))
+        const root = yield* real(path.resolve(path.dirname(request.file), spec.root))
+        const grant = { ...spec.grant, read: yield* Effect.forEach(spec.grant.read, real), write: yield* Effect.forEach(spec.grant.write, real) }
+        const entryUrl = (yield* Effect.orDie(path.toFileUrl(path.resolve(root, spec.entry)))).href
+        const version = `${spec.version}+${request.hash.slice(0, 12)}`
+        const owner = `${spec.id}@${version}`
+        const isolated = makeIsolatedPlugin({ spec: { ...spec, grant }, version, entryUrl, root, settings })
+        const setup = Effect.map(isolated.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
+        const stamped: Plugin<unknown> = {
+          id: spec.id,
+          version,
+          get operations() {
+            return isolated.operations ?? []
+          },
+          setup,
+        }
+        return { key: request.key, hash: request.hash, plugin: stamped, owner, check: Option.none() } satisfies LoadedPlugin
+      })
+
     const importModule = (key: string, hash: string) =>
       Effect.gen(function* () {
         const file = Option.getOrThrow(history.fileOf(key))
         // A fresh URL per attempt: Node caches modules by URL, and this host caches them by verified content instead.
         importCount++
         const url = `${(yield* Effect.orDie(path.toFileUrl(file))).href}?v=${hash}&n=${importCount}`
-        const module: { readonly default?: unknown; readonly check?: unknown } = yield* Effect.tryPromise({
+        const module: { readonly default?: unknown; readonly check?: unknown; readonly isolated?: unknown } = yield* Effect.tryPromise({
           try: () => import(url),
           catch: error => new PluginLoadFailed({ reason: `${key}: ${messageOf(error)}` }),
         })
         // The file can change between hashing and importing; a module is never kept under content it did not come from.
         if ((yield* history.store(file)) !== hash) return yield* new PluginLoadFailed({ reason: `${key} changed while loading; the next file event loads it` })
+        if (module.isolated !== undefined) return yield* isolatedModule({ key, hash, file, isolated: module.isolated })
         const plugin = module.default
         if (!isPlugin(plugin)) return yield* new PluginLoadFailed({ reason: `${key}: the default export must be a plugin (definePlugin)` })
         if (module.check !== undefined && !isCheck(module.check)) return yield* new PluginLoadFailed({ reason: `${key}: export check must be an Effect` })

@@ -82,6 +82,47 @@ export default definePlugin({
 11. **The recovery operations stay reachable:** if the first load of a process fails, the host still swaps in its own plugin so `plugins.history` and `plugins.revert` work.
 12. **Sources are trust-gated, fail closed.** `sourceTrust` is consulted before the history is created, before every reload and before a watcher starts; a rejection (or a failure) drops the source from the history's file list, so it is never read, hashed, watched or created. `setSources` replaces the candidates without I/O and `refreshSources` applies the trusted subset, then reloads; `watch` switches on a `SubscriptionRef` of active sources, so a newly trusted source gets its own `fs.watch` stream and a revoked one stops being watched — how a `trust.grant` in the runtime takes effect without a restart. A source that stops being trusted stops serving: its plugins leave the generation and a revert to an entry that needs its files is refused.
 
+## Isolation: two trust tiers (gap P-1)
+
+Why: a plugin manifest declared permissions and nothing enforced them; every installed plugin ran in-process with full access. Threat model (what this stops and what it does not, network included): [plans/08-security.md](../../plans/08-security.md) floor item 7.
+
+1. **Tiers.** Base plugins (built-ins), user-authored `*.plugin.ts` files in trusted sources and installed plugins the user granted `trusted` run in-process. Every other installed plugin runs **isolated**: one `node --permission` child per plugin per generation, started by the proxy plugin's setup and stopped when its generation closes.
+2. **How the host tells them apart.** The plugin manager writes each installed plugin's shim. A trusted shim re-exports the entry (in-process, as before). An isolated shim holds no plugin code: it exports `isolated = { id, version, entry, grant }` with the resolved grant. Importing it is harmless, and because the grant is part of the shim's content, a grant change is a new plugin version with history and revert.
+3. **The bridge.** JSON lines on the child's stdin/stdout, every frame a Schema (`src/isolation/protocol.ts`), like the codemode sandbox. The child imports the entry, runs `setup` and answers `ready` with its operations and contribution metadata (name, phase, band, before/after, strength, overrides, scope, match). The host registers a proxy contribution for each; `admit`/`prepare`/`around`/`impl`/`finalize`/`observe` run in the child. `around`'s `next` and `impl`'s `previous` call back into the host.
+4. **Capability-scoped kernel.** The child gets a `Kernel` whose `invoke` asks the host; the host refuses an operation the grant does not list with `OperationDenied` (hint: add it to `access.operations` in `maocode.plugin.json`, then grant `operation:<id>`). `Secrets.resolve` works only for granted aliases, resolved host-side. `PluginControl.settingsOf` answers the plugin's own config only.
+5. **Timeouts and attribution.** Every remote call has a timeout; a timeout, a crash or an undecodable reply is a defect of the plugin's owner (`id@version`), counted by the defect meter, so probation reverts it like an in-process defect. A crashed child fails its own calls; the kernel and the other plugins keep serving.
+6. **Values.** Values cross in the operation's JSON-encoded form. The host encodes with the operation's codecs; the child decodes with the definitions it knows (its plugin's `operations`, plus an optional `contracts` export), and passes JSON through otherwise.
+7. **What the child may read.** The runtime roots (by default the installation root holding `effect`, so the plugin can import the kernel and Effect; `isolation.runtimeRoots` narrows it), the plugin's content directory and its granted paths, all resolved to real paths (Node checks real paths; macOS temp directories sit behind `/var -> /private/var`). Writable paths are readable too. The child starts with an empty environment and a heap cap (`maxMemoryMb`, default 512).
+8. **Why not `effect/rpc`.** Both sides call each other in the middle of one call (`next`, `invoke`, secrets, settings while a host call waits), and the codemode sandbox already speaks Schema-framed JSON lines; a hand-built protocol of four frames each way stays smaller than two RPC groups over one pipe.
+9. **Stopping a child never holds a reload.** The kernel closes the previous generation inline in a swap; each child and its fibers live in their own scope, closed in the background when the generation closes (SIGTERM, up to a second, SIGKILL). A child whose host died exits too: its stdin ends.
+10. **Wiring.** `PluginHostOptions.isolation`: `resolveSecret` and `settingsOf` (the runtime passes `Secrets.resolve` and the installed plugin's config), `callTimeout` (30 s), `readyTimeout` (15 s), `nodePath`, `runtimeRoots`, `maxMemoryMb`. A host without a `ChildProcessSpawner` refuses isolated shims with a load failure.
+
+### Bridge overhead
+
+`node packages/plugin-host/bench/bridge.ts 2000` on an Apple M4 (Node 24.11.1), 2026-11-24:
+
+| Call                                                       | µs per call |
+| ---------------------------------------------------------- | ----------- |
+| in-process base impl (`demo.born`)                         | 1           |
+| isolated impl, one round trip (`bench.ping`)               | 122         |
+| isolated impl + host `previous`, two round trips           | 190         |
+| isolated impl reading a (denied) file                      | 162         |
+| generation with one isolated plugin (spawn, import, setup) | 532 ms      |
+
+About 0.1 ms per crossing: fine for tools and guards an agent calls a few times per turn, too much for a hot per-token path; a plugin on such a path is a candidate for `trusted`. Every generation restarts each isolated child (~0.5 s, in parallel), because setup runs per generation.
+
+### Isolation tests
+
+`pnpm exec vitest run --project system packages/plugin-host/test/isolation.system.test.ts` (one shared child, 8 tests): an isolated impl serves and reaches the host's `previous`; an isolated `around` wraps the host impl; its own operations register; reading a file outside the grant fails; an ungranted operation is `OperationDenied` naming `capabilities.access.operations`; a secret resolves only by granted alias; a hanging call times out as the plugin's defect while the child keeps serving; a crashing child (`process.exit(3)`) is charged to the plugin and the kernel keeps serving. Mutation checks: granting `/` for reads, allowing every operation, or every secret each fails exactly the matching test. The grant flow end to end (install refused without grant, `$data` resolution, update re-ask, `trusted`) is `plugins/plugin-manager/test/grants.system.test.ts`; the CLI prompt is `apps/cli/test/plugin-grants.test.ts`, the web dialog `apps/web/test/plugin-grants.system.test.ts`.
+
+### Open
+
+1. **Network is not enforced** (Node 24 has no network permission). An OS wrapper per child (the codemode `wrapper` option: `sandbox-exec`, `unshare -rn`) is the next step.
+2. **Streaming contributions** (`impl`/`around` of stream and subscription operations) and `contributeEach` are refused when an isolated plugin loads, with a hint to grant `trusted`; `Kernel.stream` from the child is not carried.
+3. **Foreign operation definitions.** The child decodes only the operations it knows; a contract with non-JSON types (dates, bigints) owned by another plugin reaches it in encoded form unless the plugin exports it in `contracts`.
+4. **One child per plugin per generation.** A reload of any plugin restarts every isolated child; keeping a child across generations when its shim did not change would remove that cost.
+5. **Isolated plugins defining operations** register them host-side with JSON contracts (`Schema.Json`), so `mao` flags, MCP schemas and the palette see untyped input for them.
+
 ## Relation to the CLI's last known good build
 
 This package is the plugin-level fallback: one hot plugin file goes back to its previous version while the process keeps

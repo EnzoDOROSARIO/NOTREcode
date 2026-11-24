@@ -1,0 +1,5 @@
+$ mao plugins permissions vault
+vault	isolated	installed
+  granted  fs.write:$data
+  granted  secret:TOKEN
+  runs in its own process with only what is granted; to run it in-process: mao plugins enable vault --grant trusted
