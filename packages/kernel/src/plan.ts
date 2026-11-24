@@ -18,6 +18,8 @@ export interface Registered<S extends AnySpec = AnySpec> {
   readonly id: string
   readonly pluginId: string
   readonly spec: S
+  /** Who rearranged it (a composition), shown first in `placedBy`. */
+  readonly arrangedBy?: string
 }
 
 /** One compiled pipeline. `run` returns an Effect for unary operations and a Stream for streaming ones. */
@@ -219,7 +221,7 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
     plugin: item.pluginId,
     phase: item.spec.phase,
     scope: scopeLabel(item.spec, scopes),
-    placedBy: extra.placedBy,
+    placedBy: item.arrangedBy === undefined ? extra.placedBy : [`arranged:${item.arrangedBy}`, ...extra.placedBy],
     ...(extra.band ? { band: extra.band } : {}),
   })
   const orderedSteps = (result: { readonly ordered: ReadonlyArray<Ordered>; readonly placedBy: Map<string, Array<string>> }) =>
@@ -269,8 +271,9 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
           const log = yield* DecisionLog
           const current = yield* CurrentInvocation
           let worst: { readonly item: Registered; readonly verdict: Verdict } | undefined
+          const allowed = log.recordsAllowed?.() === true
           for (const entry of verdicts) {
-            if (entry.verdict._tag !== 'Allow')
+            if (allowed || entry.verdict._tag !== 'Allow')
               log.record({ operationId: operation.id, contribution: entry.item.id, verdict: entry.verdict, correlationId: current.correlationId })
             if (!worst || verdictRank[entry.verdict._tag] > verdictRank[worst.verdict._tag]) worst = entry
           }

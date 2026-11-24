@@ -437,10 +437,7 @@ describe('packs schema 2', () => {
           )
           assert.includeMembers(
             gateway.unmapped.map(each => each.part),
-            [
-              'hooks/hooks.json PostCompact (manual|auto)',
-              'agents/joelclaw-gateway.md model: sonnet',
-            ],
+            ['hooks/hooks.json PostCompact (manual|auto)', 'agents/joelclaw-gateway.md model: sonnet'],
           )
           assert.isTrue(
             gateway.items.some(item => item.kind === 'files'),

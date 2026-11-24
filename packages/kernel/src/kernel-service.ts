@@ -2,6 +2,7 @@ import { Context, Effect, Schema, type Stream } from 'effect'
 import type { GenerationRejected, InvokeError, ResolutionError, WireError } from './errors.ts'
 import type { PlanExplanation } from './explain.ts'
 import type { ApprovalIssuerShape } from './approval.ts'
+import type { ArrangementSpec } from './arrangement.ts'
 import type { Invocation, ScopeModel } from './invocation.ts'
 import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
 import type { PlanCachePolicy, PlanCacheStats } from './plan-cache.ts'
@@ -55,6 +56,11 @@ export interface KernelOptions {
    * transport it runs (not a plugin) must also issue grants; it must not hand it to plugins.
    */
   readonly approvalIssuer?: ApprovalIssuerShape
+  /**
+   * Ids of the plugins whose setup may rearrange other plugins' contributions (`arrangeContributions`): disable,
+   * reorder, re-scope or change strength. Default: none. An id loaded twice in one generation is refused for both copies.
+   */
+  readonly arrangers?: ReadonlyArray<string>
 }
 
 export interface ReloadOptions {
@@ -75,7 +81,13 @@ export interface KernelShape {
   readonly invokeEncoded: (operationId: string, input: unknown, options?: InvokeOptions) => Effect.Effect<unknown, WireError>
   readonly streamEncoded: (operationId: string, input: unknown, options?: InvokeOptions) => Stream.Stream<unknown, WireError>
   /** `input` resolves match keys, so the explanation matches what that input would run. */
-  readonly explain: (operation: AnyOperation, invocation?: Invocation, input?: unknown) => Effect.Effect<PlanExplanation, ResolutionError>
+  readonly explain: (
+    operation: AnyOperation,
+    invocation?: Invocation,
+    input?: unknown,
+    /** `arrangement`: preview the plan with this arrangement instead of the current one (nothing swaps). */
+    options?: { readonly arrangement?: ArrangementSpec },
+  ) => Effect.Effect<PlanExplanation, ResolutionError>
   readonly operations: Effect.Effect<ReadonlyArray<AnyOperation>>
   readonly operation: (operationId: string) => Effect.Effect<AnyOperation, ResolutionError>
   readonly generation: Effect.Effect<GenerationInfo>

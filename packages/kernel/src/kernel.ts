@@ -1,6 +1,7 @@
 import { Context, Deferred, Effect, Exit, Layer, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
 import { type ApprovalIssuerShape, makeApprovalIssuer } from './approval.ts'
 import { IssuerClaimRef, makeIssuerClaim } from './approval-claim.ts'
+import { ArrangementSlotRef, type ArrangementSpec, rearrangeSpec } from './arrangement.ts'
 import { EncodedBoundary } from './boundary.ts'
 import { erase } from './erase.ts'
 import type { Contribution, EachContribution } from './contribution.ts'
@@ -36,6 +37,10 @@ interface Generation {
   readonly scopes: ReadonlyArray<Scope.Closeable>
   readonly operations: ReadonlyMap<string, AnyOperation>
   readonly contributions: ReadonlyMap<string, ReadonlyArray<Registered>>
+  /** What the plugins registered before any arrangement, so `explain` can preview another one. */
+  readonly raw: ReadonlyMap<string, ReadonlyArray<Registered>>
+  /** Contributions an arrangement disabled, per operation, with the reason `explain` reports. */
+  readonly disabled: ReadonlyMap<string, ReadonlyArray<Skipped>>
   /** Plans that do not depend on the invocation (no scoped or matched contributions): resolved once, no lookup key. */
   readonly invariant: Map<string, CompiledPlan | ResolutionError>
   /** Plans keyed by the invocation (scope chain, participant, match key): bounded, least recently used dropped first. */
@@ -46,6 +51,45 @@ interface Generation {
 }
 
 const emptyList: ReadonlyArray<Registered> = []
+
+interface Skipped {
+  readonly contribution: string
+  readonly why: string
+}
+
+/**
+ * Applies the arrangements of one generation to what the plugins registered: disabled contributions are dropped (and
+ * reported), the others get their new band, constraints, strength or scope, marked with who changed them.
+ */
+const applyArrangements = (raw: ReadonlyMap<string, ReadonlyArray<Registered>>, arrangements: ReadonlyArray<ArrangementSpec>) => {
+  const contributions = new Map<string, Array<Registered>>()
+  const disabled = new Map<string, Array<Skipped>>()
+  for (const [operationId, items] of raw) {
+    const kept: Array<Registered> = []
+    for (const item of items) {
+      let spec = item.spec
+      const by: Array<string> = []
+      let off: Skipped | undefined
+      for (const arrangement of arrangements) {
+        const change = arrangement.rearrange({ id: item.id, pluginId: item.pluginId, operationId, phase: item.spec.phase })
+        if (change === undefined) continue
+        if (change.disabled !== undefined) {
+          off = { contribution: item.id, why: `disabled by ${change.by}: ${change.disabled}` }
+          break
+        }
+        spec = rearrangeSpec(spec, change)
+        by.push(change.by)
+      }
+      if (off !== undefined) {
+        disabled.set(operationId, [...(disabled.get(operationId) ?? []), off])
+        continue
+      }
+      kept.push(by.length === 0 ? item : { ...item, spec, arrangedBy: by.join(', ') })
+    }
+    contributions.set(operationId, kept)
+  }
+  return { contributions, disabled }
+}
 
 const defaultPlanCacheCapacity = 1_024
 
@@ -154,6 +198,7 @@ interface BuildSettings {
   readonly planCache: PlanCacheFactory
   readonly scopes: ScopeRanking
   readonly approvals: { readonly issuer: ApprovalIssuerShape; readonly trusted: ReadonlySet<string> }
+  readonly arrangers: ReadonlySet<string>
 }
 
 const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, previous: GenerationInfo | undefined, settings: BuildSettings) =>
@@ -164,22 +209,36 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, pr
     const loadedIds = plugins.map(plugin => plugin.id)
     const claimed = new Set(loadedIds.filter((pluginId, index) => settings.approvals.trusted.has(pluginId) && loadedIds.indexOf(pluginId) !== index))
     for (const pluginId of claimed) diagnostics.push(`plugin id ${pluginId} is loaded more than once: no copy of it may issue approval grants`)
+    const duplicateArrangers = new Set(loadedIds.filter((pluginId, index) => settings.arrangers.has(pluginId) && loadedIds.indexOf(pluginId) !== index))
+    for (const pluginId of duplicateArrangers) diagnostics.push(`plugin id ${pluginId} is loaded more than once: no copy of it may rearrange contributions`)
+    // One arrangement per arranger plugin, applied in plugin id order so load order never decides.
+    const offered = new Map<string, ArrangementSpec>()
+    const servicesFor = (plugin: Plugin<unknown>) =>
+      settings.arrangers.has(plugin.id) && !duplicateArrangers.has(plugin.id)
+        ? Context.add(settings.services, ArrangementSlotRef, {
+            offer: spec => {
+              offered.set(plugin.id, spec)
+              return true
+            },
+          })
+        : settings.services
     const runSetup = (plugin: Plugin<unknown>, scope: Scope.Closeable) => {
       const setup = Scope.provide(plugin.setup, scope)
-      if (!settings.approvals.trusted.has(plugin.id) || claimed.has(plugin.id)) return Effect.provideContext(setup, settings.services)
+      const services = servicesFor(plugin)
+      if (!settings.approvals.trusted.has(plugin.id) || claimed.has(plugin.id)) return Effect.provideContext(setup, services)
       const issuance = makeIssuerClaim(settings.approvals.issuer)
-      return Effect.provideContext(setup, Context.add(settings.services, IssuerClaimRef, issuance.claim)).pipe(Effect.ensuring(issuance.close))
+      return Effect.provideContext(setup, Context.add(services, IssuerClaimRef, issuance.claim)).pipe(Effect.ensuring(issuance.close))
     }
     const scopes: Array<Scope.Closeable> = []
     const operations = new Map<string, AnyOperation>()
-    const contributions = new Map<string, Array<Registered>>()
+    const registered = new Map<string, Array<Registered>>()
     const errors: Array<ResolutionError> = []
     const loaded: Array<{ readonly id: string; readonly version: string }> = []
     const crossCutting: Array<{ readonly pluginId: string; readonly each: EachContribution }> = []
     const register = (pluginId: string, operationId: string, spec: Contribution['spec']) => {
-      const list = contributions.get(operationId) ?? []
+      const list = registered.get(operationId) ?? []
       list.push({ id: `${pluginId}/${spec.name}`, pluginId, spec })
-      contributions.set(operationId, list)
+      registered.set(operationId, list)
     }
     const setups = yield* Effect.forEach(
       plugins,
@@ -224,6 +283,11 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, pr
     for (const { pluginId, each } of crossCutting) {
       for (const operation of operations.values()) if (each.select(operation)) register(pluginId, operation.id, each.build(operation))
     }
+    const arrangements = [...offered].filter(([pluginId]) => loaded.some(plugin => plugin.id === pluginId)).sort(([left], [right]) => left.localeCompare(right))
+    const { contributions, disabled } = applyArrangements(
+      registered,
+      arrangements.map(([, spec]) => spec),
+    )
     errors.push(...validate(operations, contributions, settings.scopes))
     for (const operationId of operations.keys()) {
       if (!(contributions.get(operationId) ?? []).some(item => item.spec.phase === 'impl')) diagnostics.push(`operation ${operationId} has no implementation`)
@@ -248,7 +312,13 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, pr
       id,
       info: {
         id,
-        identity: identityOf([...pluginKeys, '|', ...operationKeys]),
+        // An arrangement changes what runs, so it is part of what a pin names; without one the identity is unchanged.
+        identity: identityOf([
+          ...pluginKeys,
+          '|',
+          ...operationKeys,
+          ...(arrangements.length === 0 ? [] : ['|', ...arrangements.map(([pluginId, spec]) => `${pluginId}:${spec.identity}`)]),
+        ]),
         plugins: loaded,
         changes: {
           added: [...after.keys()].filter(key => !before.has(key)).sort(),
@@ -265,6 +335,8 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, pr
       scopes,
       operations,
       contributions,
+      raw: registered,
+      disabled,
       invariant: new Map(),
       plans: settings.planCache(),
       inflight: 0,
@@ -321,6 +393,7 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
       planCache: () => makeCache(planCacheCapacity),
       scopes,
       approvals: { issuer, trusted: new Set(options?.approvalIssuers ?? []) },
+      arrangers: new Set(options?.arrangers ?? []),
     }
     // Reloads build one at a time, so `refresh` never swaps in a set that misses a concurrent reload's plugins.
     const reloadLock = yield* Semaphore.make(1)
@@ -462,6 +535,30 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
         return current.info
       })
 
+    /**
+     * The plan `operation` would get if `arrangement` replaced every arrangement of the current generation, compiled from
+     * what the plugins registered and validated like a generation build, without swapping or caching anything.
+     */
+    const previewArranged = (operation: AnyOperation, invocation: Invocation, input: unknown, arrangement: ArrangementSpec) => {
+      const raw = new Map([[operation.id, current.raw.get(operation.id) ?? emptyList]])
+      const arranged = applyArrangements(raw, [arrangement])
+      const errors = validate(current.operations, arranged.contributions, scopes)
+      const first = errors[0]
+      if (first !== undefined) return Effect.fail(first)
+      const key = operation.matchKey === undefined || input === undefined ? undefined : operation.matchKey(input)
+      const plan = compilePlan({
+        operation,
+        generation: current.id,
+        contributions: arranged.contributions.get(operation.id) ?? emptyList,
+        invocation,
+        key,
+        scopes,
+        approverOf: issuer.approverOf,
+      })
+      if (plan instanceof ResolutionError) return Effect.fail(plan)
+      return Effect.succeed({ ...plan.explanation, skipped: [...plan.explanation.skipped, ...(arranged.disabled.get(operation.id) ?? [])] })
+    }
+
     const kernel: KernelShape = {
       invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: { readonly pin?: PinRef }): Effect.Effect<O, E | InvokeError> => {
         const execute = (generation: Generation, plan: CompiledPlan | ResolutionError, pin: PinRef | undefined): Effect.Effect<O, E | InvokeError> => {
@@ -570,10 +667,14 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
           }),
         ),
 
-      explain: (operation, invocation, input) =>
+      explain: (operation, invocation, input, options) =>
         Effect.flatMap(Effect.service(CurrentInvocation), ambient => {
-          const plan = resolve(current, operation, invocation ?? ambient, input)
-          return plan instanceof ResolutionError ? Effect.fail(plan) : Effect.succeed(plan.explanation)
+          const caller = invocation ?? ambient
+          if (options?.arrangement !== undefined) return previewArranged(operation, caller, input, options.arrangement)
+          const plan = resolve(current, operation, caller, input)
+          if (plan instanceof ResolutionError) return Effect.fail(plan)
+          const off = current.disabled.get(operation.id)
+          return Effect.succeed(off === undefined ? plan.explanation : { ...plan.explanation, skipped: [...plan.explanation.skipped, ...off] })
         }),
 
       operations: Effect.sync(() => [...current.operations.values()]),

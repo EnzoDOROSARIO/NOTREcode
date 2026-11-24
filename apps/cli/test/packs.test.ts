@@ -34,8 +34,9 @@ describe('mao packs and skills', () => {
         assert.isTrue(preview.success, preview.output)
         assert.include(preview.stdout, 'install Claude Code plugin review-kit@1.2.0')
         assert.include(preview.stdout, '+ agent   agent reviewer, 5 tools  [plugins.configure]')
-        assert.include(preview.stdout, 'not mapped (10):')
-        assert.include(preview.stdout, '? hooks/hooks.json PreToolUse (Bash)')
+        assert.include(preview.stdout, 'not mapped (9):')
+        assert.include(preview.stdout, 'external-hooks')
+        assert.notInclude(preview.stdout, '? hooks/hooks.json PreToolUse (Bash)')
         yield* record('packs-preview', previewArgs, preview)
 
         const unconfirmed = yield* mao('packs', 'install', folder)
@@ -43,7 +44,7 @@ describe('mao packs and skills', () => {
         const installArgs = ['packs', 'install', folder, '--yes']
         const installed = yield* mao(...installArgs)
         assert.isTrue(installed.success, installed.output)
-        assert.include(installed.stdout, 'installed pack review-kit: 11 added, 1 changed')
+        assert.include(installed.stdout, 'installed pack review-kit: 11 added, 2 changed')
         assert.include(installed.stdout, 'undo: mao packs remove review-kit')
         yield* record('packs-install-claude', installArgs, installed)
 
