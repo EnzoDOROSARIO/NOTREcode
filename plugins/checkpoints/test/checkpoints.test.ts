@@ -1,0 +1,218 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { runsPlugin } from '@maocode/runs'
+import { threadsPlugin } from '@maocode/threads'
+import { toolsCorePlugin } from '@maocode/tools-core'
+import { Effect, FileSystem, Path } from 'effect'
+import { checkpointsCreate, checkpointsDiff, checkpointsList, checkpointsRewind } from '../src/contracts.ts'
+import { checkpointsPlugin, type CheckpointsOptions } from '../src/index.ts'
+import { asThread, createThread, messagesOf, runTurn, send, servicesAt, turnPlugin } from './harness.ts'
+
+type RewindInput = typeof checkpointsRewind.input.Type
+
+interface Scratch {
+  readonly root: string
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly kernel: KernelShape
+  readonly read: (name: string) => Effect.Effect<string, unknown>
+  readonly write: (name: string, content: string) => Effect.Effect<void, unknown>
+}
+
+const list = (kernel: KernelShape, threadId: string) => kernel.invoke(checkpointsList, { threadId })
+
+const create = (kernel: KernelShape, threadId: string, label?: string) =>
+  kernel.invoke(checkpointsCreate, label === undefined ? { threadId } : { threadId, label }).pipe(withInvocation(asThread(threadId)))
+
+const rewind = (kernel: KernelShape, input: RewindInput) => kernel.invoke(checkpointsRewind, input)
+
+/**
+ * A kernel on a real SQLite file whose `workspace.root` is a fresh temp directory. The services are provided around the
+ * whole test, not around `makeKernel`: a layer scoped to the kernel would close the connection when it returns.
+ */
+const withScratch = <A, E>(options: CheckpointsOptions, use: (scratch: Scratch) => Effect.Effect<A, E>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    return yield* fs.makeTempDirectory()
+  }).pipe(
+    Effect.provide(NodeServices.layer),
+    Effect.flatMap(root =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const kernel = yield* makeKernel([runsPlugin(), threadsPlugin, toolsCorePlugin(), turnPlugin, checkpointsPlugin(options)])
+        const scratch: Scratch = {
+          root,
+          fs,
+          path,
+          kernel,
+          read: name => fs.readFileString(path.join(root, name)),
+          write: (name, content) => fs.writeFileString(path.join(root, name), content),
+        }
+        return yield* use(scratch)
+      }).pipe(Effect.provide(servicesAt(root))),
+    ),
+  )
+
+describe.concurrent('per-turn checkpoints and rewind (blob fallback)', () => {
+  it.live(
+    'a turn start records the newest message seq and the file tree; rewind restores files, needs confirm and diffs what changed',
+    () =>
+      withScratch({ forkOperationId: 'missing.fork' }, scratch =>
+        Effect.gen(function* () {
+          const { kernel } = scratch
+          const thread = yield* createThread(kernel, 'checkpoints')
+          yield* send(kernel, thread.id, 'first request')
+          yield* scratch.write('notes.txt', 'A\n')
+          const before = yield* create(kernel, thread.id, 'before the turn')
+          yield* scratch.write('notes.txt', 'B\n')
+          yield* send(kernel, thread.id, 'second request')
+
+          const turnOne = yield* runTurn(kernel, { threadId: thread.id, path: 'notes.txt', content: 'C\n' })
+          assert.strictEqual(turnOne.state, 'completed')
+          yield* send(kernel, thread.id, 'third request')
+          const turnTwo = yield* runTurn(kernel, { threadId: thread.id, path: 'notes.txt', content: 'D\n' })
+          assert.strictEqual(turnTwo.state, 'completed')
+
+          const listed = yield* list(kernel, thread.id)
+          assert.deepStrictEqual(
+            listed.map(checkpoint => [checkpoint.messageSeq, checkpoint.kind]),
+            [
+              [3, 'blobs'],
+              [2, 'blobs'],
+              [1, 'blobs'],
+            ],
+            'newest first: one checkpoint per turn start, plus the manual one',
+          )
+          const [turnCheckpoint, earlier] = listed
+          assert.isDefined(turnCheckpoint)
+          assert.isDefined(earlier)
+          if (turnCheckpoint === undefined || earlier === undefined) return yield* Effect.die('missing checkpoint')
+          assert.strictEqual(turnCheckpoint.id === before.id, false)
+          assert.strictEqual(turnCheckpoint.workspacePath, scratch.root)
+          assert.strictEqual(turnCheckpoint.fileCount, 1)
+          assert.isFalse(turnCheckpoint.truncated)
+          assert.isNull(turnCheckpoint.label)
+          assert.strictEqual(earlier.messageSeq, 2)
+
+          const diff = yield* kernel.invoke(checkpointsDiff, { checkpointId: turnCheckpoint.id })
+          assert.deepStrictEqual(diff.files, [{ path: 'notes.txt', change: 'modified' }])
+          assert.isFalse(diff.truncated)
+          assert.deepStrictEqual(diff.conversation, { newMessages: 0, latestSeq: null, truncated: false })
+
+          const earlierDiff = yield* kernel.invoke(checkpointsDiff, { checkpointId: earlier.id })
+          assert.strictEqual(earlierDiff.conversation.newMessages, 1)
+          assert.strictEqual(earlierDiff.conversation.latestSeq, 3)
+
+          const notConfirmed = yield* Effect.flip(rewind(kernel, { checkpointId: turnCheckpoint.id, files: true, confirm: false }))
+          assert.strictEqual(notConfirmed._tag, 'CheckpointRewindNotConfirmed')
+          assert.strictEqual(yield* scratch.read('notes.txt'), 'D\n', 'nothing is touched without confirm')
+
+          const nothing = yield* Effect.flip(rewind(kernel, { checkpointId: turnCheckpoint.id, confirm: true }))
+          assert.strictEqual(nothing._tag, 'CheckpointNothingToRewind')
+
+          const missing = yield* Effect.flip(rewind(kernel, { checkpointId: 'nope', files: true, confirm: true }))
+          assert.strictEqual(missing._tag, 'CheckpointNotFound')
+
+          const restored = yield* rewind(kernel, { checkpointId: turnCheckpoint.id, files: true, confirm: true })
+          assert.deepInclude(restored.files, { kind: 'blobs', workspacePath: scratch.root, restored: 1, removed: 0, conflicted: false })
+          assert.strictEqual(yield* scratch.read('notes.txt'), 'C\n', 'the content the second turn started from comes back')
+
+          yield* scratch.write('notes.txt', 'Z\n')
+          const atStart = yield* rewind(kernel, { checkpointId: before.id, files: true, confirm: true })
+          assert.deepInclude(atStart.files, { restored: 1 })
+          assert.strictEqual(yield* scratch.read('notes.txt'), 'A\n', 'the manual checkpoint predates the edits')
+
+          // A resumed turn at an unchanged seq records nothing new.
+          const beforeResume = yield* list(kernel, thread.id)
+          yield* runTurn(kernel, { threadId: thread.id, path: 'notes.txt', content: 'E\n' })
+          const afterResume = yield* list(kernel, thread.id)
+          assert.strictEqual(afterResume.length, beforeResume.length)
+
+          const limited = yield* kernel.invoke(checkpointsList, { threadId: thread.id, limit: 1 })
+          assert.lengthOf(limited, 1)
+          assert.strictEqual(limited[0]?.id, afterResume[0]?.id)
+
+          const messages = yield* messagesOf(kernel, thread.id)
+          assert.isAtLeast(messages.length, 3)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'checkpoints.create records a manual checkpoint at the newest message; conversation rewind without threads.fork fails with a hint',
+    () =>
+      withScratch({ forkOperationId: 'missing.fork' }, scratch =>
+        Effect.gen(function* () {
+          const thread = yield* createThread(scratch.kernel, 'manual')
+          yield* send(scratch.kernel, thread.id, 'hello')
+          const checkpoint = yield* create(scratch.kernel, thread.id, 'manual point')
+          assert.strictEqual(checkpoint.messageSeq, 1)
+          assert.strictEqual(checkpoint.label, 'manual point')
+          const listed = yield* list(scratch.kernel, thread.id)
+          assert.deepStrictEqual(
+            listed.map(entry => entry.id),
+            [checkpoint.id],
+          )
+          const failure = yield* Effect.flip(rewind(scratch.kernel, { checkpointId: checkpoint.id, conversation: true, confirm: true }))
+          assert.strictEqual(failure._tag, 'CheckpointForkUnavailable')
+          if (failure._tag === 'CheckpointForkUnavailable') assert.include(failure.hint, 'missing.fork')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'with eachTurn off the plugin loads without runs and manual checkpoints still work',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        return yield* fs.makeTempDirectory()
+      })
+        .pipe(
+          Effect.provide(NodeServices.layer),
+          Effect.flatMap(root =>
+            Effect.gen(function* () {
+              const fs = yield* FileSystem.FileSystem
+              const path = yield* Path.Path
+              const kernel = yield* makeKernel([threadsPlugin, toolsCorePlugin(), checkpointsPlugin({ eachTurn: false })])
+              const thread = yield* createThread(kernel, 'standalone')
+              yield* send(kernel, thread.id, 'hello')
+              yield* fs.writeFileString(path.join(root, 'a.txt'), 'x\n')
+              const checkpoint = yield* create(kernel, thread.id)
+              assert.strictEqual(checkpoint.kind, 'blobs')
+              assert.strictEqual(checkpoint.fileCount, 1)
+              yield* fs.writeFileString(path.join(root, 'a.txt'), 'y\n')
+              yield* fs.writeFileString(path.join(root, 'b.txt'), 'later\n')
+              const rewound = yield* rewind(kernel, { checkpointId: checkpoint.id, files: true, confirm: true })
+              assert.deepInclude(rewound.files, { kind: 'blobs', restored: 1, removed: 1 })
+              assert.strictEqual(yield* fs.readFileString(path.join(root, 'a.txt')), 'x\n')
+              assert.isFalse(yield* fs.exists(path.join(root, 'b.txt')))
+            }).pipe(Effect.provide(servicesAt(root))),
+          ),
+        )
+        .pipe(Effect.orDie),
+    20_000,
+  )
+
+  it.live(
+    'a checkpoint that hit the snapshot limits is refused by a file rewind instead of deleting unrecorded files',
+    () =>
+      withScratch({ forkOperationId: 'missing.fork', blobs: { maxFileBytes: 4 } }, scratch =>
+        Effect.gen(function* () {
+          const large = 'large.txt'
+          yield* scratch.fs.writeFileString(scratch.path.join(scratch.root, large), 'x'.repeat(64))
+          const thread = yield* createThread(scratch.kernel, 'truncated')
+          const checkpoint = yield* create(scratch.kernel, thread.id)
+          assert.isTrue(checkpoint.truncated)
+          assert.strictEqual(checkpoint.fileCount, 0)
+          const failure = yield* Effect.flip(rewind(scratch.kernel, { checkpointId: checkpoint.id, files: true, confirm: true }))
+          assert.strictEqual(failure._tag, 'CheckpointTreeTruncated')
+          assert.isTrue(yield* scratch.fs.exists(scratch.path.join(scratch.root, large)), 'the unrecorded file survives')
+        }),
+      ),
+    20_000,
+  )
+})

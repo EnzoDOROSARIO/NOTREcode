@@ -2,21 +2,21 @@
   "name": "@maocode/checkpoints",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "license": "MIT",
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "effect": "catalog:",
     "@effect/platform-node": "catalog:",
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/runs": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/workspace-jj": "workspace:*",
     "@maocode/tools-core": "workspace:*",
-    "@maocode/agent-loop": "workspace:*"
+    "@maocode/workspace-jj": "workspace:*",
+    "effect": "catalog:"
   }
 }

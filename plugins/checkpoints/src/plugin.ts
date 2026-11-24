@@ -1,0 +1,136 @@
+import { turnRunKind } from '@maocode/agent-loop'
+import { contribute, definePlugin } from '@maocode/kernel'
+import { runsStart } from '@maocode/runs'
+import { migrate } from '@maocode/storage-sqlite'
+import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { Digest } from 'effect/crypto'
+import { SqlClient } from 'effect/sql'
+import { type BlobLimits, defaultLimits, defaultIgnores } from './blobs.ts'
+import { type Recorder, makeRecorder } from './capture.ts'
+import { checkpointsCreate, checkpointsDiff, checkpointsList, checkpointsRewind, checkpointOperations } from './contracts.ts'
+import { makeJj } from './jj.ts'
+import { type Rewinder, makeRewinder } from './rewind.ts'
+import { makeStore, migrations } from './store.ts'
+
+export interface CheckpointsOptions {
+  /**
+   * Take a checkpoint at the start of every `agent.turn` run (its `runs.start`), through an `around` contribution.
+   * Default true, which needs @maocode/runs loaded; false loads the plugin for manual checkpoints only.
+   */
+  readonly eachTurn?: boolean
+  /** Operation id a conversation rewind calls to fork the thread. Default `threads.fork`. */
+  readonly forkOperationId?: string
+  /** Bounds of the fallback snapshot (a project without a JJ workspace). */
+  readonly blobs?: {
+    readonly maxFiles?: number
+    readonly maxFileBytes?: number
+    readonly maxTotalBytes?: number
+    readonly ignore?: ReadonlyArray<string>
+  }
+  /** The `jj` executable and environment; defaults to `jj` on `PATH` with the host environment. */
+  readonly jj?: {
+    readonly command?: string
+    readonly environment?: Readonly<Record<string, string | undefined>>
+    readonly timeoutMs?: number
+  }
+}
+
+const TurnStart = Schema.Struct({ threadId: Schema.String })
+const decodeTurnStart = Schema.decodeUnknownOption(TurnStart)
+
+const limitsOf = (options: CheckpointsOptions['blobs']): BlobLimits => ({
+  maxFiles: options?.maxFiles ?? defaultLimits.maxFiles,
+  maxFileBytes: options?.maxFileBytes ?? defaultLimits.maxFileBytes,
+  maxTotalBytes: options?.maxTotalBytes ?? defaultLimits.maxTotalBytes,
+  ignore: options?.ignore ?? defaultIgnores,
+})
+
+/** Builds the recorder and the rewinder once per generation, on the services the entry point provides. */
+const buildServices = (options: CheckpointsOptions) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    // The entry point provides no digest service; checkpoints builds its own (WebCrypto SHA-256) and keeps it for the
+    // generation's lifetime, so the content addresses are stable across processes.
+    const digest = Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
+    yield* migrate({ plugin: 'checkpoints', migrations })
+    const jj = yield* makeJj({
+      command: options.jj?.command ?? 'jj',
+      environment: options.jj?.environment ?? {},
+      timeoutMs: options.jj?.timeoutMs ?? 60_000,
+    })
+    const store = makeStore(sql)
+    const blobs = { fs, path, digest, limits: limitsOf(options.blobs) }
+    return {
+      store,
+      recorder: makeRecorder({ store, jj, blobs }),
+      rewinder: makeRewinder({ store, jj, blobs, forkOperationId: options.forkOperationId ?? 'threads.fork' }),
+    }
+  })
+
+const operationsOf = (services: { readonly recorder: Recorder; readonly rewinder: Rewinder; readonly store: ReturnType<typeof makeStore> }) => [
+  contribute(checkpointsCreate).impl({
+    name: 'capture',
+    run: input => services.recorder.record({ threadId: input.threadId, label: input.label }),
+  }),
+  contribute(checkpointsList).impl({
+    name: 'list',
+    run: input => services.store.list(input.threadId, input.limit ?? 50),
+  }),
+  contribute(checkpointsDiff).impl({
+    name: 'diff',
+    run: input => services.rewinder.diff(input.checkpointId),
+  }),
+  contribute(checkpointsRewind).impl({
+    name: 'rewind',
+    run: input =>
+      services.rewinder.rewind({
+        checkpointId: input.checkpointId,
+        files: input.files ?? false,
+        conversation: input.conversation ?? false,
+        confirm: input.confirm,
+      }),
+  }),
+]
+
+/**
+ * The `around` contribution that makes a checkpoint at the start of every agent turn. A capture failure is logged and
+ * never fails the turn: a safety net that breaks the thing it protects is worse than none.
+ */
+const turnContribution = (recorder: Recorder) =>
+  contribute(runsStart).around({
+    name: 'turn-start-checkpoint',
+    wrap: next => input => {
+      if (input.kind !== turnRunKind) return next(input)
+      const fromInput = Option.map(decodeTurnStart(input.input), decoded => decoded.threadId)
+      const threadId = input.threadId ?? Option.getOrUndefined(fromInput)
+      if (threadId === undefined) return next(input)
+      return Effect.gen(function* () {
+        yield* recorder
+          .recordAtTurnStart(threadId)
+          .pipe(Effect.catchCause(cause => Effect.logWarning('checkpoints: could not record the turn checkpoint; the turn continues', cause)))
+        return yield* next(input)
+      })
+    },
+  })
+
+/**
+ * Per-turn checkpoints and rewind of the conversation and the files together. A turn start records the thread's newest
+ * message seq and the state of the directory it works in: JJ operation/change/commit ids when the thread has a
+ * workspace, a bounded content-addressed file snapshot otherwise. `checkpoints.list` shows the rewind points,
+ * `checkpoints.diff` says what changed, and `checkpoints.rewind` restores the files and/or forks the thread.
+ *
+ * Load it after `runs` (the turn seam is `runs.start`), `threads` (messages, and `threads.fork` for a conversation
+ * rewind) and `tools-core` (the fallback `workspace.root`); `workspace-jj` makes the file half cheap and exact.
+ */
+export const checkpointsPlugin = (options: CheckpointsOptions = {}) =>
+  definePlugin({
+    id: 'checkpoints',
+    version: '0.1.0',
+    operations: checkpointOperations,
+    setup: Effect.map(buildServices(options), services => [
+      ...operationsOf(services),
+      ...(options.eachTurn === false ? [] : [turnContribution(services.recorder)]),
+    ]),
+  })
