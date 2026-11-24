@@ -91,7 +91,6 @@ const operationsOf = (services: { readonly recorder: Recorder; readonly rewinder
         checkpointId: input.checkpointId,
         files: input.files ?? false,
         conversation: input.conversation ?? false,
-        confirm: input.confirm,
       }),
   }),
 ]

@@ -19,6 +19,7 @@ import {
   pluginsEnable,
   pluginsInfo,
   pluginsAllowNetwork,
+  pluginsConformance,
   pluginsCreate,
   pluginsInstall,
   pluginsIsolation,
@@ -73,6 +74,31 @@ const exposures = exposeTools({
         operation: operation.id,
       }),
     ),
+    {
+      _tag: 'Tool' as const,
+      operation: pluginsConformance.id,
+      cli: { positional: ['plugin'] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          '{plugin} ({kind}): {passed|map:true=conforms,*=fails}',
+          {
+            each: 'reports',
+            lines: [
+              '{plugin}@{version} ({operations|count} operations)',
+              {
+                each: 'checks',
+                lines: [
+                  '  {status|map:pass=ok,fail=FAIL,*=skip|pad:4} {check}[[ — {note}]]',
+                  { each: 'findings', lines: ['       {severity|map:error=✗,*=!} [[{operation}: ]]{message} → {fix}'] },
+                ],
+              },
+            ],
+          },
+          { status: '{method}' },
+        ],
+      },
+    },
     { _tag: 'Tool' as const, operation: pluginsRemove.id, destructive: true },
     { _tag: 'Tool' as const, operation: packsInstall.id, destructive: true },
     { _tag: 'Tool' as const, operation: packsRemove.id, destructive: true },
@@ -119,6 +145,7 @@ export const pluginManagerPlugin = definePlugin({
       contribute(onboardingSkip).impl({ name: 'manager', run: input => run(manager.skipStep(input)) }),
       contribute(pluginsIsolation).impl({ name: 'manager', run: () => run(manager.isolation) }),
       contribute(pluginsAllowNetwork).impl({ name: 'manager', run: input => run(manager.allowNetwork(input)) }),
+      contribute(pluginsConformance).impl({ name: 'manager', run: input => run(manager.conformance(input)) }),
       contribute(pluginsCreate).impl({
         name: 'manager',
         run: input =>

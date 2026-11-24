@@ -53,9 +53,15 @@ export class RunBodyFailed extends Schema.TaggedError<RunBodyFailed>()('RunBodyF
   hint: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed("Read the run's reason (runs.get), fix the cause, then retry it with runs.retry."))),
 }) {}
 
-/** Control flow inside a run body: the run parked (approval wait, pause, cancel) and its state is in the journal. */
-// audit-justified error-hint: control flow inside a run body, caught by the engine and never shown to a person
-export class RunSuspended extends Schema.TaggedError<RunSuspended>()('RunSuspended', {}) {}
+/**
+ * Control flow inside a run body: the run parked (approval wait, pause, cancel) and its state is in the journal. The
+ * engine catches it; the hint is for a caller that sees it anyway (a body invoked outside runs.drive).
+ */
+export class RunSuspended extends Schema.TaggedError<RunSuspended>()('RunSuspended', {
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(Effect.succeed('The run parked, it did not fail: runs.get shows why; runs.approve, runs.resume or runs.cancel moves it on.')),
+  ),
+}) {}
 
 /** One attempt of an activity ran past the `timeout` it declared; its `retry` schedule decides whether it runs again. */
 export class ActivityTimedOut extends Schema.TaggedError<ActivityTimedOut>()('ActivityTimedOut', {

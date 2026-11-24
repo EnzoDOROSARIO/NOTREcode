@@ -291,7 +291,7 @@ export const backlogRemove = defineOperation({
   id: 'backlog.remove',
   kind: 'mutation',
   description: `Delete an item, its comments, activity and receipts. ${userAsked} Irreversible: \`confirm: true\` is required. The tracker issue is left as it is.`,
-  input: Schema.Struct({ id: Schema.String, confirm: Schema.Boolean }),
+  input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ removed: ItemId }),
   error: WriteError,
 })

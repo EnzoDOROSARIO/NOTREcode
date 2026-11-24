@@ -150,13 +150,14 @@ export type ModelErrorReason = typeof ModelErrorReason.Type
 const retryableReasons: ReadonlySet<ModelErrorReason> = new Set(['rate-limited', 'overloaded', 'server', 'network'])
 
 /** Never carries credentials: messages are built from the provider's error description with every resolved secret scrubbed. */
-// audit-justified error-hint: `message` is the recovery path (what to change or do next), scrubbed of secrets
 export class ModelError extends Schema.TaggedError<ModelError>()('ModelError', {
   model: Schema.String,
   provider: Schema.String,
   reason: ModelErrorReason,
-  /** What to change or do next. */
+  /** What failed, scrubbed of secrets. */
   message: Schema.String,
+  /** What to change or do next. */
+  hint: Schema.String,
   status: Schema.optionalKey(Schema.Int),
 }) {
   get retryable(): boolean {

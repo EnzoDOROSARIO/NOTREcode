@@ -20,39 +20,44 @@ const statusOf = (reason: AiError.AiErrorReason): number | undefined => ('http' 
 interface Classified {
   readonly kind: ModelErrorReason
   readonly message: string
+  readonly hint: string
 }
 
 const classify = (reason: AiError.AiErrorReason, target: Target): Classified => {
   const fallbackHint = `configure a fallback chain starting with ${target.model} in models.fallbacks`
   switch (reason._tag) {
     case 'RateLimitError':
-      return { kind: 'rate-limited', message: `${target.provider} rate-limited the request; retry later or ${fallbackHint}` }
+      return { kind: 'rate-limited', message: `${target.provider} rate-limited the request`, hint: `Retry later or ${fallbackHint}.` }
     case 'InternalProviderError': {
       const status = statusOf(reason)
       const overloaded = status === 529 || status === 503 || /overload/i.test(reason.description)
       return {
         kind: overloaded ? 'overloaded' : 'server',
-        message: `${target.provider} failed (${status ?? 'no status'}: ${reason.description}); retry or ${fallbackHint}`,
+        message: `${target.provider} failed (${status ?? 'no status'}: ${reason.description})`,
+        hint: `Retry or ${fallbackHint}.`,
       }
     }
     case 'NetworkError':
       return {
         kind: 'network',
-        message: `could not reach ${target.provider} (${reason.reason}); check the account baseUrl and the network, or ${fallbackHint}`,
+        message: `could not reach ${target.provider} (${reason.reason})`,
+        hint: `Check the account baseUrl and the network, or ${fallbackHint}.`,
       }
     case 'AuthenticationError':
       return {
         kind: 'auth',
-        message: `${target.provider} rejected the credentials (${reason.kind}); check the secret the ${target.provider} account references`,
+        message: `${target.provider} rejected the credentials (${reason.kind})`,
+        hint: `Check the secret the ${target.provider} account references in models.accounts.`,
       }
     case 'QuotaExhaustedError':
-      return { kind: 'quota', message: `${target.provider} quota is exhausted; add credits, switch the account, or ${fallbackHint}` }
+      return { kind: 'quota', message: `${target.provider} quota is exhausted`, hint: `Add credits, switch the account, or ${fallbackHint}.` }
     case 'ContentPolicyError':
-      return { kind: 'content-policy', message: `${target.provider} refused the content: ${reason.description}; rephrase the request` }
+      return { kind: 'content-policy', message: `${target.provider} refused the content: ${reason.description}`, hint: 'Rephrase the request.' }
     case 'InvalidRequestError':
       return {
         kind: 'invalid-request',
-        message: `${target.provider} rejected the request${reason.parameter ? ` (parameter ${reason.parameter})` : ''}: ${reason.description ?? 'no description'}; check the model id and request options`,
+        message: `${target.provider} rejected the request${reason.parameter ? ` (parameter ${reason.parameter})` : ''}: ${reason.description ?? 'no description'}`,
+        hint: 'Check the model id and request options.',
       }
     case 'InvalidOutputError':
     case 'InvalidResponseError':
@@ -60,16 +65,23 @@ const classify = (reason: AiError.AiErrorReason, target: Target): Classified => 
     case 'ToolParameterValidationError':
       return {
         kind: 'invalid-output',
-        message: `${target.model} produced output that does not match the request (${reason.message}); retry or offer the tool it asked for`,
+        message: `${target.model} produced output that does not match the request (${reason.message})`,
+        hint: 'Retry the turn, or offer the tool the model asked for.',
       }
     default:
-      return { kind: 'unknown', message: `${target.provider} failed: ${reason.message}` }
+      return { kind: 'unknown', message: `${target.provider} failed: ${reason.message}`, hint: `Retry the turn; if it keeps failing, ${fallbackHint}.` }
   }
 }
 
 export const fromAiError = (error: AiError.AiError, target: Target): ModelError => {
   const classified = classify(error.reason, target)
   const status = statusOf(error.reason)
-  const fields = { model: target.model, provider: target.provider, reason: classified.kind, message: scrub(classified.message, target.secrets) }
+  const fields = {
+    model: target.model,
+    provider: target.provider,
+    reason: classified.kind,
+    message: scrub(classified.message, target.secrets),
+    hint: scrub(classified.hint, target.secrets),
+  }
   return status === undefined ? new ModelError(fields) : new ModelError({ ...fields, status })
 }

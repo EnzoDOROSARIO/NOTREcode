@@ -88,10 +88,10 @@ export const ListOutput = Schema.Struct({
 })
 export type ListOutput = typeof ListOutput.Type
 
-// audit-justified error-hint: the `recovery` field carries the next step
 export class InstructionsError extends Schema.TaggedError<InstructionsError>()('InstructionsError', {
   message: Schema.String,
-  recovery: Schema.String,
+  /** What to change or do next. */
+  hint: Schema.String,
 }) {}
 
 export const instructionsResolve = defineOperation({

@@ -11,7 +11,6 @@ import {
   WorkspaceHasChanges,
   WorkspaceIoFailure,
   WorkspaceMissingDirectory,
-  WorkspaceRemoveNotConfirmed,
   WorkspaceProjectNotFound,
   workspacesCreate,
   workspacesDiff,
@@ -450,11 +449,6 @@ export const workspaceContributions = ({
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          if (input.confirm !== true)
-            return yield* new WorkspaceRemoveNotConfirmed({
-              thread: input.thread,
-              hint: 'Forgetting a workspace and deleting its folder is not reversible here; call `workspaces.remove` with `confirm: true` when you mean it.',
-            })
           const workspace = yield* store.get(input.thread)
           const exists = yield* directoryExists(workspace.path)
           if (!exists && input.force !== true) return yield* Effect.fail(missingDirectory(workspace))

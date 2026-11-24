@@ -2,7 +2,7 @@ import { contribute, CurrentInvocation, definePlugin } from '@maocode/kernel'
 import { migrate } from '@maocode/storage-sqlite'
 import { Clock, Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type Note, memoryDigest, memoryForget, memoryList, memoryNote, memorySearch, MemoryConfirmRequired, operations } from './contracts.ts'
+import { type Note, memoryDigest, memoryForget, memoryList, memoryNote, memorySearch, operations } from './contracts.ts'
 import { redactText } from './redaction.ts'
 import { MemoryScoring } from './scoring.ts'
 import { makeStore, migrations, prepareFullTextSearch } from './store.ts'
@@ -130,15 +130,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
         contribute(memoryForget).impl({
           name: 'sqlite',
           strength: 'default',
-          run: input =>
-            input.confirm
-              ? store.forgetNote(input.id)
-              : Effect.fail(
-                  new MemoryConfirmRequired({
-                    id: input.id,
-                    hint: 'memory.forget is permanent and changes nothing until `confirm: true` is passed; ask the user before confirming',
-                  }),
-                ),
+          run: input => store.forgetNote(input.id),
         }),
 
         contribute(memoryDigest).impl({

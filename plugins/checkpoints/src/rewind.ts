@@ -11,7 +11,6 @@ import {
   CheckpointNotFound,
   CheckpointNothingToRewind,
   CheckpointRepoFailed,
-  CheckpointRewindNotConfirmed,
   CheckpointStorageFailure,
   CheckpointTreeTruncated,
   CheckpointWorkspaceUnavailable,
@@ -38,7 +37,6 @@ export type CheckpointDiffError =
 export type CheckpointRewindError =
   | CheckpointDiffError
   | CheckpointNotFound
-  | CheckpointRewindNotConfirmed
   | CheckpointNothingToRewind
   | CheckpointTreeTruncated
   | CheckpointForkUnavailable
@@ -56,7 +54,6 @@ export interface RewindInput {
   readonly checkpointId: string
   readonly files: boolean
   readonly conversation: boolean
-  readonly confirm: boolean
 }
 
 const pageLimit = 500
@@ -161,11 +158,6 @@ export const makeRewinder = (deps: RewinderDeps) => {
   const rewind = (input: RewindInput): Effect.Effect<RewindResult, CheckpointRewindError, Kernel> =>
     Effect.gen(function* () {
       const checkpoint = yield* deps.store.get(input.checkpointId)
-      if (input.confirm !== true)
-        return yield* new CheckpointRewindNotConfirmed({
-          checkpointId: input.checkpointId,
-          hint: 'Pass `confirm: true` once you accept that a rewind discards the files and messages written after the checkpoint.',
-        })
       if (!input.files && !input.conversation)
         return yield* new CheckpointNothingToRewind({
           checkpointId: input.checkpointId,

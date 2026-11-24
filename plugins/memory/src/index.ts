@@ -1,6 +1,5 @@
 export {
   Digest,
-  MemoryConfirmRequired,
   MemoryNoteNotFound,
   MemoryStorageFailure,
   memoryDigest,

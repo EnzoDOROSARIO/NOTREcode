@@ -1,3 +1,4 @@
+import { ConformanceReport } from '@maocode/conformance/report'
 import { defineOperation } from '@maocode/kernel'
 import { ServerConfig } from '@maocode/mcp/contracts'
 import { PromptContent } from '@maocode/prompt-stash/contracts'
@@ -727,6 +728,28 @@ export const pluginsCreate = defineOperation({
   error: PluginManagerError,
 })
 
+export const ConformanceResult = Schema.Struct({
+  plugin: Schema.String,
+  kind: PluginKind,
+  /** No check of any report failed. */
+  passed: Schema.Boolean,
+  /** One report per plugin the entry loads (a built-in entry may load several: models and its providers). */
+  reports: Schema.Array(ConformanceReport),
+  /** How the run was done and what it could not check here. */
+  method: Schema.String,
+})
+export type ConformanceResult = typeof ConformanceResult.Type
+
+export const pluginsConformance = defineOperation({
+  id: 'plugins.conformance',
+  kind: 'query',
+  description:
+    "Runs the plugin conformance suite on one plugin and reports each check (contracts serialize, writes say when they run, destructive operations take confirm, errors carry a hint, every operation is classified, it loads alone with only its requirements, it hot-reloads, and for an installed plugin it loads isolated with only the permissions it requests). A built-in is loaded in a scratch runtime with a temporary home, so this installation's data is never touched; an installed or hot plugin is checked from the operations it serves now. Changes nothing.",
+  input: Schema.Struct({ plugin: Schema.NonEmptyString }),
+  output: ConformanceResult,
+  error: PluginManagerError,
+})
+
 export const operations = [
   pluginsList,
   pluginsPermissions,
@@ -749,4 +772,5 @@ export const operations = [
   pluginsIsolation,
   pluginsAllowNetwork,
   pluginsCreate,
+  pluginsConformance,
 ] as const

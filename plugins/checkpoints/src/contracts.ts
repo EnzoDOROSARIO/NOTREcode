@@ -51,12 +51,6 @@ export class CheckpointNotFound extends Schema.TaggedError<CheckpointNotFound>()
   hint: Schema.String,
 }) {}
 
-/** A rewind deletes what the turn wrote: it is never assumed, `confirm: true` is required. */
-export class CheckpointRewindNotConfirmed extends Schema.TaggedError<CheckpointRewindNotConfirmed>()('CheckpointRewindNotConfirmed', {
-  checkpointId: Schema.String,
-  hint: Schema.String,
-}) {}
-
 /** `files` and `conversation` are both false: there is nothing to undo. */
 export class CheckpointNothingToRewind extends Schema.TaggedError<CheckpointNothingToRewind>()('CheckpointNothingToRewind', {
   checkpointId: Schema.String,
@@ -119,7 +113,6 @@ const CaptureError = Schema.Union([
 
 const RewindError = Schema.Union([
   CheckpointNotFound,
-  CheckpointRewindNotConfirmed,
   CheckpointNothingToRewind,
   CheckpointTreeTruncated,
   CheckpointWorkspaceUnavailable,
@@ -229,7 +222,7 @@ export const checkpointsRewind = defineOperation({
     checkpointId: CheckpointId,
     files: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Restore the workspace. Default false.' }),
     conversation: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Fork the thread at the checkpoint. Default false.' }),
-    confirm: Schema.Boolean.annotate({ description: 'Must be true: a rewind discards the files and messages written after the checkpoint.' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Must be true: a rewind discards the files and messages written after the checkpoint.' }),
     /** Title of the forked thread; defaults to `Rewind: <source title>`. */
     newThreadTitle: Schema.optionalKey(Schema.String),
   }),

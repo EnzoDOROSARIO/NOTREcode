@@ -188,6 +188,7 @@ const workspaceEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'workspace',
     description: 'One JJ workspace per thread; file and shell tools resolve inside it.',
+    manifest: { requires: { plugins: ['threads', 'tools'] } },
     enabledByDefault: options.enabled,
     config: WorkspaceConfig,
     threadSettings: ['autoWorkspace'],
@@ -225,6 +226,7 @@ const checkpointsEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'checkpoints',
     description: 'A checkpoint at every agent turn start; rewind files and conversation together.',
+    manifest: { requires: { plugins: ['runs', 'threads'] } },
     enabledByDefault: options.enabled,
     config: CheckpointsConfig,
     load: async config => {
@@ -269,6 +271,7 @@ const codeIntelEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'code-intel',
     description: 'Format-on-write and language-server diagnostics on file edits; code.diagnostics and code.symbols.',
+    manifest: { requires: { plugins: ['tools'] } },
     enabledByDefault: options.enabled,
     config: CodeIntelSettings,
     load: async config => {
@@ -281,6 +284,7 @@ const agentLoopEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'agent-loop',
     description: 'The native agent loop (agent.run and the agent.turn run kind).',
+    manifest: { requires: { plugins: ['runs', 'threads', 'models'] } },
     enabledByDefault: options.enabled,
     config: AgentLoopSettings,
     threadSettings: ThreadSettings.fields,
@@ -300,6 +304,7 @@ const codemodeEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'codemode',
     description: 'Code mode: agents write one TypeScript program against the typed API of their tools (code.run, code.api).',
+    manifest: { requires: { plugins: ['models'] } },
     enabledByDefault: false,
     config: CodemodeSettings,
     threadSettings: ['toolMode'],
@@ -403,6 +408,7 @@ const watchtowerEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'watchtower',
     description: 'Watches related harnesses and keeps the feature map and COMPARISON.md current (watchtower.* and the watchtower.weekly run kind).',
+    manifest: { requires: { plugins: ['runs'] } },
     enabledByDefault: options.enabled,
     config: WatchtowerConfig,
     load: async config => {

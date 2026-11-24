@@ -62,6 +62,8 @@ export interface RuntimeCheckOptions<R> {
   readonly plugin: Plugin<R>
   /** Plugins the target declares it needs (`requires.plugins`); nothing else is loaded beside it. */
   readonly requires: ReadonlyArray<Plugin<R>>
+  /** Plugins that ship with the target (one built-in entry): loaded and unloaded together with it. */
+  readonly companions: ReadonlyArray<Plugin<R>>
   readonly smoke: ReadonlyArray<SmokeCall>
   readonly kernel?: KernelOptions | undefined
 }
@@ -82,12 +84,14 @@ export const runtimeChecks = <R>(options: RuntimeCheckOptions<R>): Effect.Effect
   Effect.scoped(
     Effect.gen(function* () {
       const target = counted(options.plugin)
-      const definesExposed = [options.plugin, ...options.requires].some(plugin => (plugin.operations ?? []).some(operation => operation.id === toolsExposed.id))
+      const definesExposed = [options.plugin, ...options.companions, ...options.requires].some(plugin =>
+        (plugin.operations ?? []).some(operation => operation.id === toolsExposed.id),
+      )
       const support: ReadonlyArray<Plugin<R>> = definesExposed ? options.requires : [...options.requires, exposureBase]
       const ownOperations = (options.plugin.operations ?? []).map(operation => operation.id)
       const supportOperations = new Set(support.flatMap(plugin => (plugin.operations ?? []).map(operation => operation.id)))
 
-      const booted = yield* Effect.exit(makeKernel([...support, target.wrapped], options.kernel))
+      const booted = yield* Effect.exit(makeKernel([...support, ...options.companions, target.wrapped], options.kernel))
       if (Exit.isFailure(booted)) {
         const finding: Finding = {
           severity: 'error',
@@ -163,7 +167,7 @@ export const runtimeChecks = <R>(options: RuntimeCheckOptions<R>): Effect.Effect
             'Operations must come from `operations` of a loaded plugin only.',
           )
 
-        const loaded = yield* Effect.exit(kernel.reload([...support, target.wrapped]))
+        const loaded = yield* Effect.exit(kernel.reload([...support, ...options.companions, target.wrapped]))
         if (Exit.isFailure(loaded)) {
           fail(
             `load ${round + 1} was rejected: ${describeCause(loaded.cause)}`,

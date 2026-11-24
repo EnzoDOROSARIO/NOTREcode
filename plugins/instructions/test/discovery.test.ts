@@ -90,7 +90,7 @@ describe.concurrent('nesting order', () => {
       const service = yield* instructions()
       const relative = yield* Effect.flip(service.resolve({ cwd: 'a' }))
       assert.strictEqual(relative._tag, 'InstructionsError')
-      assert.include(relative._tag === 'InstructionsError' ? relative.recovery : '', 'absolute')
+      assert.include(relative._tag === 'InstructionsError' ? relative.hint : '', 'absolute')
       const outside = yield* Effect.flip(service.resolve({ cwd: `${root}/a`, workspaceRoot: `${root}/b` }))
       assert.strictEqual(outside._tag, 'InstructionsError')
     }).pipe(Effect.provide(platform)),

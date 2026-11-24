@@ -22,8 +22,8 @@ It also contributes an `impl` of `@maocode/tools-core`'s `workspace.root` (query
 tool that asks for the workspace root run inside the calling thread's workspace.
 
 Every error is a `Schema.TaggedError` with a recovery `hint`: `JjCommandFailed`, `WorkspaceNotFound`, `WorkspaceExists`,
-`WorkspaceMissingDirectory`, `WorkspaceProjectNotFound`, `WorkspaceHasChanges`, `WorkspaceRemoveNotConfirmed`,
-`WorkspaceStorageFailure`, `WorkspaceIoFailure`, `WorkspaceRecipeInvalid`, `WorkspaceSetupFailed`.
+`WorkspaceMissingDirectory`, `WorkspaceProjectNotFound`, `WorkspaceHasChanges`,
+`WorkspaceStorageFailure`, `WorkspaceIoFailure`, `WorkspaceRecipeInvalid`, `WorkspaceSetupFailed`. A destructive call without `confirm: true` is rejected by the kernel as `InvalidInput` (the field is `Schema.Literal(true)`).
 
 ## Workspace recipes
 

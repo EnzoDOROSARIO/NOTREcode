@@ -70,7 +70,7 @@ describe('workspace records', () => {
       const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
       const recorded = { thread: 't1', project: '/project', name: 'thread-t1', path: path.join(directory, 'gone'), base: 'main', createdAt: 1 }
       yield* store.insert(recorded)
-      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: false })))._tag, 'WorkspaceRemoveNotConfirmed')
+      assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded(workspacesRemove.id, { thread: 't1', confirm: false })))._tag, 'InvalidInput')
       assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: true })))._tag, 'WorkspaceMissingDirectory')
       assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't2', confirm: true })))._tag, 'WorkspaceNotFound')
       // A refused removal changes nothing.

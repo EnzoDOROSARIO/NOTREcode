@@ -221,6 +221,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
                     provider: spec.id,
                     reason: 'missing-account',
                     message: `could not choose a ${spec.id} account (${error._tag}); check the account plugin, or configure models.accounts`,
+                    hint: error.hint ?? 'Check the account plugin, or configure models.accounts.',
                   }),
               ),
             )
@@ -235,6 +236,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
               provider: spec.id,
               reason: 'missing-account',
               message: `no ${spec.id} account is configured; add { id, provider: '${spec.id}', apiKey: 'secret:${spec.id.toUpperCase()}_API_KEY' } to models.accounts, or add an API-key account with accounts.add (ai-accounts)`,
+              hint: `Add a ${spec.id} account to models.accounts (mao onboarding walks through it), or accounts.add an API-key account.`,
             })
           }
           if (Option.isNone(secrets))
@@ -243,15 +245,20 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
               provider: spec.id,
               reason: 'missing-account',
               message: `account ${account.id} needs a Secrets service; provide envSecrets (or another Secrets layer) at the entry point`,
+              hint: 'Provide envSecrets (or another Secrets layer) at the entry point.',
             })
-          return yield* secrets.value
-            .resolve(account.apiKey)
-            .pipe(
-              Effect.mapError(
-                missing =>
-                  new ModelError({ model: target.model, provider: spec.id, reason: 'missing-account', message: `account ${account.id}: ${missing.message}` }),
-              ),
-            )
+          return yield* secrets.value.resolve(account.apiKey).pipe(
+            Effect.mapError(
+              missing =>
+                new ModelError({
+                  model: target.model,
+                  provider: spec.id,
+                  reason: 'missing-account',
+                  message: `account ${account.id}: ${missing.message}`,
+                  hint: missing.message,
+                }),
+            ),
+          )
         })
 
       const call = (request: ModelRequest): Stream.Stream<ModelPart, ModelError, Kernel> =>
@@ -288,7 +295,8 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
                         new ModelError({
                           ...where,
                           reason: 'invalid-output',
-                          message: `${request.model} sent tool ${part.name} arguments that are not JSON; retry the turn`,
+                          message: `${request.model} sent tool ${part.name} arguments that are not JSON`,
+                          hint: 'Retry the turn.',
                         }),
                     ),
                   )
@@ -315,7 +323,9 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
                   )
                 }
                 case 'error':
-                  return Effect.fail(new ModelError({ ...where, reason: 'unknown', message: `${spec.id} reported an error mid-stream; retry the turn` }))
+                  return Effect.fail(
+                    new ModelError({ ...where, reason: 'unknown', message: `${spec.id} reported an error mid-stream`, hint: 'Retry the turn.' }),
+                  )
                 default:
                   return Effect.succeed([])
               }

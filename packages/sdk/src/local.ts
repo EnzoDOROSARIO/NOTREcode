@@ -97,6 +97,7 @@ const capabilityBuiltins = (options: LocalOptions): ReadonlyArray<BuiltinPlugin>
     builtin({
       id: 'agent-loop',
       description: 'The native agent loop (agent.run and the agent.turn run kind).',
+      manifest: { requires: { plugins: ['runs', 'threads', 'models'] } },
       enabledByDefault: enabled.has('agent-loop'),
       config: AgentLoopSettings,
       threadSettings: ThreadSettings.fields,

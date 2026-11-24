@@ -29,9 +29,9 @@ Load it with:
 | `checkpoints.diff`   | query    | Files changed since a checkpoint (added/modified/removed) plus how many messages arrived after its seq (capped at 500, `truncated` says so).                 |
 | `checkpoints.rewind` | mutation | `files` restores the workspace, `conversation` forks the thread at the checkpoint's seq, or both in one transition. Requires `confirm: true`.                |
 
-Every failure is typed with a `hint`: `CheckpointNotFound`, `CheckpointRewindNotConfirmed`, `CheckpointNothingToRewind`,
+Every failure is typed with a `hint`: `CheckpointNotFound`, `CheckpointNothingToRewind`,
 `CheckpointTreeTruncated`, `CheckpointWorkspaceUnavailable`, `CheckpointRepoFailed`, `CheckpointIoFailure`,
-`CheckpointStorageFailure`, `CheckpointForkUnavailable`, `CheckpointForkFailed`.
+`CheckpointStorageFailure`, `CheckpointForkUnavailable`, `CheckpointForkFailed`. A destructive call without `confirm: true` is rejected by the kernel as `InvalidInput` (the field is `Schema.Literal(true)`).
 
 ## Use
 

@@ -93,11 +93,6 @@ export class ProcessRequestInvalid extends Schema.TaggedError<ProcessRequestInva
   hint: Schema.String,
 }) {}
 
-/** `processes.shutdown` stops every process and the supervisor: it requires an explicit `confirm`. */
-export class SupervisorStopNotConfirmed extends Schema.TaggedError<SupervisorStopNotConfirmed>()('SupervisorStopNotConfirmed', {
-  hint: Schema.String,
-}) {}
-
 /** What the supervisor may report; every tag has a `hint`, so a failure reaches the caller with a recovery path. */
 export const DaemonError = Schema.Union([ProcessNotFound, ProcessStartFailed, ProcessSignalFailed, ProcessStorageFailure, ProcessRequestInvalid])
 export type DaemonError = typeof DaemonError.Type
@@ -229,10 +224,10 @@ export const processesShutdown = defineOperation({
   kind: 'mutation',
   description: `Stops every process and the supervisor itself, and answers once that supervisor is gone. Requires \`confirm: true\`: running dev servers and watchers stop. The next \`processes.start\` starts a fresh supervisor. ${mutates}`,
   input: Schema.Struct({
-    confirm: Schema.Boolean.annotate({ description: 'Must be true: this stops every managed process on the installation.' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Must be true: this stops every managed process on the installation.' }),
   }),
   output: Schema.Struct({ stopped: Schema.Array(Schema.String) }),
-  error: Schema.Union([SupervisorStopNotConfirmed, ProcessesError]),
+  error: ProcessesError,
 })
 
 export const processOperations = [processesStart, processesList, processesLogs, processesFollow, processesStop, processesRestart, processesShutdown] as const

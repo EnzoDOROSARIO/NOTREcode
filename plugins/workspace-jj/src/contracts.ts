@@ -72,11 +72,6 @@ export class WorkspaceHasChanges extends Schema.TaggedError<WorkspaceHasChanges>
   hint: Schema.String,
 }) {}
 
-export class WorkspaceRemoveNotConfirmed extends Schema.TaggedError<WorkspaceRemoveNotConfirmed>()('WorkspaceRemoveNotConfirmed', {
-  thread: Schema.String,
-  hint: Schema.String,
-}) {}
-
 export class WorkspaceStorageFailure extends Schema.TaggedError<WorkspaceStorageFailure>()('WorkspaceStorageFailure', {
   message: Schema.String,
   hint: Schema.String,
@@ -122,7 +117,6 @@ const RemoveError = Schema.Union([
   WorkspaceNotFound,
   WorkspaceMissingDirectory,
   WorkspaceHasChanges,
-  WorkspaceRemoveNotConfirmed,
   WorkspaceStorageFailure,
   WorkspaceIoFailure,
   JjCommandFailed,
@@ -229,7 +223,7 @@ export const workspacesRemove = defineOperation({
   description: `Forgets a thread workspace in JJ and deletes its directory, then drops the record. Requires \`confirm: true\`; refuses to delete a workspace that still holds unintegrated changes unless \`force: true\`. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
-    confirm: Schema.Boolean.annotate({ description: 'Must be true: forgetting a workspace and deleting its folder cannot be undone here.' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Must be true: forgetting a workspace and deleting its folder cannot be undone here.' }),
     force: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Also discard unintegrated changes (and a workspace whose directory is already gone).' }),
   }),
   output: Schema.Struct({ thread: Schema.String, name: Schema.String, path: Schema.String }),

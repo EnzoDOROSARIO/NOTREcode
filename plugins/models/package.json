@@ -16,5 +16,8 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/observability": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/sql-sqlite-node": "catalog:"
   }
 }

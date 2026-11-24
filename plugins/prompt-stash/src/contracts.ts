@@ -112,8 +112,8 @@ export const promptsRemove = defineOperation({
   id: 'prompts.remove',
   kind: 'mutation',
   description:
-    'Delete one saved prompt snippet. Runs only when the user asked. It removes the prompt only when `expectedRevision` is the stored revision; otherwise the result is `conflict` and the prompt is kept. Returns the whole library.',
-  input: Schema.Struct({ id: PromptId, expectedRevision: PromptRevision }),
+    'Delete one saved prompt snippet. Runs only when the user asked. It removes the prompt only when `expectedRevision` is the stored revision; otherwise the result is `conflict` and the prompt is kept. Irreversible: `confirm: true` is required. Returns the whole library.',
+  input: Schema.Struct({ id: PromptId, expectedRevision: PromptRevision, confirm: Schema.Literal(true) }),
   output: PromptMutation,
   error: PromptStorageFailure,
 })

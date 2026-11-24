@@ -37,7 +37,9 @@ by the caller, plus `FileSystem`, `Path` and `ChildProcessSpawner` (`NodeService
 | `no-node-imports`     | given `sources: { directory, allow? }`, a source file imports a Node built-in (`node:` or bare `fs`, `child_process`…), statically, dynamically, with `require` or inside a child-script string                                                                 | AGENTS.md Effect 5       |
 | `hot-reload`          | unloading and loading again twice (make-before-break `kernel.reload`) is rejected, leaves the setup scope open, leaves its operations resolvable, does not re-run setup, or a smoke call fails after a reload                                                   | architecture 6           |
 
-`skip: [...]` turns a check off with the reason in your test. `isolated-grants` and `no-node-imports` are skipped
+`companions: [...]` are plugins shipped with the target (one built-in entry): loaded and unloaded together with it, so
+`hot-reload` does not unload a plugin while a sibling still contributes to its operations. `skip: [...]` turns a check
+off with the reason in your test. `isolated-grants` and `no-node-imports` are skipped
 (with a note) when their option is missing: built-ins run in-process, so they have no grant to test.
 
 ## Adapters: `@maocode/conformance/adapters`
@@ -55,26 +57,35 @@ share. `adapterFailures(report)` lists each diverging case with what every imple
 
 `runAdapterSuite({ suite, cases, implementations })` runs any other contract the same way.
 
-## Results on the built-ins (2026-11-24)
+## Results on the built-ins (2026-11-25)
 
 `packages/conformance/test/builtins.system.test.ts` runs every built-in plugin (the runtime's entries and the CLI's
-capabilities, ~45 plugins) with the classification the MCP plugin serves, and `no-node-imports` over every
-`plugins/*/src`. [artifacts/builtins.md](artifacts/builtins.md) is the report by plugin; `test/builtins-baseline.json`
-holds today's failing checks, so a new failure fails the test and a fix asks for the baseline to shrink
-(`MAOCODE_CONFORMANCE_UPDATE=1` rewrites both; run `pnpm run fmt` after). Fixes belong to each plugin's owner; nothing here changes them.
+capabilities, ~50 plugins) with the classification the MCP plugin serves, and `no-node-imports` over every
+`plugins/*/src`. Each plugin loads beside the other plugins of its built-in entry (`companions`: models with its
+providers, tools-core with the context-env decorator) and the entries its manifest lists in `requires.plugins`.
+[artifacts/builtins.md](artifacts/builtins.md) is the report by plugin; `test/builtins-baseline.json` holds the failing
+checks, so a new failure fails the test and a fix asks for the baseline to shrink (`MAOCODE_CONFORMANCE_UPDATE=1`
+rewrites both; run `pnpm run fmt` after).
 
-1. **Undeclared requirements** (`isolated-setup` + `hot-reload` not attempted): the model provider plugins, `cli-context-env`,
-   `code-intel`, `agent-loop`, `codemode-tool-mode`, `watchtower-weekly`, `workspace-jj`, `checkpoints` contribute to
-   operations of plugins their manifest does not list in `requires.plugins` (`models.invoke`, `runs.start`, `fs.write`,
-   `threads.create`…).
+The baseline is empty: every built-in passes every runnable check. The first run (2026-11-24) failed 20 plugins; they
+were fixed at the source:
+
+1. **Undeclared requirements** (`isolated-setup`, `hot-reload`): `requires.plugins` on the CLI entries `workspace`
+   (threads, tools), `checkpoints` (runs, threads), `code-intel` (tools), `agent-loop` (runs, threads, models),
+   `codemode` (models) and `watchtower` (runs); the model providers and `cli-context-env` needed only their entry
+   siblings, which the suite now loads as companions.
 2. **Destructive without opt-in:** `backlog.remove`, `prompts.remove`, `memory.forget`, `workspaces.remove`,
-   `checkpoints.rewind`, `processes.shutdown`.
-3. **Errors without hint:** `RunSuspended` (`runs.body`), `ModelError` (`models.invoke`), `InstructionsError`.
-4. **Write without consent line:** `compositions.propose` (a plugin landing in parallel). The first run also caught
-   four unclassified `runs.*` operations, classified since by their owner: the baseline shrank, as designed.
+   `checkpoints.rewind` and `processes.shutdown` take `confirm: Schema.Literal(true)`; a call without it is the kernel's
+   `InvalidInput`, so the plugins' own "not confirmed" errors were deleted.
+3. **Errors without hint:** `RunSuspended` (a constructor-default hint), `ModelError` (a `hint` per reason, next to the
+   message), `InstructionsError` (`recovery` renamed `hint`).
+4. **Write without consent line:** `compositions.propose`, fixed by its owner.
 
-Every built-in passes `contracts-serialize` and `exposure-classified`; every adapter pair agrees (config: memory, file,
-SQLite; artifacts: filesystem, SQLite; bus: memory, SQLite over a file; SQL: Node file, Node memory).
+The one warning left is `runs.body` having no implementation when runs loads alone: a contract run kinds implement.
+
+`mao plugins conformance <id>` (`plugins.conformance` in the plugin manager, every channel) runs the same suite on an
+installed plugin: a built-in in a scratch runtime on a temporary home, an installed or hot plugin from the operations
+it serves plus `isolated-grants` with exactly what its manifest requests.
 
 ## Design decisions
 

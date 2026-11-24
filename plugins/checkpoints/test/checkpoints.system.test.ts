@@ -84,8 +84,8 @@ describe.concurrent('per-turn checkpoints and rewind (JJ workspace)', () => {
           const diff = yield* kernel.invoke(checkpointsDiff, { checkpointId: second.id })
           assert.deepStrictEqual(diff.files, [{ path: 'work.txt', change: 'modified' }])
 
-          const refused = yield* Effect.flip(kernel.invoke(checkpointsRewind, { checkpointId: second.id, files: true, confirm: false }))
-          assert.strictEqual(refused._tag, 'CheckpointRewindNotConfirmed')
+          const refused = yield* Effect.flip(kernel.invokeEncoded(checkpointsRewind.id, { checkpointId: second.id, files: true, confirm: false }))
+          assert.strictEqual(refused._tag, 'InvalidInput')
           assert.strictEqual(yield* read(), 'turn two\n')
 
           // Both halves in one transition: files back to the turn-2 start, conversation forked at the same seq.

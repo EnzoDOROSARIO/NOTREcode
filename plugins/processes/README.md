@@ -20,8 +20,7 @@ reattaches to the same supervisor instead of starting a second one.
 A record carries `status` (`running`, `exited`, `failed`, `stopped`, `orphaned`), `pid`, `exitCode`, `restarts`,
 `restart: { policy, maxRestarts }`, `startedAt`/`updatedAt`, and the absolute `log` path. Every error is a
 `Schema.TaggedError` with a recovery `hint`: `ProcessNotFound`, `ProcessStartFailed`, `ProcessSignalFailed`,
-`ProcessStorageFailure`, `ProcessRequestInvalid`, `ProcessControlFailure`, `SupervisorUnavailable`,
-`SupervisorStopNotConfirmed`.
+`ProcessStorageFailure`, `ProcessRequestInvalid`, `ProcessControlFailure`, `SupervisorUnavailable`. A destructive call without `confirm: true` is rejected by the kernel as `InvalidInput` (the field is `Schema.Literal(true)`).
 
 `restart.policy` is `never` (default), `on-failure` (restart a nonzero exit) or `always`; `maxRestarts` defaults to 3
 and the supervisor backs off 1 s between attempts. The decision is the pure `decideRestart` function, unit-tested.

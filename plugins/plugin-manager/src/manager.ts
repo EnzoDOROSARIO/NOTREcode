@@ -1,10 +1,12 @@
 import { denyNetworkWrapper, Host } from '@maocode/host'
+import type { ConformanceReport } from '@maocode/conformance/report'
 import { type GenerationInfo, Kernel, type KernelShape } from '@maocode/kernel'
 import { type BuiltinPlugin, isBuiltinEnabled, type OnboardingStep, PluginControl, type PluginControlShape, type PluginManifest } from '@maocode/runtime'
 import { Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
 import {
   type ConfigIssue,
   type ConfigScope,
+  type ConformanceResult,
   type FileChange,
   type GenerationChange,
   type IsolationStatus,
@@ -15,6 +17,7 @@ import {
   PluginConfigInvalid,
   type PluginDetail,
   PluginNotFound,
+  PluginOperationFailed,
   type PluginPermissions,
   PluginPermissionsMissing,
   PluginRequirementsMissing,
@@ -568,6 +571,49 @@ export const makeManager = (options: ManagerOptions) =>
         yield* fs.writeFileString(shimFile(id), text)
       })
 
+    /** `plugins.conformance`: the suite's code loads only when someone asks for a run. */
+    const conformance = (input: { readonly plugin: string }) =>
+      Effect.gen(function* () {
+        const collected = yield* collect
+        const known = yield* find(collected, input.plugin)
+        const suite = yield* Effect.promise(() => import('./conformance.ts'))
+        const result = (reports: ReadonlyArray<ConformanceReport>, method: string): ConformanceResult => ({
+          plugin: known.id,
+          kind: known.kind,
+          passed: reports.every(report => report.checks.every(check => check.status !== 'fail')),
+          reports,
+          method,
+        })
+        if (known.builtin !== undefined) {
+          const reports = yield* suite.builtinConformance({ catalog: control.catalog, entry: known.builtin, config: effectiveConfig(collected, known) })
+          return result(reports, 'Loaded in a scratch runtime on a temporary home, beside the plugins of its entry and the entries it requires.')
+        }
+        const byPlugin = yield* exposedBy(collected.kernel)
+        const served = new Set(known.members.flatMap(member => byPlugin.get(member) ?? []))
+        if (served.size === 0)
+          return yield* new PluginOperationFailed({
+            message: `${known.id} serves no operation in this generation, so there is nothing to check`,
+            hint: `Enable it first (mao plugins enable ${known.id}); mao plugins info ${known.id} shows why it is not serving.`,
+          })
+        const operations = (yield* collected.kernel.operations).filter(operation => served.has(operation.id))
+        const version = collected.generation.plugins.find(plugin => plugin.id === known.id)?.version ?? known.lock?.version ?? '0.0.0'
+        const isolation =
+          known.lock === undefined
+            ? undefined
+            : {
+                directory: contentRoot(known.id, known.lock),
+                entry: known.lock.entry,
+                grant: Grants.isolationGrantOf({ granted: Grants.requestedOf(known.manifest), dataDirectory: dataDirectory(known.id) }),
+              }
+        const reports = yield* suite.servedConformance({ id: known.id, version, operations, kernel: collected.kernel, isolation })
+        return result(
+          reports,
+          isolation === undefined
+            ? 'Checked from the operations it serves now; setup and hot reload are not re-run in this process.'
+            : 'Checked from the operations it serves now and loaded once more isolated with exactly the permissions its manifest requests; setup and hot reload are not re-run in this process.',
+        )
+      })
+
     /** Fails with what to grant when `granted` does not cover what the manifest requests. */
     const checkGrant = (request: { readonly id: string; readonly manifest: Manifest; readonly granted: ReadonlyArray<string>; readonly retry: string }) => {
       const requested = Grants.requestedOf(request.manifest)
@@ -933,6 +979,7 @@ export const makeManager = (options: ManagerOptions) =>
       skipStep,
       isolation,
       allowNetwork,
+      conformance,
     }
   })
 

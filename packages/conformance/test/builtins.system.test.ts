@@ -69,12 +69,15 @@ describe('built-in plugin conformance', () => {
             ),
           )
           const byId = new Map(resolved.map(each => [each.entry.id, each.plugins] as const))
+          // An entry is what the user enables: its plugins load and unload together (models with its providers), beside
+          // the entries it declares in `requires.plugins`.
           return yield* Effect.forEach(
-            resolved.flatMap(each => each.plugins.map(plugin => ({ plugin, entry: each.entry }))),
-            ({ plugin, entry }) =>
+            resolved.flatMap(each => each.plugins.map(plugin => ({ plugin, entry: each.entry, siblings: each.plugins }))),
+            ({ plugin, entry, siblings }) =>
               runConformance(plugin, {
                 exposures,
-                requires: (entry.manifest?.requires?.plugins ?? []).flatMap(id => byId.get(id) ?? []).filter(required => required.id !== plugin.id),
+                requires: (entry.manifest?.requires?.plugins ?? []).flatMap(id => byId.get(id) ?? []),
+                companions: siblings.filter(sibling => sibling.id !== plugin.id),
               }),
           )
         }).pipe(

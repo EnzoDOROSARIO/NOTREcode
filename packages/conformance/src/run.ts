@@ -12,6 +12,8 @@ import { checkNoNodeImports } from './source-checks.ts'
 export interface ConformanceOptions<R> {
   /** Plugins the target declares in `requires.plugins`: loaded beside it, nothing else is. */
   readonly requires?: ReadonlyArray<Plugin<R>>
+  /** Plugins shipped with the target (the other plugins of one built-in entry): loaded and unloaded together with it. */
+  readonly companions?: ReadonlyArray<Plugin<R>>
   /** Exposure entries kept outside the plugin (a catalog such as the harness exposures); merged with its own marks. */
   readonly exposures?: ReadonlyArray<Exposure>
   /** The plugin's source directory, scanned for Node built-in imports. Without it `no-node-imports` is skipped. */
@@ -39,7 +41,13 @@ export const runConformance = <R>(
   Effect.gen(function* () {
     const skip = new Set(options.skip ?? [])
     const operations = plugin.operations ?? []
-    const runtime = yield* runtimeChecks({ plugin, requires: options.requires ?? [], smoke: options.smoke ?? [], kernel: options.kernel })
+    const runtime = yield* runtimeChecks({
+      plugin,
+      requires: options.requires ?? [],
+      companions: options.companions ?? [],
+      smoke: options.smoke ?? [],
+      kernel: options.kernel,
+    })
     const exposures = [...(options.exposures ?? []), ...(runtime.exposures ?? [])]
     const exposureNote = runtime.exposures === undefined ? 'its own exposeTools marks were not read: the setup failed' : undefined
     const sources = options.sources

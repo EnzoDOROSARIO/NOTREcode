@@ -1,5 +1,6 @@
 import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@maocode/kernel'
 import { usageRecord } from '@maocode/observability'
+import { reportHealth } from '@maocode/observability/health'
 import { Context, Effect, ExecutionPlan, Stream } from 'effect'
 import { currentSettings } from './config.ts'
 import {
@@ -32,7 +33,17 @@ const record = (part: ModelPart) =>
         measured: part.measured,
       }).pipe(
         // The tokens are spent either way; a broken meter must not discard the answer. Budgets see the gap as missing usage.
-        Effect.catch(error => Effect.logWarning('usage.record failed; this call is not counted against budgets', { model: part.model, error: String(error) })),
+        Effect.catch(error =>
+          Effect.andThen(
+            Effect.logWarning('usage.record failed; this call is not counted against budgets', { model: part.model, error: String(error) }),
+            reportHealth({
+              source: 'usage.record',
+              problem: 'a model call was not recorded, so usage reports and budgets miss it',
+              hint: 'Check that the SQLite database under MAOCODE_HOME is writable (usage.report shows what was recorded), then retry.',
+              error,
+            }),
+          ),
+        ),
       )
     : Effect.void
 

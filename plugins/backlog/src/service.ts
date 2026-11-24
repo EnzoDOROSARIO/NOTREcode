@@ -369,15 +369,10 @@ export const makeBacklog = (options: BacklogOptions) =>
         }),
       )
 
-    const remove = (input: { readonly id: string; readonly confirm: boolean }) =>
+    const remove = (input: { readonly id: string; readonly confirm: true }) =>
       serialized(
         Effect.gen(function* () {
           const item = yield* load(input.id)
-          if (!input.confirm)
-            return yield* new ItemInvalid({
-              message: `removing b:${item.id} deletes its comments, activity and receipts`,
-              hint: 'pass confirm: true to remove it, or move it to dropped instead',
-            })
           yield* store.remove(item.id)
           yield* PubSub.publish(changes, { _tag: 'Changed', id: item.id, revision: item.revision + 1, removed: true })
           return { removed: item.id }

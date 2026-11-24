@@ -1,0 +1,13 @@
+$ mao plugins conformance memory
+memory (builtin): conforms
+memory@0.1.0 (5 operations)
+  ok   contracts-serialize
+  ok   writes-say-when
+  ok   destructive-confirm
+  ok   errors-hint
+  ok   exposure-classified
+  ok   isolated-setup
+  skip isolated-grants — no isolation target: pass `isolation` for an installable plugin (built-ins run in-process)
+  skip no-node-imports — no `sources` directory given
+  ok   hot-reload
+Loaded in a scratch runtime on a temporary home, beside the plugins of its entry and the entries it requires.
