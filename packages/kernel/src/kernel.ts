@@ -386,13 +386,21 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
             const pin = options?.pin ?? ambient
             if (pin !== undefined || operation.onGenerationChange !== 'restart') return once(pin, input)
             const resume = operation.resume
-            if (!resume) return SubscriptionRef.changes(infoRef).pipe(Stream.switchMap(() => once(undefined, input)))
             let last: string | undefined
+            // A generation change interrupts the inner stream; an inner stream that ends on its own ends the whole
+            // subscription, so finite subscriptions (log follows) still complete.
+            const ended = Symbol('ended')
             return SubscriptionRef.changes(infoRef).pipe(
-              Stream.switchMap(() => once(undefined, last === undefined ? input : resume.from(input, last))),
+              Stream.switchMap(() =>
+                Stream.concat(
+                  once(undefined, resume === undefined || last === undefined ? input : resume.from(input, last)),
+                  Stream.succeed<typeof ended>(ended),
+                ),
+              ),
+              Stream.takeWhile((item): item is O => item !== ended),
               Stream.tap(output =>
                 Effect.sync(() => {
-                  last = resume.cursor(output) ?? last
+                  if (resume) last = resume.cursor(output) ?? last
                 }),
               ),
             )

@@ -321,3 +321,25 @@ describe('approval grants', () => {
     }),
   )
 })
+
+describe('finite restart subscriptions', () => {
+  it.live('a restart subscription whose stream ends on its own completes', () =>
+    Effect.gen(function* () {
+      const finite = defineOperation({
+        id: 'finite.watch',
+        kind: 'subscription',
+        input: Schema.Struct({}),
+        output: Schema.Number,
+        onGenerationChange: 'restart',
+      })
+      const plugin = definePlugin({
+        id: 'finite',
+        version: '1',
+        operations: [finite],
+        setup: Effect.succeed([contribute(finite).impl({ name: 'impl', run: () => Stream.fromIterable([1, 2]) })]),
+      })
+      const kernel = yield* makeKernel([plugin])
+      assert.deepStrictEqual(Array.from(yield* Stream.runCollect(kernel.stream(finite, {}))), [1, 2])
+    }),
+  )
+})
