@@ -1,0 +1,194 @@
+import { describe, expect, it } from '@effect/vitest'
+import { documentVersion, emptyLayout, layoutProblem, type WorkbenchDocument, Layouts } from '../src/layout/index.ts'
+import { Message, type Model } from '../src/model.ts'
+import { createRegistry, slotItemKey } from '../src/registry.ts'
+import { documentOf, makeUpdate } from '../src/update.ts'
+import { initialModel } from '../src/workbench.ts'
+import { counterBody, noteText, notesBody, statusBody } from './demo/panels.ts'
+
+const setup = async (defaultDocument: () => WorkbenchDocument = () => ({ version: documentVersion, layout: emptyLayout, states: {} })) => {
+  const registry = createRegistry()
+  registry.registerKind({ id: 'notes', title: 'Notes', body: () => Promise.resolve(notesBody) })
+  registry.registerKind({ id: 'counter', title: 'Counter', multiple: false, body: () => Promise.resolve(counterBody) })
+  registry.registerKind({ id: 'thread', title: 'Thread', instanceKey: params => String(params.threadId) })
+  registry.registerSlotItem({ slot: 'statusbar.items', id: 'panels', body: () => Promise.resolve(statusBody) })
+  await Promise.all([registry.load('notes'), registry.load('counter')])
+  const update = makeUpdate({ registry, defaultDocument })
+  let model: Model = { ...initialModel({ document: defaultDocument(), kinds: registry.version() }), restored: true }
+  const names: Array<string> = []
+  const send = (message: Message) => {
+    const result = update(model, message)
+    model = result.model
+    names.push(...(result.commands ?? []).map(command => command.name))
+    expect(layoutProblem(model.layout)).toBeUndefined()
+    return model
+  }
+  return { registry, update, send, current: () => model, commands: () => names }
+}
+
+const edit = (instance: string, text: string) => Message.GotBodyMessage({ instance, body: 'notes', input: {}, message: { _tag: 'Edited', text } })
+
+describe('workbench update', () => {
+  it('keeps independent state for two instances of one kind, and persists both', async () => {
+    const { send, registry, current } = await setup()
+    send(Message.OpenedPanel({ kind: 'notes', params: { topic: 'a' } }))
+    send(Message.OpenedPanel({ kind: 'notes', params: { topic: 'b' } }))
+    send(edit('p0', 'alpha'))
+    send(edit('p2', 'beta'))
+    send(edit('p0', 'alpha 2'))
+    expect(noteText(current().states.p0)).toBe('alpha 2')
+    expect(noteText(current().states.p2)).toBe('beta')
+    expect(documentOf(current(), registry).states).toEqual({ p0: { text: 'alpha 2' }, p2: { text: 'beta' } })
+    send(Message.ClosedTab({ panel: 'p0' }))
+    expect(Object.keys(current().states)).toEqual(['p2'])
+  })
+
+  it('refuses a body message that does not match its Schema', async () => {
+    const { send, current } = await setup()
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    const before = current()
+    send(Message.GotBodyMessage({ instance: 'p0', body: 'notes', input: {}, message: { _tag: 'Edited', text: 3 } }))
+    expect(current()).toBe(before)
+  })
+
+  it('focuses the open instance for a single-instance kind or the same instance key', async () => {
+    const { send, current } = await setup()
+    send(Message.OpenedPanel({ kind: 'counter', params: {} }))
+    send(Message.OpenedPanel({ kind: 'thread', params: { threadId: 't1' } }))
+    send(Message.OpenedPanel({ kind: 'thread', params: { threadId: 't2' } }))
+    send(Message.OpenedPanel({ kind: 'counter', params: {} }))
+    expect(current().layout.groups.g1?.active).toBe('p0')
+    send(Message.OpenedPanel({ kind: 'thread', params: { threadId: 't1' } }))
+    expect(Object.values(current().layout.panels).map(panel => panel.kind)).toEqual(['counter', 'thread', 'thread'])
+    expect(current().layout.groups.g1?.active).toBe('p2')
+  })
+
+  it('drags a tab past the threshold onto a group edge, and a click never moves it', async () => {
+    const { send, current } = await setup()
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    const target = { _tag: 'Edge', group: 'g1', edge: 'right' } as const
+    send(Message.PressedTab({ panel: 'p0', x: 10, y: 10, button: 0 }))
+    send(Message.PointerMoved({ x: 12, y: 11, target, extent: 0, width: 800, height: 600 }))
+    expect(current().gesture.value).toBe('pressed')
+    send(Message.PointerReleased())
+    expect(current().layout.root).toEqual({ _tag: 'Leaf', group: 'g1' })
+    send(Message.PressedTab({ panel: 'p0', x: 10, y: 10, button: 0 }))
+    send(Message.PointerMoved({ x: 400, y: 300, target, extent: 0, width: 800, height: 600 }))
+    expect(current().gesture).toMatchObject({ value: 'dragging', context: { panel: 'p0', target } })
+    send(Message.PointerReleased())
+    expect(current().gesture.value).toBe('idle')
+    expect(current().layout.root).toMatchObject({ _tag: 'Branch', orientation: 'row' })
+    expect(current().layout.groups.g3?.panels).toEqual(['p0'])
+  })
+
+  it('cancels a drag with Escape and ignores a secondary button', async () => {
+    const { send, current } = await setup()
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    send(Message.PressedTab({ panel: 'p0', x: 0, y: 0, button: 2 }))
+    expect(current().gesture.value).toBe('idle')
+    send(Message.PressedTab({ panel: 'p0', x: 0, y: 0, button: 0 }))
+    send(Message.PointerMoved({ x: 100, y: 0, target: { _tag: 'Root', edge: 'left' }, extent: 0, width: 800, height: 600 }))
+    const layout = current().layout
+    send(Message.GestureCancelled())
+    send(Message.PointerReleased())
+    expect(current().layout).toBe(layout)
+  })
+
+  it('resizes from the press position against the branch extent, and Escape restores the sizes', async () => {
+    const { send, current } = await setup()
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    send(Message.OpenedPanel({ kind: 'notes', params: {}, to: { _tag: 'Root', edge: 'bottom' } }))
+    const sizes = () => {
+      const root = current().layout.root
+      return root?._tag === 'Branch' ? root.children.map(child => Number(child.size.toFixed(3))) : []
+    }
+    send(Message.PressedSplitter({ path: [], index: 0, x: 0, y: 500 }))
+    send(Message.PointerMoved({ x: 0, y: 700, target: null, extent: 1000, width: 1000, height: 1000 }))
+    expect(sizes()).toEqual([0.7, 0.3])
+    const revision = current().revision
+    send(Message.PointerReleased())
+    expect(current().revision).toBe(revision + 1)
+    send(Message.PressedSplitter({ path: [], index: 0, x: 0, y: 500 }))
+    send(Message.PointerMoved({ x: 0, y: 5000, target: null, extent: 1000, width: 1000, height: 1000 }))
+    expect(sizes()).toEqual([0.95, 0.05])
+    send(Message.GestureCancelled())
+    expect(sizes()).toEqual([0.7, 0.3])
+    send(Message.NudgedSplitter({ path: [], index: 0, delta: -0.2 }))
+    expect(sizes()).toEqual([0.5, 0.5])
+  })
+
+  it('restores a saved document, decoding a stored state on its first message', async () => {
+    const layout = Layouts.openPanel(Layouts.openPanel(emptyLayout, { kind: 'counter' }), { kind: 'notes', to: { _tag: 'Root', edge: 'right' } })
+    const { send, current } = await setup()
+    send(Message.Restored({ document: { version: documentVersion, layout, states: { p0: { count: 5 } } }, notice: '' }))
+    expect(current().layout).toEqual(layout)
+    send(Message.GotBodyMessage({ instance: 'p0', body: 'counter', input: {}, message: { _tag: 'Incremented' } }))
+    expect(current().states.p0).toEqual({ count: 6 })
+  })
+
+  it('keeps a change made before the saved layout arrived', async () => {
+    const { send, current } = await setup()
+    const fresh = { ...current(), restored: false }
+    const update = makeUpdate({ registry: createRegistry(), defaultDocument: () => ({ version: documentVersion, layout: emptyLayout, states: {} }) })
+    const changed = update(fresh, Message.OpenedPanel({ kind: 'notes', params: {} })).model
+    const restored = update(changed, Message.Restored({ document: { version: documentVersion, layout: emptyLayout, states: {} }, notice: '' })).model
+    expect(Object.keys(restored.layout.panels)).toEqual(['p0'])
+    expect(restored.restored).toBe(true)
+    expect(send).toBeDefined()
+  })
+
+  it('saves only the latest revision, after the layout was read', async () => {
+    const { send, current, commands } = await setup()
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    send(Message.SaveDue({ revision: 0 }))
+    expect(commands()).not.toContain('SaveLayout')
+    send(Message.SaveDue({ revision: current().revision }))
+    expect(commands()).toContain('SaveLayout')
+    send(Message.Saved({ revision: current().revision }))
+    expect(current().saved).toBe(current().revision)
+  })
+
+  it('runs keyboard commands and group actions', async () => {
+    const { send, current } = await setup()
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    send(Message.Pressed({ command: 'splitRight' }))
+    expect(current().layout.active).toBe('g3')
+    send(Message.Pressed({ command: 'focusNext' }))
+    expect(current().layout.active).toBe('g1')
+    send(Message.Pressed({ command: 'maximize' }))
+    expect(current().layout.maximized).toBe('g1')
+    send(Message.ChoseGroupAction({ group: 'g3', action: 'float' }))
+    expect(current().layout.floating.map(entry => entry.group)).toEqual(['g3'])
+    send(Message.Pressed({ command: 'float' }))
+    expect(current().layout.floating).toEqual([])
+    send(Message.Pressed({ command: 'closeTab' }))
+    expect(Object.keys(current().layout.panels)).toEqual(['p0'])
+    send(Message.ResetLayout())
+    expect(current().layout).toEqual(emptyLayout)
+  })
+
+  it('moves a floating group by the pointer, clamped inside the workbench', async () => {
+    const { send, current } = await setup()
+    const layout = Layouts.movePanel(Layouts.openPanel(Layouts.openPanel(emptyLayout, { kind: 'notes' }), { kind: 'notes' }), {
+      panel: 'p2',
+      to: { _tag: 'Float', rect: { x: 0.1, y: 0.1, width: 0.4, height: 0.4 } },
+    })
+    send(Message.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
+    send(Message.PressedFloating({ group: 'g3', x: 100, y: 100 }))
+    send(Message.PointerMoved({ x: 300, y: 2000, target: null, extent: 0, width: 1000, height: 1000 }))
+    expect(current().layout.floating[0]?.rect).toEqual({ x: 0.30000000000000004, y: 0.6, width: 0.4, height: 0.4 })
+  })
+
+  it('keeps slot item state per slot key, apart from panel states', async () => {
+    const { send, current, registry } = await setup()
+    const key = slotItemKey({ slot: 'statusbar.items', id: 'panels' })
+    await registry.load(key)
+    send(Message.OpenedPanel({ kind: 'notes', params: {} }))
+    send(Message.GotBodyMessage({ instance: `${key}#default`, body: key, input: { panels: 1 }, message: { _tag: 'Noop' } }))
+    send(Message.ClosedTab({ panel: 'p0' }))
+    expect(Object.keys(current().states)).toEqual([`${key}#default`])
+  })
+})
