@@ -59,6 +59,9 @@ const answer = (value: unknown): ToolAnswer => ({
 
 const refusal = (text: string): ToolAnswer => ({ content: [{ type: 'text', text }], isError: true })
 
+/** A decode refusal is a Schema error with newlines and indentation: an agent (and a terminal) reads one line. */
+const oneLine = (text: string): string => text.replace(/\s+/gu, ' ').trim()
+
 const Described = Schema.Struct({
   _tag: Schema.optionalKey(Schema.String),
   message: Schema.optionalKey(Schema.String),
@@ -131,7 +134,7 @@ const pageTool = <Message>(options: { readonly action: PageAction<Message>; read
       Effect.runPromise(
         Effect.gen(function* () {
           const messages = action.messages(input)
-          if (typeof messages === 'string') return refusal(`${pageToolPrefix}${action.name}: ${messages}`)
+          if (typeof messages === 'string') return refusal(`${pageToolPrefix}${action.name}: ${oneLine(messages)}`)
           yield* options.page.dispatch(messages)
           return answer(options.page.state())
         }),

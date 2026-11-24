@@ -15,16 +15,78 @@ const OriginPattern = Schema.String.check(Schema.isPattern(/^https?:\/\/[^/\s]+$
 
 export const WebMcpOptions = Schema.Struct({
   /**
-   * Origins whose page registers tools, as `scheme://host:port`; `*` as the port matches any port. Default: the
-   * loopback origins. A hosted or LAN origin is an explicit opt-in: add it here.
+   * Origins whose page registers tools, as `scheme://host:port`; `*` as the port matches any port. The list replaces the
+   * defaults: loopback and every origin this installation itself serves (`server.host:server.port`, a wildcard bind's LAN
+   * addresses, `federation.publicUrl`). Another origin (another machine's UI, a hosted build) is an explicit opt-in.
    */
-  origins: Schema.optionalKey(Schema.Array(OriginPattern).check(Schema.isMaxLength(64))),
+  origins: Schema.optionalKey(
+    Schema.Array(OriginPattern).check(Schema.isMaxLength(64)).annotate({
+      description:
+        'Origins whose page registers WebMCP tools, as `scheme://host[:port]` (`:*` matches any port). Replaces the defaults: loopback, and the origins this installation serves (server.host:server.port, a wildcard bind’s LAN addresses, federation.publicUrl). Add a hosted or foreign origin here.',
+    }),
+  ),
   /** Register the exposed kernel operations as tools. Default true. */
-  operations: Schema.optionalKey(Schema.Boolean),
+  operations: Schema.optionalKey(
+    Schema.Boolean.annotate({ description: 'Register the exposed kernel operations as WebMCP tools for the page’s participant. Default true.' }),
+  ),
   /** Register the page actions (open, close, split, move panels; open a thread, settings, the palette…) and `page.state`. Default true. */
-  pageActions: Schema.optionalKey(Schema.Boolean),
+  pageActions: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: 'Register the page actions (panels, threads, settings, palette, theme) and the read-only `page.state` as tools. Default true.',
+    }),
+  ),
+  /**
+   * The Chrome DevTools endpoint `page.tools` and `page.call` attach to when they get no `devtools` input: the port of a
+   * Chrome started with `--remote-debugging-port`, or its `ws://` page URL. Default `http://127.0.0.1:9222`.
+   */
+  devtools: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^(?:https?|wss?):\/\/[^\s]+$/u), Schema.isMaxLength(512)).annotate({
+      description:
+        'The Chrome DevTools endpoint the page channel attaches to: `http://127.0.0.1:9222` for a Chrome started with --remote-debugging-port=9222, or a ws:// page URL. Default `http://127.0.0.1:9222`.',
+    }),
+  ),
 })
 export type WebMcpOptions = typeof WebMcpOptions.Type
+
+/** The endpoint `page.tools` / `page.call` use when neither their input nor `webmcp.devtools` names one. */
+export const defaultDevtools = 'http://127.0.0.1:9222'
+
+/**
+ * How the page channel finds the browser: the Chrome DevTools endpoint (`--devtools`; `webmcp.devtools` otherwise), and
+ * which of its open pages to drive when several are attached (`--page`, a URL, title or target id substring).
+ */
+export const PageChannel = Schema.Struct({
+  devtools: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^(?:https?|wss?):\/\/[^\s]+$/u), Schema.isMaxLength(512)).annotate({
+      description: 'Chrome DevTools endpoint: `http://127.0.0.1:9222` (a Chrome with --remote-debugging-port=9222) or a `ws://` page URL.',
+    }),
+  ),
+  page: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(512)).annotate({ description: 'Which open page to drive: a URL, title or target id substring.' }),
+  ),
+})
+export type PageChannel = typeof PageChannel.Type
+
+/** The page a call went through, for the answer. */
+export const PageTarget = Schema.Struct({ id: Schema.String, title: Schema.String, url: Schema.String })
+export type PageTarget = typeof PageTarget.Type
+
+/** One tool the page registered, as `getTools()` reports it: named `page.<action>` or by the operation id. */
+export const PageTool = Schema.Struct({
+  name: Schema.String,
+  title: Schema.optionalKey(Schema.String),
+  description: Schema.optionalKey(Schema.String),
+  readOnly: Schema.Boolean,
+  consequential: Schema.Boolean,
+  inputSchema: Schema.optionalKey(Schema.Json),
+})
+export type PageTool = typeof PageTool.Type
+
+/** Why the page channel could not reach a page or one of its tools; `hint` says what to change. */
+export class PageUnavailable extends Schema.TaggedError<PageUnavailable>()('PageUnavailable', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
 
 export const PageAccess = Schema.Struct({
   /** Whether a page served from this origin registers any tool. */
@@ -33,6 +95,8 @@ export const PageAccess = Schema.Struct({
   reason: Schema.String,
   operations: Schema.Boolean,
   pageActions: Schema.Boolean,
+  /** The origin patterns in effect: loopback, the origins this installation serves, and `webmcp.origins` when set. */
+  origins: Schema.Array(Schema.String),
 })
 export type PageAccess = typeof PageAccess.Type
 
@@ -40,12 +104,42 @@ export const webmcpPage = defineOperation({
   id: 'webmcp.page',
   kind: 'query',
   description:
-    'What the web UI served from `origin` registers as WebMCP tools: whether that origin is allowed (`webmcp.origins`), and whether the exposed operations and the page actions are on. The page asks once when it finds `document.modelContext`. Read-only.',
+    'What the web UI served from `origin` registers as WebMCP tools: whether that origin is allowed (`webmcp.origins`, plus loopback and the origins this installation serves), whether the exposed operations and the page actions are on, and every pattern in effect. The page asks once when it finds `document.modelContext`. Read-only.',
   input: Schema.Struct({ origin: Schema.String.check(Schema.isMaxLength(512)) }),
   output: PageAccess,
 })
 
-export const operations = [webmcpPage] as const
+export const pageToolsOp = defineOperation({
+  id: 'page.tools',
+  kind: 'query',
+  description:
+    'The tools an open maocode web page registered on `document.modelContext`: its page actions (`page.state`, `page.layout.open`, …) and the exposed operations. Attaches to a Chrome started with --remote-debugging-port over the DevTools protocol (`devtools`, default `webmcp.devtools`), as an agent next to the browser, the CLI and a test do. `page` picks one page when several are open. Read-only.',
+  input: PageChannel,
+  output: Schema.Struct({ devtools: Schema.String, page: PageTarget, tools: Schema.Array(PageTool) }),
+  error: PageUnavailable,
+})
+
+export const pageCallOp = defineOperation({
+  id: 'page.call',
+  kind: 'mutation',
+  description:
+    'Calls one tool an open maocode web page registered (`page.tools` lists them; `page.state`, `page.layout.*`, `page.palette.*` or an exposed operation id), driving that page over the Chrome DevTools protocol. `input` is the tool input: `{}` for `page.state` and most layout actions. A page action changes the UI exactly as a click or a key would; an operation runs through the page’s own connection, so its exposure, guards and approvals apply. Runs only when the user asked.',
+  input: Schema.Struct({
+    ...PageChannel.fields,
+    tool: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)).annotate({ description: 'The tool name, as `page.tools` lists it.' }),
+    input: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json).annotate({ description: 'The tool input as a JSON object; `{}` when omitted.' })),
+  }),
+  output: Schema.Struct({
+    devtools: Schema.String,
+    page: PageTarget,
+    tool: Schema.String,
+    text: Schema.String,
+    structuredContent: Schema.optionalKey(Schema.Json),
+  }),
+  error: PageUnavailable,
+})
+
+export const operations = [webmcpPage, pageToolsOp, pageCallOp] as const
 
 /**
  * A UI-only action, declared once next to the Messages it sends: the bridge registers it as the tool `page.<name>`

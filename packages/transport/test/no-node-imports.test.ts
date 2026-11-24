@@ -7,6 +7,8 @@ import { Effect, FileSystem, Path } from 'effect'
  * decision: prefer an Effect platform service.
  */
 const adapters = [
+  // `Host.networkAddresses`: no Effect service lists the machine's interfaces; a wildcard bind is reachable at each of them.
+  "packages/host/src/node.ts: from 'node:os",
   // `NodeHttpServer.make` needs the `node:http` server factory; every Node HTTP server binds through `makeNodeHttpServer`.
   "packages/transport/src/node-server.ts: from 'node:http",
   // The codemode sandbox child: TypeScript stripping and V8 contexts exist only as Node built-ins.
@@ -23,6 +25,8 @@ const processReaders = [
   'packages/host/src/node.ts',
   // The codemode sandbox child talks to its parent over the raw process channel, before any Effect runtime exists.
   'plugins/codemode/src/sandbox-runner.ts',
+  // The DSH compatibility child: reads its spec path from argv and exits after `--describe`, before any Effect runtime exists.
+  'plugins/dsh-compat/src/runner.ts',
 ]
 
 const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u

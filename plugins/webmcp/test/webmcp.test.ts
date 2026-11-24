@@ -1,14 +1,19 @@
 import { assert, describe, it } from '@effect/vitest'
 import { layoutActions } from '@maocode/docklayout/actions'
-import { makeKernel } from '@maocode/kernel'
+import { Host } from '@maocode/host'
+import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
+import { toolsExposed } from '@maocode/mcp/contracts'
+import { configResolve } from '@maocode/runtime-contracts/config-resolve'
 import { Effect, Schema } from 'effect'
 import { WebMcpBridge } from '../src/bridge.ts'
-
-const { describeFailure, operationTool, pageTool } = WebMcpBridge
-import { pageAction, webmcpPage, WebMcpOptions } from '../src/contracts.ts'
+import { defaultOrigins, pageAction, pageCallOp, pageToolsOp, webmcpPage, WebMcpOptions } from '../src/contracts.ts'
 import { originAllowed } from '../src/origins.ts'
 import { makeWebMcpPlugin } from '../src/plugin.ts'
+import { Devtools } from '../src/devtools.ts'
+import { servedOriginPatterns } from '../src/served.ts'
+
+const { describeFailure, operationTool, pageTool } = WebMcpBridge
 
 const loopback = ['http://localhost:*', 'http://127.0.0.1:*', 'http://[::1]:*']
 
@@ -19,10 +24,75 @@ describe('origins', () => {
     assert.isTrue(originAllowed({ origin: 'http://localhost', patterns: loopback }), 'the default port is a port')
     assert.isFalse(originAllowed({ origin: 'https://127.0.0.1:5173', patterns: loopback }), 'another scheme')
     assert.isFalse(originAllowed({ origin: 'http://127.0.0.1.evil.test:5173', patterns: loopback }), 'a longer host')
-    assert.isFalse(originAllowed({ origin: 'http://192.168.1.44:3080', patterns: loopback }), 'a LAN origin needs an opt-in')
+    assert.isFalse(originAllowed({ origin: 'http://192.168.1.44:3080', patterns: loopback }), 'a LAN origin needs an opt-in unless this installation serves it')
     assert.isTrue(originAllowed({ origin: 'http://192.168.1.44:3080', patterns: [...loopback, 'http://192.168.1.44:3080'] }))
     assert.isFalse(originAllowed({ origin: 'null', patterns: loopback }), 'an opaque origin')
   })
+})
+
+describe('served origins', () => {
+  const lan = { address: '192.168.1.44', family: 'IPv4', internal: false } as const
+  const tailscale = { address: '100.101.102.103', family: 'IPv4', internal: false } as const
+  const loop = { address: '127.0.0.1', family: 'IPv4', internal: true } as const
+
+  it('names the transport’s own address, whatever a `mao serve` page is served from', () => {
+    assert.deepStrictEqual(servedOriginPatterns({ host: '192.168.1.44', port: 7340, publicUrl: undefined, addresses: [lan] }), ['http://192.168.1.44:7340'])
+    assert.deepStrictEqual(servedOriginPatterns({ host: '127.0.0.1', port: 7340, publicUrl: undefined, addresses: [] }), ['http://127.0.0.1:7340'])
+    assert.deepStrictEqual(servedOriginPatterns({ host: '::1', port: 7340, publicUrl: undefined, addresses: [] }), ['http://[::1]:7340'])
+  })
+
+  it('names every LAN address a wildcard bind is reachable at, and skips internal interfaces', () => {
+    const patterns = servedOriginPatterns({ host: '0.0.0.0', port: 7340, publicUrl: undefined, addresses: [lan, loop, tailscale] })
+    assert.deepStrictEqual(patterns, ['http://192.168.1.44:7340', 'http://100.101.102.103:7340'])
+    assert.deepStrictEqual(servedOriginPatterns({ host: '::', port: 7340, publicUrl: undefined, addresses: [lan] }), ['http://192.168.1.44:7340'])
+  })
+
+  it('adds the federation public URL, and nothing when the port is picked at runtime', () => {
+    assert.deepStrictEqual(servedOriginPatterns({ host: '0.0.0.0', port: 7340, publicUrl: 'https://mao.example.com', addresses: [lan] }), [
+      'http://192.168.1.44:7340',
+      'https://mao.example.com',
+    ])
+    assert.deepStrictEqual(
+      servedOriginPatterns({ host: '127.0.0.1', port: 0, publicUrl: undefined, addresses: [lan] }),
+      [],
+      'server.port 0 means the bound port is not knowable here: no origin rather than a wrong one',
+    )
+    assert.deepStrictEqual(
+      servedOriginPatterns({ host: '127.0.0.1', port: 7340, publicUrl: 'relays://abc', addresses: [] }),
+      ['http://127.0.0.1:7340'],
+      'a relay URL is no page origin',
+    )
+    assert.deepStrictEqual(servedOriginPatterns({ host: 'http://bad:1', port: 7340, publicUrl: undefined, addresses: [] }), [])
+  })
+})
+
+/** A stand-in for the config plugin's `config.resolve`: the real contract, values from a map, so no storage boots. */
+const configFixture = (values: Readonly<Record<string, Schema.Json>>) =>
+  definePlugin({
+    id: 'config-fixture',
+    version: '0.0.0',
+    operations: [configResolve],
+    setup: Effect.succeed([
+      contribute(configResolve).impl({
+        name: 'fixture',
+        run: input =>
+          Effect.succeed({
+            key: input.key,
+            value: values[input.key] ?? null,
+            source: values[input.key] === undefined ? ('default' as const) : ('installation' as const),
+            apply: 'reconnect' as const,
+            threadScoped: false,
+          }),
+      }),
+    ]),
+  })
+
+/** The `tools.exposed` operation the plugin's exposure finalizes: an empty seam here, its entries alone matter. */
+const exposedFixture = definePlugin({
+  id: 'tools-exposed',
+  version: '0.0.0',
+  operations: [toolsExposed],
+  setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'fixture', run: () => Effect.succeed([]) })]),
 })
 
 describe('webmcp.page', () => {
@@ -30,10 +100,11 @@ describe('webmcp.page', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeWebMcpPlugin()])
       const local = yield* kernel.invoke(webmcpPage, { origin: 'http://127.0.0.1:5173' })
-      assert.deepStrictEqual(local, { allowed: true, reason: '', operations: true, pageActions: true })
+      assert.deepStrictEqual(local, { allowed: true, reason: '', operations: true, pageActions: true, origins: defaultOrigins })
       const lan = yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.44:3080' })
       assert.isFalse(lan.allowed)
       assert.include(lan.reason, 'webmcp.origins')
+      assert.deepStrictEqual(lan.origins, defaultOrigins)
     }).pipe(Effect.scoped),
   )
 
@@ -42,7 +113,44 @@ describe('webmcp.page', () => {
       const kernel = yield* makeKernel([makeWebMcpPlugin({ origins: ['https://mao.example.com'], operations: false })])
       assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://127.0.0.1:5173' })).allowed, 'the list replaces the loopback default')
       const hosted = yield* kernel.invoke(webmcpPage, { origin: 'https://mao.example.com' })
-      assert.deepStrictEqual(hosted, { allowed: true, reason: '', operations: false, pageActions: true })
+      assert.deepStrictEqual(hosted, { allowed: true, reason: '', operations: false, pageActions: true, origins: ['https://mao.example.com'] })
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('allows an origin this installation serves, without webmcp.origins', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeWebMcpPlugin(), configFixture({ 'server.host': '192.168.1.44', 'server.port': 7340 })])
+      const own = yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.44:7340' })
+      assert.isTrue(own.allowed, 'the installation serves this address, so its pages are ours')
+      assert.isTrue(own.origins.includes('http://192.168.1.44:7340'), `served origins: ${own.origins.join(', ')}`)
+      assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.99:7340' })).allowed, 'another machine’s LAN address is foreign')
+      assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.44:9999' })).allowed, 'another port is not served here')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('allows every LAN address of a wildcard bind, from the interfaces the host reports', () =>
+    Effect.gen(function* () {
+      const base = yield* Host
+      const addresses = [
+        { address: '127.0.0.1', family: 'IPv4' as const, internal: true },
+        { address: '192.168.1.44', family: 'IPv4' as const, internal: false },
+        { address: '10.8.0.2', family: 'IPv4' as const, internal: false },
+      ]
+      const kernel = yield* makeKernel([makeWebMcpPlugin(), configFixture({ 'server.host': '0.0.0.0', 'server.port': 3080 })]).pipe(
+        Effect.provideService(Host, { ...base, networkAddresses: Effect.succeed(addresses) }),
+      )
+      for (const origin of ['http://192.168.1.44:3080', 'http://10.8.0.2:3080']) assert.isTrue((yield* kernel.invoke(webmcpPage, { origin })).allowed, origin)
+      assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.99:3080' })).allowed, 'a LAN address this machine does not hold')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('lets webmcp.origins replace the served list too', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([
+        makeWebMcpPlugin({ origins: ['https://mao.example.com'] }),
+        configFixture({ 'server.host': '192.168.1.44', 'server.port': 7340 }),
+      ])
+      assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.44:7340' })).allowed, 'an explicit list is the whole list')
     }).pipe(Effect.scoped),
   )
 
@@ -50,6 +158,8 @@ describe('webmcp.page', () => {
     assert.isFalse(Schema.is(WebMcpOptions)({ origins: ['javascript:alert(1)'] }), 'a malformed pattern fails the config instead of matching nothing')
     assert.isFalse(Schema.is(WebMcpOptions)({ origins: ['http://a.test/path'] }), 'a path is not an origin')
     assert.isTrue(Schema.is(WebMcpOptions)({ origins: ['http://[::1]:*', 'https://mao.example.com'] }))
+    assert.isTrue(Schema.is(WebMcpOptions)({ devtools: 'http://127.0.0.1:9222' }))
+    assert.isFalse(Schema.is(WebMcpOptions)({ devtools: 'file:///tmp/x' }), 'only an http(s) or ws(s) DevTools endpoint')
   })
 })
 
@@ -65,6 +175,31 @@ const descriptor = (overrides: Partial<ToolDescriptor>): ToolDescriptor => ({
 })
 
 const noKernel = { invoke: () => Effect.die('not called') }
+
+describe('exposure', () => {
+  it.effect('declares the page channel exactly once, for every channel: agents, MCP, the generated CLI and the palette', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeWebMcpPlugin(), exposedFixture])
+      const exposed = yield* kernel.invoke(toolsExposed, {})
+      const byOperation = new Map(exposed.flatMap(entry => (entry._tag === 'Tool' ? [[entry.operation, entry] as const] : [])))
+      assert.deepInclude(byOperation.get('page.tools'), { operation: 'page.tools', cli: { capabilities: [] } })
+      assert.deepInclude(byOperation.get('page.call'), { operation: 'page.call', cli: { positional: ['tool'], capabilities: [] } })
+      assert.deepInclude(byOperation.get('webmcp.page'), { operation: 'webmcp.page' })
+      assert.isTrue(Schema.is(toolsExposed.output)(exposed))
+    }).pipe(Effect.scoped),
+  )
+
+  it('the two page operations take one channel and one tool, with a recovery hint on failure', () => {
+    assert.strictEqual(pageToolsOp.kind, 'query')
+    assert.strictEqual(pageCallOp.kind, 'mutation')
+    assert.include(pageCallOp.description, 'Runs only when the user asked')
+    assert.include(pageToolsOp.description, 'DevTools')
+    const input = Schema.toJsonSchemaDocument(pageCallOp.input).schema
+    assert.deepInclude(input, { type: 'object' })
+    assert.include(JSON.stringify(input), 'tool')
+    assert.include(JSON.stringify(input), 'devtools')
+  })
+})
 
 describe('operation tools', () => {
   it('keep the operation id, its schema, and say what a destructive call needs', () => {
@@ -94,6 +229,8 @@ describe('operation tools', () => {
       assert.match(seen[0] ?? '', /^webmcp:threads\.archive:\d+$/u)
     }).pipe(Effect.runPromise))
 })
+
+const byName = <A extends { readonly name: string }>(actions: ReadonlyArray<A>) => new Map(actions.map(action => [action.name, action]))
 
 describe('page actions', () => {
   const open = pageAction({
@@ -133,6 +270,19 @@ describe('page actions', () => {
       assert.deepStrictEqual(dispatched, ['open t1'])
     }).pipe(Effect.runPromise))
 
+  it('a refused input answers one line naming the tool, not a multi-line schema error', () =>
+    Effect.gen(function* () {
+      const reset = byName(layoutActions).get('layout.reset')
+      assert.isDefined(reset)
+      const tool = pageTool({ action: reset!, page: { dispatch: () => Effect.void, state: () => ({ layout: 'unchanged' }) } })
+      const answer = yield* Effect.promise(() => tool.execute({}))
+      const text = answer.content[0]?.text ?? ''
+      assert.isTrue(answer.isError)
+      assert.notInclude(text, '\n')
+      assert.include(text, 'page.layout.reset:')
+      assert.include(text, 'confirm')
+    }).pipe(Effect.runPromise))
+
   it('the layout declares its actions as data, keyboard commands included', () => {
     const byName = new Map(layoutActions.map(action => [action.name, action]))
     assert.deepStrictEqual(byName.get('layout.command')?.messages({ command: 'splitRight' }), [{ _tag: 'Pressed', command: 'splitRight' }])
@@ -141,6 +291,55 @@ describe('page actions', () => {
     assert.isString(byName.get('layout.reset')?.messages({}), 'reset needs confirm: true')
     assert.deepStrictEqual(byName.get('layout.reset')?.messages({ confirm: true }), [{ _tag: 'ResetLayout' }])
     assert.isTrue(byName.get('layout.reset')?.destructive)
+  })
+})
+
+describe('devtools', () => {
+  type Listed = Parameters<typeof Devtools.chooseTarget>[0][number]
+  const page = (overrides: Partial<Listed>): Listed => ({
+    id: '1',
+    title: 'Maocode',
+    url: 'http://127.0.0.1:5173/',
+    type: 'page',
+    webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/1',
+    ...overrides,
+  })
+
+  it('reads a bare port, a scheme-less host and a full endpoint the same way', () => {
+    assert.strictEqual(Devtools.base('9222'), 'http://127.0.0.1:9222')
+    assert.strictEqual(Devtools.base('127.0.0.1:9222'), 'http://127.0.0.1:9222')
+    assert.strictEqual(Devtools.base('http://127.0.0.1:9222/'), 'http://127.0.0.1:9222')
+    assert.strictEqual(Devtools.base('ws://127.0.0.1:9222/devtools/page/1'), 'ws://127.0.0.1:9222/devtools/page/1')
+  })
+
+  it('picks the open app page, by match when given, and never a worker or a devtools target', () => {
+    const targets = [
+      page({ id: 'inspector', title: 'devtools://…', url: 'devtools://devtools/bundled/inspector.html', type: 'other' }),
+      page({ id: 'blank', title: 'New tab', url: 'about:blank' }),
+      page({ id: 'app', url: 'http://127.0.0.1:5173/' }),
+      page({ id: 'docs', title: 'Catalog', url: 'http://127.0.0.1:5174/catalog/webmcp/' }),
+      { id: 'waiting', title: '', url: 'http://127.0.0.1:5175/', type: 'page' } as Listed,
+    ]
+    assert.strictEqual(Devtools.chooseTarget(targets, undefined)?.id, 'app', 'the first page with an http URL')
+    assert.strictEqual(
+      Devtools.chooseTarget(
+        targets.filter(target => target.id !== 'app'),
+        undefined,
+      )?.id,
+      'docs',
+      'about:blank is no app page',
+    )
+    assert.strictEqual(
+      Devtools.chooseTarget(
+        targets.filter(target => target.id !== 'app' && target.id !== 'docs'),
+        undefined,
+      )?.id,
+      'blank',
+      'the first page target is the fallback',
+    )
+    assert.strictEqual(Devtools.chooseTarget(targets, 'catalog')?.id, 'docs', 'a URL substring')
+    assert.strictEqual(Devtools.chooseTarget(targets, 'MAOCODE')?.id, 'app', 'a title substring, case-insensitive')
+    assert.isUndefined(Devtools.chooseTarget(targets, 'nowhere'), 'no match is no page, not a wrong one')
   })
 })
 

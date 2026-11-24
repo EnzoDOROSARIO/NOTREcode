@@ -47,6 +47,7 @@ import { envelopeOperations, reviewOperations } from '@maocode/reviews/contracts
 import { approvalOperations, toolOperations } from '@maocode/tools-core/contracts'
 import { workspaceOperations } from '@maocode/workspace-jj/contracts'
 import { watchtowerOperations } from '@maocode/watchtower/contracts'
+import { operations as webmcpOperations } from '@maocode/webmcp/contracts'
 import { Effect } from 'effect'
 
 /**
@@ -116,6 +117,7 @@ const cliContracts = [
   microvmProbe,
   microvmImageBuild,
   ...watchtowerOperations,
+  ...webmcpOperations,
   ...sessionsOperations,
   ...triggersOperations,
   ...delegationOperations,

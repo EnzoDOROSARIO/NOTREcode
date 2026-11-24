@@ -48,6 +48,18 @@ describe('Host', () => {
     }),
   )
 
+  it.effect('lists every interface address, loopback included', () =>
+    Effect.gen(function* () {
+      const addresses = yield* nodeHost.networkAddresses
+      assert.isAbove(addresses.length, 0)
+      assert.isTrue(
+        addresses.some(address => address.internal && (address.address === '127.0.0.1' || address.address === '::1')),
+        'loopback is internal',
+      )
+      for (const address of addresses) assert.include(['IPv4', 'IPv6'], address.family)
+    }),
+  )
+
   it.effect('reports a failed group signal as HostSignalFailed', () =>
     Effect.gen(function* () {
       // Pid 2^22 + 1 is above the default pid limit on Linux and macOS, so no group has it.

@@ -10,11 +10,14 @@
     "./contracts": "./src/contracts.ts",
     "./bridge": "./src/bridge.ts",
     "./polyfill": "./src/polyfill.ts",
-    "./driver": "./src/driver.ts"
+    "./driver": "./src/driver.ts",
+    "./devtools": "./src/devtools.ts"
   },
   "dependencies": {
+    "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@mcp-b/global": "6.2.0",
     "effect": "catalog:"
   },
