@@ -1,8 +1,8 @@
 {
   "name": "maocode",
   "private": true,
-  "type": "module",
   "license": "MIT",
+  "type": "module",
   "scripts": {
     "check": "pnpm run typecheck && pnpm run lint && pnpm run fmt:check && pnpm run test",
     "typecheck": "tsrs --noEmit --fast -p tsconfig.json",
@@ -19,7 +19,10 @@
     "audit": "node tooling/audit/main.ts",
     "audit:self-test": "node tooling/audit/self-test.ts",
     "lint:repo-rules": "node tooling/antislop/maocode/check-fixtures.ts",
-    "verify:periodic": "node verification/src/main.ts"
+    "verify:periodic": "node verification/src/main.ts",
+    "docs:build": "node docs/src/main.ts build",
+    "docs:check": "node docs/src/main.ts check",
+    "docs:serve": "node docs/src/serve.ts"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
@@ -33,8 +36,8 @@
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
-  "packageManager": "pnpm@12.23.0",
   "engines": {
     "node": ">=24.11.0"
-  }
+  },
+  "packageManager": "pnpm@12.23.0"
 }

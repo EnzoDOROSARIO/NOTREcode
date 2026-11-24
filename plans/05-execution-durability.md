@@ -35,13 +35,13 @@ Scope note: this makes the harness an embedded alternative to n8n or GitHub Acti
 3. Workspace sync (T:3048–3067): snapshot uncommitted JJ state, transfer content-addressed deltas, warm dependency caches, run, return artifacts and results. Never assume a shared filesystem. REAPI (Bazel remote execution) is a `CANDIDATE` for hermetic jobs; also look at Nix and sccache.
 4. Placement considers transfer cost, data locality, caches, machine capabilities, isolation, trust, cost and expected latency. Decisions are explainable.
 
-## Fleet (`PREFERRED`)
+## Fleet (`MUST` for provisioning, `PREFERRED` otherwise)
 
 1. `<cli> worker join <url>`: an outbound authenticated connection with a short-lived enrollment credential. No port forwarding, VPN or SSH required (T:1403–1411).
 2. Workers advertise architecture, tools, repositories, accelerators and trust.
 3. Workers have no direct database access; laptops are not full cluster members.
 4. The fleet runs parallel workloads. It does not pool RAM.
-5. A `ComputeProvider` contract with adapters: SSH, Docker, Firecracker, boat.dev-like providers (T:1435–1449).
+5. On-demand provisioning is `MUST` (user 2026-11-25, T:1113, T:1435–1449): a `ComputeProvider` contract with adapter plugins, SSH, Docker, Firecracker, boat.dev-like providers, cloud VMs, gone when done. Provisioned workers join like any other (`worker join`), so nothing about a worker's placement depends on how it was created. Not built yet (L8/L9 in [14-gap-audit.md](14-gap-audit.md)); the rest of this section's breadth stays `PREFERRED`.
 
 ## Open questions
 

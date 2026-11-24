@@ -61,44 +61,50 @@ const sourcePages = (options: { readonly repo: string; readonly reference: Reado
     ]
   })
 
-const program = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const [mode] = (yield* (yield* Stdio.Stdio).args).filter(arg => arg !== '--')
-  if (mode !== 'build' && mode !== 'check') return yield* new DocsFailed({ message: `unknown mode ${mode ?? '(none)'}`, hint: usage })
-  const repo = path.resolve(yield* path.fromFileUrl(new URL('../..', import.meta.url)))
-  const registry = yield* collectRegistry(repo)
-  const reference = ReferencePages.all(registry)
-  const referenceDirectory = path.join(repo, 'docs', 'reference')
-  const stale = yield* Effect.filter(reference, ([file, text]) =>
-    Effect.map(fs.readFileString(path.join(referenceDirectory, file)).pipe(Effect.orElseSucceed(() => '')), current => current !== text),
-  )
-  const pages = yield* sourcePages({ repo, reference })
-  const site = Site.render({ pages, extra: ReferencePages.schemaFiles(registry).map(([file, text]) => [`schemas/${file}`, text] as const) })
-  const missing = yield* Effect.filter(site.repositoryLinks, link => Effect.map(fs.exists(path.join(repo, link.target)), exists => !exists))
-  for (const link of missing) yield* Console.error(`warning: ${link.page}.html links to ${link.target}, which does not exist (fix the link in its source)`)
+/** Build the site (and refresh the reference pages) or check that the committed pages are current. */
+export const runDocs = (mode: string | undefined) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    if (mode !== 'build' && mode !== 'check') return yield* new DocsFailed({ message: `unknown mode ${mode ?? '(none)'}`, hint: usage })
+    const repo = path.resolve(yield* path.fromFileUrl(new URL('../..', import.meta.url)))
+    const registry = yield* collectRegistry(repo)
+    const reference = ReferencePages.all(registry)
+    const referenceDirectory = path.join(repo, 'docs', 'reference')
+    const stale = yield* Effect.filter(reference, ([file, text]) =>
+      Effect.map(fs.readFileString(path.join(referenceDirectory, file)).pipe(Effect.orElseSucceed(() => '')), current => current !== text),
+    )
+    const pages = yield* sourcePages({ repo, reference })
+    const site = Site.render({ pages, extra: ReferencePages.schemaFiles(registry).map(([file, text]) => [`schemas/${file}`, text] as const) })
+    const missing = yield* Effect.filter(site.repositoryLinks, link => Effect.map(fs.exists(path.join(repo, link.target)), exists => !exists))
+    for (const link of missing) yield* Console.error(`warning: ${link.page}.html links to ${link.target}, which does not exist (fix the link in its source)`)
 
-  if (mode === 'check') {
-    if (stale.length > 0)
-      return yield* new DocsFailed({
-        message: `stale: ${stale.map(([file]) => `docs/reference/${file}`).join(', ')}`,
-        hint: 'Run pnpm run docs:build and commit docs/reference/; the registry (operations, exposure, commands or settings) changed since.',
-      })
-    return yield* Console.log(`docs are current: ${reference.length} reference pages, ${pages.length} pages render`)
-  }
-  yield* fs.makeDirectory(referenceDirectory, { recursive: true })
-  yield* Effect.forEach(stale, ([file, text]) => fs.writeFileString(path.join(referenceDirectory, file), text), { discard: true })
-  const dist = path.join(repo, 'docs', 'dist')
-  yield* fs.remove(dist, { recursive: true }).pipe(Effect.ignore)
-  yield* Effect.forEach(
-    site.files,
-    ([file, text]) =>
-      Effect.andThen(fs.makeDirectory(path.dirname(path.join(dist, file)), { recursive: true }), fs.writeFileString(path.join(dist, file), text)),
-    { concurrency: 16, discard: true },
-  )
-  yield* Console.log(
-    `wrote ${site.files.length} files to docs/dist (${pages.length} pages); docs/reference: ${stale.length === 0 ? 'unchanged' : `updated ${stale.map(([file]) => file).join(', ')}`}`,
-  )
-}).pipe(Effect.catchTag('DocsFailed', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
+    if (mode === 'check') {
+      if (stale.length > 0)
+        return yield* new DocsFailed({
+          message: `stale: ${stale.map(([file]) => `docs/reference/${file}`).join(', ')}`,
+          hint: 'Run pnpm run docs:build and commit docs/reference/; the registry (operations, exposure, commands or settings) changed since.',
+        })
+      return yield* Console.log(`docs are current: ${reference.length} reference pages, ${pages.length} pages render`)
+    }
+    yield* fs.makeDirectory(referenceDirectory, { recursive: true })
+    yield* Effect.forEach(stale, ([file, text]) => fs.writeFileString(path.join(referenceDirectory, file), text), { discard: true })
+    const dist = path.join(repo, 'docs', 'dist')
+    yield* fs.remove(dist, { recursive: true }).pipe(Effect.ignore)
+    yield* Effect.forEach(
+      site.files,
+      ([file, text]) =>
+        Effect.andThen(fs.makeDirectory(path.dirname(path.join(dist, file)), { recursive: true }), fs.writeFileString(path.join(dist, file), text)),
+      { concurrency: 16, discard: true },
+    )
+    yield* Console.log(
+      `wrote ${site.files.length} files to docs/dist (${pages.length} pages); docs/reference: ${stale.length === 0 ? 'unchanged' : `updated ${stale.map(([file]) => file).join(', ')}`}`,
+    )
+  }).pipe(Effect.catchTag('DocsFailed', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
+
+const program = Effect.gen(function* () {
+  const [mode] = (yield* (yield* Stdio.Stdio).args).filter(arg => arg !== '--')
+  return yield* runDocs(mode)
+})
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

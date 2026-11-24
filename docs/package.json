@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "build": "node src/main.ts build",
-    "check": "node src/main.ts check"
+    "check": "node src/main.ts check",
+    "serve": "node src/serve.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -17,6 +18,7 @@
     "@maocode/plugin-manager": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "@maocode/transport": "workspace:*",
     "effect": "catalog:",
     "marked": "18.2.1"
   },

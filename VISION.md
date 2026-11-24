@@ -4,7 +4,7 @@ maocode is the best coding and multi-agent harness we can build, on a platform w
 
 Sources of intent: the design conversation and the first charter (`jj file show -r srnpvtyo full.md`, `VISION.md`, `SOURCE.md`; `T:<n>` is a line of `full.md`), and the user's later rulings in [plans/09-decisions.md](plans/09-decisions.md) and the AGENTS.md golden rules.
 
-Status: ✓ built and tested · ◐ partly built · ○ wanted, not built · ✗ deferred or rejected (the line says which). Statuses were read from the package READMEs and plans on 2026-11-24.
+Status: ✓ built and tested · ◐ partly built · ○ wanted, not built · ✗ deferred or rejected (the line says which). Statuses were read from the package READMEs and plans on 2026-11-24; the two rulings of 2026-11-25 (provisioning, co-editing) are marked ○ with their tag.
 
 ## 1. Core platform and plugins
 
@@ -113,7 +113,7 @@ Status: ✓ built and tested · ◐ partly built · ○ wanted, not built · ✗
 9. ○ Agents message each other directly with delivery states (only delegation exists) — [plans/14](plans/14-gap-audit.md)
 10. ◐ Runs continue when every browser disconnects (true on a server; a run driven by a one-shot CLI dies with it) — [plans/14](plans/14-gap-audit.md)
 11. ○ External assistants (OpenClaw, Grok bot, OpenAI Dots) join through their connectors — [plans/04](plans/04-federation-multiplayer.md)
-12. ○ Real-time co-editing of shared drafts — not in the plans (T:1549)
+12. ○ Real-time co-editing of shared drafts: `CANDIDATE` (user leaning `MUST`, not decided), built as a plugin — [plans/09](plans/09-decisions.md)
 
 ## 7. Durability, runs and automation
 
@@ -191,7 +191,7 @@ Status: ✓ built and tested · ◐ partly built · ○ wanted, not built · ✗
 16. ✓ Tests sharded across workers only when the estimate says it is faster, with the reason shown; a lost worker's shard reruns elsewhere — [fleet](plugins/fleet/README.md)
 17. ✓ Shell commands on a worker against the thread's snapshot — [fleet](plugins/fleet/README.md)
 18. ◐ Workers advertise CPU, slots, tools and platform; architecture, repositories, accelerators and trust are missing — [fleet](plugins/fleet/README.md)
-19. ○ Provision workers on demand: SSH hosts, Docker, Firecracker, boat.dev-style microVMs, cloud VMs, gone when done — [plans/05](plans/05-execution-durability.md)
+19. ○ Provision workers on demand (`MUST`): SSH hosts, Docker, Firecracker, boat.dev-style microVMs, cloud VMs, gone when done, each adapter a plugin behind a `ComputeProvider` contract — [plans/05](plans/05-execution-durability.md#fleet-must-for-provisioning-preferred-otherwise)
 20. ○ A sharded run survives a coordinator restart — [fleet](plugins/fleet/README.md)
 21. ○ A thread's agent runs on another machine (my other Mac, a VPS, a Pi) — [plans/14](plans/14-gap-audit.md)
 22. ○ One run edits on machine A and tests on B and C under one run id — [plans/05](plans/05-execution-durability.md)
@@ -272,7 +272,7 @@ Compared on 2026-11-24: `full.md`, `VISION.md` and `SOURCE.md` at `srnpvtyo`, th
 
 ### Missing from the plans or weakened
 
-1. **Dynamic provisioning was a user requirement, the plan calls it preferred.** T:1113 ("another requirement … dynamic ones like boat.dev spawning micro vms") is restated as `MUST` in charter P06, but [plans/05](plans/05-execution-durability.md) titles the section "Fleet (`PREFERRED`)" and no provisioning adapter exists.
+1. **Dynamic provisioning is `MUST` and still unbuilt.** T:1113 ("another requirement … dynamic ones like boat.dev spawning micro vms") is charter P06; the user ruled on 2026-11-25 that on-demand provisioning (SSH, Docker, Firecracker, boat.dev-style microVMs) is `MUST`, built as plugins behind a `ComputeProvider` contract, so [plans/05](plans/05-execution-durability.md#fleet-must-for-provisioning-preferred-otherwise) and [plans/09](plans/09-decisions.md) now say so. No provisioning adapter exists yet (gap L8/L9, scheduled VT17).
 2. **"Work super easily across remote machines" (T:1113) means the agent itself, not just its tests.** No plan or wave row says the agent loop runs on a worker (gap L12); Wave 5 covers provisioning only.
 3. **Sharing agents and workers across installations** (T:2477, `MUST`) is recorded as missing (F5) but has no acceptance test: scenario 9 says "one thread and one agent", acceptance/10 shares a thread only.
 4. **Multiplayer permissions and organizations** (T:1113 "multiple people … threads/projects", T:1480–1498, T:1544 "queue, steer … according to permissions"). Gaps M10 and M11 are missing and in no wave.
@@ -281,7 +281,7 @@ Compared on 2026-11-24: `full.md`, `VISION.md` and `SOURCE.md` at `srnpvtyo`, th
 7. **The core contract is supposed to leave room for pools**: "every operation call carries … a slot for budget/lease context" ([plans/06](plans/06-resources.md)). `Invocation` has no such slot (gap R10). This is the one resource-sharing item that is core, not a plugin.
 8. **Peer NAT traversal** (Iroh, T:2569–2609; `dsh peer add` T:2604). The relay serves phones only; peers still need a public URL and a reverse proxy.
 9. **PWA and desktop** (T:1147, charter non-goal 5): no manifest, no service worker, and no wave row.
-10. **Co-editing shared drafts with a CRDT where it matters** (T:1151, T:1549, T:2695) appears nowhere in the plans. This was an assistant proposal, so record it as `CANDIDATE` or `REJECTED`.
+10. **Co-editing shared drafts with a CRDT where it matters** (T:1151, T:1549, T:2695) was an assistant proposal with no plan statement; the user ruled `CANDIDATE` on 2026-11-25 (leaning `MUST`, not decided), built as a plugin: decision row in [plans/09](plans/09-decisions.md), gap VT18 in [plans/14](plans/14-gap-audit.md).
 11. **Durability items the user folded into "durable + distributed"** (T:2048) and the charter lists as derived: deterministic replay (T:1871), reproducible run records (T:1868), rolling upgrades with versioned protocols (T:1870), backpressure (T:1875; transport streams are still unbounded, P-2). None of them has a wave row.
 12. **Several implementations of one service at once, chosen by scope** (T:2446) has no plan statement for two versions of the same plugin.
 13. **DSH host compatibility surface** (profiles, YAML patches, Typert descriptors, T:74–380), React islands for DSH UI plugins (T:254–262) and the upstream sync command (T:1044–1053) have no wave row. Milestone item 6 accepts "load unmodified _or_ migrate", which matches T:2056, so only the adapter work is unscheduled.
@@ -300,7 +300,7 @@ Compared on 2026-11-24: `full.md`, `VISION.md` and `SOURCE.md` at `srnpvtyo`, th
 
 ### Recommendations for plans/14 and plans/09 (not applied)
 
-1. plans/09: a row making on-demand worker provisioning `MUST` (T:1113), or a ruling that keeps it `PREFERRED`.
+1. Applied 2026-11-25: plans/09 makes on-demand worker provisioning `MUST` (T:1113), with the fleet section of plans/05.
 2. plans/14: rows for "agent loop on a worker" (L12) and "one run spans edit and remote tests" (L11) in Wave 5.
 3. plans/14: a wave for M9 (agent messages), M10 (per-thread permissions) and M11 (organizations and roles).
 4. plans/14: a row for the budget/lease slot on `Invocation` (R10), ahead of pools.
@@ -308,5 +308,5 @@ Compared on 2026-11-24: `full.md`, `VISION.md` and `SOURCE.md` at `srnpvtyo`, th
 6. plans/14: rows for deterministic replay, reproducible run records, protocol negotiation and transport backpressure.
 7. plans/14: a row for peer NAT traversal (relay for installations, or Iroh).
 8. plans/14: a row for the PWA manifest and service worker.
-9. plans/09: a ruling on CRDT co-editing (T:1151) and on simultaneous plugin versions per scope (T:2446).
+9. Applied 2026-11-25: plans/09 ruled CRDT co-editing `CANDIDATE` (leaning `MUST`); a ruling on simultaneous plugin versions per scope (T:2446) is still open.
 10. plans/14: refresh the row statuses and headline counts, and the COMPARISON regeneration.

@@ -2,13 +2,19 @@
 
 The documentation site, generated from the sources of truth: nothing in it is written twice.
 
-```sh
-pnpm run docs:build   # docs/reference/*.md from the registry, then the static site in docs/dist/ (open docs/dist/index.html)
-pnpm run docs:check   # CI: fails when docs/reference/*.md is stale, with the command that fixes it
-```
+## How to view the docs
 
-Both run offline: they spawn the checkout's own `mao` on a scratch installation (no project, no account, an empty
-environment) and read files.
+1. `pnpm run docs:serve` serves `docs/dist/` on `http://127.0.0.1:4173/` and prints that URL (`--port 0` picks a free
+   port, `--host` binds elsewhere; Ctrl+C stops it). It builds the site first when `docs/dist/` is missing, so one
+   command is enough on a fresh checkout.
+2. `pnpm run docs:build` writes `docs/dist/` without serving it, and opening `docs/dist/index.html` directly works too:
+   every page link and anchor is a plain relative link. The one difference is a link to a repository file
+   (`../../README.md`): from the file it opens that file, through `docs:serve` it is a 404, because the server serves
+   `docs/dist/` only. Use the file to follow those links, the server to read the site.
+3. `pnpm run docs:check` is the CI gate: it fails when `docs/reference/*.md` is stale, with the command that fixes it.
+
+Build and check run offline: they spawn the checkout's own `mao` on a scratch installation (no project, no account, an
+empty environment) and read files.
 
 | Page                                       | Source of truth                                                                                                                                                                                                        |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,7 +32,9 @@ environment) and read files.
 1. **Own generator over an SSG framework.** The site is ~90 pages of markdown with tables and code; `marked` (one
    dependency, no transitive ones) renders it and ~150 lines add the layout, heading anchors and link rewriting. Astro
    Starlight would add hundreds of packages, a Vite build and a second toolchain for no feature we use; search and
-   theming can come later as a plugin of this generator if needed.
+   theming can come later as a plugin of this generator if needed. A migration to Astro Starlight is a `CANDIDATE`,
+   not decided: [plans/19-docs-site.md](../plans/19-docs-site.md) weighs it and keeps this generator as the migration's
+   source.
 2. **The registry comes from the real CLI**, not from importing plugins: the pages describe exactly what `mao` serves,
    generated commands and exposure included, and the generator needs no composition root of its own.
 3. **Only registry pages are checked in** (`docs/reference/`), so a contract, exposure, command or setting change
@@ -55,3 +63,5 @@ environment) and read files.
    `isolated-grants` conformance check passes with the empty grant.
 4. `docs-current.system.test.ts`: `node docs/src/main.ts check` exits 0 on the checkout (the committed reference is
    current).
+5. `serve.system.test.ts`: `node docs/src/serve.ts --port 0` serves the built site on a free port: `/` is
+   `index.html` with its HTML content type, a page answers, unknown paths are 404 and `/../` is refused.

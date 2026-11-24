@@ -37,8 +37,9 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 17. [16-stack-review.md](16-stack-review.md) — dependency and stack review, verdicts and exit criteria.
 18. [17-verification-debt.md](17-verification-debt.md) — every claim no test proves, with its test, periodic check or manual command.
 19. [18-kernel-scope.md](18-kernel-scope.md) — what the kernel may and may not know, and the prioritized scope changes.
-20. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
-21. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
+20. [19-docs-site.md](19-docs-site.md) — `CANDIDATE`: migrate the docs site to Astro Starlight (search, versions, preview deploys), keeping the generated reference as the source of truth.
+21. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
+22. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
 
 ## Sources
 
