@@ -20,15 +20,21 @@ this package holds the values.
    [apps/web/README.md](../../apps/web/README.md) ("Styling a plugin view") and `apps/web/test/styles.test.ts` fails
    when one goes missing.
 2. **Semantic names only in views.** Raw ramps (`$gray-*`, `$graphite-*`, `$cobalt-*`, status ramps) exist only here;
-   views use `fg`, `bg-raised`, `accent-ink`, … which follow `prefers-color-scheme` (`_osDark`).
-3. **Side-effect free** (`"sideEffects": false`): once every `css()` call is folded by the extractor, nothing of the
+   views use `fg`, `bg-raised`, `accent-ink`, … which follow `prefers-color-scheme` (`_osDark`, scoped to
+   `:root:not([data-scheme])`) until the page sets `data-scheme` (`_dark`), and a named theme's values under
+   `data-theme` (`_warm`, `_warmDark`, `_contrast`, `_contrastDark`).
+3. **Themes are data.** `themeNames` (`default`, `warm`, `contrast`) and each semantic color as a `[light, dark]` pair
+   per theme; `semanticColors.themes` exposes what each paints for checks. A new theme is one more record and two
+   conditions.
+4. **Side-effect free** (`"sideEffects": false`): once every `css()` call is folded by the extractor, nothing of the
    preset stays in a page chunk (`packages/docklayout` and `apps/web` bundle budgets rely on it).
 
 ## Tests
 
 `pnpm exec vitest run packages/design` (`test/preset.test.ts`, unit):
 
-1. Every text role reaches 4.5:1 on each surface it sits on, in both schemes (`fg`, `fg-muted`, `fg-subtle` on the five
+1. Every text role reaches 4.5:1 on each surface it sits on, in every theme and both schemes; the high-contrast theme
+   keeps 7:1 for `fg`, `fg-muted` and `fg-subtle` (`fg`, `fg-muted`, `fg-subtle` on the five
    surfaces; each `*-ink` on `bg`, `bg-raised` and its `*-subtle`; `fg-inverse` on `bg-inverse`; `accent-fg` on
    `accent`).
 2. The focus ring reaches 3:1 on every surface (WCAG 1.4.11).
@@ -40,5 +46,4 @@ Computed colors in the running page (translucent hovers, composited backgrounds)
 
 ## Not built
 
-1. A high-contrast scheme and a user-chosen theme (light / dark / system toggle): the preset follows the OS only.
-2. Density as a token set: density is per component (DESIGN.md "Spacing and density"), not a switch.
+1. Density as a token set: density is per component (DESIGN.md "Spacing and density"), not a switch.

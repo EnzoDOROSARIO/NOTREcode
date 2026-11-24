@@ -2,9 +2,9 @@ import { describe, expect, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { FileSystem } from 'effect/FileSystem'
 import { NodeServices } from '@effect/platform-node'
-import { semanticColors } from '../src/preset.ts'
+import { semanticColors, themeNames, type ThemeName } from '../src/preset.ts'
 
-type Scheme = keyof typeof semanticColors
+type Scheme = 'light' | 'dark'
 
 const channels = (hex: string): [number, number, number] => {
   const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
@@ -25,8 +25,9 @@ const contrast = (foreground: string, background: string) => {
   return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05)
 }
 
-const color = (scheme: Scheme, name: string) => {
-  const value = semanticColors[scheme][name]
+const color = (scheme: Scheme, name: string, theme: ThemeName = 'default') => {
+  const painted: Readonly<Record<string, string>> = semanticColors.themes[theme][scheme]
+  const value = painted[name]
   if (value === undefined) throw new Error(`no semantic color ${name}`)
   return value
 }
@@ -46,23 +47,37 @@ const pairs: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
 ]
 
 describe('@maocode/design preset', () => {
-  it('every text role reaches 4.5:1 on each surface it sits on, light and dark', () => {
-    const low = (['light', 'dark'] as const).flatMap(scheme =>
+  const variants = themeNames.flatMap(theme => (['light', 'dark'] as const).map(scheme => ({ theme, scheme })))
+
+  it('every text role reaches 4.5:1 on each surface it sits on, in every theme, light and dark', () => {
+    const low = variants.flatMap(({ theme, scheme }) =>
       pairs.flatMap(([text, backgrounds]) =>
         backgrounds.flatMap(background => {
-          const ratio = contrast(color(scheme, text), color(scheme, background))
-          return ratio >= 4.5 ? [] : [`${scheme} ${text} on ${background}: ${ratio.toFixed(2)}`]
+          const ratio = contrast(color(scheme, text, theme), color(scheme, background, theme))
+          return ratio >= 4.5 ? [] : [`${theme} ${scheme} ${text} on ${background}: ${ratio.toFixed(2)}`]
         }),
       ),
     )
     expect(low).toEqual([])
   })
 
-  it('the focus ring reaches 3:1 against every surface (WCAG 1.4.11)', () => {
+  it('the high-contrast theme keeps 7:1 for body and muted text (WCAG 1.4.6)', () => {
     const low = (['light', 'dark'] as const).flatMap(scheme =>
+      ['fg', 'fg-muted', 'fg-subtle'].flatMap(text =>
+        surfaces.flatMap(background => {
+          const ratio = contrast(color(scheme, text, 'contrast'), color(scheme, background, 'contrast'))
+          return ratio >= 7 ? [] : [`${scheme} ${text} on ${background}: ${ratio.toFixed(2)}`]
+        }),
+      ),
+    )
+    expect(low).toEqual([])
+  })
+
+  it('the focus ring reaches 3:1 against every surface (WCAG 1.4.11), in every theme', () => {
+    const low = variants.flatMap(({ theme, scheme }) =>
       surfaces.flatMap(background => {
-        const ratio = contrast(color(scheme, 'focus'), color(scheme, background))
-        return ratio >= 3 ? [] : [`${scheme} focus on ${background}: ${ratio.toFixed(2)}`]
+        const ratio = contrast(color(scheme, 'focus', theme), color(scheme, background, theme))
+        return ratio >= 3 ? [] : [`${theme} ${scheme} focus on ${background}: ${ratio.toFixed(2)}`]
       }),
     )
     expect(low).toEqual([])
@@ -89,7 +104,7 @@ describe('@maocode/design preset', () => {
           ] as const) {
             if (!/^#[0-9a-f]{3,6}$/i.test(documented)) continue
             checked++
-            const painted = semanticColors[scheme][token]
+            const painted = color(scheme, token)
             const expanded = documented.length === 4 ? `#${Array.from(documented.slice(1), c => c + c).join('')}` : documented
             if (painted?.toLowerCase() !== expanded.toLowerCase()) mismatches.push(`${scheme} ${token}: DESIGN.md ${documented}, preset ${painted}`)
           }

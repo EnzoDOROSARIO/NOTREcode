@@ -19,11 +19,20 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * budgets, goals, branches, context, review and wake views, which all draw or subscribe at boot. Tried first, measured:
  * no `vendor` group (Rolldown splits on its own) 337 495 B gz, worse compression; the Foldkit theme computed at build
  * time 324 328 B gz (−2 kB for +100 kB of CSS, reverted); the transport's contract fingerprint lazy plus Effect's JSON
- * Schema out of `vendor` 326 291 B gz (`Schema.js` itself carries the generator). What would move it: the palette's
- * form and render code (`@maocode/mcp/render`, `schema-fields`, ~8 kB gz) and the settings declarations' contract
- * Schemas (plugin-manager, config, budgets, backlog: ~15 kB gz) behind their first open (plans/17-verification-debt.md).
+ * Schema out of `vendor` 326 291 B gz (`Schema.js` itself carries the generator).
+ *
+ * Lowered 330 000 → 320 000 initial and 70 000 → 66 000 entry on 2026-11-25 (h-design-3, plans/17 WB7), measured with
+ * `node apps/web/src/bundle-size.ts` on the same M-series Mac. The cuts, each loaded on first open instead of at boot:
+ * the palette's form, call and render code with `tools.list`'s contract (`views/palette-tools-body.ts`: `@maocode/mcp`
+ * render and schema-fields), and the plugin-manager, config and backlog contracts (Settings and the board read their
+ * data when they open; their Models hold the decoded values through `views/contract-value.ts`; onboarding loads the
+ * plugin-manager contract with its first status read). Before 327 507 initial / 64 593 entry; after the cuts
+ * 311 142 / 59 381. Then, the same day, other work landed in the page: the dock layout with the Threads sidebar, the
+ * theme switch, the WebMCP hub (+259 B gz) and the draft panel's registration (Yjs itself is lazy, `draft-sync.ts`
+ * 24 kB gz, kept out of `vendor` in `vite-config.ts`): 316 928 initial / 64 575 entry. The budgets are that plus about
+ * 1 %; the next view that needs more is a lazy Bundle or a body loaded on first open, not a raised number.
  */
-export const webBudgets = { entryGzipBytes: 70_000, initialGzipBytes: 330_000 } as const
+export const webBudgets = { entryGzipBytes: 66_000, initialGzipBytes: 320_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 export const gzipBytes = (text: string) =>

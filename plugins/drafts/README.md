@@ -162,8 +162,10 @@ pass.
 
 ## Not built
 
-1. **A web editor view.** The contract, the state a view needs (`drafts.get`, `drafts.watch`) and the palette/CLI channels
-   exist; the co-editing UI in `apps/web` does not (out of scope here, planned as its own slice).
+1. **A web editor view.** Built 2026-11-25 in `apps/web` (the `draft` panel kind and "Share as draft" on a message;
+   apps/web README design decision 21, `apps/web/test/drafts.system.test.ts`, plans/17 DR1). The kind is registered by
+   the shell while this plugin is on, not declared here with `contributeUi` (a Builtin source would move the
+   declaration into this plugin).
 2. **Per-draft permissions.** Any caller that may invoke `drafts.*` may read any draft, like the backlog board; the
    members plugin guards threads and messages, not drafts. Sharing a draft is sharing its id.
 3. **A socket transport for remote installations.** Watchers share one home through the events-bus `sqlite` backend; the

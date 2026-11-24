@@ -55,6 +55,50 @@ const tokens = define.tokens({
     '$red-700': '#c62828',
     '$red-400': '#ff6b6b',
     '$red-950': '#2e1213',
+    '$red-800': '#a11d1d',
+    '$red-300': '#ff9b9b',
+    '$green-800': '#14532d',
+    '$green-300': '#86efac',
+    '$amber-800': '#92400e',
+    '$amber-300': '#fcd34d',
+    '$cobalt-700': '#1d3fa8',
+    '$cobalt-200': '#a9bfff',
+    // Stone (warm, light) and umber (warm, dark): the warm theme's neutrals.
+    '$stone-0': '#fffdf9',
+    '$stone-25': '#faf7f2',
+    '$stone-50': '#f3eee6',
+    '$stone-75': '#ede6dc',
+    '$stone-150': '#e3dace',
+    '$stone-200': '#d3c7b8',
+    '$stone-500': '#625649',
+    '$stone-600': '#4c4238',
+    '$stone-900': '#1f1a15',
+    '$umber-50': '#efe8de',
+    '$umber-400': '#b3a796',
+    '$umber-500': '#a59886',
+    '$umber-700': '#423a32',
+    '$umber-800': '#302a24',
+    '$umber-850': '#28231e',
+    '$umber-880': '#211d19',
+    '$umber-900': '#191613',
+    '$umber-950': '#13110e',
+    // Clay: the warm theme's accent.
+    '$clay-50': '#fbede4',
+    '$clay-300': '#f0a47c',
+    '$clay-600': '#b4532a',
+    '$clay-700': '#9a4420',
+    '$clay-950': '#3a2015',
+    // Ink: the high-contrast theme's ramp.
+    '$ink-50': '#f2f2f2',
+    '$ink-100': '#e6e6e6',
+    '$ink-200': '#cccccc',
+    '$ink-400': '#9a9a9a',
+    '$ink-500': '#6b6b6b',
+    '$ink-700': '#333333',
+    '$ink-800': '#1f1f1f',
+    '$ink-900': '#1a1a1a',
+    '$ink-950': '#0a0a0a',
+    '$ink-1000': '#000000',
   },
   /** An 8 px scale with quarter steps (a 4 px grid); `px` is the hairline, negative steps pull a row into its gutter. */
   spacing: {
@@ -115,49 +159,141 @@ const tokens = define.tokens({
   },
 })
 
-/** Light is the base; dark follows the operating system, like the shipped Foldkit theme. */
-const themeConditions = { _osDark: presetConditions._osDark }
+/**
+ * Light is the base; dark follows the operating system until the page picks a scheme (`data-scheme` on `<html>`, set by
+ * the shell from `web.theme`). A named theme (`data-theme`) repaints the semantic colors in both schemes; the page
+ * always sets `data-scheme` with it, so a theme never meets the OS media rule.
+ */
+const themeConditions = {
+  _osDark: ['@media (prefers-color-scheme: dark)', ':root:not([data-scheme]) &'],
+  _dark: ':root[data-scheme="dark"] &',
+  _warm: ':root[data-theme="warm"] &',
+  _warmDark: ':root[data-theme="warm"][data-scheme="dark"] &',
+  _contrast: ':root[data-theme="contrast"] &',
+  _contrastDark: ':root[data-theme="contrast"][data-scheme="dark"] &',
+}
+
+/** The built-in themes, in the order Settings offers them. `default` is graphite and cobalt (apps/web/DESIGN.md). */
+export const themeNames = ['default', 'warm', 'contrast'] as const
+export type ThemeName = (typeof themeNames)[number]
+
+/** Each semantic color as `[light, dark]` token references, per theme. */
+const defaultColors = {
+  bg: ['colors.$gray-25', 'colors.$graphite-900'],
+  'bg-sidebar': ['colors.$gray-50', 'colors.$graphite-950'],
+  'bg-raised': ['colors.$gray-0', 'colors.$graphite-880'],
+  'bg-muted': ['colors.$gray-75', 'colors.$graphite-850'],
+  'bg-code': ['colors.$gray-50', 'colors.$graphite-950'],
+  'bg-hover': ['colors.$shade-hover', 'colors.$light-hover'],
+  'bg-active': ['colors.$shade-active', 'colors.$light-active'],
+  'bg-inverse': ['colors.$gray-900', 'colors.$graphite-50'],
+  border: ['colors.$gray-150', 'colors.$graphite-800'],
+  'border-strong': ['colors.$gray-200', 'colors.$graphite-700'],
+  fg: ['colors.$gray-900', 'colors.$graphite-50'],
+  'fg-muted': ['colors.$gray-600', 'colors.$graphite-400'],
+  'fg-subtle': ['colors.$gray-500', 'colors.$graphite-500'],
+  'fg-inverse': ['colors.$gray-0', 'colors.$graphite-950'],
+  backdrop: ['colors.$scrim-light', 'colors.$scrim-dark'],
+  scrim: ['colors.$scrim-drawer', 'colors.$scrim-dark'],
+  accent: ['colors.$cobalt-500', 'colors.$cobalt-300'],
+  'accent-fg': ['colors.$gray-0', 'colors.$graphite-950'],
+  'accent-subtle': ['colors.$cobalt-50', 'colors.$cobalt-950'],
+  'accent-ink': ['colors.$cobalt-500', 'colors.$cobalt-300'],
+  success: ['colors.$green-600', 'colors.$green-400'],
+  'success-subtle': ['colors.$green-50', 'colors.$green-950'],
+  'success-ink': ['colors.$green-700', 'colors.$green-400'],
+  warning: ['colors.$amber-700', 'colors.$amber-400'],
+  'warning-subtle': ['colors.$amber-50', 'colors.$amber-950'],
+  'warning-ink': ['colors.$amber-700', 'colors.$amber-400'],
+  danger: ['colors.$red-700', 'colors.$red-400'],
+  'danger-subtle': ['colors.$red-50', 'colors.$red-950'],
+  'danger-ink': ['colors.$red-700', 'colors.$red-400'],
+  focus: ['colors.$cobalt-500', 'colors.$cobalt-300'],
+} as const
+
+type SemanticName = keyof typeof defaultColors
+type SchemePair = readonly [light: string, dark: string]
+
+/** Warm: stone neutrals and a terracotta accent, after the dshfiles "paper" look; status colors stay the default's. */
+const warmColors: Readonly<Record<SemanticName, SchemePair>> = {
+  ...defaultColors,
+  bg: ['colors.$stone-25', 'colors.$umber-900'],
+  'bg-sidebar': ['colors.$stone-50', 'colors.$umber-950'],
+  'bg-raised': ['colors.$stone-0', 'colors.$umber-880'],
+  'bg-muted': ['colors.$stone-75', 'colors.$umber-850'],
+  'bg-code': ['colors.$stone-50', 'colors.$umber-950'],
+  'bg-inverse': ['colors.$stone-900', 'colors.$umber-50'],
+  border: ['colors.$stone-150', 'colors.$umber-800'],
+  'border-strong': ['colors.$stone-200', 'colors.$umber-700'],
+  fg: ['colors.$stone-900', 'colors.$umber-50'],
+  'fg-muted': ['colors.$stone-600', 'colors.$umber-400'],
+  'fg-subtle': ['colors.$stone-500', 'colors.$umber-500'],
+  'fg-inverse': ['colors.$stone-0', 'colors.$umber-950'],
+  accent: ['colors.$clay-600', 'colors.$clay-300'],
+  'accent-fg': ['colors.$stone-0', 'colors.$umber-950'],
+  'accent-subtle': ['colors.$clay-50', 'colors.$clay-950'],
+  'accent-ink': ['colors.$clay-700', 'colors.$clay-300'],
+  focus: ['colors.$clay-600', 'colors.$clay-300'],
+}
+
+/** High contrast: pure black and white surfaces, solid borders, 7:1 text and a deeper accent. */
+const contrastColors: Readonly<Record<SemanticName, SchemePair>> = {
+  ...defaultColors,
+  bg: ['colors.$gray-0', 'colors.$ink-1000'],
+  'bg-sidebar': ['colors.$gray-0', 'colors.$ink-1000'],
+  'bg-raised': ['colors.$gray-0', 'colors.$ink-950'],
+  'bg-muted': ['colors.$ink-50', 'colors.$ink-900'],
+  'bg-code': ['colors.$ink-50', 'colors.$ink-950'],
+  'bg-inverse': ['colors.$ink-1000', 'colors.$gray-0'],
+  border: ['colors.$ink-500', 'colors.$ink-400'],
+  'border-strong': ['colors.$ink-1000', 'colors.$gray-0'],
+  fg: ['colors.$ink-1000', 'colors.$gray-0'],
+  'fg-muted': ['colors.$ink-800', 'colors.$ink-100'],
+  'fg-subtle': ['colors.$ink-700', 'colors.$ink-200'],
+  'fg-inverse': ['colors.$gray-0', 'colors.$ink-1000'],
+  accent: ['colors.$cobalt-700', 'colors.$cobalt-200'],
+  'accent-fg': ['colors.$gray-0', 'colors.$ink-1000'],
+  'accent-subtle': ['colors.$cobalt-50', 'colors.$cobalt-950'],
+  'accent-ink': ['colors.$cobalt-700', 'colors.$cobalt-200'],
+  'success-ink': ['colors.$green-800', 'colors.$green-300'],
+  'warning-ink': ['colors.$amber-800', 'colors.$amber-300'],
+  'danger-ink': ['colors.$red-800', 'colors.$red-300'],
+  focus: ['colors.$cobalt-700', 'colors.$cobalt-200'],
+}
+
+const themeColors: Readonly<Record<ThemeName, Readonly<Record<SemanticName, SchemePair>>>> = {
+  default: defaultColors,
+  warm: warmColors,
+  contrast: contrastColors,
+}
+
+/** A record with each value mapped, keys kept (`Object.fromEntries` would widen them to `string`). */
+const mapRecord = <K extends string, A, B>(record: Readonly<Record<K, A>>, map: (value: A, key: K) => B): Record<K, B> => {
+  const mapped: Partial<Record<K, B>> = {}
+  for (const key in record) mapped[key] = map(record[key], key)
+  // SAFETY: the loop wrote every key of `record`, so `mapped` is total.
+  return mapped as Record<K, B>
+}
+
+const elevationPair = (light: string, dark: string) => ({ base: light, _osDark: dark, _dark: dark })
 
 const themed = tokens.defineSemanticTokens(
   { base: '', ...themeConditions },
   {
-    semantic: {
-      bg: { base: 'colors.$gray-25', _osDark: 'colors.$graphite-900' },
-      'bg-sidebar': { base: 'colors.$gray-50', _osDark: 'colors.$graphite-950' },
-      'bg-raised': { base: 'colors.$gray-0', _osDark: 'colors.$graphite-880' },
-      'bg-muted': { base: 'colors.$gray-75', _osDark: 'colors.$graphite-850' },
-      'bg-code': { base: 'colors.$gray-50', _osDark: 'colors.$graphite-950' },
-      'bg-hover': { base: 'colors.$shade-hover', _osDark: 'colors.$light-hover' },
-      'bg-active': { base: 'colors.$shade-active', _osDark: 'colors.$light-active' },
-      'bg-inverse': { base: 'colors.$gray-900', _osDark: 'colors.$graphite-50' },
-      border: { base: 'colors.$gray-150', _osDark: 'colors.$graphite-800' },
-      'border-strong': { base: 'colors.$gray-200', _osDark: 'colors.$graphite-700' },
-      fg: { base: 'colors.$gray-900', _osDark: 'colors.$graphite-50' },
-      'fg-muted': { base: 'colors.$gray-600', _osDark: 'colors.$graphite-400' },
-      'fg-subtle': { base: 'colors.$gray-500', _osDark: 'colors.$graphite-500' },
-      'fg-inverse': { base: 'colors.$gray-0', _osDark: 'colors.$graphite-950' },
-      backdrop: { base: 'colors.$scrim-light', _osDark: 'colors.$scrim-dark' },
-      scrim: { base: 'colors.$scrim-drawer', _osDark: 'colors.$scrim-dark' },
-      accent: { base: 'colors.$cobalt-500', _osDark: 'colors.$cobalt-300' },
-      'accent-fg': { base: 'colors.$gray-0', _osDark: 'colors.$graphite-950' },
-      'accent-subtle': { base: 'colors.$cobalt-50', _osDark: 'colors.$cobalt-950' },
-      'accent-ink': { base: 'colors.$cobalt-500', _osDark: 'colors.$cobalt-300' },
-      success: { base: 'colors.$green-600', _osDark: 'colors.$green-400' },
-      'success-subtle': { base: 'colors.$green-50', _osDark: 'colors.$green-950' },
-      'success-ink': { base: 'colors.$green-700', _osDark: 'colors.$green-400' },
-      warning: { base: 'colors.$amber-700', _osDark: 'colors.$amber-400' },
-      'warning-subtle': { base: 'colors.$amber-50', _osDark: 'colors.$amber-950' },
-      'warning-ink': { base: 'colors.$amber-700', _osDark: 'colors.$amber-400' },
-      danger: { base: 'colors.$red-700', _osDark: 'colors.$red-400' },
-      'danger-subtle': { base: 'colors.$red-50', _osDark: 'colors.$red-950' },
-      'danger-ink': { base: 'colors.$red-700', _osDark: 'colors.$red-400' },
-      focus: { base: 'colors.$cobalt-500', _osDark: 'colors.$cobalt-300' },
-    },
+    semantic: mapRecord(defaultColors, ([light, dark], name) => ({
+      base: light,
+      _osDark: dark,
+      _dark: dark,
+      _warm: warmColors[name][0],
+      _warmDark: warmColors[name][1],
+      _contrast: contrastColors[name][0],
+      _contrastDark: contrastColors[name][1],
+    })),
     elevation: {
-      raised: { base: 'shadows.raised-light', _osDark: 'shadows.raised-dark' },
-      popover: { base: 'shadows.popover-light', _osDark: 'shadows.popover-dark' },
-      palette: { base: 'shadows.palette-light', _osDark: 'shadows.palette-dark' },
-      control: { base: 'shadows.control-light', _osDark: 'shadows.control-dark' },
+      raised: elevationPair('shadows.raised-light', 'shadows.raised-dark'),
+      popover: elevationPair('shadows.popover-light', 'shadows.popover-dark'),
+      palette: elevationPair('shadows.palette-light', 'shadows.palette-dark'),
+      control: elevationPair('shadows.control-light', 'shadows.control-dark'),
     },
   },
 )
@@ -165,10 +301,15 @@ const themed = tokens.defineSemanticTokens(
 const rawColors: Readonly<Record<string, string>> = tokens.colors
 const resolveColor = (reference: string): string => rawColors[reference.replace(/^colors\./, '')] ?? reference
 
+const paintedBy = (colors: Readonly<Record<SemanticName, SchemePair>>, scheme: 0 | 1): Record<SemanticName, string> =>
+  mapRecord(colors, pair => resolveColor(pair[scheme]))
+
 /** Each semantic color as the value a scheme paints, for checks (contrast, DESIGN.md agreement) and the gallery. */
 export const semanticColors = {
-  light: Object.fromEntries(Object.entries(themed.semantic).map(([name, value]) => [name, resolveColor(value.base)])),
-  dark: Object.fromEntries(Object.entries(themed.semantic).map(([name, value]) => [name, resolveColor(value._osDark)])),
+  light: paintedBy(defaultColors, 0),
+  dark: paintedBy(defaultColors, 1),
+  /** Every built-in theme, both schemes. */
+  themes: mapRecord(themeColors, colors => ({ light: paintedBy(colors, 0), dark: paintedBy(colors, 1) })),
 }
 
 /**
@@ -223,6 +364,13 @@ export const maocodePreset = define.preset(
     conditions: {
       ...presetConditions,
       ...themeConditions,
+      /**
+       * Hover tints only where a pointer can hover: a tap on a phone fires `:hover` and the tint stuck until the next
+       * tap (plans/17 WB6). Press feedback stays `:active`, which touch has.
+       */
+      _hover: ['@media (hover: hover)', '&:is(:hover, [data-hover])'],
+      _groupHover: ['@media (hover: hover)', '.group:is(:hover, [data-hover]) &'],
+      _peerHover: ['@media (hover: hover)', '.peer:is(:hover, [data-hover]) ~ &'],
       /** The phone layout: the sidebar is a drawer and every control is a 44 px target. */
       phone: '@media (max-width: 767px)',
       /** Everything wider than a phone: the sidebar is a column and rows reveal their actions on hover. */

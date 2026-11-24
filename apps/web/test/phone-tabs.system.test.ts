@@ -1,0 +1,64 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Effect } from 'effect'
+import { openSession, platform, type Viewport } from './dev-session.ts'
+
+/**
+ * On a phone every tab can be closed and every panel has a way back (user feedback 2026-11-25 item 2): the switcher's
+ * items have a 44 px close button, and a panel without the thread's own chrome (Usage) gets the drawer button before
+ * the switcher, so the threads list and Settings stay reachable.
+ */
+const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
+const phone = { width: 390, height: 844 }
+
+const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
+const box = (page: Page, selector: string) =>
+  Effect.promise(async () => {
+    const found = await page.locator(selector).first().boundingBox()
+    assert.isNotNull(found, selector)
+    return found ?? { width: 0, height: 0 }
+  })
+
+describe('phone tabs', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'closes a tab from the switcher and reaches the drawer from a Usage panel',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const page = yield* open(desktop)
+          yield* ready(page)
+          yield* Effect.promise(async () => {
+            await page.locator('[data-wb-group]:has([data-thread-panel]) [data-wb-menu]').first().click()
+            await page.locator('[data-wb-open-kind="usage"]').first().click()
+            await page.locator('[data-wb-tab]').nth(1).waitFor()
+            await page.setViewportSize(phone)
+            await page.locator('[data-wb-root][data-phone]').waitFor()
+          })
+          // Usage is the shown panel: the drawer button leads the switcher.
+          yield* Effect.promise(() => page.locator('[data-wb-switch-close]').first().waitFor())
+          const lead = page.locator('[data-wb-phone-lead] #open-sidebar')
+          yield* Effect.promise(() => lead.waitFor())
+          for (const selector of ['[data-wb-phone-lead] #open-sidebar', '[data-wb-switch-close]', '[data-wb-switch]']) {
+            const size = yield* box(page, selector)
+            assert.isAtLeast(Math.round(size.height), 44, `${selector} is a 44 px target`)
+          }
+          yield* paths.shoot(page, 'phone-tabs-01-usage.png')
+          yield* Effect.promise(() => lead.click())
+          yield* Effect.promise(() => page.locator('[data-sidebar="open"] #open-settings').waitFor())
+          yield* paths.shoot(page, 'phone-tabs-02-drawer.png')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* Effect.promise(() => page.locator('[data-sidebar="closed"]').waitFor())
+          // Close Usage from its switcher item: the thread is the only panel left and the switcher goes away.
+          yield* Effect.promise(() => page.locator('[data-wb-switch-close]').last().click())
+          yield* Effect.promise(() => page.locator('[data-wb-switcher]').waitFor({ state: 'detached' }))
+          yield* Effect.promise(() => page.locator('#message-draft').waitFor())
+          yield* paths.shoot(page, 'phone-tabs-03-closed.png')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          yield* Effect.promise(() => page.close())
+        }),
+      // Justified: one dev process and Chromium.
+      60_000,
+    )
+  })
+})

@@ -24,6 +24,31 @@ describe('web bundle budget', () => {
           [],
           'the pairing page, the relay client and XState load only when used',
         )
+        // WebMCP: the page pays only the feature check; the bridge and the MCP-B polyfill (with its MCP SDK) are lazy.
+        assert.deepStrictEqual(
+          initialModules.filter(
+            id =>
+              /\/web\/page-(agent|actions)\.ts$/u.test(id) ||
+              id.includes('/plugins/webmcp/src/bridge.ts') ||
+              /\/node_modules\/(@mcp-b|@modelcontextprotocol|zod)\//u.test(id),
+          ),
+          [],
+          'the WebMCP bridge and its polyfill load only in a browser that uses them',
+        )
+        // WB7 cuts (plans/17): the palette's form and render code, the Settings and board contracts, and the shared-draft
+        // editor with Yjs load on first open, not with the page.
+        assert.deepStrictEqual(
+          initialModules.filter(
+            id =>
+              /\/views\/(palette-tools-body|draft-body|draft-sync)\.ts$/u.test(id) ||
+              /\/plugins\/(mcp\/src\/(render|schema-fields)|plugin-manager\/src\/contracts|config\/src\/contracts|backlog\/src\/contracts|drafts\/src\/contracts)\.ts$/u.test(
+                id,
+              ) ||
+              /\/node_modules\/(yjs|lib0)\//u.test(id),
+          ),
+          [],
+          'code loaded on first open is in the first load',
+        )
         const sizes = `entry ${measured.entryGzipBytes} B gz, initial ${measured.initialGzipBytes} B gz (run \`node apps/web/src/bundle-size.ts\` for the largest modules)`
         assert.isAtMost(measured.entryGzipBytes, webBudgets.entryGzipBytes, `entry chunk over its budget: ${sizes}`)
         assert.isAtMost(measured.initialGzipBytes, webBudgets.initialGzipBytes, `initial chunks over their budget: ${sizes}`)
