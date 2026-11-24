@@ -56,6 +56,10 @@ yield * kernel.invoke(accountsAdd, { kind: 'api', provider: 'deepseek', secret: 
 // Now every `agent.run` with agent 'claude-code' runs as a selected Claude account, and deepseek/* model calls as a selected key.
 ```
 
+## Subscriptions as the default route (`models.recommend`)
+
+A subscription is not a model route: its turns run through the official CLI as an external agent (`claude-code`, `codex`, from `@maocode/agent-runtimes`). A `finalize` on `models.recommend` (`src/subscription-route.ts`) names the agents of enabled subscriptions their CLI reports signed in (a login never checked, such as one just adopted, is checked once with its own status command): `agents` when the runtime is loaded and the agent is not the default yet, `runtimesMissing` when it is not loaded, and why in `reason` (a subscription costs nothing per call, so it is the cheapest usable route). `mao setup` then turns the runtimes on (`ai-accounts/agent-runtimes`, `mao plugins enable agent-runtimes`) and makes the agent the default (`harness/subscription-agent`, `agent-loop.defaultAgent`). OpenCode and Copilot have no runtime, so they are never named. Dogfooding F7 ([plans/21-dogfood.md](../../plans/21-dogfood.md)).
+
 ## How routing works
 
 1. `accounts.select` lists the accounts of the kind on the host (`local` by default: a local CLI turn needs a local

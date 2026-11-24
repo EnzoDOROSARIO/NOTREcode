@@ -220,6 +220,14 @@ export const ModelRecommendation = Schema.Struct({
   fallback: Schema.Boolean,
   /** Why this one, with the next step when it is a fallback. */
   reason: Schema.String,
+  /**
+   * Agents that run turns on a signed-in subscription through its official CLI (`codex`, `claude-code`), filled by an
+   * account plugin when one is usable and is not the default agent yet. A subscription costs nothing per call, so it is
+   * the cheapest usable route: make it `agent-loop.defaultAgent`. Absent without an account plugin.
+   */
+  agents: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Agents a signed-in subscription could run turns as once their runtime loads (`agent-runtimes`). */
+  runtimesMissing: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type ModelRecommendation = typeof ModelRecommendation.Type
 

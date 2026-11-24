@@ -22,7 +22,7 @@ import {
   backlogUpdate,
 } from '../src/contracts.ts'
 import { ItemRefs } from '../src/refs.ts'
-import { as, assertOnMain, initRepo, scratch, session, untilItem } from './harness.ts'
+import { as, assertOnMain, initRepo, mainDescription, scratch, session, untilItem } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)))
@@ -247,6 +247,55 @@ describe('lifecycle', () => {
           assert.strictEqual(after.status, 'review')
           assert.strictEqual(after.attention, 'review')
           assert.lengthOf((yield* kernel.invoke(backlogReconcile, {})).runs, 0, 'reconcile is idempotent')
+        }),
+      )
+    }),
+  )
+
+  // Dogfooding F21: a timer woke a done item's thread; the new run's review moved the item back to review.
+  live("a later run on a done item's thread opens a review but leaves the item done", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['fixed'] }, { text: ['checked again'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Finished', status: 'todo' })
+          const started = yield* kernel.invoke(backlogStart, { id: item.id, wait: true })
+          yield* untilItem(item.id, each => each.status === 'review')
+          const [first] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
+          if (first === undefined) return yield* Effect.die('no pending review')
+          yield* kernel.invoke(reviewsAccept, { reviewId: first.id })
+          yield* untilItem(item.id, each => each.status === 'done')
+
+          yield* kernel.invoke(messagesSend, { thread: started.threadId, parts: [{ _tag: 'Text', text: 'Wake: check it again.' }] })
+          yield* kernel.invoke(agentRun, { threadId: started.threadId, wait: true })
+          const linked = yield* untilItem(item.id, each => each.links.filter(link => link.type === 'review').length === 2)
+          assert.strictEqual(linked.status, 'done')
+          const last = (yield* kernel.invoke(backlogGet, { id: item.id })).activity.findLast(entry => entry.kind === 'review')
+          assert.include(last?.text ?? '', 'it stays done (reopen it with backlog.move to rework it)')
+        }),
+      )
+    }),
+  )
+
+  // Dogfooding F8: `mao backlog start` answered a run id its process never recorded; reconcile left the item in doing.
+  live('reconcile puts an attempt whose run was never recorded back in todo, flagged and unclaimed', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Stranded', status: 'doing' })
+          yield* kernel.invoke(backlogUpdate, { id: item.id, addLinks: [{ type: 'run', target: 'lost-run', relation: 'attempt' }] })
+          const report = yield* kernel.invoke(backlogReconcile, {})
+          assert.deepStrictEqual(report.runs, [{ id: item.id, reason: 'run lost-run was never recorded (the process that started it ended first)' }])
+          const after = (yield* kernel.invoke(backlogGet, { id: item.id })).item
+          assert.strictEqual(after.status, 'todo')
+          assert.strictEqual(after.attention, 'blocked')
+          assert.include(after.attentionNote ?? '', 'retry with backlog.start')
+          assert.isNull(after.claim)
         }),
       )
     }),
@@ -557,6 +606,8 @@ describe('done governance', () => {
         }),
       )
       yield* assertOnMain(project, 'landed.txt')
+      // Dogfooding F9: main moved to an attempt with `(no description set)`; it now names the item.
+      assert.match(yield* mainDescription(project), /^b:\w+ Land it$/u)
     }),
   )
 })

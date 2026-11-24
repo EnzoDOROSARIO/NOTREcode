@@ -25,20 +25,26 @@ $ mao runs show <id>
     "seenThrough": 5
   },
   "pin": {
-    "identity": "c794e6173737c043",
+    "identity": "f30c1bbf6a3f2ce3",
     "plugins": [
       "agent-loop@0.2.0",
+      "agent-mail@0.1.0",
       "ai-accounts@0.1.0",
       "approvals@1.0.0",
       "artifacts@0.1.0",
+      "backup@0.1.0",
       "checkpoints@0.1.0",
       "cli-context-env@0.1.0",
       "code-intel@0.1.0",
+      "compositions@0.1.0",
       "config@0.1.0",
       "decisions@1.0.0",
       "delegation@0.1.0",
+      "docklayout@0.1.0",
       "envelopes@0.1.0",
       "goals@0.1.0",
+      "handoff@0.1.0",
+      "health@1.0.0",
       "inbox@0.1.0",
       "instructions@1.0.0",
       "mcp@1.0.0+811c9dc5",
@@ -56,9 +62,10 @@ $ mao runs show <id>
       "reviews@0.1.0",
       "runs@0.2.0",
       "runtime@0.1.0",
+      "self-improve@0.1.0",
       "sessions@0.1.0",
       "skills@0.1.0",
-      "threads@0.2.0",
+      "threads@0.3.0",
       "tools-core@1.0.0",
       "triggers@0.1.0",
       "usage@1.0.0",
@@ -111,6 +118,14 @@ $ mao runs show <id>
     },
     {
       "name": "step:3:review",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:3:stop-check",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:3:close",
       "committedAt": <ms>
     }
   ]

@@ -198,7 +198,8 @@ describe.concurrent('threads digest', () => {
         const digest = parse<DigestJson>((yield* run(['threads', 'digest', threadId, '--json'])).stdout)
         assert.deepStrictEqual(
           digest.participants.map(each => each.participant),
-          ['human:local', 'agent:agent:default'],
+          // Dogfooding F20: an agent id already carries its kind (`agent:default`), so it is not prefixed twice.
+          ['human:local', 'agent:default'],
         )
         assert.lengthOf(digest.turns, 1)
         assert.deepInclude(digest.turns[0], { index: 1, author: 'human:local', prompt: 'Write notes.md', toolCalls: 1, answer: 'Wrote notes.md.' })

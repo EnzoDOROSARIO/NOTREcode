@@ -181,9 +181,9 @@ export const budgetsRemove = defineOperation({
   id: 'budgets.remove',
   kind: 'mutation',
   description:
-    'Deletes a stored budget (config budgets are removed from config). Its spend history stays. Needs `confirm: true`. Only a person can remove a budget. Runs only when the user asked.',
-  input: Schema.Struct({ id: BudgetId, confirm: Schema.Literal(true) }),
-  output: Schema.Struct({ removed: BudgetEntry }),
+    'Deletes a stored budget (config budgets are removed from config). Its spend history stays. The runs it held resume, unless `resume: false` (then `budgets.resume` still resumes them). Needs `confirm: true`. Only a person can remove a budget. Runs only when the user asked.',
+  input: Schema.Struct({ id: BudgetId, confirm: Schema.Literal(true), resume: Schema.optionalKey(Schema.Boolean), wait }),
+  output: Schema.Struct({ removed: BudgetEntry, resumed: Schema.Array(Schema.String), failed: Schema.Array(ResumeFailure) }),
   error: BudgetsError,
 })
 

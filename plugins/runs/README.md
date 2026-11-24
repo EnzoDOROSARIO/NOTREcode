@@ -226,6 +226,10 @@ forked thread linked in the tree; the original thread's messages are unchanged; 
 artifact while a full-copy fork holds it, pruning that deletes it). Checked to fail without the turn's fork hook
 (branch thread = original), without the inherited hold, and without the delete on release.
 
+## A timer that cannot wake its run
+
+A run pinned to plugins that changed since it started cannot be driven (`PlanDrift`), so its due timer fails on every tick. The timer fiber reports it once per process to `health.report` (source `runs.timer`, the inbox hears of it once) with the recovery: `mao runs resume <id> --re-pin`, or `mao runs cancel <id>`. Without the health plugin it logs one line, without a stack. Every other wake failure keeps its warning with the cause. Dogfooding F10.
+
 ## Retention and storage
 
 No run is deleted unless asked (lead ruling 2026-11-25): a run record is evidence, and `runs.replay` / `runs.fork`

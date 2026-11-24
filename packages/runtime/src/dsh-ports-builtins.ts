@@ -8,8 +8,9 @@ import { PluginControl } from './plugin-control.ts'
 
 /**
  * DSH plugins ported natively (plans/22-dsh-ports.md): each replaces importing its `@dshfiles/*` package through
- * dsh-compat. All three migrate their own SQLite table and add tools to every agent, so each is off until enabled.
- * Imported lazily: a boot with them off never evaluates the plugins.
+ * dsh-compat. Each migrates its own SQLite table and adds tools to every agent. Policies and references are off until
+ * enabled; agent-plan is on by default, like the todo tool of Claude Code and Codex. Imported lazily: a boot with one off
+ * never evaluates it.
  */
 const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
   builtin({
@@ -45,7 +46,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
   builtin({
     id: 'agent-plan',
     description: "Agent plans: todos.write records a thread's steps, todos.get and the thread header show step N of M with timing.",
-    enabledByDefault: false,
+    enabledByDefault: true,
     config: AgentPlanOptions,
     manifest: { name: 'Agent plan', capabilities: { operations: ['todos.*'] } },
     load: async config => [(await import('@maocode/agent-plan')).agentPlanPlugin(config)],

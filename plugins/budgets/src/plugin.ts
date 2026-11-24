@@ -172,7 +172,9 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
                 })
               yield* store.removeDefinition(input.id)
               yield* engine.invalidateDefinitions
-              return { removed: entry }
+              // Dogfooding F11: the runs it held stayed paused, and `budgets.resume` then failed BudgetNotFound.
+              const outcome = input.resume === false ? { resumed: [], failed: [] } : yield* engine.resume({ budgetId: input.id, wait: input.wait })
+              return { removed: entry, resumed: outcome.resumed, failed: outcome.failed }
             }),
         }),
         contribute(budgetsOverride).impl({
@@ -193,7 +195,9 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               yield* humansOnly('resume held runs')
-              yield* entryOf(input.id)
+              // A removed budget (`budgets.remove --resume false`) still releases what it held.
+              const holds = yield* store.holds({ budgetId: input.id, subject: input.subject })
+              if (holds.length === 0) yield* entryOf(input.id)
               return yield* engine.resume({ budgetId: input.id, subject: input.subject, wait: input.wait })
             }),
         }),

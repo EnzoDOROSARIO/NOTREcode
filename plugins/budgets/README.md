@@ -61,6 +61,10 @@ Config: `plugins.builtin.budgets` — `enabled` (unset: on as soon as `config.bu
 (guarded operations, default `models.invoke`, `agent.run`, `code.run`, `triggers.admit`), `config.maxOutputTokens` (4096),
 `config.cacheMillis` (5000, for definitions and prices).
 
+## Removing a budget
+
+`budgets.remove` resumes the runs the budget held (paused ones with `runs.resume`, refused ones with `runs.retry`) unless `resume: false`; `budgets.resume` still releases the holds of a removed budget. `mao budgets set/remove/override/resume` boot the full CLI profile, so the resumed run finds the plugins it was pinned to (the core profile answered `PlanDrift`). Dogfooding F11.
+
 ## How it works
 
 1. **Spend is a projection of `usage.record` facts.** A `finalize` on `usage.record` appends one row to `budget_spend`

@@ -55,6 +55,8 @@ interface LeafValues {
   readonly arguments: Readonly<Record<string, Option.Option<string> | ReadonlyArray<string>>>
   readonly input: Option.Option<string>
   readonly yes: boolean
+  readonly remote: boolean
+  readonly remoteUrl: Option.Option<string>
 }
 
 const argumentValue = (value: Option.Option<string> | ReadonlyArray<string> | undefined): string | ReadonlyArray<string> | undefined => {
@@ -76,6 +78,7 @@ const handle =
           positionals: command.positionals.map((_, index) => argumentValue(values.arguments[argumentKey(index)])),
           input: Option.getOrUndefined(values.input),
           yes: values.yes,
+          target: values.remote || Option.isSome(values.remoteUrl) ? { _tag: 'Remote', url: Option.getOrUndefined(values.remoteUrl) } : { _tag: 'Local' },
         }),
     ).pipe(Effect.mapError(cliErrors.renderError))
 
@@ -95,6 +98,13 @@ const leaf = (command: GeneratedCommand, name: string = command.path.at(-1) ?? c
     yes: command.destructive
       ? Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Confirm without asking (required when nobody can be asked: a pipe, --json).'))
       : Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withHidden),
+    remote: Flag.Boolean('remote').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Call it on this installation's running `mao serve` (server.host:server.port); work it starts keeps running there."),
+    ),
+    remoteUrl: Flag.optional(Flag.String('remote-url')).pipe(
+      Flag.withDescription('Like --remote, at this `mao serve` address (e.g. after `mao serve --port 0`).'),
+    ),
     // Records, not arrays: effect/cli collects flags and arguments from a config's object fields.
     fields: Object.fromEntries(command.fields.map((field, index) => [fieldKey(index), flagOf(field, command.flagAliases[field.flag] ?? [])])),
     arguments: Object.fromEntries(command.positionals.map((positional, index) => [argumentKey(index), argumentOf(positional)])),
@@ -141,7 +151,9 @@ const placedAt = (all: ReadonlyArray<Placement>, path: ReadonlyArray<string>, ta
     // A group with a `list` verb runs it when called bare: `mao backlog` is `mao backlog list` with no flags.
     const list = below.find(each => !each.alias && each.path.length === here.length + 1 && startsWith(each.path, [...here, 'list']))?.command
     const group =
-      list === undefined ? Command.make(name) : Command.make(name, {}, () => handle(list)({ fields: {}, arguments: {}, input: Option.none(), yes: false }))
+      list === undefined
+        ? Command.make(name)
+        : Command.make(name, {}, () => handle(list)({ fields: {}, arguments: {}, input: Option.none(), yes: false, remote: false, remoteUrl: Option.none() }))
     const made = group.pipe(Command.withDescription(groupDescription(here)), Command.withSubcommands(deeper))
     // A group only aliases lead to (`mao ps`-style shorthands under a new word) stays out of help too.
     return below.every(each => each.alias) ? Command.unlisted(made) : made

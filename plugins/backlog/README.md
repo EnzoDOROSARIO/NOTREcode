@@ -61,7 +61,12 @@ todo ──backlog.start──▶ doing ──run stops──▶ review ──ac
    with the reason and what to run.
    `reviews.requestChanges` → doing. `reviews.reject` → todo, attention `blocked` with the reason.
 4. `backlog.reconcile` handles what no event announces: a run that completed ungated (→ review), failed or was cancelled
-   (→ todo, flagged, unclaimed), expired claims (released), then every tracker source.
+   (→ todo, flagged, unclaimed), an attempt whose run was never recorded (`RunNotFound`: the process that started it
+   ended first; → todo, flagged, unclaimed), expired claims (released), then every tracker source.
+5. A review opened on the thread of a done or dropped item (a timer woke it) is linked and noted in the activity; the
+   item stays where it is until a person moves it back.
+6. `workspaces.integrate` on an item's attempt thread gets `description: b:<id> <title>` (a `prepare` contribution),
+   so a revision without a description never becomes the new base as `(no description set)`.
 
 A person can still move an item anywhere (`backlog.move`), except to done while its review is pending: that move is
 refused with a hint, or, with `acceptReview: true`, accepts the review (`reviews.accept`, people only) and returns the

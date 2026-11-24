@@ -15,4 +15,6 @@ tool      shell.kill (shell_kill) — not loaded
 tool      agent.delegate (agent_delegate)
 tool      agent.children (agent_children)
 tool      wake.me (wake_me)
+tool      agents.send (agents_send)
+tool      agents.read (agents_read)
 

@@ -34,6 +34,22 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
     command: 'mao config set agent-loop.defaultModel <provider/model>',
   },
   {
+    // Dogfooding F7: adopted subscriptions are agents, not model routes; nothing used them after `mao setup --yes`.
+    id: 'subscription-agent',
+    title: 'Run turns on your subscription',
+    hint: 'A signed-in subscription (Codex, Claude Code) runs turns through its official CLI at no cost per call: make its agent the default.',
+    // Done when no usable subscription is waiting (`agents` empty) or no account plugin answers (absent).
+    check: { operation: 'models.recommend', path: 'agents', anyOf: [[], null] },
+    action: {
+      operation: 'config.set',
+      input: { key: 'agent-loop.defaultAgent', value: '{{agent}}' },
+      label: 'Use this agent',
+      prompts: [{ key: 'agent', label: 'Agent', choicesFrom: { operation: 'models.recommend', path: 'agents' } }],
+    },
+    command: 'mao config set agent-loop.defaultAgent <codex|claude-code>',
+    optional: true,
+  },
+  {
     id: 'approvals',
     title: 'Choose what agents may do unasked',
     hint: 'ask: every change asks; auto-edit: file edits run, commands ask; full-access: nothing asks. A thread or project can tighten it later.',

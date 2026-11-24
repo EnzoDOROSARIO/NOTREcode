@@ -1,11 +1,12 @@
 import { renderedFromFormatter, RenderFormatterOutput, renderOutput } from '@maocode/mcp/render'
 import { Config, Effect, Option, Schema } from 'effect'
 import { confirm } from '../confirm.ts'
-import { cliErrors } from '../errors.ts'
+import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import { capabilities as knownCapabilities } from '../profile.ts'
-import { withCliRuntime } from '../runtime.ts'
+import { invokeServer, serverTarget, type ServerTarget } from '../remote.ts'
+import { type CliEnvironment, withCliRuntime, withCoreRuntime } from '../runtime.ts'
 import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
 import type { GeneratedCommand } from './plan.ts'
@@ -125,15 +126,29 @@ export const generatedInput = (options: {
     )
   })
 
+/** A mutation with a boolean `wait` field the caller left unset: its default depends on who keeps the work alive. */
+const waitIsDefaulted = (command: GeneratedCommand, input: InputObject) =>
+  !command.exposed.readOnly && input['wait'] === undefined && command.fields.some(field => field.type === 'boolean' && field.key.join('.') === 'wait')
+
 /**
  * A one-shot `mao` exits once the call returns, and work a mutation forked into the process dies with it: `mao backlog
- * start` answered a run id that was never recorded. A mutation with a boolean `wait` field therefore waits unless the
- * caller passes `--no-wait`.
+ * start` answered a run id that was never recorded. In-process, such a mutation therefore waits unless the caller passes
+ * `--no-wait`. With `--remote` the server keeps the run alive, so the call returns at once (see `watchHint`).
  */
-const waitByDefault = (command: GeneratedCommand, input: InputObject): InputObject =>
-  !command.exposed.readOnly && input['wait'] === undefined && command.fields.some(field => field.type === 'boolean' && field.key.join('.') === 'wait')
-    ? { ...input, wait: true }
-    : input
+const waitByDefault = (command: GeneratedCommand, input: InputObject, remote: boolean): InputObject =>
+  !remote && waitIsDefaulted(command, input) ? { ...input, wait: true } : input
+
+const RunIdOutput = Schema.Struct({ runId: Schema.String })
+
+/** The line a `--remote` call that did not wait prints, so the caller can follow what the server keeps running. */
+const watchHint = (output: unknown) =>
+  Option.match(Schema.decodeUnknownOption(RunIdOutput)(output), {
+    onNone: () => undefined,
+    onSome: started => `the server keeps run ${started.runId} going: follow it with \`mao runs watch ${started.runId}\``,
+  })
+
+/** How a generated call reaches the kernel: this process's own runtime, or the installation's running `mao serve`. */
+export type CallTarget = { readonly _tag: 'Local' } | { readonly _tag: 'Remote'; readonly url: string | undefined }
 
 /**
  * One generated command: the input from `--input`, the positional id and the flags; required fields checked with the
@@ -147,12 +162,16 @@ export const callGenerated = (options: {
   readonly positionals: ReadonlyArray<string | ReadonlyArray<string> | undefined>
   readonly input: string | undefined
   readonly yes: boolean
+  readonly target?: CallTarget
 }) =>
   Effect.gen(function* () {
     const command = options.command
     const operationId = command.exposed.operation
     const usage = `mao ${command.path.join(' ')}`
-    const input = waitByDefault(command, yield* generatedInput(options))
+    const target = options.target ?? { _tag: 'Local' }
+    const input = waitByDefault(command, yield* generatedInput(options), target._tag === 'Remote')
+    // The call did not wait only when the input sent says so: then the server owns the run and the caller is told how to follow it.
+    const returnsAtOnce = target._tag === 'Remote' && waitIsDefaulted(command, input)
     const missing = command.fields.filter(field => field.required && getAt(input, field.key) === undefined)
     if (missing.length > 0) {
       const argumentOf = (field: FieldSpec) => command.positionals.find(each => each.field.flag === field.flag)
@@ -174,10 +193,12 @@ export const callGenerated = (options: {
       // An optional opt-in: the call without it changes nothing and answers what the confirmed one would do.
       const preview =
         command.previewFirst && !options.yes
-          ? yield* withCliRuntime(
-              ({ kernel }) => kernel.invokeEncoded(operationId, input).pipe(Effect.mapError(cliErrors.renderCommandError)),
-              capabilities === undefined ? {} : { capabilities },
-            )
+          ? target._tag === 'Remote'
+            ? yield* onServer(target.url, server => invokeServer(server, { id: operationId, output: Schema.Unknown }, input))
+            : yield* withCliRuntime(
+                ({ kernel }) => kernel.invokeEncoded(operationId, input).pipe(Effect.mapError(cliErrors.renderCommandError)),
+                capabilities === undefined ? {} : { capabilities },
+              )
           : undefined
       if (preview !== undefined) yield* Effect.flatMap(formats.prettyJson(preview), text => Effect.flatMap(Output, out => out.line(text)))
       const accepted = yield* confirm({
@@ -190,19 +211,34 @@ export const callGenerated = (options: {
     }
     const final = command.confirmKey === undefined ? input : setAt(input, [command.confirmKey], true)
     const spec = command.exposed.render
-    const { output, rendered } = yield* withCliRuntime(
-      ({ kernel }) =>
-        Effect.gen(function* () {
-          const output = yield* kernel.invokeEncoded(operationId, final).pipe(Effect.mapError(cliErrors.renderCommandError))
-          if (spec === undefined || (yield* CliSettings).json) return { output, rendered: undefined }
-          if (spec._tag !== 'Formatter') return { output, rendered: renderOutput({ spec, output, input: final }) }
-          const formatted = yield* kernel
-            .invokeEncoded(spec.operation, { operation: operationId, input: final, output })
-            .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)), Effect.mapError(cliErrors.renderError))
-          return { output, rendered: renderedFromFormatter(formatted) }
-        }),
-      capabilities === undefined ? {} : { capabilities },
-    )
+    /** `format` calls a Formatter spec's operation where the call itself ran, so both render the same text. */
+    const renderWith = (
+      output: unknown,
+      format: (formatter: string, formatterInput: unknown) => Effect.Effect<typeof RenderFormatterOutput.Type, CliFailure>,
+    ) =>
+      Effect.gen(function* () {
+        if (spec === undefined || (yield* CliSettings).json) return { output, rendered: undefined }
+        if (spec._tag !== 'Formatter') return { output, rendered: renderOutput({ spec, output, input: final }) }
+        return { output, rendered: renderedFromFormatter(yield* format(spec.operation, { operation: operationId, input: final, output })) }
+      })
+    const { output, rendered } =
+      target._tag === 'Remote'
+        ? yield* onServer(target.url, server =>
+            Effect.flatMap(invokeServer(server, { id: operationId, output: Schema.Unknown }, final), output =>
+              renderWith(output, (formatter, formatterInput) => invokeServer(server, { id: formatter, output: RenderFormatterOutput }, formatterInput)),
+            ),
+          )
+        : yield* withCliRuntime(
+            ({ kernel }) =>
+              Effect.flatMap(kernel.invokeEncoded(operationId, final).pipe(Effect.mapError(cliErrors.renderCommandError)), output =>
+                renderWith(output, (formatter, formatterInput) =>
+                  kernel
+                    .invokeEncoded(formatter, formatterInput)
+                    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)), Effect.mapError(cliErrors.renderError)),
+                ),
+              ),
+            capabilities === undefined ? {} : { capabilities },
+          )
     const out = yield* Output
     yield* render(
       output,
@@ -212,4 +248,10 @@ export const callGenerated = (options: {
           ? out.line(output)
           : Effect.flatMap(formats.prettyJson(output), text => out.line(text)),
     )
+    const hint = returnsAtOnce ? watchHint(output) : undefined
+    if (hint !== undefined) yield* out.status(hint)
   })
+
+/** Runs `use` against the installation's running server; only its address and token are read locally (no capability boots). */
+const onServer = <A>(url: string | undefined, use: (server: ServerTarget) => Effect.Effect<A, CliFailure, CliEnvironment>) =>
+  withCoreRuntime(() => Effect.flatMap(serverTarget({ url }), use), { pluginLoad: 'off' })

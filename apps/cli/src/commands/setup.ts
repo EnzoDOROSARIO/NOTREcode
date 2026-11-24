@@ -1,6 +1,6 @@
 import type { KernelShape } from '@maocode/kernel'
 import { Onboarding, onboardingSkip, onboardingStatus, type OnboardingReport, type OnboardingStepStatus } from '@maocode/plugin-manager'
-import { Effect, Stdio } from 'effect'
+import { Effect, Option, Schema, Stdio } from 'effect'
 import { Prompt } from 'effect/cli'
 import { type CliFailure, cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
@@ -26,13 +26,35 @@ const ask = <A>(prompt: Prompt.Prompt<A>) =>
 const status = (kernel: KernelShape, plugin?: string) =>
   kernel.invoke(onboardingStatus, plugin === undefined ? {} : { plugin }).pipe(Effect.mapError(cliErrors.renderError))
 
+const Adopted = Schema.Struct({ adopted: Schema.Array(Schema.Struct({ id: Schema.String })) })
+const Created = Schema.Struct({ id: Schema.String, title: Schema.String })
+
+/**
+ * What an action changed, in a few words (dogfooding F12: `✓ Adopt logins` said neither which logins nor, for `✓ Use
+ * this model`, which model): the answers it ran with, and the accounts or thread its output names.
+ */
+const describeRun = (label: string, answers: Readonly<Record<string, string>>, output: unknown) => {
+  const chosen = Object.values(answers).filter(answer => answer !== '')
+  const adopted = Schema.decodeUnknownOption(Adopted)(output)
+  const created = Schema.decodeUnknownOption(Created)(output)
+  const detail = Option.isSome(adopted)
+    ? adopted.value.adopted.length === 0
+      ? 'no new login'
+      : adopted.value.adopted.map(account => account.id).join(', ')
+    : Option.isSome(created)
+      ? `"${created.value.title}" (${created.value.id})`
+      : chosen.join(', ')
+  return detail === '' ? label : `${label}: ${detail}`
+}
+
 /** Calls a step's action through the kernel with these answers, like any other channel would. */
 const runAction = (kernel: KernelShape, step: OnboardingStepStatus, answers: Readonly<Record<string, string>>) =>
   Effect.gen(function* () {
     const action = step.action
     if (action === null) return { step: keyOf(step), outcome: 'left', message: 'no action: follow the hint' } satisfies StepOutcome
     const result = yield* Effect.result(kernel.invokeEncoded(action.operation, Onboarding.fillTemplate(action.input, answers)))
-    if (result._tag === 'Success') return { step: keyOf(step), outcome: 'ran', message: action.label } satisfies StepOutcome
+    if (result._tag === 'Success')
+      return { step: keyOf(step), outcome: 'ran', message: describeRun(action.label, answers, result.success) } satisfies StepOutcome
     const failure = cliErrors.renderError(result.failure)
     return { step: keyOf(step), outcome: 'failed', message: `${failure.message} — ${failure.hint}` } satisfies StepOutcome
   })

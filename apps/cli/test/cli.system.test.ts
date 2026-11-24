@@ -106,6 +106,13 @@ describe('mao bundle', () => {
           assert.include(listed.stderr, 'plugin files were not loaded')
           assert.include(listed.stderr, 'Fix the plugin file')
 
+          // Dogfooding F17: the bundle's `mao ps` waited 15 s for a supervisor it cannot start, then pointed at a log nobody
+          // wrote. It now fails at once and says why.
+          const ps = yield* node([path.join(dist, 'mao.mjs'), 'ps'], { cwd: project, env: { MAOCODE_HOME: home, MAOCODE_PROJECT: project } })
+          assert.notStrictEqual(ps.exitCode, 0)
+          assert.include(ps.stderr, 'this build has no supervisor entry')
+          assert.include(ps.stderr, 'node apps/cli/src/main.ts ps')
+
           // Dogfooding (plans/21-dogfood.md): `mao backlog start` answered a run id, exited, and `mao runs show` then said
           // "no run": without `wait` the turn is forked into the one-shot process, which ends before the run is recorded.
           const backlogHome = path.join(home, 'with-backlog')

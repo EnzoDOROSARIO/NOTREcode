@@ -29,6 +29,7 @@ import {
 import { Logins } from './detect.ts'
 import { rankBy } from './strategies.ts'
 import { makeStore, migrations } from './store.ts'
+import { subscriptionRoute } from './subscription-route.ts'
 
 import { AiAccountsOptions } from './options.ts'
 
@@ -200,6 +201,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsSelect).impl({ name: 'strategies', run: input => accounts.select(input) }),
         ...strategies,
         ...agentIntegration,
+        subscriptionRoute({ agents, list: accounts.list({ host: localHost }), status: accounts.status }),
       ]
     }),
   })

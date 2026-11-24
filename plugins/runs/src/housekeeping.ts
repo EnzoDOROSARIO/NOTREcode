@@ -91,7 +91,7 @@ const pruneHint = (retention: RunsRetention) =>
   `Run \`${pruneCommand(retention)}\` to see the refusal; a run still live or with a saga pending is never pruned. The next sweep runs in a day.`
 
 /** Applies `runs.retention` once a minute after boot, then daily. Exists only when retention is configured. */
-export const retentionLoop = (retention: RunsRetention) =>
+const retentionLoop = (retention: RunsRetention) =>
   Effect.andThen(Effect.sleep(startAfter), Effect.forever(Effect.andThen(sweep(retention), Effect.sleep(retentionEvery)))).pipe(
     withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:retention' }),
   )
@@ -139,7 +139,14 @@ const check = (options: { readonly warning: RunsStorageWarning; readonly retenti
   )
 
 /** Measures the run journal a minute after boot, then every `checkEvery`; reports to health, which notifies once per `warnEvery`. */
-export const storageCheckLoop = (options: { readonly warning: RunsStorageWarning; readonly retention: RunsRetention | undefined }) =>
+const storageCheckLoop = (options: { readonly warning: RunsStorageWarning; readonly retention: RunsRetention | undefined }) =>
   Effect.andThen(Effect.sleep(startAfter), Effect.forever(Effect.andThen(check(options), Effect.sleep(options.warning.checkEvery ?? '1 day')))).pipe(
     withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:storage' }),
   )
+
+/** The runs plugin's background upkeep: retention, the storage warning, and health reports. */
+export class Housekeeping {
+  static readonly retentionLoop = retentionLoop
+  static readonly storageCheckLoop = storageCheckLoop
+  static readonly reportHealth = reportHealth
+}

@@ -209,7 +209,14 @@ export const workspacesIntegrate = defineOperation({
   id: 'workspaces.integrate',
   kind: 'mutation',
   description: `Rebases the workspace's revisions onto its base, then advances that base when it is a local bookmark and the rebase is conflict-free. Reports conflicts from \`conflicts()\` instead of advancing. Never pushes, fetches or deletes anything. ${mutates}`,
-  input: Schema.Struct({ thread: ThreadId }),
+  input: Schema.Struct({
+    thread: ThreadId,
+    /**
+     * Given to each revision being integrated that has no description yet, so the base never advances to
+     * `(no description set)`. The backlog fills it with `b:<id> <title>` for an item's attempt.
+     */
+    description: Schema.optionalKey(Schema.NonEmptyString.check(Schema.isMaxLength(2_000))),
+  }),
   output: Schema.Struct({
     thread: Schema.String,
     base: Schema.String,

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, invoke, type KernelShape } from '@maocode/kernel'
-import { Effect, Schema, Stream } from 'effect'
+import { contribute, defineOperation, definePlugin, invoke, type KernelShape } from '@maocode/kernel'
+import { Effect, Queue, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { awaitEvent, awaitTimer, runsCancel, runsGet, runsSignal, runsStart, runsWatch, runKind, WaitOutcome } from '../src/index.ts'
 import { activity } from '../src/index.ts'
@@ -174,4 +174,51 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
       assert.deepStrictEqual(run.appended, ['before:appended'])
     }).pipe(Effect.provide(platform)),
   )
+
+  // Dogfooding F10: after a plugin changed, every command printed `timer wait … failed to wake it … PlanDrift: at k (…)`.
+  it.effect('a timer that cannot wake a drifted run reports it once to health, with the re-pin command', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({
+        db,
+        plugins,
+        use: session => session.kernel.invoke(runsStart, { kind: 'fixture.sleep', input: { path: file, minutes: 1 }, runId: 'drift-1' }),
+      })
+      const reports = yield* Queue.unbounded<typeof HealthReport.Type>()
+      const health = definePlugin({
+        id: 'health-probe',
+        version: '1.0.0',
+        operations: [healthReport],
+        setup: Effect.succeed([contribute(healthReport).impl({ name: 'queue', run: input => Effect.as(Queue.offer(reports, input), {}) })]),
+      })
+      const reported = yield* restart({
+        db,
+        version: '2.0.0',
+        plugins: [...plugins, health],
+        use: () =>
+          Effect.gen(function* () {
+            yield* TestClock.adjust('2 minutes')
+            // The daily storage check reports here too; the timer's report is the one under test.
+            for (;;) {
+              const report = yield* Queue.take(reports)
+              if (report.source === 'runs.timer') return report
+            }
+          }),
+      })
+      assert.strictEqual(reported.source, 'runs.timer')
+      assert.include(reported.problem, 'run drift-1 waits on plugins that changed since it started (PlanDrift)')
+      assert.include(reported.hint, '`mao runs resume drift-1 --re-pin`')
+    }).pipe(Effect.provide(platform)),
+  )
+})
+
+const HealthReport = Schema.Struct({ source: Schema.String, problem: Schema.String, hint: Schema.String, status: Schema.String })
+
+/** The `health.report` contract by id, as the observability plugin defines it; the runs plugin calls it without depending on it. */
+const healthReport = defineOperation({
+  id: 'health.report',
+  kind: 'mutation',
+  description: 'Records a background failure.',
+  input: HealthReport,
+  output: Schema.Struct({}),
 })

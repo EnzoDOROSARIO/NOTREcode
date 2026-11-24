@@ -677,6 +677,15 @@ export const makeBacklog = (options: BacklogOptions) =>
                 Effect.gen(function* () {
                   const at = yield* Clock.currentTimeMillis
                   const latest = withLink(yield* load(item.id), { type: 'review', target: input.reviewId, relation: 'attempt', at })
+                  // Dogfooding F21: a timer woke the thread of a done item and its review moved the item back to review.
+                  // Finished work stays finished; a person reopens it, with the review linked for them to decide.
+                  const category = board.categoryOf(latest.status)
+                  if (category === 'done' || category === 'dropped')
+                    return yield* commit(latest, {
+                      actor: backlogService,
+                      kind: 'review',
+                      text: `opened ${input.reviewId} after the item was ${latest.status}; it stays ${latest.status} (reopen it with backlog.move to rework it)`,
+                    })
                   yield* record(item.id, { actor: backlogService, kind: 'review', text: `opened ${input.reviewId}` })
                   yield* move(latest, 'review', backlogService, `review ${input.reviewId} opened`, {
                     attention: 'review',
@@ -828,7 +837,20 @@ export const makeBacklog = (options: BacklogOptions) =>
             const attempt = item.links.findLast(link => link.type === 'run' && link.relation === 'attempt')
             const thread = item.links.findLast(link => link.type === 'thread' && link.relation === 'attempt')
             if (board.categoryOf(item.status) === 'doing' && attempt !== undefined && runsLoaded) {
-              const run = yield* Effect.option(kernel.invoke(runsGet, { runId: attempt.target }))
+              const fetched = yield* Effect.result(kernel.invoke(runsGet, { runId: attempt.target }))
+              // Dogfooding F8: a one-shot `mao backlog start` forked its run and exited before `runs.start` recorded it;
+              // the item sat in doing with a run nobody would ever finish. An attempt whose run does not exist failed.
+              if (fetched._tag === 'Failure' && fetched.failure._tag === 'RunNotFound') {
+                const reason = `run ${attempt.target} was never recorded (the process that started it ended first)`
+                yield* serialized(
+                  Effect.flatMap(load(item.id), latest =>
+                    move(latest, 'todo', backlogService, reason, { claim: null, attention: 'blocked', attentionNote: `${reason}; retry with backlog.start` }),
+                  ),
+                )
+                flags.push({ id: item.id, reason })
+                return
+              }
+              const run = fetched._tag === 'Success' ? Option.some(fetched.success) : Option.none()
               if (Option.isSome(run)) {
                 const state = run.value.state
                 const reviewed = item.links.some(link => link.type === 'review' && link.target.startsWith(`${attempt.target}-r`))

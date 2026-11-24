@@ -100,8 +100,16 @@ describe('mao budgets', () => {
         assert.isTrue(chat.success, chat.output)
         assert.match(chat.stderr, /run [\w-]+: paused\n/u)
         assert.match(chat.stderr, /`mao budgets status` shows a budget that paused it; `mao runs resume [\w-]+` continues it/u)
+        const runId = /run ([\w-]+): paused/u.exec(chat.stderr)?.[1] ?? ''
+
+        // Dogfooding F11: removing the budget left its run paused, and `mao budgets resume` then failed BudgetNotFound.
+        const removed = yield* mao(['budgets', 'remove', 'calls', '--confirm'])
+        assert.isTrue(removed.success, removed.output)
+        assert.match(removed.stdout, new RegExp(`^removed\tcalls\nresumed\t${runId} \\w+`, 'u'))
+        const run = yield* mao(['runs', 'show', runId, '--json'])
+        assert.notInclude(run.stdout, '"state": "paused"')
       }),
-    // Two in-process boots of the full CLI profile plus one scripted turn.
+    // Three in-process boots of the full CLI profile plus one scripted turn and its resume.
     10_000,
   )
 })

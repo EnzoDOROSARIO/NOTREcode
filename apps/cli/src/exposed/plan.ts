@@ -39,7 +39,7 @@ export interface GeneratedCommand {
 }
 
 /** Global and generated flags a field must not shadow; a field that would is spelled `--<name>-value`. */
-const reserved = new Set(['json', 'quiet', 'q', 'no-color', 'help', 'h', 'version', 'input', 'yes'])
+const reserved = new Set(['json', 'quiet', 'q', 'no-color', 'help', 'h', 'version', 'input', 'yes', 'remote', 'remote-url'])
 
 const idField = /^(?:id|thread|[a-z][A-Za-z]*Id)$/u
 

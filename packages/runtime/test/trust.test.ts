@@ -225,4 +225,39 @@ describe('project trust', () => {
       })
     }).pipe(Effect.provide(platform)),
   )
+
+  it.live('a project whose .claude/ or .codex/ holds hooks needs trust; settings without hooks do not; an edited hook asks again', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dirs = yield* fixture
+      const claude = path.join(dirs.project, '.claude', 'settings.json')
+      const codex = path.join(dirs.project, '.codex', 'hooks.json')
+      const hooks = (command: string) => ({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command }] }] } })
+      const write = (file: string, value: Schema.Json) =>
+        Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, JSON.stringify(value)))
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'once' },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* write(claude, { permissions: { allow: ['Bash(ls)'] } })
+          assert.deepInclude(yield* kernel.invoke(trustStatus, {}), { status: 'trusted', source: 'nothing-to-load' }, 'settings without hooks load nothing')
+
+          yield* write(claude, { permissions: { allow: [] }, ...hooks('/bin/true') })
+          const claudeHooks = yield* kernel.invoke(trustStatus, {})
+          assert.deepInclude(claudeHooks, { status: 'untrusted', source: 'none' })
+          assert.deepStrictEqual(claudeHooks.loads.hooks, [claude])
+
+          yield* fs.remove(claude)
+          yield* write(codex, hooks('/bin/true'))
+          assert.deepInclude(yield* kernel.invoke(trustStatus, {}), { status: 'untrusted' }, '.codex/hooks.json needs trust too')
+
+          assert.strictEqual((yield* kernel.invoke(trustGrant, { confirm: true })).status, 'trusted')
+          yield* write(codex, hooks('/bin/false'))
+          assert.strictEqual((yield* kernel.invoke(trustStatus, {})).status, 'changed', 'an edited hook command asks for trust again')
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
 })

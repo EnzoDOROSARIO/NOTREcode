@@ -8,8 +8,18 @@ import { withCliRuntime } from '../runtime.ts'
 /** The inbox is a runtime built-in: the core profile serves it. */
 const core = { capabilities: [] } as const
 
-const itemLine = (item: AttentionItem) =>
-  [
+/** The command that acts on a row (dogfooding F13: `Review: default finished (1 files)` named none). */
+const nextCommand = (item: AttentionItem) => {
+  if (item.source?.kind === 'review') return `mao review show ${item.source.id}`
+  if (item.runId === null) return undefined
+  if (item.kind === 'needsApproval') return `mao runs approve ${item.runId}`
+  if (item.kind === 'failed') return `mao runs show ${item.runId}`
+  return undefined
+}
+
+export const itemLine = (item: AttentionItem) => {
+  const next = nextCommand(item)
+  return [
     item.id,
     item.needsYou ? '!' : ' ',
     item.status === 'unread' ? '*' : ' ',
@@ -17,7 +27,9 @@ const itemLine = (item: AttentionItem) =>
     formats.isoTime(item.updatedAt),
     item.title,
     item.runId === null ? (item.thread ?? '') : `run ${item.runId}`,
+    ...(next === undefined ? [] : [next]),
   ].join('\t')
+}
 
 /** The calling participant's rows, "needs you" first; `--all` includes read ones. */
 const list = (options: { readonly all: boolean }) =>

@@ -364,6 +364,7 @@ describe('plugin manager', () => {
                 ['harness', 'trust', 'done', 'run'],
                 // config.get and models.recommend come with the CLI's capabilities: not loaded in a bare runtime.
                 ['harness', 'default-model', 'unavailable', 'run'],
+                ['harness', 'subscription-agent', 'unavailable', 'run'],
                 ['harness', 'approvals', 'unavailable', 'run'],
                 ['harness', 'network-sandbox', 'done', 'leave'],
                 ['harness', 'model-account', 'todo', 'leave'],

@@ -1,4 +1,5 @@
 import { Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
+import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import { type DecisionRing, type UsageStore } from '@maocode/observability'
 import {
   Runtime,
@@ -17,7 +18,6 @@ import {
 } from '@maocode/runtime'
 import { Context, Effect, FileSystem, type Stdio, type Layer, type Terminal } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import type { HttpClient } from 'effect/http'
 import type { SqlClient } from 'effect/sql'
 import { cliErrors } from './errors.ts'
 import { Output } from './output.ts'
@@ -29,10 +29,10 @@ import { loadScriptedTurns } from './scripted.ts'
  * What a command handler may use. The kernel, the runtime shape and secrets come from the profile layer; the platform
  * services, the terminal and the output sinks are provided once by the entry point.
  */
-export type CliEnvironment = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output | Kernel | Runtime | Secrets | HttpClient.HttpClient
+export type CliEnvironment = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output | Kernel | Runtime | Secrets
 
 /** What the caller must provide: everything a command may use that the profile does not build itself. */
-export type CliRequirements = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output | HttpClient.HttpClient
+export type CliRequirements = PlatformServices | Stdio.Stdio | Terminal.Terminal | Output
 
 /** What every profile layer provides (the runtime's output plus the kernel and the boot services). */
 type ProfileLayer = Layer.Layer<
@@ -146,7 +146,7 @@ export const withCoreRuntime = <A, E>(
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     const layer: ProfileLayer = local({
       project,
-      builtins: [...builtinPlugins, ...capabilityPlaceholders],
+      builtins: [...builtinPlugins, pluginManagerBuiltin, ...capabilityPlaceholders],
       pluginLoad: options.pluginLoad ?? 'off',
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     })
@@ -184,7 +184,7 @@ const everyCapability: ReadonlyArray<Capability> = [
  * The capability entries under their ids, loading nothing: a core command never needs them, but a config file that
  * configures one (`mao config set models.attemptsPerModel 2`) must not make it fail as an unknown built-in.
  */
-const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = everyCapability.map(id => ({
+const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = [...everyCapability, 'sessions', 'ai-accounts', 'agent-runtimes'].map(id => ({
   id,
   description: `${id} (loaded by the full CLI profile)`,
   enabledByDefault: false,

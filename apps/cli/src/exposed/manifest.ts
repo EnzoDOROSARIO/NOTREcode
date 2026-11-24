@@ -108,10 +108,20 @@ const signature = (where: { readonly home: string; readonly project: string }) =
       stamp,
       { concurrency: 'unbounded' },
     )
-    const directories = yield* Effect.forEach([catalog, path.join(where.home, 'plugins'), path.join(where.project, '.maocode', 'plugins')], listing, {
-      concurrency: 'unbounded',
-    })
-    return [...files, ...directories.flat()].join('\n')
+    // A user profile switches built-ins on or off, so the profiles and the one this invocation asks for change the set too.
+    const directories = yield* Effect.forEach(
+      [
+        catalog,
+        path.join(where.home, 'plugins'),
+        path.join(where.project, '.maocode', 'plugins'),
+        path.join(where.home, 'profiles'),
+        path.join(where.project, '.maocode', 'profiles'),
+      ],
+      listing,
+      { concurrency: 'unbounded' },
+    )
+    const profile = Option.getOrElse(yield* Config.option(Config.String('MAOCODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none())), () => '')
+    return [...files, ...directories.flat(), `profile:${profile}`].join('\n')
   })
 
 const read = (file: string) =>

@@ -2,6 +2,7 @@ import { contribute, definePlugin, KernelHandle, withInvocation, whenLoaded } fr
 import { exposeTools } from '@maocode/mcp/contracts'
 import { reviewsAccept, reviewsMode, reviewsOpen, reviewsReject, reviewsRequestChanges } from '@maocode/reviews/contracts'
 import { messagesSend } from '@maocode/threads/contracts'
+import { workspacesIntegrate } from '@maocode/workspace-jj/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { Effect, type Layer, PubSub, Schedule, Schema, Stream } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
@@ -165,6 +166,24 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
         contribute(backlogTrackerPush).impl({ name: 'github', match: { keys: ['github'] }, run: input => github.push(input.source, input.key, input.change) }),
         contribute(backlogTrackerFetch).impl({ name: 'linear', match: { keys: ['linear'] }, run: input => linear.fetch(input.source) }),
         contribute(backlogTrackerPush).impl({ name: 'linear', match: { keys: ['linear'] }, run: input => linear.push(input.source, input.key, input.change) }),
+        // Dogfooding F9: `review accept --integrate` moved `main` to an attempt with `(no description set)`.
+        whenLoaded(
+          contribute(workspacesIntegrate).prepare({
+            name: 'item-description',
+            map: input =>
+              input.description !== undefined
+                ? Effect.succeed(input)
+                : backlog.store.byLink('thread', input.thread).pipe(
+                    Effect.map(items => {
+                      const item = items.find(each =>
+                        each.links.some(link => link.type === 'thread' && link.target === input.thread && link.relation === 'attempt'),
+                      )
+                      return item === undefined ? input : { ...input, description: `b:${item.id} ${item.title}` }
+                    }),
+                    Effect.orElseSucceed(() => input),
+                  ),
+          }),
+        ),
         // Item runs always end in a review unless config says `reviewMode: off`: the gate is raised for their threads only.
         whenLoaded(
           contribute(reviewsMode).finalize({

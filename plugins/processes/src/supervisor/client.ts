@@ -75,6 +75,14 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
       const daemonFile = yield* path
         .fromFileUrl(new URL('./daemon.ts', import.meta.url))
         .pipe(Effect.mapError(error => unresponsive(paths, `could not locate the supervisor entry: ${error.message}`)))
+      // Dogfooding F17: a bundled `mao` has no `daemon.ts` next to its chunks, so `mao ps` waited 15 s for a process that
+      // could never start, then pointed at a `supervisor.log` nobody wrote.
+      if (options.command === undefined && !(yield* fs.exists(daemonFile).pipe(Effect.orElseSucceed(() => false))))
+        return yield* new SupervisorUnavailable({
+          home: paths.home,
+          message: `this build has no supervisor entry (${daemonFile} does not exist)`,
+          hint: 'A bundled `mao` cannot start the TypeScript supervisor yet (plugins/processes README, Open 1): run the command from a source checkout, where the entry exists (`node apps/cli/src/main.ts ps`).',
+        })
       const program = options.command === undefined ? { command: host.execPath, args: [daemonFile] } : options.command
       const started = yield* Effect.exit(
         Effect.scoped(
@@ -109,14 +117,20 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
       )
       if (Exit.isFailure(started)) return yield* unresponsive(paths, `could not start the supervisor: ${messageOf(started.cause)}`)
       if (!started.value) {
-        const tail = yield* readLogTail(fs, paths.daemonLog, 20).pipe(
-          Effect.map(window => window.text),
-          Effect.orElseSucceed(() => ''),
-        )
-        return yield* unresponsive(
-          paths,
-          `the supervisor did not answer within ${spawnTimeoutMs} ms${tail === '' ? '' : ` (last lines: ${tail.trim().split('\n').slice(-3).join(' | ')})`}`,
-        )
+        const logged = yield* fs.exists(paths.daemonLog).pipe(Effect.orElseSucceed(() => false))
+        const tail = logged
+          ? yield* readLogTail(fs, paths.daemonLog, 20).pipe(
+              Effect.map(window => window.text),
+              Effect.orElseSucceed(() => ''),
+            )
+          : ''
+        const message = `the supervisor did not answer within ${spawnTimeoutMs} ms${tail === '' ? '' : ` (last lines: ${tail.trim().split('\n').slice(-3).join(' | ')})`}`
+        if (logged) return yield* unresponsive(paths, message)
+        return yield* new SupervisorUnavailable({
+          home: paths.home,
+          message: `${message}, and it wrote no ${paths.daemonLog}: it exited before logging`,
+          hint: `Run the entry by hand to see why: \`${program.command} ${[...program.args, '--home', paths.home].join(' ')}\`.`,
+        })
       }
       return yield* Effect.void
     })

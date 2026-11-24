@@ -57,7 +57,7 @@ import {
   WaitOutcome,
 } from './contracts.ts'
 import { describe } from './run-control.ts'
-import { retentionLoop, type RunsRetention, type RunsStorageWarning, storageCheckLoop } from './housekeeping.ts'
+import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
 import { journalOrder, replayRun } from './replay.ts'
@@ -1002,6 +1002,26 @@ const makeEngine = (options: {
    * another process parked). A new wait in this process wakes it at once. Driven by `Clock`, so tests move time with
    * `TestClock`; the poll interval only bounds how late another process's wait can fire here.
    */
+  /**
+   * Dogfooding F10: a run pinned to plugins that changed fails every timer fire with `PlanDrift`, so every later command
+   * printed a warning with a stack. It is reported once per process to health (the inbox hears of it once), with the
+   * recovery; without the health plugin, one line without a stack.
+   */
+  const reportedDrift = new Set<string>()
+  const timerFailed = (wait: { readonly run_id: string; readonly key: string }, cause: Cause.Cause<unknown>) => {
+    const error = Cause.squash(cause)
+    if (!(typeof error === 'object' && error !== null && '_tag' in error && error._tag === 'PlanDrift'))
+      return Effect.logWarning(`timer wait ${wait.key} of run ${wait.run_id} failed to wake it; inspect it with runs.get`, cause)
+    if (reportedDrift.has(wait.run_id)) return Effect.void
+    reportedDrift.add(wait.run_id)
+    return Housekeeping.reportHealth({
+      source: 'runs.timer',
+      problem: `run ${wait.run_id} waits on plugins that changed since it started (PlanDrift), so its timer cannot wake it`,
+      hint: `resume it on the current plugins with \`mao runs resume ${wait.run_id} --re-pin\`, or cancel it with \`mao runs cancel ${wait.run_id}\``,
+      status: 'failed',
+    })
+  }
+
   const timerLoop = Effect.gen(function* () {
     const subscription = yield* PubSub.subscribe(options.timers)
     const ceiling = Duration.toMillis(Duration.fromInputUnsafe(timerPollInterval))
@@ -1016,7 +1036,7 @@ const makeEngine = (options: {
         wait =>
           wakeWait({ runId: wait.run_id, key: wait.key }, { by: timerParticipant.id, reason: 'timer' }).pipe(
             Effect.withSpan('run timer fire', { attributes: { runId: wait.run_id, key: wait.key } }),
-            Effect.catchCause(cause => Effect.logWarning(`timer wait ${wait.key} of run ${wait.run_id} failed to wake it; inspect it with runs.get`, cause)),
+            Effect.catchCause(cause => timerFailed(wait, cause)),
           ),
         { concurrency: 8, discard: true },
       )
@@ -1238,8 +1258,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         ),
       )
       const housekeeping = [
-        ...(options.retention === undefined ? [] : [retentionLoop(options.retention)]),
-        ...(options.storageWarning === false ? [] : [storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention })]),
+        ...(options.retention === undefined ? [] : [Housekeeping.retentionLoop(options.retention)]),
+        ...(options.storageWarning === false ? [] : [Housekeeping.storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention })]),
       ]
       for (const loop of housekeeping) yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(loop, Kernel, kernel)))
       return [

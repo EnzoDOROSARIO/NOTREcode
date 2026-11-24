@@ -1,7 +1,8 @@
-import type { RunSummary } from '@maocode/runs'
+import type { RunSummary } from '@maocode/runs/contracts'
 import type { Message, Thread } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import { formats } from './format.ts'
+import { messageText } from './message-text.ts'
 
 /**
  * A thread digest: who took part, one line per turn, tool and file counts, the final state and what needs attention.
@@ -84,7 +85,7 @@ const excerpt = (text: string): string => {
   return flat.length <= excerptLength ? flat : `${flat.slice(0, excerptLength - 1)}…`
 }
 
-const who = (message: Message) => `${message.author.kind}:${message.author.id}`
+const who = messageText.authorOf
 
 const textOf = (message: Message): string =>
   message.parts

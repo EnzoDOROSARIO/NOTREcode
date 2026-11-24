@@ -18,13 +18,5 @@
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/ai-accounts": "workspace:*",
-    "@maocode/delegation": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/triggers": "workspace:*"
   }
 }

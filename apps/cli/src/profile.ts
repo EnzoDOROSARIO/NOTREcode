@@ -18,6 +18,7 @@ import {
 import { CodeIntelSettings } from '@maocode/code-intel/contracts'
 import { CodemodeSettings, ToolMode } from '@maocode/codemode/contracts'
 import { withConfigBuiltin } from '@maocode/config/builtin'
+import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import { builtin, builtinPlugins, local, resolveSetting, RuntimeConfig, server, type BuiltinPlugin, type RuntimeServices } from '@maocode/runtime'
 import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { ApprovalMode, approvalOperations, shellMutations } from '@maocode/tools-core/contracts'
@@ -28,7 +29,6 @@ import { WatchtowerOptions, WeeklyOptions } from '@maocode/watchtower/options'
 import { watchtowerOperations } from '@maocode/watchtower/contracts'
 import { Effect, type FileSystem, Layer, Option, type Path, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
-import { FetchHttpClient } from 'effect/http'
 import type { HttpClient } from 'effect/http/HttpClient'
 import type { ChildProcessSpawner } from 'effect/process'
 import { contextEnvPlugin } from './context-env.ts'
@@ -97,6 +97,9 @@ const configApprovals = definePlugin({
   }),
 })
 
+/** The fetch client, imported only when a provider plugin sets up: a command that never builds one never loads it. */
+const fetchClient = Layer.unwrap(Effect.promise(() => import('effect/http/FetchHttpClient')).pipe(Effect.map(module => module.layer)))
+
 const knownProviders = new Set<string>(['anthropic', 'openai', 'deepseek', 'openrouter'])
 
 /** Provider plugins for the configured accounts; an unknown provider gets a chat-completions client when it names a base URL. */
@@ -116,8 +119,8 @@ const providerPlugins = (settings: ModelsSettings): ReadonlyArray<Plugin<never>>
       }),
     ),
   ]
-  // Every provider talks HTTP; the client layer lives and dies with the plugin's generation.
-  return providers.map(provider => withSetupServices<never, HttpClient>(provider, FetchHttpClient.layer))
+  // Every provider talks HTTP; the client layer lives and dies with the plugin's generation, and loads with it.
+  return providers.map(provider => withSetupServices<never, HttpClient>(provider, fetchClient))
 }
 
 interface EntryOptions {
@@ -390,11 +393,43 @@ const aiAccountsEntry = (options: EntryOptions): BuiltinPlugin =>
           command: 'mao accounts adopt',
           optional: true,
         },
+        {
+          // Dogfooding F7: an adopted subscription runs turns only as its CLI's agent, and no runtime was loaded.
+          id: 'agent-runtimes',
+          title: 'Turn on the runtime of your signed-in subscription',
+          hint: 'A signed-in Claude Code or Codex login runs turns only through its official CLI, as the `claude-code` or `codex` agent: turn on their runtimes.',
+          // Done when no signed-in subscription waits for a runtime (`runtimesMissing` empty) or models are not loaded.
+          check: { operation: 'models.recommend', path: 'runtimesMissing', anyOf: [[], null] },
+          action: { operation: 'plugins.enable', input: { id: 'agent-runtimes' }, label: 'Turn on the runtimes' },
+          command: 'mao plugins enable agent-runtimes',
+          optional: true,
+        },
       ],
     },
     load: async config => {
       const { aiAccountsPlugin } = await import('@maocode/ai-accounts')
       return [withSetupServices<SqlClient.SqlClient, PlatformServices>(aiAccountsPlugin(config), options.platform)]
+    },
+  })
+
+/**
+ * Claude Code and Codex as agents (`claude-code`, `codex`), on the accounts ai-accounts selects. Off by default: a turn
+ * through them spends the user's subscription, and a project may load its own runtime for the same agent id from a
+ * plugin file. Setup turns it on once a signed-in subscription needs it (ai-accounts' `agent-runtimes` step).
+ */
+const agentRuntimesEntry = (options: EntryOptions): BuiltinPlugin =>
+  builtin({
+    id: 'agent-runtimes',
+    description: 'Claude Code and Codex as agents (claude-code, codex): turns run through the official CLIs, on the accounts ai-accounts selects.',
+    enabledByDefault: false,
+    config: NoConfig,
+    manifest: { name: 'Agent runtimes', requires: { plugins: ['agent-loop'] }, capabilities: { permissions: ['process'] } },
+    load: async () => {
+      const { claudeCodeRuntime, codexRuntime } = await import('@maocode/agent-runtimes')
+      return [
+        withSetupServices<never, PlatformServices>(claudeCodeRuntime(), options.platform),
+        withSetupServices<never, PlatformServices>(codexRuntime(), options.platform),
+      ]
     },
   })
 
@@ -424,7 +459,11 @@ const watchtowerEntry = (options: EntryOptions): BuiltinPlugin =>
           return yield* watchtowerPlugin({ home: runtimeConfig.home, ...settings }).setup
         }),
       })
-      return [withSetupServices<RuntimeConfig | SqlClient.SqlClient, PlatformServices>(plugin, options.platform), watchtowerWeeklyPlugin(weekly ?? {})]
+      // `docsUrls` are read with the fetch client; the CLI entry provides none, so the entry brings it.
+      return [
+        withSetupServices<RuntimeConfig | SqlClient.SqlClient, PlatformServices | HttpClient>(plugin, Layer.merge(options.platform, fetchClient)),
+        watchtowerWeeklyPlugin(weekly ?? {}),
+      ]
     },
   })
 
@@ -453,6 +492,7 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
   return withConfigBuiltin(
     [
       ...builtinPlugins,
+      pluginManagerBuiltin,
       modelsEntry({ ...entry, enabled: options.enabled.has('models') }),
       toolsEntry({ ...entry, enabled: options.enabled.has('tools') }),
       instructionsEntry({ ...entry, enabled: options.enabled.has('instructions') }),
@@ -466,6 +506,7 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
       watchtowerEntry({ ...entry, enabled: options.enabled.has('watchtower') }),
       sessionsEntry({ ...entry, enabled: options.enabled.has('sessions') }),
       aiAccountsEntry({ ...entry, enabled: options.enabled.has('ai-accounts') }),
+      agentRuntimesEntry({ ...entry, enabled: false }),
     ],
     { enabledByDefault: options.enabled.has('config') },
   )

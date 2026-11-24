@@ -438,6 +438,13 @@ export const workspaceContributions = ({
               note: 'The workspace has no changes above its base; nothing to integrate.',
             }
           }
+          const description = input.description
+          if (description !== undefined)
+            yield* Effect.forEach(
+              pending.filter(revision => !revision.empty && revision.description.trim() === ''),
+              revision => jj.text(['describe', '-r', revision.changeId, '-m', description], { cwd: workspace.path }),
+              { discard: true },
+            )
           // `-s` moves the oldest thread revision and everything above it onto the base; it never pushes.
           yield* jj.text(['rebase', '-s', `roots(${range})`, '-d', workspace.base], { cwd: workspace.project })
           const revisions = yield* jj.log(range, { cwd: workspace.project })

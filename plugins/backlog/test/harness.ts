@@ -135,6 +135,9 @@ export const initRepo = (root: string) =>
   })
 
 /** Fails unless `file` is tracked at the project's `main` bookmark. */
+/** The description of the revision `main` points at. */
+export const mainDescription = (project: string) => Effect.map(jj(['log', '--no-graph', '-r', 'main', '-T', 'description'], project), text => text.trim())
+
 export const assertOnMain = (project: string, file: string) =>
   Effect.gen(function* () {
     const files = (yield* jj(['file', 'list', '-r', 'main'], project)).split('\n').map(line => line.trim())

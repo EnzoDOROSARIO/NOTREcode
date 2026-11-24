@@ -1,13 +1,10 @@
 $ mao budgets … (one session: enable, set, alert, refusal before the call, override, raise)
 $ mao budgets
-error: the budgets plugin is off
-hint: Turn it on with `mao plugins enable budgets`, then run this again.
-
-$ mao config set budgets.enabled true
-budgets.enabled = true  [installation: <tmp>/home/config.json]
-A running `mao serve` or web app applies it now, without a restart.
+error: no budget is defined, so the budgets plugin is off
+hint: Create one with `mao budgets set <id> --scope installation --metric costMicros --window day --limit 5000000`; that turns budgets on.
 
 $ mao budgets set daily-calls --scope installation --metric calls --window day --limit 1 --pause 1000
+enabled budgets
 created	daily-calls	on	installation	calls	day	1 calls	alert 80% pause 1000% deny	stored
 
 $ mao budgets set hourly --scope installation --metric tokens --window rolling --limit 10
@@ -25,8 +22,10 @@ Counted.
 [run activity step:1:pending committed]
 [run activity step:1:review started]
 [run activity step:1:review committed]
+[run activity step:1:close started]
+[run activity step:1:close committed]
 [run completed]
-run a21974b8-5f02-4456-a5f0-d78834d70040: completed
+run 56a474e7-d3a6-4151-b375-cf23d4032c65: completed
 
 $ mao budgets
 daily-calls	installation	1 calls / 1 calls	100%	exhausted	forecast 2 calls
@@ -48,8 +47,10 @@ Counted.
 [run activity step:1:pending committed]
 [run activity step:1:review started]
 [run activity step:1:review committed]
+[run activity step:1:close started]
+[run activity step:1:close committed]
 [run completed]
-run a221484a-9073-496c-b5c8-f047122df73e: completed
+run e49666c4-7666-45db-879e-63f9eed2c5d4: completed
 
 $ mao chat new 'one more'
 error: agent.run was refused by budgets/spend: budget daily-calls (installation): 2 calls of 1 calls spent in this day. Raise it with `mao budgets set daily-calls --limit <n>` or allow one call with `mao budgets override daily-calls`; held runs continue with `mao budgets resume daily-calls`.
@@ -59,10 +60,10 @@ $ mao budgets
 daily-calls	installation	2 calls / 1 calls	200%	exhausted	forecast 3 calls
 
 $ mao inbox
-a170e308-6e68-41bb-9987-ff721414059e	 	*	finished	<time>	Run finished: agent.turn	run a221484a-9073-496c-b5c8-f047122df73e
-1248e3b3-533c-43f7-beb8-dc5b2a8dd72e	 	*	notification	<time>	Budget daily-calls refused a call	
-4ed253e8-1584-402e-a2ac-60ffd9fa8fa3	 	*	finished	<time>	Run finished: agent.turn	run a21974b8-5f02-4456-a5f0-d78834d70040
-bd96d366-8d00-4cfc-814d-f198457404d0	 	*	notification	<time>	Budget daily-calls at 100%	
+22f72203-cdda-4c0c-ab48-74173cad00ba	 	*	finished	<time>	Run finished: agent.turn	run e49666c4-7666-45db-879e-63f9eed2c5d4
+cfff06e6-6cc9-4f77-a212-5b14fea87e5a	 	*	notification	<time>	Budget daily-calls refused a call	
+cf1c1719-6c0d-4666-97d0-80134aef831d	 	*	finished	<time>	Run finished: agent.turn	run 56a474e7-d3a6-4151-b375-cf23d4032c65
+f2fef44e-772e-46e1-86f3-5e7e0e599d8b	 	*	notification	<time>	Budget daily-calls at 100%	
 
 $ mao budgets set daily-calls --limit 10
 updated	daily-calls	on	installation	calls	day	10 calls	alert 80% pause 1000% deny	stored

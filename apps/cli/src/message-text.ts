@@ -17,11 +17,15 @@ const partText = (part: MessagePart): string => {
   }
 }
 
+/** `agent:default`, `human:alice`: an id that already starts with its kind is not prefixed twice (dogfooding F20: `agent:agent:default`). */
+const authorOf = (message: Message): string =>
+  message.author.id.startsWith(`${message.author.kind}:`) ? message.author.id : `${message.author.kind}:${message.author.id}`
+
 /** `seq  kind:id  text`: the line `threads show`, `threads messages` and `threads tail` print per message. */
-const line = (message: Message): string => `${message.seq}\t${message.author.kind}:${message.author.id}\t${message.parts.map(partText).join(' ')}`
+const line = (message: Message): string => `${message.seq}\t${authorOf(message)}\t${message.parts.map(partText).join(' ')}`
 
 /** Like `line`, with the time first: a tail is read as it happens. */
 const timedLine = (message: Message): string => `${formats.isoTime(message.at)}\t${line(message)}`
 
 /** Message rendering shared by the thread commands. */
-export const messageText = { line, partText, timedLine }
+export const messageText = { authorOf, line, partText, timedLine }

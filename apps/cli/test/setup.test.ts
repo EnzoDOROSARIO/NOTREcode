@@ -33,6 +33,12 @@ describe('mao setup: a real first run', () => {
         // A HOME where Claude Code, Codex and OpenCode have been used: their default profiles and session archives exist.
         yield* writeFixtureHome(dirs.home)
         yield* fs.makeDirectory(path.join(dirs.home, '.codex'), { recursive: true })
+        // Checking an adopted login runs its CLI's status command: never the user's real CLIs from a test.
+        const missing = (kind: string) => ({ binary: `/nonexistent/${kind}` })
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ plugins: { builtin: { 'ai-accounts': { config: { cli: { claude: missing('claude'), codex: missing('codex') } } } } } }),
+        )
         const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const replace = [
           [dirs.home, '<home>'],
@@ -68,12 +74,19 @@ describe('mao setup: a real first run', () => {
           'ai-accounts/adopt-logins': 'done',
           'sessions/session-sources': 'left',
           'sessions/import-recent': 'left',
+          'config/profile': 'done',
+          'config/own-profile': 'left',
           'harness/default-model': 'done',
           'harness/approvals': 'done',
           'harness/model-account': 'left',
           'harness/first-thread': 'done',
         })
         assert.isTrue(unattended.report.complete)
+        // Dogfooding F12: each line says what was adopted, which model and which thread, not only the action's label.
+        const messages = Object.fromEntries(unattended.outcomes.map((each: { step: string; message: string }) => [each.step, each.message]))
+        assert.strictEqual(messages['ai-accounts/adopt-logins'], 'Adopt logins: claude-default, codex-default, opencode-default')
+        assert.strictEqual(messages['harness/default-model'], 'Use this model: offline/default')
+        assert.match(messages['harness/first-thread'], /^Create thread: "First thread" \(\S+\)$/u)
         const text = yield* mao('setup', '--yes')
         assert.include(text.stdout, 'setup complete', 'a second run resumes: nothing left to do')
         yield* recordOutput({ name: 'setup-yes', command: 'mao --json setup --yes', text: yes.output, replace })

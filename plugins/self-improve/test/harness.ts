@@ -19,6 +19,28 @@ export const inThread = (thread: string, kind: 'human' | 'agent' = 'agent'): Inv
 
 export class DemoFailure extends Schema.TaggedError<DemoFailure>()('DemoFailure', { message: Schema.String, hint: Schema.String }) {}
 
+export class DemoNotFound extends Schema.TaggedError<DemoNotFound>()('DemoNotFound', { thread: Schema.String }) {}
+
+/** A lookup that misses: a probe the CLI and the backlog make (`workspaces.get`), not friction. */
+export const demoLookup = defineOperation({
+  id: 'demo.lookup',
+  kind: 'query',
+  description: 'Finds nothing.',
+  input: Schema.Struct({ thread: Schema.String }),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+  error: DemoNotFound,
+})
+
+/** The same miss from a mutation: there it is friction (a run, a review or an item the caller expected). */
+export const demoClaim = defineOperation({
+  id: 'demo.claim',
+  kind: 'mutation',
+  description: 'Claims nothing. Runs only when the user asked.',
+  input: Schema.Struct({ thread: Schema.String }),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+  error: DemoNotFound,
+})
+
 export const demoFlaky = defineOperation({
   id: 'demo.flaky',
   kind: 'mutation',
@@ -32,8 +54,10 @@ export const demoFlaky = defineOperation({
 export const demoPlugin = definePlugin({
   id: 'demo',
   version: '1.0.0',
-  operations: [demoFlaky],
+  operations: [demoFlaky, demoLookup, demoClaim],
   setup: Effect.succeed([
+    contribute(demoLookup).impl({ name: 'demo', run: input => Effect.fail(new DemoNotFound({ thread: input.thread })) }),
+    contribute(demoClaim).impl({ name: 'demo', run: input => Effect.fail(new DemoNotFound({ thread: input.thread })) }),
     contribute(demoFlaky).impl({
       name: 'demo',
       run: input =>

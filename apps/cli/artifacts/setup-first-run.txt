@@ -12,10 +12,20 @@ $ mao setup
     Claude Code, Codex, OpenCode or Copilot CLI profiles were found: adopt them as accounts. maocode runs the official CLI on its own profile and never reads its tokens.
     mao accounts adopt
     operation: accounts.adopt {}
+✓ ai-accounts/agent-runtimes	Turn on the runtime of your signed-in subscription (optional)
+◻ config/profile	Pick a profile (optional)
+    minimal keeps the defaults; full turns on every first-party plugin that makes sense for one person; a project may carry its collaborators’ own.
+    mao profiles use <name>
+    operation: profiles.use {"name":"{{profile}}"}
+◻ config/own-profile	Make your own profile (optional)
+    Save what you set up as a profile with your name, in the project so collaborators can add theirs next to it.
+    mao profiles create <name> --from-current && mao profiles use <name>
+    operation: profiles.create {"name":"{{name}}","fromCurrent":true}
 ◻ harness/default-model	Pick a default model
     The cheapest available model is offered first; with no account the offline fallback answers until you add one.
     mao config set agent-loop.defaultModel <provider/model>
     operation: config.set {"key":"agent-loop.defaultModel","value":"{{model}}"}
+✓ harness/subscription-agent	Run turns on your subscription (optional)
 ◻ harness/approvals	Choose what agents may do unasked
     ask: every change asks; auto-edit: file edits run, commands ask; full-access: nothing asks. A thread or project can tighten it later.
     mao config set approvals.mode ask
