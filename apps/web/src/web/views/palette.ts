@@ -211,6 +211,8 @@ export interface PaletteViewOptions<Message> {
   readonly onToolConfirm: Message
   readonly onToolSubmit: Message
   readonly onToolBack: Message
+  /** Plugin controls (`palette.actions`), drawn under the rows by the shell; omitted when nothing is contributed. */
+  readonly pluginActions?: Html
 }
 
 const styles = {
@@ -380,6 +382,7 @@ export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: Ht
                     : h.span([], []),
                 ],
               ),
+          model.form === null ? (options.pluginActions ?? null) : null,
           model.error === '' ? h.p([h.Id('palette-error')], []) : h.p([h.Id('palette-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
         ],
       ),

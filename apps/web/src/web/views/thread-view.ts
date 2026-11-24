@@ -600,7 +600,7 @@ const toolView = (row: ToolRow & { readonly key: string }, open: boolean, h: Htm
   )
 }
 
-const itemView = (model: Model, item: Item, h: HtmlBuilder<Message>): Html => {
+const itemView = (model: Model, item: Item, inputs: Inputs, h: HtmlBuilder<Message>): Html => {
   switch (item._tag) {
     case 'User':
       return h.keyed('div')(
@@ -622,23 +622,26 @@ const itemView = (model: Model, item: Item, h: HtmlBuilder<Message>): Html => {
           h.div([h.Class(classes(prose, item.live && styles.liveCaret))], markdownView(item.text, h)),
         ],
       )
-    case 'Tool':
-      return toolView(item, model.expanded.includes(item.callId), h)
+    case 'Tool': {
+      const card = inputs.toolCard?.(item) ?? null
+      const row = toolView(item, model.expanded.includes(item.callId), h)
+      return card === null ? row : h.keyed('div')(`${item.key}:card`, [], [row, card])
+    }
     case 'Notice':
       return h.keyed('p')(item.key, [h.Class(styles.notice)], [item.text])
   }
 }
 
-const timelineView = (model: Model, h: HtmlBuilder<Message>): Html =>
+const timelineView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =>
   h.div(
     [h.Id('messages'), h.Class(styles.timeline), h.Role('log'), h.AriaLabel('Conversation')],
-    itemsOf(model).map(item => itemView(model, item, h)),
+    itemsOf(model).map(item => itemView(model, item, inputs, h)),
   )
 
 const SendStyle = ButtonStyles.iconSquare
 const StopStyle = ButtonStyles.iconSquare
 
-const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
+const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =>
   h.div(
     [],
     [
@@ -658,6 +661,7 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
             },
             h,
           ),
+          inputs.accessories ?? null,
           h.textarea([
             h.Id('message-draft'),
             h.Class(styles.composerInput),
@@ -731,9 +735,15 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
 interface Inputs {
   /** The shell draws the timeline in its scroll column and the composer under it, from one placement. */
   readonly part: 'timeline' | 'composer'
+  /** Plugin cards under a tool row (`timeline.card:<tool>`), drawn by the shell; `null` when nothing is contributed. */
+  readonly toolCard?: (row: { readonly tool: string; readonly callId: string }) => Html
+  /** Plugin controls beside Attach (`thread.composer.accessories`). */
+  readonly accessories?: Html
 }
 
-const view = defineView<Model, Message, Inputs>((model, inputs, h) => (inputs.part === 'timeline' ? timelineView(model, h) : composerView(model, h)))
+const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
+  inputs.part === 'timeline' ? timelineView(model, inputs, h) : composerView(model, inputs, h),
+)
 
 const emptyModel: Model = {
   threadId: '',

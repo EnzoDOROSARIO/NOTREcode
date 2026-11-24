@@ -26,7 +26,7 @@
     "@maocode/handoff": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
-    "@maocode/layout": "workspace:*",
+    "@maocode/docklayout": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/observability": "workspace:*",

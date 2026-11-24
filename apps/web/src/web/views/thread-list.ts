@@ -40,7 +40,8 @@ type Model = typeof Model.Type
 
 const Message = defineMessageUnion({
   StartedNew: {},
-  Selected: { threadId: Schema.String, title: Schema.String },
+  /** `newTab`: open beside the current thread (middle click, Ctrl/⌘+Enter) instead of in its panel. */
+  Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.optionalKey(Schema.Boolean) },
   ArchiveThread: { threadId: Schema.String },
   Archived: { threadId: Schema.String },
   Refresh: {},
@@ -58,7 +59,7 @@ const Message = defineMessageUnion({
 type Message = typeof Message.Type
 
 /** What the thread list tells the shell: the thread the user picked, or that they want a new one. */
-const SelectedThread = Schema.TaggedStruct('SelectedThread', { threadId: Schema.String, title: Schema.String })
+const SelectedThread = Schema.TaggedStruct('SelectedThread', { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean })
 const StartedThread = Schema.TaggedStruct('StartedThread', {})
 const ThreadListOut = Schema.Union([SelectedThread, StartedThread])
 type ThreadListOut = typeof ThreadListOut.Type
@@ -144,11 +145,11 @@ const mergePage = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>):
 
 const update = (model: Model, message: Message) =>
   Message.match<Update.ReturnWithOutMessage<Model, Message, ThreadListOut, KernelClient>>(message, {
-    Selected: ({ threadId, title }) => {
+    Selected: ({ threadId, title, newTab }) => {
       const ids = model.unread.filter(row => row.thread === threadId).map(row => row.id)
       return {
         model: { ...model, query: '', hits: [], searching: false, opened: threadId },
-        outMessage: SelectedThread.make({ threadId, title }),
+        outMessage: SelectedThread.make({ threadId, title, newTab: newTab === true }),
         ...(ids.length === 0 ? {} : { commands: [MarkRead({ ids })] }),
       }
     },
@@ -370,6 +371,14 @@ const row = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Messag
           h.Class(styles.select),
           ...(thread.id === inputs.activeId ? [h.AriaCurrent('page')] : []),
           h.OnClick(Message.Selected({ threadId: thread.id, title: thread.title })),
+          h.OnPointerDown((_type, button) =>
+            button === 1 ? Option.some(Message.Selected({ threadId: thread.id, title: thread.title, newTab: true })) : Option.none(),
+          ),
+          h.OnKeyDownPreventDefault((key, modifiers) =>
+            key === 'Enter' && (modifiers.metaKey || modifiers.ctrlKey)
+              ? Option.some(Message.Selected({ threadId: thread.id, title: thread.title, newTab: true }))
+              : Option.none(),
+          ),
         ],
         [
           h.span([h.Class(classes(styles.title, truncate))], [thread.title]),

@@ -2,8 +2,9 @@ import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { runConformance } from '@maocode/conformance'
 import { Kernel } from '@maocode/kernel'
+import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import { packsPreview, pluginsConfigure, pluginsInstall } from '@maocode/plugin-manager/contracts'
-import { local } from '@maocode/runtime'
+import { builtinPlugins, local } from '@maocode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import hello from '../guide/hello-plugin/src/plugin.ts'
 
@@ -53,7 +54,7 @@ describe('the guide’s hello plugin, installed', () => {
           assert.include(JSON.stringify(preview), 'hello')
         }).pipe(
           Effect.provide(
-            local({ project: null, pluginLoad: 'once' }).pipe(
+            local({ project: null, pluginLoad: 'once', builtins: [...builtinPlugins, pluginManagerBuiltin] }).pipe(
               Layer.provideMerge(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))),
             ),
           ),

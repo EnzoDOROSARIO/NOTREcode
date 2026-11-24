@@ -1,0 +1,99 @@
+$ mao docklayout … (one home: save, list, get, refused save, device layout, ui contributions, remove)
+$ mao docklayout presets save Review --input '{"document":…}'
+{
+  "name": "Review",
+  "panels": 2,
+  "updatedAt": <epoch>
+}
+
+$ mao docklayout presets list
+Review	2 panels	<time>
+
+$ mao docklayout presets get Review --json
+{
+  "name": "Review",
+  "document": {
+    "version": 2,
+    "layout": {
+      "root": {
+        "_tag": "Branch",
+        "orientation": "row",
+        "children": [
+          {
+            "size": 0.5,
+            "node": {
+              "_tag": "Leaf",
+              "group": "g1"
+            }
+          },
+          {
+            "size": 0.5,
+            "node": {
+              "_tag": "Leaf",
+              "group": "g3"
+            }
+          }
+        ]
+      },
+      "groups": {
+        "g1": {
+          "id": "g1",
+          "panels": [
+            "p0"
+          ],
+          "active": "p0"
+        },
+        "g3": {
+          "id": "g3",
+          "panels": [
+            "p2"
+          ],
+          "active": "p2"
+        }
+      },
+      "panels": {
+        "p0": {
+          "id": "p0",
+          "kind": "thread",
+          "params": {
+            "threadId": "t1"
+          }
+        },
+        "p2": {
+          "id": "p2",
+          "kind": "backlog",
+          "params": {}
+        }
+      },
+      "floating": [],
+      "active": "g1",
+      "maximized": null,
+      "seq": 4
+    },
+    "states": {}
+  },
+  "updatedAt": <epoch>
+}
+
+$ mao docklayout presets save Broken --input '{"document":…}'
+error: invalid input for docklayout.presets.save: the active group does not exist
+  at ["document"]["layout"]
+Pass JSON matching the docklayout.presets.save input schema (`mao ops describe docklayout.presets.save`).
+
+$ mao docklayout get --device laptop
+{
+  "document": null,
+  "updatedAt": null
+}
+
+$ mao ui contributions
+[]
+
+$ mao docklayout presets remove Review
+error: mao docklayout presets remove is destructive and needs a confirmation
+Re-run with --yes once you are sure: `mao docklayout presets remove … --yes`.
+
+$ mao docklayout presets remove Review --yes
+{
+  "removed": true
+}

@@ -8,7 +8,7 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * (`Bundle.lazy`, like the settings panels), not a raised number.
  *
  * Raised 65 000 → 70 000 on 2026-11-25 (AGENTS.md "Performance: measure first"): the layout shell's eager part
- * (Model, Message, registry, store, `while` view; 4 374 B gz measured by packages/layout/test/bundle-budget.test.ts)
+ * (Model, Message, registry, store, `while` view; 4 374 B gz measured by packages/docklayout/test/bundle-budget.test.ts)
  * has to be in the page to draw the first panel. Tried first: the review card body went lazy (66 859 → 64 442 B gz) and
  * the default layout is spelled out so the layout operations stay in the layout's lazy body (71 627 → 68 590 B gz).
  */

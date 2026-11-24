@@ -1,0 +1,75 @@
+import { css } from '@maocode/design'
+import { Effect } from 'effect'
+import { build } from 'vite'
+import { yumcssExtractVite } from 'yumcss/vite'
+import { pureCalls } from './demo/vite.ts'
+
+/**
+ * What the layout adds to a page, gzip: the eager declaration (what the shell's entry chunk carries) and the lazy
+ * body (fetched after boot). Effect, Foldkit and XState are external, as they are in the shell's `vendor` chunk; a
+ * build entry imports exactly what a shell imports at boot.
+ */
+/**
+ * Measured 2026-11-25 (`node packages/docklayout/test/print-bundle-size.ts`): eager 4 374 B gz, body 10 910 B gz; later
+ * that day 12 192 B gz with live tab titles, the strip's SVG glyphs (replacing ▾ ◫ ⋯ ×) and `replace` opening
+ * (retargetPanel). The body is lazy (after first paint), so the budget moved to 12 600 instead of splitting it further.
+ */
+export const layoutBudgets = { eagerGzipBytes: 4_600, bodyGzipBytes: 12_600 } as const
+
+const gzipBytes = (text: string) =>
+  Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
+    Effect.map(buffer => buffer.byteLength),
+  )
+
+/** The eager chunks gzipped as one text: in the shell they land in its entry chunk, compressed together. */
+export const eagerGzip = (chunks: ReadonlyArray<{ readonly eager: boolean; readonly code: string }>) =>
+  gzipBytes(
+    chunks
+      .filter(chunk => chunk.eager)
+      .map(chunk => chunk.code)
+      .join('\n'),
+  )
+
+export const measureLayout = Effect.fn('layout bundle measure')(function* (options: { readonly entry: string }) {
+  const result = yield* Effect.promise(() =>
+    build({
+      configFile: false,
+      logLevel: 'silent',
+      // The shell's build folds every css() call into its stylesheet; without the extractor the preset would ship.
+      plugins: [yumcssExtractVite(css)],
+      build: {
+        write: false,
+        minify: true,
+        lib: { entry: options.entry, formats: ['es'], fileName: 'eager' },
+        rolldownOptions: {
+          external: id => /^(effect|foldkit|foldkit-bundle|xstate|@effect\/|yumcss)(\/|$)/.test(id),
+          // @maocode/design only builds values (the css instance and its preset); once every call is folded nothing reads it.
+          treeshake: { manualPureFunctions: pureCalls, moduleSideEffects: id => !id.includes('/packages/design/') },
+        },
+      },
+    }),
+  )
+  const outputs = Array.isArray(result) ? result : 'output' in result ? [result] : []
+  const chunks = outputs.flatMap(output => output.output.flatMap(file => (file.type === 'chunk' ? [file] : [])))
+  // Eager: the entry and every chunk it imports statically, as the browser fetches them before the first render.
+  const byName = new Map(chunks.map(chunk => [chunk.fileName, chunk]))
+  const eager = new Set<string>()
+  const visit = (name: string): void => {
+    if (eager.has(name)) return
+    eager.add(name)
+    for (const imported of byName.get(name)?.imports ?? []) visit(imported)
+  }
+  for (const chunk of chunks) if (chunk.isEntry) visit(chunk.fileName)
+  return yield* Effect.forEach(chunks, chunk =>
+    gzipBytes(chunk.code).pipe(
+      Effect.map(gzip => ({
+        fileName: chunk.fileName,
+        eager: eager.has(chunk.fileName),
+        bytes: chunk.code.length,
+        gzipBytes: gzip,
+        code: chunk.code,
+        modules: Object.keys(chunk.modules).map(id => id.replace(/^.*\/packages\/docklayout\//, '')),
+      })),
+    ),
+  )
+})

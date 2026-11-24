@@ -1,0 +1,419 @@
+import {
+  type Branch,
+  type Child,
+  type DropTarget,
+  type Edge,
+  type Group,
+  type GroupId,
+  type Layout,
+  minimumFraction,
+  type Orientation,
+  type Panel,
+  type PanelId,
+  type Rect,
+  type SplitNode,
+} from './schema.ts'
+
+/**
+ * Layout operations as pure functions: each takes a valid layout and returns a valid one. A request that names a
+ * panel or group the layout does not hold, or that would change nothing, returns the layout it was given (the same
+ * object), so a caller can tell a no-op by identity.
+ */
+
+/** The ids the next operation would mint, so a caller can address what it is about to open. */
+const nextPanelId = (layout: Layout): PanelId => `p${layout.seq}`
+const nextGroupId = (layout: Layout): GroupId => `g${layout.seq}`
+
+const orientationOf = (edge: Edge): Orientation => (edge === 'left' || edge === 'right' ? 'row' : 'column')
+const isLeading = (edge: Edge) => edge === 'left' || edge === 'top'
+
+const leaves = (node: SplitNode | null): ReadonlyArray<GroupId> =>
+  node === null ? [] : node._tag === 'Leaf' ? [node.group] : node.children.flatMap(child => leaves(child.node))
+
+/** Docked groups in reading order, then floating groups: the order keyboard focus and the phone switcher follow. */
+const groupOrder = (layout: Layout): ReadonlyArray<GroupId> => [...leaves(layout.root), ...layout.floating.map(entry => entry.group)]
+
+/** Every panel in group order, each group's tabs left to right. */
+const panelOrder = (layout: Layout): ReadonlyArray<Panel> =>
+  groupOrder(layout).flatMap(id => (layout.groups[id]?.panels ?? []).flatMap(panel => layout.panels[panel] ?? []))
+
+const groupOf = (layout: Layout, panel: PanelId): Group | undefined => Object.values(layout.groups).find(group => group.panels.includes(panel))
+
+const isFloating = (layout: Layout, group: GroupId) => layout.floating.some(entry => entry.group === group)
+
+/** The panel keyboard commands act on: the focused group's active tab. */
+const activePanel = (layout: Layout): Panel | undefined => {
+  const group = layout.active === null ? undefined : layout.groups[layout.active]
+  return group === undefined ? undefined : layout.panels[group.active]
+}
+
+/**
+ * Restores the tree invariants after an edit: drops emptied children, collapses a branch left with one child, merges
+ * a branch into a parent of the same orientation (scaling its sizes) and rescales sizes to sum to 1.
+ */
+const normalize = (node: SplitNode | null): SplitNode | null => {
+  if (node === null || node._tag === 'Leaf') return node
+  const children: Array<Child> = []
+  for (const child of node.children) {
+    const next = normalize(child.node)
+    if (next === null) continue
+    if (next._tag === 'Branch' && next.orientation === node.orientation)
+      children.push(...next.children.map(inner => ({ size: inner.size * child.size, node: inner.node })))
+    else children.push({ size: child.size, node: next })
+  }
+  if (children.length === 0) return null
+  const [only] = children
+  if (children.length === 1 && only !== undefined) return only.node
+  const total = children.reduce((sum, child) => sum + child.size, 0)
+  return { _tag: 'Branch', orientation: node.orientation, children: children.map(child => ({ size: child.size / total, node: child.node })) }
+}
+
+const mapLeaf = (node: SplitNode, group: GroupId, replace: (leaf: SplitNode) => SplitNode | null): SplitNode | null => {
+  if (node._tag === 'Leaf') return node.group === group ? replace(node) : node
+  return {
+    _tag: 'Branch',
+    orientation: node.orientation,
+    children: node.children.flatMap(child => {
+      const next = mapLeaf(child.node, group, replace)
+      return next === null ? [] : [{ size: child.size, node: next }]
+    }),
+  }
+}
+
+const split = (options: { readonly existing: SplitNode; readonly added: GroupId; readonly edge: Edge; readonly addedSize: number }): Branch => {
+  const added: Child = { size: options.addedSize, node: { _tag: 'Leaf', group: options.added } }
+  const existing: Child = { size: 1 - options.addedSize, node: options.existing }
+  return { _tag: 'Branch', orientation: orientationOf(options.edge), children: isLeading(options.edge) ? [added, existing] : [existing, added] }
+}
+
+const withRoot = (layout: Layout, root: SplitNode | null): Layout => ({ ...layout, root: normalize(root) })
+
+/** Removes a group wherever it is placed, and the references to it. Its panel records are the caller's to drop. */
+const removeGroup = (layout: Layout, group: GroupId): Layout => {
+  const { [group]: _removed, ...groups } = layout.groups
+  const root = layout.root === null ? null : normalize(mapLeaf(layout.root, group, () => null))
+  const remaining = [...leaves(root), ...layout.floating.filter(entry => entry.group !== group).map(entry => entry.group)]
+  return {
+    ...layout,
+    root,
+    groups,
+    floating: layout.floating.filter(entry => entry.group !== group),
+    active: layout.active === group ? (remaining[0] ?? null) : layout.active,
+    maximized: layout.maximized === group ? null : layout.maximized,
+  }
+}
+
+/** Takes a panel out of its group, removing the group when it was its last tab. The panel record stays. */
+const detach = (layout: Layout, panel: PanelId): Layout => {
+  const group = groupOf(layout, panel)
+  if (group === undefined) return layout
+  const index = group.panels.indexOf(panel)
+  const [first, ...rest] = group.panels.filter(id => id !== panel)
+  if (first === undefined) return removeGroup(layout, group.id)
+  const active = group.active === panel ? (group.panels[index + 1] ?? group.panels[index - 1] ?? first) : group.active
+  return { ...layout, groups: { ...layout.groups, [group.id]: { id: group.id, panels: [first, ...rest], active } } }
+}
+
+const insertTab = (layout: Layout, options: { readonly group: GroupId; readonly panel: PanelId; readonly index: number }): Layout => {
+  const group = layout.groups[options.group]
+  if (group === undefined) return layout
+  const index = Math.min(options.index, group.panels.length)
+  const [first, ...rest] = [...group.panels.slice(0, index), options.panel, ...group.panels.slice(index)]
+  if (first === undefined) return layout
+  return {
+    ...layout,
+    groups: { ...layout.groups, [group.id]: { id: group.id, panels: [first, ...rest], active: options.panel } },
+    active: group.id,
+    maximized: layout.maximized === null || layout.maximized === group.id ? layout.maximized : null,
+  }
+}
+
+/** Places a panel (already detached) into a new group at a target that is not an existing tab strip. */
+const placeInNewGroup = (layout: Layout, panel: PanelId, place: (layout: Layout, group: GroupId) => Layout): Layout => {
+  const id = nextGroupId(layout)
+  const withGroup: Layout = { ...layout, seq: layout.seq + 1, groups: { ...layout.groups, [id]: { id, panels: [panel], active: panel } } }
+  return { ...place(withGroup, id), active: id }
+}
+
+const placeAt = (layout: Layout, panel: PanelId, to: DropTarget): Layout => {
+  switch (to._tag) {
+    case 'Tab':
+      return insertTab(layout, { group: to.group, panel, index: to.index })
+    case 'Center':
+      return insertTab(layout, { group: to.group, panel, index: layout.groups[to.group]?.panels.length ?? 0 })
+    case 'Edge': {
+      if (layout.root === null || !leaves(layout.root).includes(to.group))
+        return insertTab(layout, { group: to.group, panel, index: layout.groups[to.group]?.panels.length ?? 0 })
+      const root = layout.root
+      return placeInNewGroup(layout, panel, (next, id) =>
+        withRoot(
+          { ...next, maximized: null },
+          mapLeaf(root, to.group, leaf => split({ existing: leaf, added: id, edge: to.edge, addedSize: 0.5 })),
+        ),
+      )
+    }
+    case 'Root':
+      return placeInNewGroup(layout, panel, (next, id) => {
+        if (next.root === null) return { ...next, root: { _tag: 'Leaf', group: id } }
+        const siblings = next.root._tag === 'Branch' && next.root.orientation === orientationOf(to.edge) ? next.root.children.length : 1
+        return withRoot({ ...next, maximized: null }, split({ existing: next.root, added: id, edge: to.edge, addedSize: 1 / (siblings + 1) }))
+      })
+    case 'Float':
+      return placeInNewGroup(layout, panel, (next, id) => ({ ...next, floating: [...next.floating, { group: id, rect: to.rect }] }))
+  }
+}
+
+const targetExists = (layout: Layout, to: DropTarget) => to._tag === 'Root' || to._tag === 'Float' || layout.groups[to.group] !== undefined
+
+/**
+ * Opens a new panel instance (`nextPanelId` is its id) at `to`, or as a tab of the focused group; with no group at
+ * all it becomes the root.
+ */
+const openPanel = (
+  layout: Layout,
+  options: { readonly kind: string; readonly params?: Panel['params']; readonly title?: string; readonly to?: DropTarget },
+): Layout => {
+  const id = nextPanelId(layout)
+  const panel: Panel = { id, kind: options.kind, params: options.params ?? {}, ...(options.title === undefined ? {} : { title: options.title }) }
+  const withPanel: Layout = { ...layout, seq: layout.seq + 1, panels: { ...layout.panels, [id]: panel } }
+  const fallback: DropTarget = layout.active === null ? { _tag: 'Root', edge: 'right' } : { _tag: 'Center', group: layout.active }
+  const to = options.to !== undefined && targetExists(layout, options.to) ? options.to : fallback
+  return placeAt(withPanel, id, to)
+}
+
+const closePanel = (layout: Layout, options: { readonly panel: PanelId }): Layout => {
+  if (layout.panels[options.panel] === undefined) return layout
+  const { [options.panel]: _closed, ...panels } = layout.panels
+  return { ...detach(layout, options.panel), panels }
+}
+
+/** Closes a group and every tab in it. */
+const closeGroup = (layout: Layout, options: { readonly group: GroupId }): Layout => {
+  const group = layout.groups[options.group]
+  if (group === undefined) return layout
+  const panels = Object.fromEntries(Object.entries(layout.panels).filter(([id]) => !group.panels.includes(id)))
+  return { ...removeGroup(layout, group.id), panels }
+}
+
+const activatePanel = (layout: Layout, options: { readonly panel: PanelId }): Layout => {
+  const group = groupOf(layout, options.panel)
+  if (group === undefined || (group.active === options.panel && layout.active === group.id)) return layout
+  return {
+    ...layout,
+    groups: { ...layout.groups, [group.id]: { ...group, active: options.panel } },
+    active: group.id,
+    maximized: layout.maximized === null || layout.maximized === group.id ? layout.maximized : null,
+  }
+}
+
+/** Focuses a group; focusing another group than the maximized one restores the tree. */
+const focusGroup = (layout: Layout, options: { readonly group: GroupId }): Layout => {
+  if (layout.groups[options.group] === undefined || layout.active === options.group) return layout
+  return { ...layout, active: options.group, maximized: layout.maximized === options.group ? layout.maximized : null }
+}
+
+/** Focuses the next (`step: 1`) or previous (`-1`) group in `groupOrder`, wrapping around. */
+const focusAdjacent = (layout: Layout, options: { readonly step: 1 | -1 }): Layout => {
+  const order = groupOrder(layout)
+  if (order.length === 0) return layout
+  const current = layout.active === null ? -1 : order.indexOf(layout.active)
+  const next = order[(current + options.step + order.length) % order.length]
+  return next === undefined ? layout : focusGroup(layout, { group: next })
+}
+
+/** Activates the next or previous tab of the focused group, wrapping around. */
+const cycleTab = (layout: Layout, options: { readonly step: 1 | -1 }): Layout => {
+  const group = layout.active === null ? undefined : layout.groups[layout.active]
+  if (group === undefined || group.panels.length < 2) return layout
+  const index = group.panels.indexOf(group.active)
+  const next = group.panels[(index + options.step + group.panels.length) % group.panels.length]
+  return next === undefined ? layout : activatePanel(layout, { panel: next })
+}
+
+/**
+ * Moves a panel to a drop target: reorder within its tab strip, merge into another group, split a group at an edge,
+ * dock at the layout edge or float. Splitting the only tab of a group off itself changes nothing.
+ */
+const movePanel = (layout: Layout, options: { readonly panel: PanelId; readonly to: DropTarget }): Layout => {
+  const source = groupOf(layout, options.panel)
+  const to = options.to
+  if (source === undefined || !targetExists(layout, to)) return layout
+  if (to._tag !== 'Root' && to._tag !== 'Float' && to.group === source.id) {
+    if (to._tag === 'Center') return activatePanel(layout, { panel: options.panel })
+    if (to._tag === 'Edge' && source.panels.length === 1) return layout
+    if (to._tag === 'Tab') {
+      const from = source.panels.indexOf(options.panel)
+      const index = Math.min(to.index > from ? to.index - 1 : to.index, source.panels.length - 1)
+      if (index === from) return activatePanel(layout, { panel: options.panel })
+    }
+  }
+  if (source.panels.length === 1 && isFloating(layout, source.id) && to._tag === 'Float') return moveFloating(layout, { group: source.id, rect: to.rect })
+  if (source.panels.length === 1 && to._tag === 'Root' && layout.root?._tag === 'Leaf' && layout.root.group === source.id) return layout
+  return placeAt(detach(layout, options.panel), options.panel, to._tag === 'Tab' && to.group === source.id ? sameStripIndex(source, options.panel, to) : to)
+}
+
+const sameStripIndex = (group: Group, panel: PanelId, to: Extract<DropTarget, { _tag: 'Tab' }>): DropTarget => {
+  const from = group.panels.indexOf(panel)
+  return { _tag: 'Tab', group: to.group, index: to.index > from ? to.index - 1 : to.index }
+}
+
+/** Splits the focused tab off its group toward `edge` (the keyboard "split" command). */
+const splitActive = (layout: Layout, options: { readonly edge: Edge }): Layout => {
+  const group = layout.active === null ? undefined : layout.groups[layout.active]
+  if (group === undefined) return layout
+  return movePanel(layout, { panel: group.active, to: { _tag: 'Edge', group: group.id, edge: options.edge } })
+}
+
+const branchAt = (node: SplitNode | null, path: ReadonlyArray<number>): Branch | undefined => {
+  if (node === null || node._tag === 'Leaf') return undefined
+  const [head, ...rest] = path
+  if (head === undefined) return node
+  return branchAt(node.children[head]?.node ?? null, rest)
+}
+
+const replaceBranch = (node: SplitNode, path: ReadonlyArray<number>, next: Branch): SplitNode => {
+  const [head, ...rest] = path
+  if (head === undefined || node._tag === 'Leaf') return next
+  return {
+    ...node,
+    children: node.children.map((child, index) => (index === head ? { size: child.size, node: replaceBranch(child.node, rest, next) } : child)),
+  }
+}
+
+/**
+ * Moves the boundary after child `index` of the branch at `path` (child indexes from the root) by `delta`, a fraction
+ * of that branch. Both neighbours keep at least `minimumFraction`.
+ */
+const resize = (layout: Layout, options: { readonly path: ReadonlyArray<number>; readonly index: number; readonly delta: number }): Layout => {
+  const branch = branchAt(layout.root, options.path)
+  const before = branch?.children[options.index]
+  const after = branch?.children[options.index + 1]
+  if (layout.root === null || branch === undefined || before === undefined || after === undefined || !Number.isFinite(options.delta)) return layout
+  const pair = before.size + after.size
+  const size = Math.min(Math.max(before.size + options.delta, minimumFraction), pair - minimumFraction)
+  if (Math.abs(size - before.size) < 1e-9) return layout
+  const children = branch.children.map((child, index) =>
+    index === options.index ? { size, node: child.node } : index === options.index + 1 ? { size: pair - size, node: child.node } : child,
+  )
+  return { ...layout, root: replaceBranch(layout.root, options.path, { ...branch, children }) }
+}
+
+/** Sets a branch's sizes outright (an equalize command, a restored drag); they are clamped and rescaled to sum to 1. */
+const setSizes = (layout: Layout, options: { readonly path: ReadonlyArray<number>; readonly sizes: ReadonlyArray<number> }): Layout => {
+  const branch = branchAt(layout.root, options.path)
+  if (layout.root === null || branch === undefined || options.sizes.length !== branch.children.length || options.sizes.some(size => !Number.isFinite(size)))
+    return layout
+  const clamped = options.sizes.map(size => Math.max(size, minimumFraction))
+  const total = clamped.reduce((sum, size) => sum + size, 0)
+  const children = branch.children.map((child, index) => ({ size: (clamped[index] ?? minimumFraction) / total, node: child.node }))
+  return { ...layout, root: replaceBranch(layout.root, options.path, { ...branch, children }) }
+}
+
+const defaultFloatRect: Rect = { x: 0.2, y: 0.15, width: 0.5, height: 0.6 }
+
+/** Lifts a docked group out of the tree into a floating group. */
+const floatGroup = (layout: Layout, options: { readonly group: GroupId; readonly rect?: Rect }): Layout => {
+  const group = layout.groups[options.group]
+  if (group === undefined || isFloating(layout, group.id)) return layout
+  const removed = removeGroup(layout, group.id)
+  return {
+    ...removed,
+    groups: { ...removed.groups, [group.id]: group },
+    floating: [...removed.floating, { group: group.id, rect: options.rect ?? defaultFloatRect }],
+    active: group.id,
+  }
+}
+
+/** Docks a floating group back into the tree, at another group's edge or the layout edge (default: right). */
+/** Where a floating group docks: next to a docked group, or at the layout edge when `group` is omitted. */
+export interface DockTarget {
+  readonly group?: GroupId
+  readonly edge: Edge
+}
+
+const dockGroup = (layout: Layout, options: { readonly group: GroupId; readonly to?: DockTarget }): Layout => {
+  const group = layout.groups[options.group]
+  if (group === undefined || !isFloating(layout, group.id)) return layout
+  const floating = layout.floating.filter(entry => entry.group !== group.id)
+  const to: DockTarget = options.to ?? { edge: 'right' }
+  const target = to.group !== undefined && leaves(layout.root).includes(to.group) ? to.group : undefined
+  if (layout.root === null) return { ...layout, floating, root: { _tag: 'Leaf', group: group.id }, active: group.id }
+  const root =
+    target === undefined
+      ? split({ existing: layout.root, added: group.id, edge: to.edge, addedSize: 0.3 })
+      : mapLeaf(layout.root, target, leaf => split({ existing: leaf, added: group.id, edge: to.edge, addedSize: 0.5 }))
+  return withRoot({ ...layout, floating, active: group.id, maximized: null }, root)
+}
+
+const moveFloating = (layout: Layout, options: { readonly group: GroupId; readonly rect: Rect }): Layout => {
+  if (!isFloating(layout, options.group)) return layout
+  const rect = clampRect(options.rect)
+  return { ...layout, floating: layout.floating.map(entry => (entry.group === options.group ? { group: entry.group, rect } : entry)), active: options.group }
+}
+
+/** Keeps a floating rect inside the layout, at least `minimumFraction` in each dimension. */
+const clampRect = (rect: Rect): Rect => {
+  const width = Math.min(Math.max(rect.width, minimumFraction), 1)
+  const height = Math.min(Math.max(rect.height, minimumFraction), 1)
+  return { width, height, x: Math.min(Math.max(rect.x, 0), 1 - width), y: Math.min(Math.max(rect.y, 0), 1 - height) }
+}
+
+/** Maximizes a docked group; maximizing the maximized group restores the tree. */
+const toggleMaximize = (layout: Layout, options: { readonly group: GroupId }): Layout => {
+  if (!leaves(layout.root).includes(options.group)) return layout
+  return { ...layout, maximized: layout.maximized === options.group ? null : options.group, active: options.group }
+}
+
+/** Sets the instance title a panel shows on its tab (a thread's title once it is known). */
+const retitlePanel = (layout: Layout, options: { readonly panel: PanelId; readonly title: string }): Layout => {
+  const panel = layout.panels[options.panel]
+  if (panel === undefined || panel.title === options.title) return layout
+  return { ...layout, panels: { ...layout.panels, [panel.id]: { ...panel, title: options.title } } }
+}
+
+/** Points a panel at another instance of its kind (the thread a sidebar click shows in the focused thread tab). */
+const retargetPanel = (layout: Layout, options: { readonly panel: PanelId; readonly params: Panel['params']; readonly title?: string }): Layout => {
+  const panel = layout.panels[options.panel]
+  if (panel === undefined) return layout
+  const { title: _previous, ...rest } = panel
+  return {
+    ...layout,
+    panels: { ...layout.panels, [panel.id]: { ...rest, params: options.params, ...(options.title === undefined ? {} : { title: options.title }) } },
+  }
+}
+
+/** The path (child indexes from the root) of every branch, with its orientation: what the view draws handles for. */
+const branchPaths = (layout: Layout): ReadonlyArray<{ readonly path: ReadonlyArray<number>; readonly branch: Branch }> => {
+  const walk = (node: SplitNode, path: ReadonlyArray<number>): ReadonlyArray<{ readonly path: ReadonlyArray<number>; readonly branch: Branch }> =>
+    node._tag === 'Leaf' ? [] : [{ path, branch: node }, ...node.children.flatMap((child, index) => walk(child.node, [...path, index]))]
+  return layout.root === null ? [] : walk(layout.root, [])
+}
+
+/** The layout operations: pure, each returns a valid layout, the same object for a no-op. */
+export const Layouts = {
+  nextPanelId,
+  groupOrder,
+  panelOrder,
+  groupOf,
+  isFloating,
+  activePanel,
+  openPanel,
+  closePanel,
+  closeGroup,
+  activatePanel,
+  focusGroup,
+  focusAdjacent,
+  cycleTab,
+  movePanel,
+  splitActive,
+  resize,
+  setSizes,
+  floatGroup,
+  dockGroup,
+  moveFloating,
+  clampRect,
+  toggleMaximize,
+  retitlePanel,
+  retargetPanel,
+  branchPaths,
+}

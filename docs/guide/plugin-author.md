@@ -90,6 +90,54 @@ Each `Tool` entry may carry ([plugins/mcp/README.md](../../plugins/mcp/README.md
    with formats (`{met|join:, }`), or a `Table`.
 3. `cli` — the command's spelling: `positional: ['name']` makes it `mao hello greet Ada` instead of `--name Ada`.
 
+## 4b. User interface: panels and slots
+
+A plugin adds UI as data, next to its operations, and ships the code in its own `ui/` folder. The web app needs no
+change: it lists the declarations (`ui.contributions`), loads each body the first time it is shown (through the
+`ui.module` operation, so it also works over the relay) and draws it. The worked example is
+[`hello-panel/`](hello-panel/) (proved by [docs/test/hello-panel.test.ts](../test/hello-panel.test.ts) and, in a real
+browser, [apps/web/test/workbench.system.test.ts](../../apps/web/test/workbench.system.test.ts)):
+
+```ts
+export default definePlugin({
+  id: 'scratchpad',
+  version: '1.0.0',
+  setup: Effect.gen(function* () {
+    const path = yield* Path.Path
+    const root = path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
+    return [
+      yield* serveUiFolder({ plugin: 'scratchpad', root }), // `ui.module` serves <root>/ui/** for this plugin
+      contributeUi({
+        plugin: 'scratchpad',
+        entries: [
+          { _tag: 'PanelKind', plugin: 'scratchpad', id: 'scratchpad.note', title: 'Scratchpad', icon: 'panel', source: { _tag: 'Module', path: 'ui/note.js' } },
+          { _tag: 'SlotItem', plugin: 'scratchpad', slot: 'statusbar.items', id: 'scratchpad.status', source: { _tag: 'Module', path: 'ui/status.js' } },
+        ],
+      }),
+    ]
+  }),
+})
+```
+
+1. **A panel kind** is a dockable view. The user opens it from any group's menu ("New Scratchpad"), as many times as
+   they like; each instance keeps its own State, saved with the layout and checked against your `State` Schema when it
+   is restored. `multiple: false` makes it a singleton.
+2. **A slot item** goes into a named place the shell draws: `thread.header.actions`, `thread.composer.accessories`,
+   `timeline.card:<tool>` (under a tool row of that tool), `sidebar.sections`, `statusbar.items`, `settings.sections`
+   (one Settings tab per item, titled by `title`) and `palette.actions`. Order items with `before` / `after` / `rank`.
+3. **The body** (`ui/note.js`) is a prebuilt ES module whose default export receives the plugin UI API (`Schema`,
+   `Effect`, `defineView`, `defineMessageUnion`, `hosted`, `invoke(operationId, input)`) and returns
+   `api.hosted({ State, Message, Input, init, update, render })`. It uses the page's Effect and Foldkit, so it bundles
+   neither. Style with the design tokens as CSS variables (`var(--mao-color-fg)`, `var(--mao-font-mono)`).
+4. **An isolated plugin** cannot run code in the page: it ships a `Frame` (`{ _tag: 'Frame', path: 'ui/settings.html' }`),
+   a sandboxed iframe that reaches the kernel only through `postMessage` (`mao.invoke` → `mao.result`; it gets its input
+   as `mao.init`, and may ask for it again with `mao.ready`), for the operations its plugin exposes.
+5. **First-party plugins ship `Module` bodies**, not frames: a frame cannot use the page's type, tokens or primitives,
+   so it looks foreign (see the members settings tab). Frames are for code the user has not trusted.
+
+Try it in the dev app: `MAOCODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @maocode/web run dev`
+(`MAOCODE_WEB_ENABLE=members` also turns on a built-in that is off by default).
+
 ## 5. Configuration
 
 The `configSchema` export (named by the manifest's `config`) is validated by `plugins.configure`, published as JSON

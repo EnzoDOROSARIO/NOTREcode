@@ -29,11 +29,17 @@ export const layout = Effect.map(Path.Path, path => {
 type Layout = Effect.Success<typeof layout>
 
 /** The real dev entry in a child process, so Vite and the runtime run exactly as `pnpm run dev` runs them. */
-const startDev = (options: { readonly paths: Layout; readonly home: string; readonly scriptFile: string; readonly args: ReadonlyArray<string> }) =>
+const startDev = (options: {
+  readonly paths: Layout
+  readonly home: string
+  readonly scriptFile: string
+  readonly args: ReadonlyArray<string>
+  readonly env: Readonly<Record<string, string>>
+}) =>
   Effect.gen(function* () {
     const child = yield* ChildProcess.make(process.execPath, [options.paths.dev, '--port', '0', '--home', options.home, ...options.args], {
       cwd: options.paths.root,
-      env: { MAOCODE_SCRIPTED_MODEL: options.scriptFile },
+      env: { ...options.env, MAOCODE_SCRIPTED_MODEL: options.scriptFile },
       extendEnv: true,
     })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runForEach(Console.error), Effect.forkScoped)
@@ -60,7 +66,7 @@ export interface Viewport {
  * concurrently. `open` gives a page at a viewport, connected; page errors are collected for the test's final
  * assertion. Closing the scope kills the dev process and the browser.
  */
-export const openSession = (script: string, options: { readonly devArgs?: ReadonlyArray<string> } = {}) =>
+export const openSession = (script: string, options: { readonly devArgs?: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> } = {}) =>
   Effect.gen(function* () {
     const paths = yield* layout
     const fs = yield* FileSystem.FileSystem
@@ -76,7 +82,9 @@ export const openSession = (script: string, options: { readonly devArgs?: Readon
       Effect.promise(() => chromium.launch()),
       browser => Effect.promise(() => browser.close()),
     )
-    const [ready, browser] = yield* Effect.all([startDev({ paths, home, scriptFile, args: options.devArgs ?? [] }), launch], { concurrency: 'unbounded' })
+    const [ready, browser] = yield* Effect.all([startDev({ paths, home, scriptFile, args: options.devArgs ?? [], env: options.env ?? {} }), launch], {
+      concurrency: 'unbounded',
+    })
     const pageErrors: Array<string> = []
     const open = (viewport: Viewport) =>
       Effect.promise(async () => {

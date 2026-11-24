@@ -1,7 +1,7 @@
 # @maocode/design
 
 The maocode design tokens as a YumCSS preset, shared by the web shell (`apps/web`) and every package that draws UI
-(`packages/layout`). The rules and the reasons behind each value are in [apps/web/DESIGN.md](../../apps/web/DESIGN.md);
+(`packages/docklayout`). The rules and the reasons behind each value are in [apps/web/DESIGN.md](../../apps/web/DESIGN.md);
 this package holds the values.
 
 ## Entry points
@@ -22,7 +22,7 @@ this package holds the values.
 2. **Semantic names only in views.** Raw ramps (`$gray-*`, `$graphite-*`, `$cobalt-*`, status ramps) exist only here;
    views use `fg`, `bg-raised`, `accent-ink`, … which follow `prefers-color-scheme` (`_osDark`).
 3. **Side-effect free** (`"sideEffects": false`): once every `css()` call is folded by the extractor, nothing of the
-   preset stays in a page chunk (`packages/layout` and `apps/web` bundle budgets rely on it).
+   preset stays in a page chunk (`packages/docklayout` and `apps/web` bundle budgets rely on it).
 
 ## Tests
 

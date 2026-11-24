@@ -1,0 +1,169 @@
+# @maocode/docklayout
+
+Named `@maocode/workbench`, then `@maocode/layout` until 2026-11-25 (operations `workbench.*` → `layout.*` → `docklayout.*`, built-in id → `docklayout`, `mao workbench …` → `mao docklayout …`). Layouts and presets saved under `@maocode/layout` (tables `layout_*`) are copied into `docklayout_*` by migration `002-docklayout-from-layout`; the older `workbench_*` tables are not read.
+
+A dockable layout for the web shell: any panel can be split, moved, resized, tabbed, floated or maximized; any panel kind can be opened many times, each instance with its own persisted state; plugins contribute panel kinds and items in named slots as data, loaded only when shown. The layout is pure data with pure operations; the UI is a lazy Foldkit Bundle; layouts and presets are kernel operations, so every channel (web, `mao`, MCP, agents, palette) reads and writes the same thing.
+
+## Entry points
+
+| Import                          | What                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@maocode/docklayout`           | `makeLayout({ registry, defaultDocument?, saveDelay? })` → a `Bundle.lazy` (eager declaration + lazy body), `createRegistry`, `hosted`, `kernelStore`, `browserStore`, `LayoutStore`, `keyBindings`, `Message`, `Model`, `ViewInputs`                                                                                               |
+| `@maocode/docklayout/tree`      | The layout model: Schemas (`LayoutShape`, `ValidLayout`, `DropTarget`, `LayoutDocument`), pure operations under `Layouts` (`Layouts.openPanel`, `movePanel`, `closePanel`, `resize`, `setSizes`, `floatGroup`, `dockGroup`, `toggleMaximize`, …), versioned reading under `Documents` (`decodeDocument`, `migrateV1`, `pruneKinds`) |
+| `@maocode/docklayout/registry`  | Panel kinds and slot items: `createRegistry`, `PanelKind`, `SlotItem`, `Body`                                                                                                                                                                                                                                                       |
+| `@maocode/docklayout/sources`   | How plugin UI reaches the page, under `PluginUi`: `registerContributions` (Builtin / Module / Frame), `pluginUiApi`, `importModuleBody`, `frameBody`, `granted`                                                                                                                                                                     |
+| `@maocode/docklayout/contracts` | Kernel operations `ui.contributions`, `ui.module`, `docklayout.{get,set,reset}`, `docklayout.presets.{list,get,save,remove}`, and `contributeUi`                                                                                                                                                                                    |
+| `@maocode/docklayout/serve-ui`  | `serveUiFolder({ plugin, root })`: a plugin serves its own `ui/` folder through `ui.module` (an `around`, from its setup); `makeUiReader`                                                                                                                                                                                           |
+| `@maocode/docklayout/plugin`    | `layoutPlugin({ uiRoots? })`: SQLite storage for layouts (per device) and presets (per user), the `ui.contributions` base, `ui.module` over plugin folders, exposure marks                                                                                                                                                          |
+
+## Using it in a shell
+
+```ts
+const registry = createRegistry<KernelClient>()
+registry.registerKind({ id: 'thread', title: 'Thread', icon: h => icon('chat', h), instanceKey: params => String(params.threadId) })
+registry.registerKind({ id: 'settings', title: 'Settings', multiple: false })
+const { Panels } = makeLayout({ registry, defaultDocument })
+
+const Shell = Bundle.compose({ … }).pipe(Bundle.withServices<LayoutStore>(), Bundle.withChild('panels', placeable(Panels)))
+// draw:  children.panels.view(model, h, { panelView: panel => threadView(panel.params.threadId, h) })
+// slot:  children.panels.viewIn('header-actions')(model, h, { slot: { name: 'thread.header.actions', input: { threadId }, key: threadId } })
+// open:  children.panels.helpers.open({ kind: 'thread', params: { threadId }, title })(model)
+// store: Layer.succeed(LayoutStore, kernelStore({ device, invoke: client.invoke }))
+```
+
+The first paint never waits: `init` draws `defaultDocument`, `LoadLayout` reads the device's layout and `Restored` swaps it in (a change made before it arrives wins). Every change bumps a revision; the save subscription debounces it (`saveDelay`, 400 ms) and writes the whole document through the store. A failed read or save shows a notice with what happens next and is retried with the next change.
+
+## Design
+
+### Layout model (`src/layout/`)
+
+1. **A split tree of tab groups**, after dockview's grid: a `Branch` (`row` | `column`) holds at least two `Child`ren with fractional `size`s summing to 1; a `Leaf` is a tab group (`panels`, `active`). Floating groups have a rect in fractions of the layout, so they keep their place on resize. One docked group can be `maximized`; the tree is kept underneath.
+2. **Invalid trees are impossible.** `ValidLayout` checks every invariant (each group placed once, each panel in one group, active tab in its group, no single-child or same-orientation nested branch, sizes sum to 1, the maximized group is docked). Every document crossing a boundary (kernel op, preset, `localStorage`) is decoded through it; the Model holds the unchecked shape, because only pure operations write it. A property test runs 200 seeds × 60 random operations and checks every invariant after every step (`test/layout.test.ts`); breaking `normalize` makes it fail.
+3. **Operations are pure** (the `Layouts` namespace) and return the same object for a no-op: `openPanel`, `closePanel`, `closeGroup`, `activatePanel`, `focusGroup`, `focusAdjacent`, `cycleTab`, `movePanel` (to `Tab` / `Center` / `Edge` / `Root` / `Float`), `splitActive`, `resize`, `setSizes`, `floatGroup`, `dockGroup`, `moveFloating`, `toggleMaximize`, `retitlePanel`. Ids are minted from a `seq` in the layout (`p<n>`, `g<n>`), so operations stay deterministic.
+4. **Versioned documents.** `LayoutDocument` is `{ version: 2, layout, states }`; `decodeDocument` reads every version and migrates (v1, a flat tab list such as the dshfiles main-tabs or the first web shell, becomes one group). `pruneKinds` drops panels of uninstalled kinds; the view instead shows a recovery line for a kind that is not registered (yet), so a plugin loading late does not lose its panels.
+
+### Panel kinds and instances (`src/registry.ts`, `src/hosted.ts`)
+
+A **kind** is registered with an id, title, optional icon (`(h) => Html`, the shell's icon set), `multiple: false` for singletons and `instanceKey(params)` to make `thread` instances unique per thread. An **instance** is a panel in the layout with its kind and `params`. Opening a singleton or an instance whose key is open focuses the open one.
+
+Two ways to draw a kind:
+
+1. **Shell-drawn** (no `body`): the shell's `panelView(panel)` view input draws it; the shell keeps its own Model (the thread view, settings, backlog).
+2. **Hosted** (`body: () => import(…)`, opt-in): the layout keeps each instance's State, persists it with the layout and checks every value crossing into the body against its Schemas (`hosted({ State, Message, Input, init, update, render })`). Two Notes panels keep two texts; a foreign or stale Message is refused.
+
+### Slots and plugin UI (`src/contracts.ts`, `src/sources.ts`)
+
+Plugins declare UI as data next to their operations with `contributeUi({ plugin, entries })` (a finalize contribution to `ui.contributions`, like `exposeTools`): `PanelKind` entries and `SlotItem` entries for named slots (`thread.header.actions`, `thread.composer.accessories`, `timeline.card:<type>`, `sidebar.sections`, `settings.sections`, `palette.actions`, `statusbar.items`, or any `<area>.<part>` a plugin declares), ordered with `before` / `after` / `rank` like kernel contributions (`orderContributions`: topological, ties by rank then id, cycles reported and kept in tie-break order). The declaration is guarded like the exposure marks (`whenLoaded`): a kernel without the layout plugin skips it and still loads the plugin, instead of rejecting the generation for a contribution to an unregistered operation. An isolated plugin (plugin-host `isolated`) cannot use `contributeUi`, because its bridge refuses `contributeEach`; contribute `contribute(uiContributions).finalize(…)` directly there, which requires the layout plugin. `ui.contributions` is a query on every channel, so the TUI and the palette list the same entries. A slot is drawn by placing the Bundle again with `viewIn` and a `slot` input; each item's body loads on first draw (a Mount asks for it).
+
+Where the code comes from (`UiSource`, decision in [plans/09-decisions.md](../../plans/09-decisions.md) "Plugin UI delivery"):
+
+1. `Builtin { id }`: first-party views bundled with the shell, resolved from its own lazy imports.
+2. `Module { path }`: a trusted plugin's prebuilt ES module under its folder's `ui/`. The page reads it with `ui.module` (the kernel channel, so it works over the relay and needs no static file route) and imports it from a `data:` URL; its default export receives the plugin UI API (`Schema`, `Effect`, `defineView`, `defineMessageUnion`, `hosted`, `invoke(operationId, input)`) instead of bundling its own Effect and Foldkit, and returns `api.hosted({…})`. `ui.module` serves only `ui/**/*.{js,mjs,css,html}`, resolves symlinks and refuses a path leaving the folder.
+3. `Frame { path }`: an isolated plugin's HTML page in `<iframe sandbox="allow-scripts">` (opaque origin: no cookies, storage or DOM of the page). It talks only through `postMessage` (`mao.invoke` → `mao.result`, `mao.init` with its input); the page refuses an operation outside the plugin's grants before any network, and the kernel checks exposure as for any client.
+
+### Rendering (`src/view.ts`, `src/panels.ts`)
+
+1. **Tabs**: `role=tablist`/`tab`/`tabpanel`, roving tab index, arrows / Home / End / Delete / Enter on a tab, a close button per tab, an "All tabs" menu for crowded strips (the strip scrolls horizontally), Split right and a group menu (Split right, Split down, Float or Dock, Maximize or Restore, Close group).
+2. **Drag** (pointer events, touch included): a pressed tab becomes a drag past 4 px; the drop target under the pointer is a tab strip position (insertion mark), a group's centre or edge (overlay), the layout edge (24 px band) or a floating group (merge). Escape or `pointercancel` cancels. The lifecycle is an XState v6 FSM (`xstate/fsm`, `src/gesture.ts`); a press whose release was never seen is replaced by the next press (regression: `test/gesture.test.ts`; the root also reports `pointerup` itself because a quick click can end before the gesture subscription listens).
+3. **Resize**: splitters are focusable `role=separator` with `aria-valuenow`; pointer drags set sizes from the press position (no drift), arrows move 2 % (Shift 10 %), Enter equalizes, Escape restores. Splitter hit areas grow to 24 px on touch.
+4. **Floating groups** move by their header and stay inside the layout.
+5. **Keyboard** (document listener, never while typing in a field, never with ⌘ so ⌘K stays the shell's; reads `event.code` so macOS Option characters do not break it):
+
+| Keys                       | Command                               |
+| -------------------------- | ------------------------------------- |
+| Ctrl+Alt+] / [             | Focus next / previous group           |
+| Ctrl+Alt+PageDown / PageUp | Next / previous tab                   |
+| Ctrl+Alt+\ / -             | Split right / down                    |
+| Ctrl+Alt+Shift+Arrow       | Move the tab to a new group that side |
+| Ctrl+Alt+W                 | Close tab                             |
+| Ctrl+Alt+Enter             | Maximize or restore the group         |
+| Ctrl+Alt+F                 | Float or dock the group               |
+
+6. **Phone** (the preset's `phone` condition, ≤ 767 px, through `matchMedia`): one panel at a time and a horizontally scrolling switcher of every panel in reading order, 44 px targets, at the top of the layout area so it never covers the composer; with one panel the switcher is not drawn. Switching activates the panel in the layout; the desktop arrangement is untouched.
+7. **Styles** are YumCSS `css.class` calls on `@maocode/design` semantic tokens, folded by the shell's extractor. The extractor emits the stylesheet from a scan of its `root` (default: the process's cwd), so a page using this package must scan it too (`yumcssExtractVite(css, { root: <repo root> })`); otherwise the classes are folded but their rules are missing (a single group then shrinks to its content width). Test hooks are `data-wb-*` attributes (`data-wb-root`, `-group`, `-tabs`, `-tab`, `-splitter`, `-body`, `-switch`, `-slot`, `-saved`).
+
+### Persistence (`src/plugin.ts`)
+
+| Operation                   | Kind     | `mao`                                            |
+| --------------------------- | -------- | ------------------------------------------------ |
+| `docklayout.get`            | query    | `mao docklayout get --device …`                  |
+| `docklayout.set`            | mutation | `mao docklayout set`                             |
+| `docklayout.reset`          | mutation | `mao docklayout reset` (confirm)                 |
+| `docklayout.presets.list`   | query    | `mao docklayout presets list`                    |
+| `docklayout.presets.get`    | query    | `mao docklayout presets get <name>`              |
+| `docklayout.presets.save`   | mutation | `mao docklayout presets save <name>`             |
+| `docklayout.presets.remove` | mutation | `mao docklayout presets remove <name>` (confirm) |
+| `ui.contributions`          | query    | `mao ui contributions`                           |
+| `ui.module`                 | query    | internal (serves plugin UI files to a page)      |
+
+Layouts are per device (the shell mints a device id per browser profile); presets are per user and shared by devices. A stored document is decoded through the versioned decoder on every read; one a build cannot read reads as none (the default shows and the next save replaces it).
+
+## Bundle size
+
+`node packages/docklayout/test/print-bundle-size.ts` (Vite build; Effect, Foldkit and XState external as in the shell's `vendor` chunk; YumCSS extractor on). Measured 2026-11-25:
+
+| Part                                                                         | gzip     |
+| ---------------------------------------------------------------------------- | -------- |
+| Eager: Model, Messages, registry, `kernelStore`, subscriptions, `while` view | 4 374 B  |
+| Lazy body: layout operations, gesture FSM, update, view, slot ordering       | 12 192 B |
+| Lazy on first gesture: drop-target hit testing (`dom.ts`)                    | 746 B    |
+| Lazy on first key press: key table (`keys.ts`)                               | 537 B    |
+| Lazy on first store call: contracts (with the kernel's `defineOperation`)    | ~2.8 kB  |
+
+`test/bundle-budget.test.ts` fails past 4 600 B eager or 12 600 B body, or if the body, view, ops, gesture, dom or contracts modules reach the eager chunks. The measurement assumes `@maocode/design` is side-effect free (its preset otherwise stays in a chunk after every `css()` call is folded).
+
+## Adopt, adapt, reject
+
+| Source                                      | Item                                                                                   | Verdict         | Why                                                                                                                                                                                                                                                      |
+| ------------------------------------------- | -------------------------------------------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| dockview (MIT, 8.5.1)                       | Grid of branches and leaves, groups of tabs, floating groups, maximize                 | adapt           | Same model (`SerializedGridObject` branch/leaf, `GroupPanelViewState`), rebuilt as Effect Schema data with pure operations and a checked invariant; dockview is a DOM-owning class library that Foldkit's vdom cannot host without a second state owner. |
+| dockview                                    | Drop targets: tab strip, group centre/edges, layout edges                              | adopt           | `Position = top/bottom/left/right/center` plus tab index and the layout edge band; precedence written down in `dom.ts`.                                                                                                                                  |
+| dockview                                    | Popout windows (`popoutGroups`)                                                        | reject          | A second window needs its own Foldkit runtime and transport connection; no workflow asked for it. Floating groups cover the need. Revisit with a request.                                                                                                |
+| dockview                                    | Pixel sizes in the serialized grid (`width`, `height`, `size`)                         | reject          | Fractions survive a different window size or a phone; pixel layouts restore wrong on another device.                                                                                                                                                     |
+| dockview                                    | Edge groups, tab groups inside groups, `hideHeader`                                    | reject          | Not needed yet; the schema version allows adding them later.                                                                                                                                                                                             |
+| dshfiles `@dshfiles/layout`                 | One registry for panel kinds used by every plugin                                      | adopt           | `register({ id, title, component })` became `registerKind`; first-party and plugin kinds share it.                                                                                                                                                       |
+| dshfiles                                    | Panel occurrences with per-occurrence state keys (`panelOccurrence`)                   | adapt           | Here the state is the layout's (hosted bodies), keyed by panel id and persisted in the same document, instead of each panel keeping its own `localStorage` key.                                                                                          |
+| dshfiles                                    | `allowMultiple: false` singletons, "New tab" chooser                                   | adopt / defer   | Singletons are `multiple: false`; the chooser is the shell's palette (`OpenedPanel`), not a tab.                                                                                                                                                         |
+| dshfiles                                    | Named layouts ("Pane options › Layouts")                                               | adopt           | `docklayout.presets.*`, but as kernel operations on every channel instead of `localStorage` keys.                                                                                                                                                        |
+| dshfiles                                    | Five `localStorage` layout keys per surface and nested-surface stores                  | reject          | One document per device through a kernel operation; one tree instead of nested containers (dshfiles itself stopped creating them).                                                                                                                       |
+| dshfiles                                    | "Save the layout you restored once ready" (bit: dockview only reported later gestures) | adopt           | The default is deterministic and a restored layout is the stored one; every change is saved from the Model, not from a library event.                                                                                                                    |
+| dshfiles                                    | Slot inventory (declarer owns rendering of its child slots)                            | adapt           | Named slots are open data (`SlotName`), items are ordered contributions with lazy bodies, and the slot's owner draws it with `viewIn`; no slot-claiming.                                                                                                 |
+| Trellis (trellisui.com, three-tier license) | View types vs views, `open()` placement with reuse and singletons                      | adapt           | Kinds vs instances, `instanceKey`, `multiple: false`. Code not used: the license is non-commercial-free only.                                                                                                                                            |
+| Trellis                                     | Fractal nesting with zoom to a part                                                    | defer           | Maximize covers "zoom to one group"; deeper zoom levels can come later on the same tree.                                                                                                                                                                 |
+| Trellis                                     | Written drop-target precedence and timings; content stays mounted through moves        | adopt / partial | Precedence is documented and tested; Foldkit keys groups and tabs so moves do not remount the shell's views, but a hosted body moved to another group is redrawn from its State (nothing is lost, it is not the same DOM).                               |
+| `@foldkit/ui` `DragAndDrop`                 | Sortable lists across containers                                                       | reject          | Its drop target is `{ containerId, index }`; splitting needs edge and centre zones and the layout edge. The gesture is an XState FSM instead.                                                                                                            |
+
+## Tests
+
+`pnpm exec vitest run packages/docklayout`:
+
+1. `test/layout.test.ts` (unit, 19): schema refusals, every operation, no-op identity, the property test, document round trips, v1 migration, unknown versions, `pruneKinds`.
+2. `test/panels.test.ts` (unit, 12): two instances keep independent state and persist it, foreign Messages are refused, singletons and instance keys focus, drag past the threshold, click never moves, cancel, pointer and keyboard resize, restore, change-before-restore wins, debounced save of the latest revision, keyboard commands and group actions, floating moves, slot state.
+3. `test/gesture.test.ts` (unit, 3): the FSM's legal transitions and the lost-release regression.
+4. `test/registry.test.ts` (unit, 8): ordering and cycles, one load for concurrent callers and retry after failure, unregister, Schema checks at the hosted boundary, grants, module factory refusals, `ui.contributions` → registry → a plugin module loaded through `ui.module` from a real kernel.
+5. `test/plugin.test.ts` (unit, 4): layouts per device, invalid tree refused, reset, presets newest first with a recovery hint, `ui.contributions` by slot, `ui.module` paths and symlink escape refused.
+6. `test/bundle-budget.test.ts` (unit, Vite build): the budgets above.
+7. `test/panels.system.test.ts` (Playwright, real Vite + Chromium, desktop 1280×800 then phone 390×844): the demo's default arrangement, two Notes instances with different text, dragging the Counter tab onto a group's bottom edge (3 groups), dragging a tab into another strip (merge, insertion mark), resizing a splitter by pointer and by keyboard, reload restoring the arrangement and both texts, the phone switcher (44 px items) switching panels, and the desktop arrangement intact after it. `MAOCODE_SCREENSHOTS=1` writes `artifacts/{desktop,phone}-NN-*.png`.
+
+CLI: `apps/cli/test/docklayout.test.ts` drives the generated `mao docklayout presets save|list|get|remove`, `mao docklayout get` and `mao ui contributions` against a scratch home (an invalid tree refused, `remove` refused without `--yes`); `MAOCODE_SCREENSHOTS=1` records [apps/cli/artifacts/docklayout-presets.txt](../../apps/cli/artifacts/docklayout-presets.txt).
+
+The demo page is `test/demo/` (`app.ts`, `panels.ts`, `entry.ts`); run it with `node packages/docklayout/test/demo/serve.ts`.
+
+## Progress (2026-11-25, h-design)
+
+1. Renamed `@maocode/layout` → `@maocode/docklayout` (ops `docklayout.*`, built-in `docklayout`, tables `docklayout_*` with the old rows copied).
+2. `whenLoaded` comes from `@maocode/kernel` (the local copy is gone).
+3. Plugins serve their own `ui/` with `serveUiFolder`; the runtime's built-in passes `uiRoots` for built-ins that ship UI (members), resolved from the package.
+4. The view: live tab titles (`panelTitle` view input), the strip's controls as SVG glyphs, close buttons on the selected or hovered tab, every registered kind in the group menu ("New …"), `slot.item` to draw one slot item, bodies keyed by panel id, tab keys ignore modified presses (Ctrl+Alt+Enter reached the tab's Enter), floating groups styled by their real attribute (`data-wb-floating`).
+5. `OpenedPanel.replace`: show another instance in the focused panel of the same kind (a sidebar pick retargets the thread tab; Ctrl/⌘+Enter or a middle click opens a new one). `Layouts.retargetPanel`.
+6. Frames: `mao.init` is also sent at mount and on `mao.ready` (a `srcdoc` page could load before the listener); calls go through the transport's `invokeById` (the Json stand-in contract was refused as drifted by a real server).
+
+## Open
+
+1. **The shell places it** (`apps/web/src/web/layout.ts`, child `panels`): kinds `thread` (one tab per thread), `usage`, `traces`, and the slots `thread.header.actions`, `thread.composer.accessories`, `timeline.card:<tool>`, `sidebar.sections`, `statusbar.items`, `settings.sections`, `palette.actions`; plugin entries are registered from `ui.contributions` once connected (`apps/web/src/web/plugin-ui.ts`). Backlog, inbox, settings and the threads list are still sheets and the sidebar, not panel kinds. Only the focused thread tab is live; another thread tab shows its title and a "Show this thread" button.
+2. **Built-in**: `layout` is a runtime built-in (on by default, `packages/runtime/src/layout-builtin.ts`) and its operations are in the `@ui` exposure group; the web shell currently uses `browserStore`, not `kernelStore` (plans/17 WB4).
+3. **Grants for frames** come from the caller (`registerContributions({ grants })`); reading them from `plugins.info` capabilities is not wired. Module plugins run in the page with the page's authority (trusted plugins only).
+4. **`ui.module` roots**: in-process plugins call `serveUiFolder`; built-ins with UI are listed in `packages/runtime/src/layout-builtin.ts`. An installed plugin running isolated cannot contribute (its bridge refuses `contributeEach`), and the plugin host does not pass installed folders yet.
+5. **Frames are unstyled**: the sandboxed page does not receive the page's tokens; passing the `--mao-*` variables in `mao.init` would let a frame match the app.
+6. **Popouts, fractal zoom, drag between two layouts** are not built (see the table).
+7. **Concurrent saves** from two tabs of one device are last-write-wins.

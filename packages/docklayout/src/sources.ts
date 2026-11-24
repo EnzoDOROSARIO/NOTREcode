@@ -1,0 +1,268 @@
+import { defineOperation } from '@maocode/kernel'
+import { Effect, Option, Queue, Schema, Stream } from 'effect'
+import { Mount } from 'foldkit'
+import { defineMessageUnion } from 'foldkit/message'
+import type { Html, HtmlBuilder } from 'foldkit/html'
+import { defineView } from 'foldkit/submodel'
+import { type UiContribution, uiModule, UiModuleUnavailable } from './contracts.ts'
+import { hosted, type HostedBody } from './hosted.ts'
+import { type Body, Params, type Registry } from './registry.ts'
+import type { Invoke } from './store.ts'
+
+/**
+ * How plugin UI reaches the page (plans/09-decisions.md "Plugin UI delivery"). A first-party view is a `Builtin`,
+ * resolved by id from the shell's own lazy imports. A trusted plugin ships a prebuilt ES module in its `ui/` folder:
+ * the page reads it with `ui.module` (the same kernel channel as every call, so it works over the relay too) and
+ * imports it; the module's default export receives this API object instead of bundling its own Effect and Foldkit.
+ * An isolated plugin ships an HTML page that runs in a sandboxed iframe (opaque origin, scripts only) and reaches
+ * the kernel only through `postMessage`, for the operations it was granted.
+ */
+
+export interface PluginUiApi {
+  readonly Schema: typeof Schema
+  readonly Effect: typeof Effect
+  readonly Option: typeof Option
+  readonly defineView: typeof defineView
+  readonly defineMessageUnion: typeof defineMessageUnion
+  readonly hosted: <State, Message, Input>(body: HostedBody<State, Message, Input>) => Body<never>
+  /** Calls a kernel operation by id; the server decodes the input and checks exposure and grants as for any client. */
+  readonly invoke: (operation: string, input: Schema.Json) => Effect.Effect<Schema.Json, unknown>
+}
+
+/** A call by operation id with encoded JSON: what plugin code holding no contract module uses. */
+export type InvokeById = (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
+
+const decodeJson = Schema.decodeUnknownEffect(Schema.Json)
+
+/**
+ * A kernel call by operation id. Over a transport pass its `invokeById` (the server decodes and checks the call); an
+ * in-process kernel can take a Json-typed stand-in contract, which a remote server would refuse as drifted.
+ */
+const invokeById = (invoke: Invoke, byId?: InvokeById) => (operation: string, input: Schema.Json) =>
+  byId === undefined
+    ? invoke(defineOperation({ id: operation, kind: 'query', input: Schema.Json, output: Schema.Json }), input)
+    : Effect.flatMap(byId(operation, input), decodeJson)
+
+const pluginUiApi = (invoke: Invoke, byId?: InvokeById): PluginUiApi => ({
+  Schema,
+  Effect,
+  Option,
+  defineView,
+  defineMessageUnion,
+  hosted: body => hosted(body),
+  invoke: invokeById(invoke, byId),
+})
+
+const isBody = (value: unknown): value is Body<never> =>
+  typeof value === 'object' &&
+  value !== null &&
+  'init' in value &&
+  'update' in value &&
+  'view' in value &&
+  typeof value.init === 'function' &&
+  typeof value.update === 'function' &&
+  typeof value.view === 'function'
+
+const hasFactory = (value: unknown): value is { readonly default: (api: PluginUiApi) => unknown } =>
+  typeof value === 'object' && value !== null && 'default' in value && typeof value.default === 'function'
+
+const toBase64 = (text: string) => {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
+
+/** Imports a plugin module from its source text and builds its body with the plugin API. */
+const importModuleBody = async (options: { readonly source: string; readonly api: PluginUiApi; readonly name: string }): Promise<Body<never>> => {
+  const module: unknown = await import(/* @vite-ignore */ `data:text/javascript;base64,${toBase64(options.source)}`)
+  if (!hasFactory(module))
+    throw new UiModuleUnavailable({
+      message: `${options.name} has no default export`,
+      hint: 'Export a default function that takes the plugin UI API and returns api.hosted({...}), then rebuild the plugin.',
+    })
+  const body = module.default(options.api)
+  if (!isBody(body))
+    throw new UiModuleUnavailable({
+      message: `${options.name}'s default export did not return a hosted body`,
+      hint: 'Return api.hosted({ State, Message, Input, init, update, render }) from the default export, then rebuild the plugin.',
+    })
+  return body
+}
+
+/** Whether a frame may call `operation`: an exact id or a `prefix.*` grant. */
+const granted = (allowed: ReadonlyArray<string>, operation: string) =>
+  allowed.some(grant => grant === operation || (grant.endsWith('.*') && operation.startsWith(grant.slice(0, -1))))
+
+const FrameRequest = Schema.Struct({ type: Schema.Literal('mao.invoke'), id: Schema.String, operation: Schema.String, input: Schema.Json })
+const decodeRequest = Schema.decodeUnknownOption(FrameRequest)
+const isReady = Schema.is(Schema.Struct({ type: Schema.Literal('mao.ready') }))
+
+const describe = (error: unknown): string =>
+  typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : String(error)
+
+/**
+ * A sandboxed iframe as a hosted body. The frame gets `{ type: 'mao.init', input }` once loaded and answers its own
+ * `mao.invoke` requests with `mao.result`; a call outside its grants is refused in the page, before any network.
+ */
+const frameBody = (options: {
+  readonly html: string
+  readonly title: string
+  readonly allowed: ReadonlyArray<string>
+  readonly invoke: Invoke
+  readonly invokeById?: InvokeById
+}): Body<never> => {
+  const call = invokeById(options.invoke, options.invokeById)
+  const State = Schema.Struct({})
+  const Message = defineMessageUnion({ Bridged: {} })
+  const Bridge = Mount.defineStream('LayoutFrameBridge', {
+    args: { input: Params },
+    messages: [Message.Bridged],
+    execute: ({ element, input }) =>
+      Stream.callback<typeof Message.Bridged.Type>(queue =>
+        Effect.gen(function* () {
+          const frame = element instanceof HTMLIFrameElement ? element : undefined
+          const reply = (data: unknown) => frame?.contentWindow?.postMessage(data, '*')
+          const onMessage = (event: MessageEvent) => {
+            if (frame === undefined || event.source !== frame.contentWindow) return
+            // A frame that loaded before this listener asks for its input instead of waiting for a load event.
+            if (isReady(event.data)) return reply({ type: 'mao.init', input })
+            const request = decodeRequest(event.data)
+            if (Option.isNone(request)) return
+            const { id, operation } = request.value
+            if (!granted(options.allowed, operation)) {
+              reply({
+                type: 'mao.result',
+                id,
+                ok: false,
+                error: {
+                  message: `${operation} is not granted to this view`,
+                  hint: 'Grant the operation to the plugin in its settings, or ask the plugin author to request it.',
+                },
+              })
+              return
+            }
+            Effect.runFork(
+              call(operation, request.value.input).pipe(
+                Effect.match({
+                  onSuccess: output => reply({ type: 'mao.result', id, ok: true, output }),
+                  onFailure: error => reply({ type: 'mao.result', id, ok: false, error: { message: describe(error) } }),
+                }),
+              ),
+            )
+          }
+          const onLoad = () => reply({ type: 'mao.init', input })
+          yield* Effect.acquireRelease(
+            Effect.sync(() => {
+              window.addEventListener('message', onMessage)
+              frame?.addEventListener('load', onLoad)
+            }),
+            () =>
+              Effect.sync(() => {
+                window.removeEventListener('message', onMessage)
+                frame?.removeEventListener('load', onLoad)
+              }),
+          )
+          // `srcdoc` can finish loading before the mount runs: send the input now too (a frame still loading drops it).
+          onLoad()
+          Queue.offerUnsafe(queue, Message.Bridged())
+          return yield* Effect.never
+        }),
+      ),
+  })
+  const view = defineView<typeof State.Type, typeof Message.Type, Params>((_state, input, h) =>
+    h.iframe(
+      [
+        h.Sandbox('allow-scripts'),
+        h.Srcdoc(options.html),
+        h.Title(options.title),
+        h.DataAttribute('wb-frame', options.title),
+        // The frame fills its slot like any view; its page draws its own content.
+        h.Style({ display: 'block', width: '100%', minHeight: '420px', border: '0', colorScheme: 'normal' }),
+        h.OnMount(Bridge({ input })),
+      ],
+      [],
+    ),
+  )
+  return hosted({
+    State,
+    Message,
+    Input: Params,
+    init: () => ({}),
+    update: state => ({ model: state }),
+    render: render => render.h.submodel({ slotId: render.slotId, view, model: render.state, viewInputs: render.input, toParentMessage: render.wrap }),
+  })
+}
+
+/**
+ * Registers what `ui.contributions` listed: each entry's body loads on first show, from the shell's builtins, a
+ * plugin module or a sandboxed frame. Returns a function that unregisters them all (a plugin was disabled).
+ */
+const registerContributions = <R>(options: {
+  readonly registry: Registry<R>
+  readonly entries: ReadonlyArray<UiContribution>
+  readonly builtins: Readonly<Record<string, () => Promise<Body<never>>>>
+  readonly invoke: Invoke
+  /** Calls by id over the transport, for plugin modules and frames (see `invokeById`). */
+  readonly invokeById?: InvokeById
+  /** The shell's icon by name, for an entry's `icon`; omitted draws none. */
+  readonly icons?: (name: string) => (<Message>(h: HtmlBuilder<Message>) => Html) | undefined
+  /** Operation grants per plugin, for frames (`plugins.info` capabilities). Default: none. */
+  readonly grants?: Readonly<Record<string, ReadonlyArray<string>>>
+}): (() => void) => {
+  const api = pluginUiApi(options.invoke, options.invokeById)
+  const read = (plugin: string, path: string) => Effect.runPromise(options.invoke(uiModule, { plugin, path }).pipe(Effect.map(file => file.source)))
+  const loader = (entry: UiContribution) => (): Promise<Body<never>> => {
+    const source = entry.source
+    switch (source._tag) {
+      case 'Builtin': {
+        const builtin = options.builtins[source.id]
+        return builtin === undefined ? Promise.reject(new Error(`the page has no built-in view ${source.id}; update the web app`)) : builtin()
+      }
+      case 'Module':
+        return read(entry.plugin, source.path).then(text => importModuleBody({ source: text, api, name: `${entry.plugin}/${source.path}` }))
+      case 'Frame':
+        return read(entry.plugin, source.path).then(html =>
+          frameBody({
+            html,
+            title: entry.title ?? entry.id,
+            allowed: options.grants?.[entry.plugin] ?? [],
+            invoke: options.invoke,
+            ...(options.invokeById === undefined ? {} : { invokeById: options.invokeById }),
+          }),
+        )
+    }
+  }
+  const iconFor = (name: string | undefined) => {
+    const icon = name === undefined ? undefined : options.icons?.(name)
+    return icon === undefined ? {} : { icon }
+  }
+  const disposers = options.entries.map(entry =>
+    entry._tag === 'PanelKind'
+      ? options.registry.registerKind({
+          id: entry.id,
+          title: entry.title,
+          plugin: entry.plugin,
+          body: loader(entry),
+          ...iconFor(entry.icon),
+          ...(entry.multiple === undefined ? {} : { multiple: entry.multiple }),
+        })
+      : options.registry.registerSlotItem({
+          slot: entry.slot,
+          id: entry.id,
+          plugin: entry.plugin,
+          body: loader(entry),
+          ...(entry.title === undefined ? {} : { title: entry.title }),
+          ...iconFor(entry.icon),
+          ...(entry.before === undefined ? {} : { before: entry.before }),
+          ...(entry.after === undefined ? {} : { after: entry.after }),
+          ...(entry.rank === undefined ? {} : { rank: entry.rank }),
+        }),
+  )
+  return () => {
+    for (const dispose of disposers) dispose()
+  }
+}
+
+/** Plugin UI sources: the API object modules receive, module and frame bodies, grants, registration from `ui.contributions`. */
+export const PluginUi = { importModuleBody, invokeById, pluginUiApi, granted, frameBody, registerContributions }

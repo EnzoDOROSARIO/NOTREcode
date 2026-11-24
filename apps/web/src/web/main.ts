@@ -38,10 +38,10 @@ import { GoalChip, goalChipFor, goalChipInitial } from './views/goal-chip.ts'
 import { ThreadContext, threadContextFor, threadContextInitial } from './views/thread-context.ts'
 import { ThreadBranches } from './views/thread-branches.ts'
 import { ButtonStyles } from './ui/button.ts'
-import { LayoutStore } from '@maocode/layout'
-import type { Panel } from '@maocode/layout'
+import { type Layout, LayoutStore, Message as LayoutMessage, orderContributions } from '@maocode/docklayout'
+import type { Panel } from '@maocode/docklayout'
 import { placeable } from './views/lazy-bundle.ts'
-import { Panels, shellKinds, threadHeaderSlot } from './layout.ts'
+import { Panels, registry, shellKinds, threadHeaderSlot, threadOf } from './layout.ts'
 
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
@@ -61,6 +61,11 @@ const Shell = Bundle.compose({
   /** The kernel write a palette row asked for; a subscription runs it once and reports back. */
   paletteRequest: Schema.NullOr(PaletteAction),
   picker: PickerState,
+  /**
+   * The thread the panels should show, asked for by the update (a sidebar pick, a new or forked thread); a
+   * subscription hands it to the layout once. `newTab` opens a tab beside the focused one instead of retargeting it.
+   */
+  threadPanelRequest: Schema.NullOr(Schema.Struct({ threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean })),
 })
   .pipe(
     Bundle.withMessages({
@@ -92,6 +97,10 @@ const Shell = Bundle.compose({
       PaletteToolBack: {},
       PaletteToolAnswered: { result: ToolResult },
       MovedFocus: {},
+      RequestedThreadPanel: { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean },
+      FocusedThreadPanel: { threadId: Schema.String, title: Schema.String },
+      ShowedThreadPanel: { threadId: Schema.String },
+      LoadedPluginUi: { entries: Schema.Int },
     }),
     // Placement order is what an `onOut` may write: run control before the thread view, the thread view before the list.
     // `memo: false` on every child drawn inside a layout panel without view inputs: with a kept drawing, the review
@@ -119,10 +128,11 @@ const Shell = Bundle.compose({
               threadContext: threadContextFor(model.threadContext, model.threadView.threadId),
             },
           }
+        const request = { threadId: out.threadId, title: model.threadView.title, newTab: false }
         const choice = model.agentChoices[newThreadChoiceKey]
-        if (choice === undefined) return { model }
+        if (choice === undefined) return { model: { ...model, threadPanelRequest: request } }
         const { [newThreadChoiceKey]: _draft, ...rest } = model.agentChoices
-        return { model: { ...model, agentChoices: { ...rest, [out.threadId]: choice } } }
+        return { model: { ...model, threadPanelRequest: request, agentChoices: { ...rest, [out.threadId]: choice } } }
       },
     }),
     // A branch, a new fork or a handoff thread opens like a thread picked in the sidebar, following the handoff's run.
@@ -131,6 +141,7 @@ const Shell = Bundle.compose({
       onOut: out => model => ({
         model: {
           ...model,
+          threadPanelRequest: { threadId: out.threadId, title: out.title, newTab: false },
           threadView: openThread(model.threadView, out.threadId, out.title, model.agentChoices[out.threadId]),
           runControl: runControlInitial(out.runId ?? ''),
           reviewCard: reviewCardInitial(out.threadId),
@@ -148,6 +159,7 @@ const Shell = Bundle.compose({
         return {
           model: {
             ...model,
+            threadPanelRequest: { threadId, title, newTab: out._tag === 'SelectedThread' && out.newTab },
             sidebarOpen: false,
             agentChoices: choices,
             threadView: openThread(model.threadView, threadId, title, threadId === '' ? undefined : choices[threadId]),
@@ -326,6 +338,24 @@ export const uiModule = Module.make(App, [
 const { placements, children } = Shell
 
 /** The drawer, the overlays and the composer put focus where the eye is. */
+/** Hands the layout an open request as its own Message (the helper's command would need the layout's store). */
+/** The active tab of the focused group: the thread the shell shows follows it. */
+const focusedPanel = (layout: Layout): Panel | undefined => {
+  const group = layout.active === null ? undefined : layout.groups[layout.active]
+  return group === undefined ? undefined : layout.panels[group.active]
+}
+
+const OpenThreadPanel = Command.define('OpenThreadPanel', {
+  args: { threadId: Schema.String, title: Schema.String, replace: Schema.Boolean },
+  messages: [Shell.Message.GotPanelsMessage],
+  execute: ({ threadId, title, replace }: { readonly threadId: string; readonly title: string; readonly replace: boolean }) =>
+    Effect.succeed(
+      Shell.Message.GotPanelsMessage({
+        message: LayoutMessage.OpenedPanel({ kind: shellKinds.thread, params: { threadId }, ...(title === '' ? {} : { title }), replace }),
+      }),
+    ),
+})
+
 const MoveFocus = Command.define('MoveFocus', {
   args: { selector: Schema.String },
   messages: [Shell.Message.MovedFocus],
@@ -355,6 +385,43 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
             { keys: 'Escape', whileTyping: 'Allow', isEnabled: paletteOpen || pickerOpen, mapEvent: () => Shell.Message.DismissedOverlays() },
           ],
         }),
+    },
+  ),
+  // Plugin UI (`ui.contributions`) registers once connected and again after a reconnect; the layout redraws on it.
+  pluginUi: entry(
+    { connected: Schema.Boolean },
+    {
+      modelToDependencies: model => ({ connected: model.status === 'connected' }),
+      dependenciesToStream: ({ connected }) =>
+        connected
+          ? Stream.fromEffect(
+              Effect.promise(() => import('./plugin-ui.ts')).pipe(
+                Effect.flatMap(module => module.loadPluginUi),
+                Effect.map(entries => Shell.Message.LoadedPluginUi({ entries })),
+                Effect.orElseSucceed(() => Shell.Message.LoadedPluginUi({ entries: 0 })),
+              ),
+            )
+          : Stream.empty,
+    },
+  ),
+  threadPanelRequest: entry(
+    { request: Schema.NullOr(Schema.Struct({ threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean })) },
+    {
+      modelToDependencies: model => ({ request: model.threadPanelRequest }),
+      dependenciesToStream: ({ request }) => (request === null ? Stream.empty : Stream.make(Shell.Message.RequestedThreadPanel(request))),
+    },
+  ),
+  // Follows the focused tab, not the thread: retargeting the focused tab to another thread keeps its id, so only a
+  // move of focus to another thread tab switches the shell's thread.
+  focusedThreadPanel: entry(
+    { panel: Schema.String, threadId: Schema.String, title: Schema.String },
+    {
+      modelToDependencies: model => {
+        const panel = focusedPanel(model.panels.layout)
+        const threadId = panel?.kind === shellKinds.thread ? threadOf(panel) : undefined
+        return { panel: threadId === undefined ? '' : (panel?.id ?? ''), threadId: threadId ?? '', title: panel?.title ?? '' }
+      },
+      dependenciesToStream: ({ panel, threadId, title }) => (panel === '' ? Stream.empty : Stream.make(Shell.Message.FocusedThreadPanel({ threadId, title }))),
     },
   ),
   // A palette approval, rejection or interrupt runs once, from the Model: the update never runs Effects itself.
@@ -484,6 +551,7 @@ const runStateWords = new Map([
 ])
 
 const IconStyle = ButtonStyles.icon
+const SecondaryStyle = ButtonStyles.secondarySm
 const SettingsButtonStyle = ButtonStyles.ghost
 const DialogStyle = Recipes.Dialog.style({ size: 'lg' })
 const TabsStyle = Recipes.Tabs.style({})
@@ -585,6 +653,22 @@ const styles = {
     '& > *': { flex: 1, width: '100%', minWidth: 0, minHeight: 0 },
   }),
   panel: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }),
+  statusRow: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 0.5,
+    paddingInline: 1.5,
+    paddingBlock: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    color: 'fg-muted',
+    fontSize: 'xs',
+  }),
+  sidebarSlot: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInline: 1, paddingBlock: 1 }),
+  peek: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1.5, padding: 3, phone: { padding: 2 } }),
+  peekTitle: css.class({ margin: 0, maxWidth: '100%', fontSize: 'md', fontWeight: 500, color: 'fg', overflowWrap: 'anywhere' }),
   header: css.class({
     display: 'flex',
     flex: 'none',
@@ -642,7 +726,15 @@ const styles = {
     phone: { paddingBottom: 1.5 },
     '[data-empty="true"] &': { marginBottom: 'auto', $raw: { paddingBottom: '12dvh' } },
   }),
-  settingsSheet: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
+  // More sections than fit (plugins add theirs): the tab strip scrolls on its own, the sheet never pans sideways.
+  settingsSheet: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    minWidth: 0,
+    '& [role="tablist"]': { minWidth: 0, maxWidth: '100%', overflowX: 'auto', scrollbarWidth: 'none' },
+    '& [role="tablist"] > [role="tab"]': { flex: '0 0 auto' },
+  }),
   settingsHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }),
   settingsSubhead: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
 }
@@ -674,6 +766,11 @@ const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html => {
         ],
       ),
       children.threadList.view(model, h, { activeId: model.threadView.threadId }),
+      filled(shellSlots.sidebar) ? h.div([h.Class(styles.sidebarSlot)], [sidebarSlot(model, h, { slot: { name: shellSlots.sidebar, input: {} } })]) : null,
+      // Plugin status items (`statusbar.items`): one quiet row above the footer, wrapping when crowded.
+      filled(shellSlots.statusbar)
+        ? h.div([h.Class(styles.statusRow), h.DataAttribute('statusbar', '')], [statusSlot(model, h, { slot: { name: shellSlots.statusbar, input: {} } })])
+        : null,
       h.div(
         [h.Class(styles.sidebarFoot)],
         [
@@ -816,6 +913,15 @@ const settingsView = (model: Model, h: HtmlBuilder<Message>): Html => {
                             { value: 'usage', label: 'Usage', panel: children.usage.view(model, h, { titles }) },
                             { value: 'traces', label: 'Traces', panel: children.traces.view(model, h) },
                             { value: 'budgets', label: 'Budgets', panel: children.budgets.view(model, h) },
+                            // One tab per plugin section (`settings.sections`), in their declared order.
+                            ...orderContributions(registry.slotItems(shellSlots.settings)).ordered.map(item => ({
+                              value: `plugin:${item.id}`,
+                              label: item.title ?? item.id,
+                              panel: h.div(
+                                [h.Class(settingsPanel), h.DataAttribute('settings-section', item.id)],
+                                [settingsSlot(model, h, { slot: { name: shellSlots.settings, input: {}, key: 'settings', item: item.id } })],
+                              ),
+                            })),
                           ],
                         },
                         h,
@@ -847,23 +953,82 @@ const threadPanel = (model: Model, h: HtmlBuilder<Message>): Html => {
             [
               // The first-run checklist sits on the empty page until setup is done or skipped.
               ...(empty ? [children.onboarding.view(model, h)] : []),
-              threadPart(model, h, { part: 'timeline' }),
+              threadPart(model, h, {
+                part: 'timeline',
+                toolCard: row =>
+                  filled(shellSlots.toolCard(row.tool))
+                    ? toolCardSlot(model, h, {
+                        slot: { name: shellSlots.toolCard(row.tool), input: { threadId: model.threadView.threadId, callId: row.callId }, key: row.callId },
+                      })
+                    : null,
+              }),
               children.runControl.view(model, h, { call: pendingCall(model.threadView) }),
               children.reviewCard.view(model, h),
             ],
           ),
         ],
       ),
-      h.div([h.Class(styles.composerColumn)], [planModePart(model, h, { part: 'composer' }), composerPart(model, h, { part: 'composer' })]),
+      h.div(
+        [h.Class(styles.composerColumn)],
+        [
+          planModePart(model, h, { part: 'composer' }),
+          composerPart(model, h, {
+            part: 'composer',
+            ...(filled(shellSlots.composer)
+              ? {
+                  accessories: composerSlot(model, h, {
+                    slot: { name: shellSlots.composer, input: { threadId: model.threadView.threadId }, key: model.threadView.threadId },
+                  }),
+                }
+              : {}),
+          }),
+        ],
+      ),
     ],
   )
 }
 
 const panelPadding = css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } })
 
+/**
+ * A thread tab that is not the one the shell is showing (another group, a floating group): its title and a way to
+ * bring it in. The live thread view (timeline, composer, run) follows the focused thread tab.
+ */
+const threadPeek = (model: Model, h: HtmlBuilder<Message>, panel: Panel): Html => {
+  const threadId = threadOf(panel)
+  return h.div(
+    [h.Class(styles.peek), h.DataAttribute('thread-peek', threadId)],
+    [
+      h.p([h.Class(styles.peekTitle)], [panelTitle(model, panel) ?? 'Thread']),
+      Button.view(
+        {
+          label: 'Show this thread',
+          style: SecondaryStyle,
+          onClick: Shell.Message.ShowedThreadPanel({ threadId }),
+          attributes: { button: [h.DataAttribute('show-thread', threadId)] },
+        },
+        h,
+      ),
+    ],
+  )
+}
+
+/** A thread tab's live title: the open thread's, else the list's, else what the tab was opened with. */
+const panelTitle = (model: Model, panel: Panel): string | undefined => {
+  if (panel.kind !== shellKinds.thread) return undefined
+  const threadId = threadOf(panel)
+  if (threadId === '') return 'New thread'
+  if (threadId === model.threadView.threadId && model.threadView.title !== '') return model.threadView.title
+  return model.threadList.threads.find(thread => thread.id === threadId)?.title ?? panel.title
+}
+
 /** Draws the shell's panel kinds; a plugin's kind with a hosted body never reaches here. */
 const panelView = (model: Model, h: HtmlBuilder<Message>, panel: Panel): Html => {
-  if (panel.kind === shellKinds.thread) return threadPanel(model, h)
+  // The focused thread tab is the live view, also in the moment between a new thread and its tab following it.
+  if (panel.kind === shellKinds.thread)
+    return panel.id === focusedPanel(model.panels.layout)?.id || threadOf(panel) === model.threadView.threadId
+      ? threadPanel(model, h)
+      : threadPeek(model, h, panel)
   const titles = Object.fromEntries(model.threadList.threads.map(thread => [thread.id, thread.title]))
   if (panel.kind === shellKinds.usage) return h.div([h.Class(panelPadding)], [children.usage.view(model, h, { titles })])
   if (panel.kind === shellKinds.traces) return h.div([h.Class(panelPadding)], [children.traces.view(model, h)])
@@ -871,6 +1036,26 @@ const panelView = (model: Model, h: HtmlBuilder<Message>, panel: Panel): Html =>
 }
 
 const headerSlot = children.panels.viewIn('thread-header-slot')
+const settingsSlot = children.panels.viewIn('settings-sections-slot')
+const sidebarSlot = children.panels.viewIn('sidebar-sections-slot')
+const statusSlot = children.panels.viewIn('statusbar-items-slot')
+const composerSlot = children.panels.viewIn('composer-accessories-slot')
+const paletteSlot = children.panels.viewIn('palette-actions-slot')
+const toolCardSlot = children.panels.viewIn('timeline-card-slot')
+
+/** The named slots the shell draws; a plugin adds items with `contributeUi` (packages/docklayout README, "Slots"). */
+const shellSlots = {
+  threadHeader: threadHeaderSlot,
+  settings: 'settings.sections',
+  sidebar: 'sidebar.sections',
+  statusbar: 'statusbar.items',
+  composer: 'thread.composer.accessories',
+  palette: 'palette.actions',
+  toolCard: (tool: string) => `timeline.card:${tool}`,
+} as const
+
+/** A slot is drawn only when something is contributed to it: an empty slot leaves no wrapper or gap. */
+const filled = (name: string) => registry.slotItems(name).length > 0
 
 const threadPart = children.threadView.viewIn('thread-timeline')
 const composerPart = children.threadView.viewIn('thread-composer')
@@ -899,7 +1084,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
         h.div([h.Class(styles.scrim), h.AriaHidden(true), h.OnClick(Shell.Message.ClosedSidebar())], []),
         h.main(
           [h.Id('thread-view'), h.Class(styles.main), h.DataAttribute('empty', empty ? 'true' : 'false')],
-          [children.panels.view(model, h, { panelView: panel => panelView(model, h, panel) })],
+          [children.panels.view(model, h, { panelView: panel => panelView(model, h, panel), panelTitle: panel => panelTitle(model, panel) })],
         ),
         settingsView(model, h),
         children.backlog.view(model, h),
@@ -926,6 +1111,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
             onToolConfirm: Shell.Message.PaletteToolConfirmed(),
             onToolSubmit: Shell.Message.PaletteToolSubmitted(),
             onToolBack: Shell.Message.PaletteToolBack(),
+            ...(filled(shellSlots.palette) ? { pluginActions: paletteSlot(model, h, { slot: { name: shellSlots.palette, input: paletteContext } }) } : {}),
           },
           h,
         ),
@@ -940,6 +1126,7 @@ const openThreadFrom = (model: Model, threadId: string, title: string): Model =>
   return {
     ...model,
     sidebarOpen: false,
+    threadPanelRequest: { threadId, title, newTab: false },
     palette: paletteInitial,
     paletteRequest: null,
     picker: pickerInitial,
@@ -969,6 +1156,7 @@ export const threadsApplication = placements.runtime({
     palette: paletteInitial,
     paletteRequest: null,
     picker: pickerInitial,
+    threadPanelRequest: null,
   },
   update: placements.update((model, message) =>
     Match.valueTags(message, {
@@ -979,6 +1167,15 @@ export const threadsApplication = placements.runtime({
       }),
       ClosedSidebar: () => (model.sidebarOpen ? { model: { ...model, sidebarOpen: false }, commands: [MoveFocus({ selector: '#open-sidebar' })] } : { model }),
       MovedFocus: () => ({ model }),
+      LoadedPluginUi: () => ({ model }),
+      RequestedThreadPanel: ({ threadId, title, newTab }) => ({
+        model: { ...model, threadPanelRequest: null },
+        commands: [OpenThreadPanel({ threadId, title, replace: !newTab })],
+      }),
+      // The layout focused another thread tab (a click, a key, the phone switcher): the shell shows that thread.
+      FocusedThreadPanel: ({ threadId, title }) =>
+        threadId === model.threadView.threadId ? { model } : { model: { ...openThreadFrom(model, threadId, title), threadPanelRequest: null } },
+      ShowedThreadPanel: ({ threadId }) => ({ model, commands: [OpenThreadPanel({ threadId, title: '', replace: false })] }),
       OpenedSettings: () => children.settings.helpers.open()({ ...model, sidebarOpen: false }),
       ToggledPicker: () =>
         model.picker.open

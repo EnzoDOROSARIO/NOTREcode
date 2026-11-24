@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Runtime, server, withLocalParticipant } from '@maocode/runtime'
-import { ConfigProvider, Console, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { Config, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { Command, Flag } from 'effect/cli'
 import { createServer } from 'vite'
 import { demoToolsPlugin } from './server/demo-tool.ts'
@@ -38,12 +38,47 @@ export class WebHomeRefused extends Schema.TaggedError<WebHomeRefused>()('WebHom
   hint: Schema.String,
 }) {}
 
+/** A comma-separated environment list, empty when unset. */
+const listOf = (name: string) =>
+  Effect.map(Config.option(Config.String(name)), listed =>
+    Option.match(listed, {
+      onNone: () => [],
+      onSome: value =>
+        value
+          .split(',')
+          .map(item => item.trim())
+          .filter(item => item !== ''),
+    }),
+  )
+
+/**
+ * In-process plugins to load besides the demo tools, as comma-separated module paths whose default export is the
+ * plugin (`MAOCODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts`): how a plugin author sees their UI in the app.
+ */
+const devPlugins = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const files = yield* listOf('MAOCODE_WEB_PLUGINS')
+  return yield* Effect.forEach(files, file =>
+    path.toFileUrl(path.resolve(file)).pipe(
+      Effect.orDie,
+      Effect.flatMap(url => Effect.promise(() => import(url.href))),
+      Effect.map(module => module.default),
+    ),
+  )
+})
+
 /** The installation's local identity: boot recovery and any in-process call stamp this participant. */
 const devParticipant = { id: 'web-dev', kind: 'human' } as const
 
-const devConfig = (options: { readonly serverPort: number; readonly reviewMode: string | undefined }) => ({
+const devConfig = (options: { readonly serverPort: number; readonly reviewMode: string | undefined; readonly enable: ReadonlyArray<string> }) => ({
   participant: { ...devParticipant },
-  plugins: options.reviewMode === undefined ? { load: 'watch' } : { load: 'watch', builtin: { reviews: { config: { mode: options.reviewMode } } } },
+  plugins: {
+    load: 'watch',
+    builtin: {
+      ...Object.fromEntries(options.enable.map(id => [id, { enabled: true }])),
+      ...(options.reviewMode === undefined ? {} : { reviews: { config: { mode: options.reviewMode } } }),
+    },
+  },
   server: {
     host: '127.0.0.1',
     port: options.serverPort,
@@ -92,17 +127,20 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
       file: configFile,
       hint: 'Pass a dev --home (for example apps/web/.runtime/home), or remove that config.json if it is disposable.',
     })
-  yield* fs.writeFileString(configFile, `${JSON.stringify(devConfig({ serverPort: options.serverPort, reviewMode: options.reviewMode }), null, 2)}\n`)
+  // `MAOCODE_WEB_ENABLE=members,…` turns built-ins that are off by default on for this session.
+  const enable = yield* listOf('MAOCODE_WEB_ENABLE')
+  yield* fs.writeFileString(configFile, `${JSON.stringify(devConfig({ serverPort: options.serverPort, reviewMode: options.reviewMode, enable }), null, 2)}\n`)
   // `loadConfig` and `layerEnvSecrets` read the Effect ConfigProvider: these two values take precedence over the environment.
   const devEnvironment = ConfigProvider.layerAdd(ConfigProvider.fromEnvRecord({ MAOCODE_HOME: home, MAOCODE_SECRET_WEB_DEV_TOKEN: token }), { asPrimary: true })
   const scriptedTurns = yield* loadScriptedTurns
+  const extraPlugins = yield* devPlugins
 
   // Built on the dev session's scope: the kernel, its storage and the transport live until the session ends.
   const runtimeContext = yield* Layer.build(
     server({
       project,
       builtins: webBuiltins({ scriptedTurns }),
-      plugins: [demoToolsPlugin],
+      plugins: [demoToolsPlugin, ...extraPlugins],
     }).pipe(Layer.provide(devEnvironment)),
   )
   const runtime = Context.get(runtimeContext, Runtime)
