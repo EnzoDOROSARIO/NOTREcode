@@ -4,7 +4,7 @@ import { ProcessControlFailure, ProcessesError, SupervisorUnavailable } from '..
 import { supervisorControl } from '../control.ts'
 import { Host } from '../host.ts'
 import { readLogTail } from '../log.ts'
-import { type ProcessPaths, processPaths, supervisorProtocol, type WireRequest } from '../protocol.ts'
+import { type ProcessPaths, processPaths, ShutdownResult, supervisorProtocol, type WireRequest } from '../protocol.ts'
 
 /** Every failure an operation can report; the wire carries them as JSON, decoded with this schema. */
 type ProcessesFailure = typeof ProcessesError.Type
@@ -23,6 +23,8 @@ export interface SupervisorClient {
   readonly paths: ProcessPaths
   /** Answers only when a supervisor already runs for this home: the boot-time reattach, which never spawns. */
   readonly attach: Effect.Effect<boolean>
+  /** Stops every process and the supervisor, and answers only once the supervisor itself is gone. */
+  readonly shutdown: (timeoutMs?: number) => Effect.Effect<{ readonly stopped: ReadonlyArray<string> }, ProcessesFailure>
   readonly call: <A>(options: {
     readonly op: WireRequest['op']
     readonly input: unknown
@@ -175,6 +177,47 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         )
       })
 
+    /** `true` once the supervisor that owned `supervisorPid` released its registration and lock and its process is gone. */
+    const supervisorGone = (supervisorPid: number): Effect.Effect<boolean> =>
+      Effect.gen(function* () {
+        const registration = yield* control.registration
+        const locked = yield* control.lockedPid
+        return (
+          (registration === undefined || registration.pid !== supervisorPid) &&
+          (locked === undefined || locked !== supervisorPid) &&
+          !Host.isAlive(supervisorPid)
+        )
+      })
+
+    const awaitSupervisorGone = (supervisorPid: number, deadline: number): Effect.Effect<boolean> =>
+      Effect.gen(function* () {
+        if (yield* supervisorGone(supervisorPid)) return true
+        if ((yield* Clock.currentTimeMillis) >= deadline) return false
+        yield* Effect.sleep(Duration.millis(10))
+        return yield* awaitSupervisorGone(supervisorPid, deadline)
+      })
+
+    /**
+     * Stops every process and the supervisor. The shutdown answer says the processes are gone, but the supervisor
+     * removes its registration and releases its lock in the finalizers that run after writing that answer: a caller
+     * that returns there can still find a live supervisor, and a start that follows races the supervisor it just shut
+     * down. Wait for the process itself, so `processes.shutdown` means what it says.
+     */
+    const shutdown: SupervisorClient['shutdown'] = (timeoutMs = requestTimeoutMs) =>
+      Effect.gen(function* () {
+        const registered = yield* control.registration
+        // Nothing to stop when no supervisor is registered, or the one that is has already exited: never start one to stop it.
+        if (registered === undefined || !Host.isAlive(registered.pid)) return { stopped: [] }
+        const result = yield* call({ op: 'shutdown', input: {}, output: ShutdownResult, timeoutMs })
+        const deadline = (yield* Clock.currentTimeMillis) + requestTimeoutMs
+        if (yield* awaitSupervisorGone(registered.pid, deadline)) return result
+        return yield* new ProcessControlFailure({
+          operation: 'shutdown',
+          message: `the supervisor answered shutdown but was still running after ${requestTimeoutMs} ms`,
+          hint: 'Check `supervisor.log` under MAOCODE_HOME/processes for a finalizer that does not finish; `processes.list` reattaches to it, or starts a fresh supervisor.',
+        })
+      })
+
     return {
       paths,
       attach: Effect.gen(function* () {
@@ -182,6 +225,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         if (registration === undefined || registration.protocol !== supervisorProtocol) return false
         return yield* answered(750)
       }).pipe(Effect.orElseSucceed(() => false)),
+      shutdown,
       call,
     } satisfies SupervisorClient
   })

@@ -15,7 +15,7 @@ reattaches to the same supervisor instead of starting a second one.
 | `processes.follow`   | subscription | A `Snapshot` (tail), then an `Append` per new output and a `Status` whenever the status changes. Ends once the process is stopped and its output is drained. Pass `from` to continue without replaying.           |
 | `processes.stop`     | mutation     | Stops the process and its whole group (SIGTERM, SIGKILL after `timeoutMs`, default 5 s) and keeps the record and log.                                                                                             |
 | `processes.restart`  | mutation     | Stops it if needed and starts it again with the same command, cwd, environment and ports; output is appended to the same log.                                                                                     |
-| `processes.shutdown` | mutation     | Stops every process and the supervisor itself. Requires `confirm: true`. The next start spawns a fresh supervisor.                                                                                                |
+| `processes.shutdown` | mutation     | Stops every process and the supervisor itself. Requires `confirm: true`. Answers only once the supervisor removed its registration, released its lock and exited, so the next start spawns a fresh supervisor.    |
 
 A record carries `status` (`running`, `exited`, `failed`, `stopped`, `orphaned`), `pid`, `exitCode`, `restarts`,
 `restart: { policy, maxRestarts }`, `startedAt`/`updatedAt`, and the absolute `log` path. Every error is a
@@ -102,8 +102,8 @@ program.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 - `test/processes.system.test.ts` (real supervisors and real child processes): start/log/idempotent-by-name/stop with
   the process group proven gone; a **second kernel** reattaches, sees the running process and its earlier log, and does
   not spawn another supervisor; `follow` on a live process yields `Snapshot` + `Append` and a stopped one ends after its
-  snapshot; `restart` keeps one record with a new pid, `shutdown` stops it and removes the registration; a process that
-  exits by itself is reported `exited` with code 0.
+  snapshot; `restart` keeps one record with a new pid, `shutdown` stops it and answers only after the registration,
+  lock and supervisor process are gone; a process that exits by itself is reported `exited` with code 0.
 
 ## Open
 

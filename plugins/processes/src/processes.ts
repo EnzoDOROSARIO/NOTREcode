@@ -179,16 +179,7 @@ export const processContributions = ({ client, followPollMs }: ProcessDependenci
         strength: 'default',
         run: input =>
           input.confirm
-            ? Effect.gen(function* () {
-                // Nothing to stop and no supervisor to stop it: do not start one just to shut it down.
-                if (!(yield* client.attach)) return { stopped: [] }
-                return yield* client.call({
-                  op: 'shutdown',
-                  input: {},
-                  output: Schema.Struct({ stopped: Schema.Array(Schema.String) }),
-                  timeoutMs: startTimeoutMs,
-                })
-              })
+            ? client.shutdown(startTimeoutMs)
             : Effect.fail(
                 new SupervisorStopNotConfirmed({
                   hint: 'Call `processes.shutdown` with `confirm: true` when you mean to stop every managed process of this installation.',
