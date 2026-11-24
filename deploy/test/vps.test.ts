@@ -16,7 +16,8 @@ interface Session {
 }
 
 const decodeThread = Schema.decodeUnknownEffect(threadsCreate.output)
-const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(threadsCreate.output))
+const decodeThreads = (json: unknown) =>
+  Effect.map(Schema.decodeUnknownEffect(Schema.Struct({ threads: Schema.Array(threadsCreate.output) }))(json), page => page.threads)
 
 const post = (options: { readonly url: string; readonly operation: string; readonly body: JsonBody; readonly token?: string }) =>
   Effect.gen(function* () {

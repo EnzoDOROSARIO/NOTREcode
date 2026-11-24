@@ -7,7 +7,7 @@ import { ensureWorker } from '../src/build-worker.ts'
 import { ProbeResult } from '../src/kernel-probe.ts'
 
 const decodeThread = Schema.decodeUnknownEffect(Thread)
-const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(Thread))
+const decodeThreads = (json: unknown) => Effect.map(Schema.decodeUnknownEffect(Schema.Struct({ threads: Schema.Array(Thread) }))(json), page => page.threads)
 const decodeProbe = Schema.decodeUnknownEffect(Schema.Array(ProbeResult))
 
 /** The token `wrangler.jsonc` binds, so the local workerd run authenticates like a deployed secret binding would. */
