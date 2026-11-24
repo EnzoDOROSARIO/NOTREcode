@@ -1,0 +1,20 @@
+export {
+  FrictionEvent,
+  ImproveStorageFailure,
+  improveApply,
+  improveDismiss,
+  improveProposals,
+  improveRecord,
+  improveReview,
+  improveSignals,
+  operations,
+  Proposal,
+  ProposalApplyFailed,
+  ProposalNotFound,
+  ProposalNotOpen,
+  ProposalStatus,
+  ProposalTarget,
+  Signal,
+  SignalKind,
+} from './contracts.ts'
+export { defaultReviewModel, makeSelfImprovePlugin, SelfImproveOptions, selfImprovePlugin } from './plugin.ts'

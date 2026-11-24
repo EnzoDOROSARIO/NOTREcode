@@ -1,0 +1,177 @@
+import type { Migration } from '@maocode/storage-sqlite'
+import { Effect, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { type FrictionEvent, ImproveStorageFailure, Proposal, type ProposalStatus, type Signal, SignalKind } from './contracts.ts'
+import { Friction, type Thresholds } from './signals.ts'
+
+export const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-self-improve',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE self_improve_events (
+            id TEXT PRIMARY KEY,
+            key TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            operation_id TEXT,
+            thread TEXT,
+            participant_kind TEXT NOT NULL,
+            excerpt TEXT NOT NULL,
+            duration_ms INTEGER,
+            at INTEGER NOT NULL
+          )`,
+          sql`CREATE INDEX self_improve_events_by_key ON self_improve_events (key, at)`,
+          sql`CREATE INDEX self_improve_events_by_at ON self_improve_events (at DESC)`,
+          sql`CREATE TABLE self_improve_proposals (
+            id TEXT PRIMARY KEY,
+            key TEXT NOT NULL,
+            status TEXT NOT NULL,
+            body TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+          )`,
+          sql`CREATE INDEX self_improve_proposals_by_key ON self_improve_proposals (key, updated_at DESC)`,
+        ]),
+      ),
+    ),
+  },
+]
+
+const SignalRow = Schema.Struct({
+  key: Schema.String,
+  kind: SignalKind,
+  operation_id: Schema.NullOr(Schema.String),
+  hits: Schema.Number,
+  threads: Schema.Number,
+  first_at: Schema.Number,
+  last_at: Schema.Number,
+})
+
+const decodeSignalRows = Schema.decodeUnknownEffect(Schema.Array(SignalRow))
+const decodeExcerpts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ excerpt: Schema.String })))
+const decodeCount = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ total: Schema.Number })))
+/** Stored proposals decode through the contract, so a hand-edited row cannot enter the domain. */
+const ProposalJson = Schema.fromJsonString(Proposal)
+const decodeProposalBodies = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ body: ProposalJson })))
+const encodeProposal = Schema.encodeEffect(ProposalJson)
+
+const storageFailure = (error: unknown): ImproveStorageFailure =>
+  error instanceof ImproveStorageFailure
+    ? error
+    : new ImproveStorageFailure({
+        message: `self-improve storage failed: ${String(error)}`,
+        hint: 'check that the database file is writable and not held by another process, then retry; recorded signals are unchanged',
+      })
+
+export interface SignalQuery {
+  readonly kind?: string | undefined
+  readonly since?: number | undefined
+  readonly recurringOnly: boolean
+  readonly limit: number
+  readonly thresholds: Thresholds
+}
+
+/** SQL for the self-improve plugin. Every failure is the contract's `ImproveStorageFailure`. */
+export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly maxEvents: number }) => {
+  const sql = options.sql
+  const fail = <A, E>(effect: Effect.Effect<A, E>) => Effect.mapError(effect, storageFailure)
+
+  const filters = (query: { readonly kind?: string | undefined; readonly since?: number | undefined }) =>
+    sql.and([...(query.kind === undefined ? [] : [sql`kind = ${query.kind}`]), ...(query.since === undefined ? [] : [sql`at >= ${query.since}`])])
+
+  return {
+    /** Inserts one event and drops the oldest beyond `maxEvents`, so the table stays bounded. */
+    insertEvent: (event: FrictionEvent) =>
+      fail(
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO self_improve_events (id, key, kind, operation_id, thread, participant_kind, excerpt, duration_ms, at)
+            VALUES (${event.id}, ${event.key}, ${event.kind}, ${event.operationId}, ${event.thread}, ${event.participantKind}, ${event.excerpt}, ${event.durationMs}, ${event.at})`
+          yield* sql`DELETE FROM self_improve_events WHERE id IN (
+            SELECT id FROM self_improve_events ORDER BY at DESC, id DESC LIMIT -1 OFFSET ${options.maxEvents})`
+        }),
+      ),
+
+    signals: (query: SignalQuery) =>
+      fail(
+        Effect.gen(function* () {
+          const having = query.recurringOnly
+            ? sql`HAVING COUNT(DISTINCT COALESCE(thread, '')) >= ${query.thresholds.threads} OR COUNT(*) >= ${query.thresholds.hits}`
+            : sql``
+          const rows = yield* decodeSignalRows(
+            yield* sql`SELECT key, kind, MAX(operation_id) AS operation_id, COUNT(*) AS hits,
+                COUNT(DISTINCT COALESCE(thread, '')) AS threads, MIN(at) AS first_at, MAX(at) AS last_at
+              FROM self_improve_events WHERE ${filters(query)}
+              GROUP BY key, kind ${having}
+              ORDER BY hits DESC, last_at DESC LIMIT ${query.limit}`,
+          )
+          const signals = yield* Effect.forEach(rows, row =>
+            Effect.map(
+              Effect.flatMap(
+                sql`SELECT excerpt FROM self_improve_events WHERE key = ${row.key} AND ${filters(query)} ORDER BY at DESC LIMIT 3`,
+                decodeExcerpts,
+              ),
+              (samples): Signal => ({
+                key: row.key,
+                kind: row.kind,
+                operationId: row.operation_id,
+                hits: row.hits,
+                threads: row.threads,
+                firstAt: row.first_at,
+                lastAt: row.last_at,
+                recurring: Friction.isRecurring(row, query.thresholds),
+                samples: samples.map(sample => sample.excerpt),
+              }),
+            ),
+          )
+          const total = yield* decodeCount(yield* sql`SELECT COUNT(*) AS total FROM self_improve_events WHERE ${filters(query)}`)
+          return { signals, events: total[0]?.total ?? 0 }
+        }),
+      ),
+
+    countSince: (input: { readonly key: string; readonly at: number }) =>
+      fail(
+        Effect.map(
+          Effect.flatMap(sql`SELECT COUNT(*) AS total FROM self_improve_events WHERE key = ${input.key} AND at > ${input.at}`, decodeCount),
+          rows => rows[0]?.total ?? 0,
+        ),
+      ),
+
+    proposals: (input: { readonly status: ProposalStatus | 'all'; readonly limit: number }) =>
+      fail(
+        Effect.map(
+          Effect.flatMap(
+            input.status === 'all'
+              ? sql`SELECT body FROM self_improve_proposals ORDER BY updated_at DESC, id DESC LIMIT ${input.limit}`
+              : sql`SELECT body FROM self_improve_proposals WHERE status = ${input.status} ORDER BY updated_at DESC, id DESC LIMIT ${input.limit}`,
+            decodeProposalBodies,
+          ),
+          rows => rows.map(row => row.body),
+        ),
+      ),
+
+    proposal: (id: string) =>
+      fail(Effect.map(Effect.flatMap(sql`SELECT body FROM self_improve_proposals WHERE id = ${id}`, decodeProposalBodies), rows => rows[0]?.body)),
+
+    /** The newest proposal for a key, whatever its status: an open one is updated, a dismissed one gates re-proposing. */
+    latestForKey: (key: string) =>
+      fail(
+        Effect.map(
+          Effect.flatMap(sql`SELECT body FROM self_improve_proposals WHERE key = ${key} ORDER BY updated_at DESC, id DESC LIMIT 1`, decodeProposalBodies),
+          rows => rows[0]?.body,
+        ),
+      ),
+
+    putProposal: (proposal: Proposal) =>
+      fail(
+        Effect.flatMap(
+          encodeProposal(proposal),
+          body =>
+            sql`INSERT INTO self_improve_proposals (id, key, status, body, updated_at)
+              VALUES (${proposal.id}, ${proposal.key}, ${proposal.status}, ${body}, ${proposal.updatedAt})
+              ON CONFLICT (id) DO UPDATE SET status = excluded.status, body = excluded.body, updated_at = excluded.updated_at`,
+        ),
+      ),
+  }
+}
+
+export type Store = ReturnType<typeof makeStore>
