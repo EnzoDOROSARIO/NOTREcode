@@ -13,7 +13,7 @@ import {
 } from '../src/contracts.ts'
 import { asThread, initRepo, installationRoot, services, workspaceKernel } from './harness.ts'
 
-describe('jj thread workspaces', () => {
+describe.concurrent('jj thread workspaces', () => {
   it.live(
     'a thread workspace lives beside the project; snapshot and status report its revision, and workspace.root points at it',
     () =>

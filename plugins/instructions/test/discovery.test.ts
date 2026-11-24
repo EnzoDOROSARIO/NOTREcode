@@ -6,7 +6,7 @@ import { instructions, platform, tree, write } from './fixtures.ts'
 
 const names = (root: string, paths: ReadonlyArray<string>) => paths.map(file => file.slice(root.length + 1))
 
-describe('nesting order', () => {
+describe.concurrent('nesting order', () => {
   it.effect('loads global roots, then workspace root down to cwd, then nested directories of touched paths, outermost first', () =>
     Effect.gen(function* () {
       const root = yield* tree({
@@ -97,7 +97,7 @@ describe('nesting order', () => {
   )
 })
 
-describe('imports', () => {
+describe.concurrent('imports', () => {
   it.effect('expands @path imports after their importer, once each, cutting cycles and skipping code', () =>
     Effect.gen(function* () {
       const root = yield* tree({

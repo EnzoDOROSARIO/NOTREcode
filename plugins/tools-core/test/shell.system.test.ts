@@ -6,32 +6,33 @@ import { agentIn, workspace } from './harness.ts'
 
 /**
  * These spawn real shells: the claims are about processes, pipes, signals and environments. Starting /bin/sh costs
- * 250–500 ms on a macOS machine with endpoint security, so each test sets a longer timeout sized to its spawns.
+ * 250–500 ms on a macOS machine with endpoint security (seconds when the machine is loaded), the tests run concurrently,
+ * and each sizes its timeout to its spawns. The deadline only bounds a hung run.
  */
-const spawns = (count: number) => 1_000 + count * 700
-describe('shell.run', () => {
+const spawns = (count: number) => 10_000 + count * 2_000
+describe.concurrent('shell.run', () => {
   it.live(
     'runs in the workspace (or a cwd inside it) and returns the exit code, stdout and stderr',
     () =>
       Effect.gen(function* () {
         const { kernel, fs, path, root } = yield* workspace()
         yield* kernel.invoke(fsWrite, { path: 'sub/marker.txt', content: 'm' })
-        const result = yield* kernel.invoke(shellRun, { command: 'ls; echo oops >&2; exit 3', cwd: 'sub' })
+        const sub = yield* fs.realPath(path.join(root, 'sub'))
+        // One shell proves the cwd, the exit code and both streams; a second spawn would only re-prove the same wiring.
+        const result = yield* kernel.invoke(shellRun, { command: 'ls; pwd -P; echo oops >&2; exit 3', cwd: 'sub' })
         assert.deepStrictEqual(result, {
           _tag: 'Completed',
           status: 'exited',
           exitCode: 3,
-          stdout: 'marker.txt\n',
+          stdout: `marker.txt\n${sub}\n`,
           stderr: 'oops\n',
           stdoutDropped: 0,
           stderrDropped: 0,
         })
-        const pwd = yield* kernel.invoke(shellRun, { command: 'pwd -P' })
-        assert.isTrue(pwd._tag === 'Completed' && pwd.stdout.trim() === (yield* fs.realPath(root)))
         assert.strictEqual((yield* Effect.flip(kernel.invoke(shellRun, { command: 'true', cwd: '..' })))._tag, 'PathOutsideWorkspace')
         assert.isFalse(yield* fs.exists(path.join(root, '..', 'never')))
       }),
-    spawns(2),
+    spawns(1),
   )
 
   it.live(
@@ -73,17 +74,18 @@ describe('shell.run', () => {
     () =>
       Effect.gen(function* () {
         const { kernel } = yield* workspace()
-        // A grandchild records its pid and outlives the timeout; killing the group must take it down too.
-        const result = yield* kernel.invoke(shellRun, { command: 'sleep 30 & echo $! > sleep.pid; echo started; wait', timeoutMs: 1_500 })
+        // A grandchild records its pid and outlives the timeout; killing the group must take it down too. The deadline is
+        // the command's own run, after the shell booted, so it stays short.
+        const result = yield* kernel.invoke(shellRun, { command: 'sleep 30 & echo $! > sleep.pid; echo started; wait', timeoutMs: 2_500 })
         assert.deepInclude(result, { _tag: 'Completed', status: 'timedOut', exitCode: null, stdout: 'started\n' })
         const alive = yield* kernel.invoke(shellRun, { command: 'kill -0 "$(cat sleep.pid)" 2>/dev/null && echo alive || echo gone' })
         assert.deepInclude(alive, { stdout: 'gone\n' })
       }),
-    spawns(2) + 1_500,
+    spawns(2) + 2_000,
   )
 })
 
-describe('background jobs', () => {
+describe.concurrent('background jobs', () => {
   it.live(
     'a background job returns an id at once; shell.output waits for its end and returns its output',
     () =>

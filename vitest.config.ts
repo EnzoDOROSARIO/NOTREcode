@@ -11,13 +11,42 @@ const shared = {
   // Test files share one module graph per worker: Effect and the kernel load once instead of once per file.
   isolate: false,
   pool: 'threads' as const,
+  // Six workers keeps the process-spawning files from thrashing each other on a loaded machine; the default sequencer
+  // still runs the longer files first, from the durations the previous run cached.
+  maxWorkers: 6,
 }
 
 export default defineConfig({
   test: {
     projects: [
-      { test: { ...shared, name: 'unit', include: ['packages/*/test/**/*.test.ts', 'plugins/*/test/**/*.test.ts', 'apps/*/test/**/*.test.ts', 'deploy/test/**/*.test.ts', 'poc/*/test/**/*.test.ts'], exclude: ['acceptance/**', ...system, '**/*.system.test.ts'] } },
-      { test: { ...shared, name: 'system', include: [...system, 'packages/*/test/**/*.system.test.ts', 'plugins/*/test/**/*.system.test.ts', 'apps/*/test/**/*.system.test.ts', 'deploy/test/**/*.system.test.ts', 'acceptance/test/**/*.test.ts'] } },
+      {
+        test: {
+          ...shared,
+          name: 'unit',
+          include: [
+            'packages/*/test/**/*.test.ts',
+            'plugins/*/test/**/*.test.ts',
+            'apps/*/test/**/*.test.ts',
+            'deploy/test/**/*.test.ts',
+            'poc/*/test/**/*.test.ts',
+          ],
+          exclude: ['acceptance/**', ...system, '**/*.system.test.ts'],
+        },
+      },
+      {
+        test: {
+          ...shared,
+          name: 'system',
+          include: [
+            ...system,
+            'packages/*/test/**/*.system.test.ts',
+            'plugins/*/test/**/*.system.test.ts',
+            'apps/*/test/**/*.system.test.ts',
+            'deploy/test/**/*.system.test.ts',
+            'acceptance/test/**/*.test.ts',
+          ],
+        },
+      },
     ],
   },
 })

@@ -1,16 +1,19 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
+import { TestClock } from 'effect/testing'
 import { messagesList, threadsArchive, threadsGet, threadsList, threadsRename, threadsUnarchive } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { alice, createThread, database, send, watchThreads } from './harness.ts'
 
 describe('threads', () => {
-  it.live('create, get, list and rename; the creator is the calling participant', () =>
+  it.effect('create, get, list and rename; the creator is the calling participant', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([threadsPlugin])
       const login = yield* createThread(kernel, { title: 'Fix login', project: 'web' })
       yield* createThread(kernel, { title: 'Write docs', project: 'docs' })
+      // The list sorts by updated time: move the clock so the rename is strictly newer than both creates.
+      yield* TestClock.adjust('10 millis')
       assert.deepStrictEqual(login.createdBy, { id: 'alice', kind: 'human', installation: null })
       assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: login.id })).title, 'Fix login')
       assert.deepStrictEqual(

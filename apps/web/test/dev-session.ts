@@ -7,13 +7,19 @@ const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: S
 
 export const platform = NodeServices.layer
 
+const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
+
 export const layout = Effect.map(Path.Path, path => {
   const root = path.resolve(import.meta.dirname, '..')
+  const artifacts = path.join(root, 'artifacts')
   return {
     root,
     dev: path.join(root, 'src', 'dev.ts'),
-    artifacts: path.join(root, 'artifacts'),
-    shoot: (page: Page, name: string) => Effect.promise(() => page.screenshot({ path: path.join(root, 'artifacts', name), fullPage: true })),
+    artifacts,
+    // The artifacts are committed reference screenshots: a test run must not rewrite them. Refresh them on purpose with
+    // `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/web.system.test.ts`.
+    shoot: (page: Page, name: string) =>
+      screenshots ? Effect.promise(() => page.screenshot({ path: path.join(artifacts, name), fullPage: true })) : Effect.void,
   }
 })
 type Layout = Effect.Success<typeof layout>
@@ -57,7 +63,7 @@ export const openSession = (script: string) =>
     const scriptFile = path.join(scratch, 'turns.json')
     yield* fs.makeDirectory(home, { recursive: true })
     yield* fs.writeFileString(scriptFile, script)
-    yield* fs.makeDirectory(paths.artifacts, { recursive: true })
+    if (screenshots) yield* fs.makeDirectory(paths.artifacts, { recursive: true })
 
     const [ready, page] = yield* Effect.all([startDev({ paths, home, scriptFile }), openBrowser], { concurrency: 'unbounded' })
     const pageErrors: Array<string> = []

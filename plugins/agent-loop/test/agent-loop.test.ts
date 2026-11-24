@@ -63,7 +63,7 @@ const kinds = (messages: ReadonlyArray<Message>) =>
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)))
 
-describe('agent loop', () => {
+describe.concurrent('agent loop', () => {
   live('runs a multi-step turn that reads and edits a file, streaming events, with instructions and usage per thread', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

@@ -34,7 +34,7 @@ const firstEvent = <T extends CoordinatorEvent['_tag']>(
   )
 
 describe('fleet worker loss', () => {
-  // 4 s: the only test that boots a worker as its own OS process (~0.5 s, more under load) and then waits out a lease.
+  // 8 s: the only test that boots a worker as its own OS process (~0.5 s, more under load) and then waits out a lease.
   it.live(
     'kill -9 of a worker process mid-shard: its lease expires, the shard is rescheduled, the result is still correct',
     () =>
@@ -65,6 +65,6 @@ describe('fleet worker loss', () => {
           assert.isTrue(run.results.every(result => result.ranOn === 'worker-1'))
         }),
       ),
-    4_000,
+    8_000,
   )
 })

@@ -65,7 +65,7 @@ Ported from [`poc/web-hmr`](../../poc/web-hmr) (Bundle/Surface composition, Vite
 
 1. `test/ui-surface.test.ts` (unit): `Module.validate(uiModule)` is empty; a Surface built against another application is reported as `foreign-contract`; the shell Surface projects its own fields.
 2. `test/thread-view.test.ts` (unit): a resumed `messages.watch` snapshot merges by id instead of replacing the thread's messages, and a delta upserts in seq order.
-3. `test/web.system.test.ts` (Playwright, real dev process): boots `src/dev.ts` in a child process with a three-turn scripted script and Chromium at 390 px, creates a thread, sees the first answer streamed (`agent.events`) and then posted (`messages.watch`), sends a message whose scripted tool call is `demo.write`, sees the approval card, approves it, and sees the turn continue with `Saved.` and the run reach `completed`. Every wait is a DOM signal; screenshots land in `artifacts/`.
+3. `test/web.system.test.ts` (Playwright, real dev process): boots `src/dev.ts` in a child process with a three-turn scripted script and Chromium at 390 px, creates a thread, sees the first answer streamed (`agent.events`) and then posted (`messages.watch`), sends a message whose scripted tool call is `demo.write`, sees the approval card, approves it, and sees the turn continue with `Saved.` and the run reach `completed`. Every wait is a DOM signal; screenshots land in `artifacts/` only with `MAOCODE_SCREENSHOTS=1`, so a normal run leaves the committed ones untouched.
 
 ## Open
 
