@@ -1,6 +1,6 @@
 # maocode plans
 
-Working source of truth for architecture exploration. Product intent, requirements, accepted directions, constraints and acceptance scenarios — **not** an implementation design. No package layout is committed until the architecture is reviewed.
+Working source of truth for architecture exploration. Product intent, requirements, accepted directions, constraints and acceptance scenarios — **not** an implementation design. The package layout is the one in the repository (`packages/`, `plugins/`, `apps/`, `deploy/`, `acceptance/`), reviewed in [16-stack-review.md](16-stack-review.md) and [18-kernel-scope.md](18-kernel-scope.md).
 
 ## Status legend
 
@@ -29,13 +29,18 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 9. [08-security.md](08-security.md) — deferred; the floor the design must keep possible.
 10. [09-decisions.md](09-decisions.md) — decision register, rejected and superseded positions, open questions.
 11. [10-acceptance-validation.md](10-acceptance-validation.md) — acceptance scenarios and validation spikes.
+12. [11-feature-gap.md](11-feature-gap.md) — ranked gaps against orca, opencode, Codex, Claude Code and pi (all `CANDIDATE`).
+13. [12-build.md](12-build.md) — build order, milestones and the "Resume here" state.
+14. [13-cli.md](13-cli.md) — CLI design survey and command surface.
+15. [14-gap-audit.md](14-gap-audit.md) — requirements vs code, principle gaps, waves and the VISION intent-check recommendations.
+16. [15-inspiration.md](15-inspiration.md) — ideas from other projects: adopt / adapt / reject.
+17. [16-stack-review.md](16-stack-review.md) — dependency and stack review, verdicts and exit criteria.
+18. [17-verification-debt.md](17-verification-debt.md) — every claim no test proves, with its test, periodic check or manual command.
+19. [18-kernel-scope.md](18-kernel-scope.md) — what the kernel may and may not know, and the prioritized scope changes.
+20. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
+21. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
 
 ## Sources
 
 1. `T:<line>` references point to `full.md`, the full export of the design conversation, kept in version control history at commit `ffcaa5b0` (`jj file show -r ffcaa5b0 full.md`). The same commit holds the earlier `VISION.md` and `SOURCE.md`.
 2. [sources/research-hook-composition.md](sources/research-hook-composition.md) — how other harnesses and plugin systems compose hooks.
-
-- [13-cli.md](13-cli.md): CLI design survey and command surface
-- [14-gap-audit.md](14-gap-audit.md): Requirements vs code, principle gaps, waves
-- [15-inspiration.md](15-inspiration.md): Ideas from other projects: adopt / adapt / reject
-- [17-verification-debt.md](17-verification-debt.md): every claim no test proves, with its test, periodic check or manual command
