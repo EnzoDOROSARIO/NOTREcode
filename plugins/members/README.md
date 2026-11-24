@@ -46,15 +46,16 @@ The web settings section is a `settings.sections` slot item contributed with `co
 2. **Off by default, open until the first organization.** A single-user installation pays nothing; enabling the plugin alone changes no decision.
 3. **Rights per thread, roles per operation pattern.** Built-in roles are fixed; a custom role is data. The operation → right table is a plugin option (`operationRights`), not hard-coded in the guards.
 4. **Fail closed** when the membership store or a thread lookup fails; allow-through only when the named thread or run does not exist, so the operation's own not-found error answers.
-5. **Guard lookups run as an in-process sentinel participant** recognized by object identity, so `threads.get` inside a guard does not recurse and cannot be forged by a token.
+5. **The sole owner is protected by the write itself.** Demoting or deleting the last organization-wide owner is refused inside one conditional SQL statement (`store.ts`), so two processes on one home cannot both pass; the plugin turns a refused write into `last-owner`.
+6. **Federation is decided like any caller.** A peer's request reaches the kernel as the peer's did, so the same guards apply; `mao://<owner>/thread/<id>` resource ids are decided on the local thread, and `capabilities.grant` needs `manage` on the thread (a member hands out capabilities only on threads it created).
+7. **Guard lookups run as an in-process sentinel participant** recognized by object identity, so `threads.get` inside a guard does not recurse and cannot be forged by a token.
 
 ## Open items
 
 1. The web shell does not draw the `settings.sections` slot yet, and the runtime's layout built-in gets no `uiRoots`, so `ui.module` cannot serve a built-in plugin's `ui/` folder: the frame is proven by `test/ui.test.ts`, not in the running app (plans/17).
-2. Cross-process revocation of a live subscription needs the `sqlite` event-bus backend (the runtime default on a file home); with an in-process bus another process sees changes only through `cacheMillis`.
-3. Writes are serialized per process; two processes changing owners at the same instant could both pass the sole-owner check.
-4. Federation peers act through grants on their own operations (`peers.call`); this plugin decides the participant id a peer call carries, but `capabilities.grant` does not yet consult membership.
+2. Cross-process revocation of a live subscription needs the `sqlite` event-bus backend (the runtime default on a file home, proven by `test/cross-process.test.ts`); with an in-process bus another process sees changes only through `cacheMillis`.
 
 ## Progress
 
-1. 2026-11-25: contracts, policy, store, guards, stream revocation, exposures, settings frame, runtime built-in, exposure groups, CLI recording; 20 tests (`pnpm exec vitest run plugins/members`, `apps/cli/test/members.test.ts`).
+1. 2026-11-25 (second round): atomic sole-owner write across processes, federation peers and `capabilities.grant` under membership, viewer token refused over a real `mao serve`; 25 tests.
+2. 2026-11-25: contracts, policy, store, guards, stream revocation, exposures, settings frame, runtime built-in, exposure groups, CLI recording; 20 tests (`pnpm exec vitest run plugins/members`, `apps/cli/test/members.test.ts`).

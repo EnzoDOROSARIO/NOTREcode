@@ -1,0 +1,66 @@
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { KeyIdentities } from '@maocode/federation'
+import { capabilitiesAccept, capabilitiesGrant, Invitation } from '@maocode/federation/contracts'
+import { startInstallation } from '@maocode/federation/node'
+import { withInvocation } from '@maocode/kernel'
+import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
+import { FetchHttpClient } from 'effect/http'
+import { membersAdd, orgsCreate } from '../src/contracts.ts'
+import { makeMembersPlugin } from '../src/plugin.ts'
+import { alice, bob, root, text } from './harness.ts'
+
+const platform = Layer.mergeAll(KeyIdentities.layer.pipe(Layer.provideMerge(NodeCrypto.layer)), FetchHttpClient.layer, NodeServices.layer)
+
+const operations = ['messages.send', 'messages.list', 'messages.watch'] as const
+const overTheWire = <A, I>(schema: Schema.Codec<A, I>, value: A): A => Schema.decodeUnknownSync(schema)(Schema.encodeSync(schema)(value))
+
+describe('members on federation', () => {
+  // Two installations each bind a loopback port and sign requests with Ed25519 keys: above the 2 s default under load.
+  it.live(
+    'a peer that is a viewer reads a thread shared with it but cannot queue; a viewer cannot hand out capabilities',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-members-federation-' })
+        const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin({ owners: ['root'] })] })
+        const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
+        const peer = yield* b.participant('peer')
+        const asPeer = withInvocation({ participant: peer, scope: {}, correlationId: 'peer' })
+
+        yield* a.kernel.invoke(orgsCreate, { id: 'acme' }).pipe(withInvocation(root))
+        yield* a.kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
+        yield* a.kernel.invoke(membersAdd, { org: 'acme', participant: 'bob', role: 'viewer' }).pipe(withInvocation(root))
+        yield* a.kernel.invoke(membersAdd, { org: 'acme', participant: peer.id, role: 'viewer', source: 'peer' }).pipe(withInvocation(root))
+        const thread = yield* a.kernel.invoke(threadsCreate, { title: 'Release' }).pipe(withInvocation(alice))
+        const resource = `mao://${a.did.slice('did:key:'.length)}/thread/${thread.id}`
+        yield* a.kernel.invoke(messagesSend, { thread: thread.id, parts: [text('plan')] }).pipe(withInvocation(alice))
+
+        const byViewer = yield* Effect.exit(
+          a.kernel.invoke(capabilitiesGrant, { resource, grantee: peer.id, operations: [...operations], ttlMs: 60_000 }).pipe(withInvocation(bob)),
+        )
+        assert.isTrue(Exit.isFailure(byViewer))
+        assert.include(JSON.stringify(byViewer), 'role viewer in acme does not allow capabilities.grant')
+
+        const invitation = yield* a.kernel
+          .invoke(capabilitiesGrant, { resource, grantee: peer.id, operations: [...operations], ttlMs: 60_000 })
+          .pipe(withInvocation(alice))
+        yield* b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+
+        const read = yield* b.kernel.invoke(messagesList, { thread: resource }).pipe(asPeer)
+        assert.deepStrictEqual(
+          read.messages.map(message => message.parts),
+          [[text('plan')]],
+          'the capability and the viewer role both allow reading',
+        )
+        const queued = yield* Effect.exit(b.kernel.invoke(messagesSend, { thread: resource, parts: [text('ship it')] }).pipe(asPeer))
+        assert.isTrue(Exit.isFailure(queued), 'the capability allows messages.send, the viewer role on the host does not')
+        assert.include(JSON.stringify(queued), 'does not allow messages.send')
+        assert.lengthOf((yield* a.kernel.invoke(messagesList, { thread: thread.id }).pipe(withInvocation(alice))).messages, 1, 'nothing was written')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    30_000,
+  )
+})

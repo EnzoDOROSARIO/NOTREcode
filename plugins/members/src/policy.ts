@@ -80,6 +80,8 @@ export const defaultOperationRights = {
   'threads.link': 'manage',
   'threads.share': 'manage',
   'threads.unshare': 'manage',
+  // Handing a federation capability on a thread to another installation is sharing it.
+  'capabilities.grant': 'manage',
 } satisfies Readonly<Record<string, Right>>
 
 /**
@@ -89,10 +91,13 @@ export const defaultOperationRights = {
 const readOperations = Object.entries(defaultOperationRights)
   .filter(([, right]) => right === 'read')
   .map(([operation]) => operation)
+/** A member shares, unshares or hands a capability only on threads it created (the creator rule), never by role. */
+const sharingOperations = new Set(['threads.share', 'threads.unshare', 'capabilities.grant'])
+
 const builtinPatterns = {
   owner: ['*'],
   admin: ['*'],
-  member: Object.keys(defaultOperationRights).filter(operation => operation !== 'threads.share' && operation !== 'threads.unshare'),
+  member: Object.keys(defaultOperationRights).filter(operation => !sharingOperations.has(operation)),
   viewer: readOperations,
 } satisfies Readonly<Record<BuiltinRole, ReadonlyArray<string>>>
 

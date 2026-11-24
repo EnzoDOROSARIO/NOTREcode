@@ -169,32 +169,26 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
               ),
             )
 
-      /** Granting or taking `owner` is an owner's call; the last owner of an organization stays one. */
+      /** Granting or taking `owner` is an owner's call. That the last owner stays one is decided by the write itself (store). */
       const guardOwnerChange = (options_: {
         readonly snapshot: Snapshot
         readonly org: string
         readonly subject: string
-        readonly target: string
         readonly from: string | undefined
         readonly to: string | undefined
-        readonly project: string | null
-      }) =>
-        Effect.gen(function* () {
-          if (options_.from === 'owner' || options_.to === 'owner') yield* requireOwner(options_.snapshot, options_.org, options_.subject)
-          const owners = Policy.owners(options_.snapshot, options_.org)
-          if (
-            options_.project === null &&
-            options_.from === 'owner' &&
-            options_.to !== 'owner' &&
-            owners.length === 1 &&
-            owners[0]?.participant === options_.target
-          )
-            return yield* failure(
-              'last-owner',
-              `${options_.target} is the sole owner of ${options_.org}`,
-              `Make someone else an owner first (mao members update ${options_.org} <participant> --role owner), or remove the organization (mao orgs remove ${options_.org} --yes).`,
-            )
-        })
+      }) => (options_.from === 'owner' || options_.to === 'owner' ? requireOwner(options_.snapshot, options_.org, options_.subject) : Effect.void)
+
+      const soleOwner = (org: string, target: string) =>
+        failure(
+          'last-owner',
+          `${target} is the sole owner of ${org}`,
+          `Make someone else an owner first (mao members update ${org} <participant> --role owner), or remove the organization (mao orgs remove ${org} --yes).`,
+        )
+      /** Stores a membership; a refused demotion of the last owner (also one raced by another process) fails with its recovery. */
+      const storeMembership = (membership: Membership) =>
+        Effect.flatMap(store.putMembership(membership), outcome =>
+          outcome === 'stored' ? Effect.succeed(membership) : Effect.fail(soleOwner(membership.org, membership.participant)),
+        )
 
       const knownCandidates = Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -457,10 +451,8 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   snapshot,
                   org: org.id,
                   subject: who.subject.id,
-                  target: input.participant,
                   from: existing?.project === project ? existing.role : undefined,
                   to: input.role,
-                  project,
                 })
                 const candidates = yield* knownCandidates
                 const membership: Membership = {
@@ -473,7 +465,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   addedBy: who.subject.id,
                   addedAt: yield* now,
                 }
-                yield* store.putMembership(membership)
+                yield* storeMembership(membership)
                 return membership
               }),
             ),
@@ -501,13 +493,11 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   snapshot,
                   org: org.id,
                   subject: who.subject.id,
-                  target: input.participant,
                   from: existing.role,
                   to: input.role,
-                  project,
                 })
                 const updated: Membership = { ...existing, role: input.role }
-                yield* store.putMembership(updated)
+                yield* storeMembership(updated)
                 return updated
               }),
             ),
@@ -529,15 +519,15 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     snapshot,
                     org: org.id,
                     subject: who.subject.id,
-                    target: input.participant,
                     from: existing.role,
                     to: undefined,
-                    project,
                   })
                 return {
                   org: org.id,
                   participant: input.participant,
-                  removed: yield* store.removeMembership({ org: org.id, participant: input.participant, project }),
+                  removed: yield* Effect.flatMap(store.removeMembership({ org: org.id, participant: input.participant, project }), outcome =>
+                    outcome === 'last-owner' ? Effect.fail(soleOwner(org.id, input.participant)) : Effect.succeed(outcome === 'removed'),
+                  ),
                 }
               }),
             ),
@@ -629,7 +619,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   addedBy: invitation.createdBy,
                   addedAt: at,
                 }
-                yield* store.putMembership(membership)
+                yield* storeMembership(membership)
                 return membership
               }),
             ),

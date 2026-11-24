@@ -59,8 +59,13 @@ const remember = <V>(map: Map<string, V>, key: string, value: V) => {
   return value
 }
 
+const threadResource = /^mao:\/\/z[1-9A-HJ-NP-Za-km-z]+\/thread\/([^/]+)$/
+const localThreadOf = (thread: string) => threadResource.exec(thread)?.[1] ?? thread
+
 const Target = Schema.Struct({
   thread: Schema.optionalKey(Schema.String),
+  /** `capabilities.grant`: the federation resource a capability covers. */
+  resource: Schema.optionalKey(Schema.String),
   threadId: Schema.optionalKey(Schema.String),
   runId: Schema.optionalKey(Schema.String),
   project: Schema.optionalKey(Schema.String),
@@ -116,8 +121,13 @@ export const makeAccess = (options: AccessOptions) => {
   const factsOfThread = (thread: Thread): ThreadFacts =>
     remember(state.threads, thread.id, { id: thread.id, project: thread.project, createdBy: thread.createdBy.id })
 
-  /** `undefined` when no such thread exists (the operation itself then fails with its own not-found error). */
-  const factsOf = (thread: string): Effect.Effect<ThreadFacts | undefined, MembersFailure, Kernel> => {
+  /**
+   * `undefined` when no such thread exists here (the operation itself then fails with its own not-found error). A
+   * federation resource id (`mao://<owner>/thread/<id>`) is decided on the local thread it names, so a peer's call and
+   * a grant on the resource get the same rights as the local id.
+   */
+  const factsOf = (named: string): Effect.Effect<ThreadFacts | undefined, MembersFailure, Kernel> => {
+    const thread = localThreadOf(named)
     const known = state.threads.get(thread)
     if (known !== undefined) return Effect.succeed(known)
     return invoke(threadsGet, { thread }).pipe(
@@ -168,7 +178,8 @@ export const makeAccess = (options: AccessOptions) => {
   /** The thread a call names (directly or through its run) and its project; `missing` when the named thread or run does not exist. */
   const targetOf = (decoded: Target | undefined, invocation: Invocation) =>
     Effect.gen(function* () {
-      const named = decoded?.thread ?? decoded?.threadId
+      const resource = decoded?.resource === undefined || !threadResource.test(decoded.resource) ? undefined : decoded.resource
+      const named = decoded?.thread ?? decoded?.threadId ?? resource
       const runId = decoded?.runId
       const threadId = named ?? (runId === undefined ? undefined : yield* threadOfRun(runId))
       const thread = threadId === undefined || threadId === null ? undefined : yield* factsOf(threadId)

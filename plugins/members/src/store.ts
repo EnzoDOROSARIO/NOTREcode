@@ -118,6 +118,8 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
     )
     const run = <A, E>(what: string, effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
       Effect.flatMap(ready, () => effect.pipe(transaction, Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(failed(what))))
+    /** One statement, atomic on its own: no explicit transaction to hold a write lock across a scheduler yield. */
+    const runStatement = <A, E>(what: string, effect: Effect.Effect<A, E>) => Effect.flatMap(ready, () => Effect.mapError(effect, failed(what)))
 
     const snapshot: Effect.Effect<Snapshot, MembersFailure> = run(
       'read memberships',
@@ -147,10 +149,18 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
       }),
     )
 
+    /**
+     * Inserts or changes a membership in one statement. The `WHERE` on the update refuses to demote the last
+     * organization-wide owner, evaluated under SQLite's write lock: two processes demoting the two last owners at the same
+     * instant cannot both pass, whatever each read before. No row back means the demotion was refused.
+     */
     const putMembership = (membership: Membership) =>
       sql`INSERT INTO members_memberships (org, participant, project, name, source, role, added_by, added_at)
         VALUES (${membership.org}, ${membership.participant}, ${membership.project ?? ''}, ${membership.name}, ${membership.source}, ${membership.role}, ${membership.addedBy}, ${membership.addedAt})
-        ON CONFLICT (org, participant, project) DO UPDATE SET role = excluded.role, name = COALESCE(excluded.name, members_memberships.name)`
+        ON CONFLICT (org, participant, project) DO UPDATE SET role = excluded.role, name = COALESCE(excluded.name, members_memberships.name)
+        WHERE NOT (members_memberships.role = 'owner' AND excluded.role != 'owner' AND members_memberships.project = ''
+          AND (SELECT COUNT(*) FROM members_memberships AS owners WHERE owners.org = excluded.org AND owners.role = 'owner' AND owners.project = '') <= 1)
+        RETURNING participant`.pipe(Effect.map((rows): 'stored' | 'last-owner' => (rows.length > 0 ? 'stored' : 'last-owner')))
 
     return {
       snapshot,
@@ -184,13 +194,23 @@ export const makeStore = (sql: SqlClient.SqlClient) =>
               AND NOT EXISTS (SELECT 1 FROM members_orgs WHERE is_default = 1)`
           }),
         ),
-      putMembership: (membership: Membership) => run('store the membership', putMembership(membership)),
+      putMembership: (membership: Membership) => runStatement('store the membership', putMembership(membership)),
+      /** Like `putMembership`: the sole organization-wide owner is never deleted, decided inside the one statement. */
       removeMembership: (options: { readonly org: string; readonly participant: string; readonly project: string | null }) =>
-        run(
+        runStatement(
           'remove the membership',
-          sql`DELETE FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${options.project ?? ''} RETURNING participant`.pipe(
-            Effect.map(rows => rows.length > 0),
-          ),
+          Effect.gen(function* () {
+            const project = options.project ?? ''
+            const deleted =
+              yield* sql`DELETE FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${project}
+              AND NOT (role = 'owner' AND project = ''
+                AND (SELECT COUNT(*) FROM members_memberships AS owners WHERE owners.org = ${options.org} AND owners.role = 'owner' AND owners.project = '') <= 1)
+              RETURNING participant`
+            if (deleted.length > 0) return 'removed' as const
+            const left =
+              yield* sql`SELECT participant FROM members_memberships WHERE org = ${options.org} AND participant = ${options.participant} AND project = ${project}`
+            return left.length > 0 ? ('last-owner' as const) : ('missing' as const)
+          }),
         ),
       putRole: (role: CustomRole) =>
         run(
