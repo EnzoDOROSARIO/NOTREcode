@@ -7,9 +7,11 @@
   "scripts": {
     "build": "node src/main.ts build",
     "check": "node src/main.ts check",
-    "serve": "node src/serve.ts"
+    "serve": "node src/serve.ts",
+    "dev": "astro dev --root site"
   },
   "dependencies": {
+    "@astrojs/starlight": "0.42.0",
     "@effect/platform-node": "catalog:",
     "@maocode/conformance": "workspace:*",
     "@maocode/docklayout": "workspace:*",
@@ -20,10 +22,12 @@
     "@maocode/runtime": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
+    "astro": "7.3.1",
     "effect": "catalog:",
-    "marked": "18.2.1"
+    "starlight-links-validator": "0.26.0"
   },
   "devDependencies": {
-    "@maocode/cli": "workspace:*"
+    "@maocode/cli": "workspace:*",
+    "@playwright/test": "catalog:"
   }
 }

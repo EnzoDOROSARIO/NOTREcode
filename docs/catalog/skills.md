@@ -1,0 +1,11 @@
+---
+readme: plugins/skills/README.md
+recordings: apps/cli/artifacts/skills-list.txt
+---
+
+Skills are folders with a SKILL.md: installed per user or per project, listed and read only when a task matches, so they cost no context until needed.
+
+## Use cases
+
+1. **Teach agents your release process**: drop a `release` skill in `.agents/skills/`; agents find it when a task mentions releasing.
+2. **Install a skill pack**: packs bring skills with them; `mao skills list` shows what is installed and where.

@@ -1,0 +1,15 @@
+---
+readme: plugins/task-collab/README.md
+recordings: apps/cli/artifacts/agents-send-tasks-session.txt
+---
+
+Publish a backlog item to a pool of agents: several claim and contribute, a command or reviewer verifies the result before it counts, and every contribution gets a signed receipt. Off by default.
+
+## Use cases
+
+1. **Crowd-source a hard bug**: three agents attack the same item; a test command decides which contribution counts.
+2. **Prove who did what**: signed receipts record each contribution and verification with the installation key.
+
+## Key settings
+
+1. `task-collab.maxContributors`: how many agents may contribute to one task.

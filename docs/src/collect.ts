@@ -49,6 +49,8 @@ export type Command = typeof Command.Type
 
 export const Setting = Schema.Struct({
   key: Schema.String,
+  /** Where the value lives in a config file (`plugins.builtin.goals.config.defaultMaxRounds`): the profile builder writes it there. */
+  path: Schema.Array(Schema.String),
   description: Schema.String,
   scopes: Schema.Array(Schema.String),
   apply: Schema.String,
@@ -98,7 +100,13 @@ const scrub = (text: string, home: string) => text.split(home).join('<home>')
  * One `mao` invocation on a fresh, empty installation (no project, no account, empty environment), so the output
  * depends on the checkout only. The node binary is absolute: a PATH lookup can stall under Nix shims.
  */
-const mao = <S extends Schema.Top>(options: { readonly repo: string; readonly args: ReadonlyArray<string>; readonly schema: S }) =>
+const mao = <S extends Schema.Top>(options: {
+  readonly repo: string
+  readonly args: ReadonlyArray<string>
+  readonly schema: S
+  /** Written to `<home>/config.json` before the call: the catalog boots with every built-in switched on. */
+  readonly config?: string
+}) =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -106,6 +114,7 @@ const mao = <S extends Schema.Top>(options: { readonly repo: string; readonly ar
       const host = yield* Host
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-docs-' }))
+      if (options.config !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), options.config)
       const command = `mao ${options.args.join(' ')}`
       const handle = yield* spawner.spawn(
         ChildProcess.make(host.execPath, [path.join(options.repo, 'apps/cli/src/main.ts'), ...options.args], {
@@ -130,7 +139,21 @@ const mao = <S extends Schema.Top>(options: { readonly repo: string; readonly ar
         Effect.mapError(error => failed(error.message.slice(0, 400))),
       )
     }),
-  ).pipe(Effect.withSpan('docs collect', { attributes: { command: options.args.slice(0, 2).join(' ') } }))
+  ).pipe(
+    // A boot takes seconds; one that is still silent after two minutes is stuck, not slow.
+    Effect.timeoutOrElse({
+      duration: '120 seconds',
+      orElse: () =>
+        Effect.fail(
+          new CollectFailed({
+            command: `mao ${options.args.join(' ')}`,
+            message: 'did not finish within 120 s',
+            hint: `Run \`node apps/cli/src/main.ts ${options.args.join(' ')}\` in an empty MAOCODE_HOME to see where it stops.`,
+          }),
+        ),
+    }),
+    Effect.withSpan('docs collect', { attributes: { command: options.args.slice(0, 2).join(' ') } }),
+  )
 
 export const collectRegistry = (repo: string) =>
   Effect.all(
@@ -145,3 +168,65 @@ export const collectRegistry = (repo: string) =>
     // Each call has its own home, so they run side by side.
     { concurrency: 'unbounded' },
   ).pipe(Effect.map((registry): Registry => registry))
+
+/** A built-in as `mao plugins list --json` shows it: its switch state and the operations it registers. */
+export const ListedPlugin = Schema.Struct({
+  id: Schema.String,
+  description: Schema.String,
+  kind: Schema.String,
+  status: Schema.String,
+  /** `null` for a built-in that is off: it was never loaded. */
+  version: Schema.NullOr(Schema.String),
+  exposes: Schema.Array(Schema.String),
+  permissions: Schema.Array(Schema.String),
+})
+export type ListedPlugin = typeof ListedPlugin.Type
+
+/** A built-in user profile (`profiles.list`): the profile builder offers it as a starting point. */
+export const BuiltinProfile = Schema.Struct({
+  name: Schema.String,
+  description: Schema.String,
+  source: Schema.String,
+  enables: Schema.Array(Schema.String),
+  disables: Schema.Array(Schema.String),
+})
+export type BuiltinProfile = typeof BuiltinProfile.Type
+
+export interface CatalogRegistry {
+  /** The built-ins on a default installation: `status` is what a fresh install runs. */
+  readonly defaults: ReadonlyArray<ListedPlugin>
+  /** The built-ins with every switch on, so an off-by-default plugin still lists its operations. */
+  readonly enabled: ReadonlyArray<ListedPlugin>
+  /** `mao ops --json` with every built-in on: the kind of each operation, streams included. */
+  readonly operations: ReadonlyArray<Operation>
+  /** `tools.list { scope: 'all' }` with every built-in on: descriptions and flags of their operations. */
+  readonly tools: ToolsList
+  /** `mao guide commands --json` with every built-in on: the command that runs each operation. */
+  readonly commands: ReadonlyArray<Command>
+  /** The built-in user profiles (`minimal`, `full`) on a default installation. */
+  readonly profiles: ReadonlyArray<BuiltinProfile>
+}
+
+/** The plugin catalog's registry: two boots of the real `mao`, one default and one with every built-in switched on. */
+export const collectCatalog = (repo: string) =>
+  Effect.gen(function* () {
+    const defaults = yield* mao({ repo, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin) })
+    const builtins = defaults.filter(plugin => plugin.kind === 'builtin')
+    const config = JSON.stringify({ plugins: { builtin: Object.fromEntries(builtins.map(plugin => [plugin.id, { enabled: true }])) } })
+    const enabled = yield* Effect.all(
+      {
+        operations: mao({ repo, args: ['ops', '--json'], schema: Schema.Array(Operation), config }),
+        enabled: mao({ repo, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin), config }),
+        tools: mao({ repo, args: ['ops', 'run', 'tools.list', '{"scope":"all"}', '--json'], schema: ToolsList, config }),
+        commands: mao({ repo, args: ['guide', 'commands', '--json'], schema: Schema.Array(Command), config }),
+        profiles: mao({ repo, args: ['ops', 'run', 'profiles.list', '{}', '--json'], schema: Schema.Struct({ profiles: Schema.Array(BuiltinProfile) }) }),
+      },
+      { concurrency: 'unbounded' },
+    )
+    return {
+      defaults: builtins,
+      ...enabled,
+      enabled: enabled.enabled.filter(plugin => plugin.kind === 'builtin'),
+      profiles: enabled.profiles.profiles.filter(profile => profile.source === 'builtin'),
+    } satisfies CatalogRegistry
+  })

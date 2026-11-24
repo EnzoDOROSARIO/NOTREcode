@@ -1,13 +1,18 @@
 #!/usr/bin/env node
 import { NodeRuntime, NodeServices } from '@effect/platform-node'
 import { makeNodeHttpServer } from '@maocode/transport'
-import { Console, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { Host } from '@maocode/host'
+import { Config, Console, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { runDocs } from './main.ts'
 
-const usage = `pnpm run docs:serve             serve docs/dist on http://127.0.0.1:4173 (builds it first when missing)
+const usage = `pnpm run docs:serve             serve docs/site/dist on http://127.0.0.1:4173 (builds it first when missing) and open it
+                                in a browser when started from a terminal
   --port <n>                    listen on <n>; 0 picks a free port
-  --host <h>                    bind <h> (default 127.0.0.1; put TLS in front of anything public)`
+  --host <h>                    bind <h> (default 127.0.0.1; put TLS in front of anything public)
+  MAOCODE_OPEN=0 | 1            never | always open the browser tab (default: only from a terminal, never under CI)
+  BROWSER=<command>             open the URL with <command> instead of the system opener; BROWSER=none skips it`
 
 class ServeFailed extends Schema.TaggedError<ServeFailed>()('ServeFailed', { message: Schema.String, hint: Schema.String }) {}
 
@@ -15,6 +20,16 @@ const contentTypes = new Map([
   ['.css', 'text/css; charset=utf-8'],
   ['.html', 'text/html; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
+  ['.mjs', 'text/javascript; charset=utf-8'],
+  ['.ico', 'image/x-icon'],
+  ['.jpg', 'image/jpeg'],
+  ['.webp', 'image/webp'],
+  ['.woff2', 'font/woff2'],
+  ['.wasm', 'application/wasm'],
+  ['.pf_fragment', 'application/octet-stream'],
+  ['.pf_index', 'application/octet-stream'],
+  ['.pf_meta', 'application/octet-stream'],
+  ['.xml', 'application/xml; charset=utf-8'],
   ['.json', 'application/json; charset=utf-8'],
   ['.md', 'text/markdown; charset=utf-8'],
   ['.png', 'image/png'],
@@ -39,8 +54,9 @@ const requestedFile = (url: string) => {
 }
 
 /**
- * The static site as an HTTP app: `GET /` and `GET /<page>.html` from `root`, read through the file system so no
- * `HttpPlatform` layer is needed. Anything else is a 404, never a directory listing.
+ * The static site as an HTTP app: `GET /<path>` from `root`, `<path>/index.html` for a page route (`/catalog/goals`
+ * and `/catalog/goals/`), read through the file system so no `HttpPlatform` layer is needed. Anything else is the
+ * site's 404 page with status 404, never a directory listing.
  */
 const makeDocsApp = Effect.fn('docs app')(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
@@ -51,9 +67,14 @@ const makeDocsApp = Effect.fn('docs app')(function* (root: string) {
     if (request.method !== 'GET') return text(405, 'only GET\n')
     const requested = requestedFile(request.url)
     if (requested === undefined) return text(400, 'bad request\n')
-    const bytes = yield* Effect.option(fs.readFile(path.join(root, requested)))
-    if (Option.isNone(bytes)) return text(404, `not found: /${requested}\n`)
-    return HttpServerResponse.uint8Array(bytes.value, { contentType: contentTypeOf(requested) })
+    const candidates = requested.endsWith('index.html') || /\.[a-z0-9_]+$/u.test(requested) ? [requested] : [`${requested}/index.html`.replace(/^\//u, '')]
+    for (const candidate of candidates) {
+      const bytes = yield* Effect.option(fs.readFile(path.join(root, candidate)))
+      if (Option.isSome(bytes)) return HttpServerResponse.uint8Array(bytes.value, { contentType: contentTypeOf(candidate) })
+    }
+    const notFound = yield* Effect.option(fs.readFile(path.join(root, '404.html')))
+    if (Option.isSome(notFound)) return HttpServerResponse.uint8Array(notFound.value, { status: 404, contentType: contentTypeOf('404.html') })
+    return text(404, `not found: /${requested}\n`)
   }).pipe(Effect.catchCause(cause => Effect.as(Effect.logError(`${root} failed`, cause), text(500, 'internal error\n'))))
 })
 
@@ -74,6 +95,39 @@ const portArgument = (value: string | undefined) =>
     return port
   })
 
+/** The command that opens `url`: `BROWSER` when set, else the platform's opener by absolute path (PATH lookups can stall under Nix shims). */
+export const browserCommand = (options: { readonly platform: string; readonly url: string; readonly browser: string | undefined }) => {
+  if (options.browser !== undefined && options.browser !== '') return options.browser === 'none' ? undefined : { command: options.browser, args: [options.url] }
+  if (options.platform === 'darwin') return { command: '/usr/bin/open', args: [options.url] }
+  if (options.platform === 'win32') return { command: 'C:\\Windows\\System32\\cmd.exe', args: ['/c', 'start', '', options.url] }
+  return { command: '/usr/bin/xdg-open', args: [options.url] }
+}
+
+/**
+ * Opens the site in a browser tab when a person started the server in a terminal, never from a script or CI (stdout
+ * is a pipe there): the same rule as `apps/web`'s dev server. `MAOCODE_OPEN=0` keeps it closed, `MAOCODE_OPEN=1` opens
+ * it anyway; `BROWSER` picks the command (`none` skips it). Failing to open only says how to open it by hand.
+ */
+const openBrowser = Effect.fn('docs browser open')(function* (url: string) {
+  const wanted = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_OPEN')))
+  const ci = yield* Config.option(Config.String('CI'))
+  const open = wanted === undefined ? globalThis.process?.stdout?.isTTY === true && Option.isNone(ci) : wanted !== '0' && wanted !== 'false'
+  const browser = Option.getOrUndefined(yield* Config.option(Config.String('BROWSER')))
+  const command = browserCommand({ platform: (yield* Host).platform, url, browser })
+  if (!open)
+    return yield* Console.log(`browser: not opened (${wanted === undefined ? 'not started from a terminal' : 'MAOCODE_OPEN=0'}; MAOCODE_OPEN=1 opens it)`)
+  if (command === undefined) return yield* Console.log('browser: not opened (BROWSER=none)')
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const code = yield* Effect.scoped(
+    Effect.flatMap(
+      spawner.spawn(ChildProcess.make(command.command, command.args, { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })),
+      handle => handle.exitCode,
+    ),
+  ).pipe(Effect.option)
+  if (Option.isSome(code) && code.value === 0) return yield* Console.log(`browser: opened ${url} (MAOCODE_OPEN=0 skips it)`)
+  yield* Console.log(`browser: could not open it with ${command.command}: open ${url} yourself, or set BROWSER=<command> (MAOCODE_OPEN=0 stops trying)`)
+})
+
 const program = Effect.gen(function* () {
   const args = (yield* (yield* Stdio.Stdio).args).filter(argument => argument !== '--')
   let port = 4173
@@ -88,13 +142,14 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const repo = path.resolve(yield* path.fromFileUrl(new URL('../..', import.meta.url)))
-  const root = path.join(repo, 'docs', 'dist')
+  const root = path.join(repo, 'docs', 'site', 'dist')
   if (!(yield* fs.exists(path.join(root, 'index.html')))) {
-    yield* Console.log('docs/dist is missing: building the site first (pnpm run docs:build)')
-    yield* runDocs('build')
+    yield* Console.log('docs/site/dist is missing: building the site first (pnpm run docs:build)')
+    yield* runDocs(['build'])
   }
   const served = yield* serveDocs({ root, port, host })
   yield* Console.log(`docs: ${served.url}`)
+  yield* openBrowser(served.url)
   return yield* Effect.never
 }).pipe(Effect.catchTag('ServeFailed', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
 

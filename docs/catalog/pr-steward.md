@@ -1,0 +1,14 @@
+---
+readme: plugins/pr-steward/README.md
+---
+
+Watches a GitHub PR for a thread: wakes the agent on review comments or failing CI, keeps the branch updated, and never merges on its own. Off by default.
+
+## Use cases
+
+1. **Babysit a PR while you sleep**: the steward feeds reviewer comments and CI failures back to the agent as they arrive.
+2. **Keep a long PR mergeable**: it runs `gh pr update-branch` whenever the base moves ahead.
+
+## Key settings
+
+1. `pr-steward.every`: how often the steward checks the PR.

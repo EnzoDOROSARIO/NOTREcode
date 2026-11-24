@@ -1,0 +1,15 @@
+---
+readme: plugins/external-hooks/README.md
+recordings: apps/cli/artifacts/hooks-list-pending.txt, apps/cli/artifacts/hooks-approve.txt, apps/cli/artifacts/hooks-blocked.txt
+---
+
+Run Claude Code and Codex `hooks.json` handlers unmodified as typed contributions, each one approved by a person before it runs. Off by default.
+
+## Use cases
+
+1. **Keep your Claude Code hooks**: your existing format-on-save or block-rm hooks run in maocode as they are.
+2. **Approve before running**: a new or changed hook waits in `mao hooks list` until you approve it.
+
+## Key settings
+
+1. `external-hooks.timeoutSeconds`: how long one hook command may run.
