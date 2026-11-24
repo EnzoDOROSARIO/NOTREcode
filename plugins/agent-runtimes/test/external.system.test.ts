@@ -13,7 +13,7 @@ import { scratch, session, type RuntimeMode } from './harness.ts'
  * These spawn the fake CLI (Node) once or twice per test, in the thread workspace: the claims are about process
  * spawning, the CLI JSON stream, durable runs and interrupt. Sized for a few process starts plus the real SQLite boot.
  */
-const spawns = (count: number) => 2_000 + count * 1_000
+const spawns = (count: number) => 4_000 + count * 2_000
 
 /** Every test needs the real platform for temp directories and SQLite, plus the fake CLI processes. */
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
@@ -59,7 +59,7 @@ const withSession = (mode: RuntimeMode, use: (dirs: Scratch) => Effect.Effect<vo
     yield* session({ ...dirs, mode }, use(dirs))
   })
 
-describe('external agent runtimes', () => {
+describe.concurrent('external agent runtimes', () => {
   live(
     'runs claude-code in the thread workspace: posts text and tool messages, records usage, stores the session',
     () =>
@@ -71,7 +71,7 @@ describe('external agent runtimes', () => {
           const started = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
           assert.isTrue(started.started)
           assert.strictEqual(started.state, 'completed')
-          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).kind, 'agent.external')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).kind, 'agent.external.claude-code')
 
           const messages = yield* messagesOf(threadId)
           const text = textOf(messages)
@@ -137,7 +137,7 @@ describe('external agent runtimes', () => {
           const threadId = yield* threadWith('list the files')
           const started = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true })
           assert.strictEqual(started.state, 'completed')
-          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).kind, 'agent.external')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).kind, 'agent.external.codex')
           assert.include(
             (yield* kernel.invoke(agentsList, {})).map(agent => agent.id),
             'codex',
@@ -176,6 +176,36 @@ describe('external agent runtimes', () => {
         }),
       ),
     spawns(2),
+  )
+
+  live(
+    'claude-code and codex load side by side: each turn runs on its own kind, and interrupt reaches the runtime that owns the run',
+    () =>
+      withSession('hang-with-codex', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const codexThread = yield* threadWith('list the files')
+          const codex = yield* kernel.invoke(agentRun, { threadId: codexThread, agent: 'codex', wait: true })
+          assert.strictEqual(codex.state, 'completed')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: codex.runId })).kind, 'agent.external.codex')
+
+          const claudeThread = yield* threadWith('work forever')
+          const started = yield* kernel.invoke(agentRun, { threadId: claudeThread, agent: 'claude-code' })
+          const working = yield* kernel.stream(messagesWatch, { thread: claudeThread }).pipe(
+            Stream.filter(event => event._tag === 'Delta' && event.message.parts.some(part => part._tag === 'Text' && part.text.includes('working'))),
+            Stream.runHead,
+          )
+          assert.isTrue(working._tag === 'Some')
+          yield* kernel.invoke(agentInterrupt, { runId: started.runId })
+          const cancelled = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+            Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'cancelled'),
+            Stream.runHead,
+            Effect.timeout('5 seconds'),
+          )
+          assert.isTrue(cancelled._tag === 'Some', 'the claude-code CLI was killed although codex also wraps agent.interrupt')
+        }),
+      ),
+    spawns(2) + 5_000,
   )
 
   live(

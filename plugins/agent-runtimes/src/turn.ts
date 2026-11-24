@@ -65,7 +65,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `no pending messages for ${input.agent} on thread ${input.threadId}`,
         hint: 'Post a message with messages.send, then call agent.run.',
       })
-    const root = yield* kernel.invoke(workspaceRoot, {})
+    // As the agent, in the thread: a per-thread workspace plugin resolves this thread's directory, not the project's.
+    const root = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(as))
     const sessionId = yield* Ref.make<string | null>(input.sessionId)
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)

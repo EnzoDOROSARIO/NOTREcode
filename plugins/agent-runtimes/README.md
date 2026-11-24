@@ -10,26 +10,26 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 
 ## What it provides
 
-| Export (`@maocode/agent-runtimes`)                                                                                                              | What                                                                                                                                     |
-| ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `claudeCodeRuntime(options?)`                                                                                                                   | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.             |
-| `codexRuntime(options?)`                                                                                                                        | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.        |
-| `externalAgentPlugin(definition)`                                                                                                               | The generic runtime: any id, one of the two protocols, its own binary and extra args.                                                    |
-| `ExternalRuntimeOptions`, `ExternalAgentDefinition`, `ExternalProtocol`                                                                         | Config schemas/types: `binary`, `args`, `model` usage label, `resume` (default true).                                                    |
-| `claudeCodeProtocol`, `codexProtocol`, `protocolOf(id)`, `ExternalEvent`, `ExternalProcessResult`                                               | The CLI protocols and normalized event types; useful for tests and for another adapter without spawning.                                 |
-| `externalTurnKind`, `claudeCodeAgentId`, `codexAgentId`, `sessionMarkerKind`, `ExternalAgentFailure`, `ExternalTurnInput`, `ExternalTurnOutput` | Constants and schemas: the durable run kind (`agent.external`), agent ids, the thread marker kind, the run failure and its input/output. |
+| Export (`@maocode/agent-runtimes`)                                                                                                                                    | What                                                                                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claudeCodeRuntime(options?)`                                                                                                                                         | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.                                                                       |
+| `codexRuntime(options?)`                                                                                                                                              | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.                                                                  |
+| `externalAgentPlugin(definition)`                                                                                                                                     | The generic runtime: any id, one of the two protocols, its own binary and extra args.                                                                                                              |
+| `ExternalRuntimeOptions`, `ExternalAgentDefinition`, `ExternalProtocol`                                                                                               | Config schemas/types: `binary`, `args`, `model` usage label, `resume` (default true).                                                                                                              |
+| `claudeCodeProtocol`, `codexProtocol`, `protocolOf(id)`, `ExternalEvent`, `ExternalProcessResult`                                                                     | The CLI protocols and normalized event types; useful for tests and for another adapter without spawning.                                                                                           |
+| `externalTurnKind`, `externalTurnKindOf`, `claudeCodeAgentId`, `codexAgentId`, `sessionMarkerKind`, `ExternalAgentFailure`, `ExternalTurnInput`, `ExternalTurnOutput` | Constants and schemas: the durable run kind of an agent (`agent.external.<agent id>`, e.g. `agent.external.claude-code`), agent ids, the thread marker kind, the run failure and its input/output. |
 
 ### Operations it defines or extends
 
-| Operation         | Phase      | What                                                                                                                               |
-| ----------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `agent.run`       | `impl`     | Matched on the runtime's agent id, strength `normal`. Starts (or joins) one `agent.external` run on the thread's pending messages. |
-| `runs.body`       | `impl`     | The `agent.external` run body: one journaled process activity, then a cancellation boundary.                                       |
-| `runs.kinds`      | `finalize` | Registers `agent.external`.                                                                                                        |
-| `agents.list`     | `finalize` | Adds the external agent (empty tool list: the CLI runs its own tools).                                                             |
-| `agents.get`      | `around`   | Serves the external agent; delegates other ids to the native loop.                                                                 |
-| `agent.interrupt` | `around`   | For an `agent.external` run: kills the CLI's process group, then `runs.cancel`. Other run kinds fall through to the native impl.   |
-| `usage.record`    | call       | Each usage line the CLI reports is recorded as the external agent, in the thread, `measured: true`.                                |
+| Operation         | Phase      | What                                                                                                                                    |
+| ----------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent.run`       | `impl`     | Matched on the runtime's agent id, strength `normal`. Starts (or joins) one `agent.external.<id>` run on the thread's pending messages. |
+| `runs.body`       | `impl`     | The `agent.external.<id>` run body: one journaled process activity, then a cancellation boundary.                                       |
+| `runs.kinds`      | `finalize` | Registers `agent.external.<id>`, one kind per agent, so several runtimes load side by side.                                             |
+| `agents.list`     | `finalize` | Adds the external agent (empty tool list: the CLI runs its own tools).                                                                  |
+| `agents.get`      | `around`   | Serves the external agent; delegates other ids to the native loop.                                                                      |
+| `agent.interrupt` | `around`   | For its own `agent.external.<id>` runs: `runs.cancel`, then kills the CLI's process group. Other runs fall through.                     |
+| `usage.record`    | call       | Each usage line the CLI reports is recorded as the external agent, in the thread, `measured: true`.                                     |
 
 ## Use
 
@@ -64,7 +64,7 @@ CLI session).
 
 ## How one turn works
 
-1. `agent.run` resolves the agent's id, joins an active `agent.external` run for that agent and thread, or claims one
+1. `agent.run` resolves the agent's id, joins an active `agent.external.<id>` run for that agent and thread, or claims one
    under a per-thread lock. It refuses when no non-agent message waits (`NothingToRun`).
 2. The claimed run's input is the thread id, the agent, the calling participant, `after` (highest seq the agent itself
    wrote), `through` (highest pending seq) and the stored CLI session id. No prompt text is journaled; the body re-reads
@@ -97,7 +97,9 @@ same CLI session.
    the CLI session when one was stored.
 2. **`agent.interrupt` is an `around`, not an `impl`.** A second `impl` of `agent.interrupt` would replace the native
    one for native turns (the operation has no match key). The external runtime only intercepts runs it can see are
-   `agent.external`, kills the child, and then calls `runs.cancel`; everything else falls through.
+   its own `agent.external.<id>`, records the cancel and kills the child; everything else (another runtime's runs, native turns)
+   falls through. One run kind per agent is what lets Claude Code and Codex load together: a shared kind would be two
+   `runs.body` impls for one key (`ImplConflict`), and one runtime's interrupt would swallow the other's runs.
 3. **Cancel applies at a boundary after the process.** `runs.cancel` alone cannot cut an activity in flight. Interrupt
    kills the process group first (Effect's spawner is detached by default on non-Windows), then the run observes the
    cancel at `settle`. Without an interrupt, cancellation lands after the CLI finishes, like a tool call in the native

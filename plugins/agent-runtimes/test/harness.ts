@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node'
 import { agentLoopPlugin } from '@maocode/agent-loop'
-import { contribute, definePlugin, type Kernel, type Plugin } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, type Kernel, type Plugin } from '@maocode/kernel'
 import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
@@ -17,12 +17,20 @@ const withSpawner = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plugin<nev
     setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
   })
 
-const fixtureWorkspace = (root: string) =>
+/** Like a per-thread workspace plugin: the thread's directory only when the call carries the thread in its scope. */
+const fixtureWorkspace = (options: { readonly root: string; readonly withoutThread: string }) =>
   definePlugin({
     id: 'fixture-workspace',
     version: '1.0.0',
     operations: [workspaceRoot],
-    setup: Effect.succeed([contribute(workspaceRoot).impl({ name: 'fixture-root', strength: 'default', run: () => Effect.succeed({ root }) })]),
+    setup: Effect.succeed([
+      contribute(workspaceRoot).impl({
+        name: 'fixture-root',
+        strength: 'default',
+        run: () =>
+          Effect.map(Effect.service(CurrentInvocation), invocation => ({ root: invocation.scope.thread === undefined ? options.withoutThread : options.root })),
+      }),
+    ]),
   })
 
 const agentLoop = builtin({
@@ -48,7 +56,7 @@ export const scratch = Effect.gen(function* () {
   }
 })
 
-export type RuntimeMode = 'claude' | 'claude-fresh' | 'codex' | 'both' | 'hang'
+export type RuntimeMode = 'claude' | 'claude-fresh' | 'codex' | 'both' | 'hang' | 'hang-with-codex'
 
 export interface SessionOptions {
   readonly home: string
@@ -67,17 +75,19 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     args: [options.fakeCli, ...extra],
   })
   const runtimes: Array<Plugin<RuntimeServices>> = []
-  if (options.mode === 'claude' || options.mode === 'claude-fresh' || options.mode === 'both' || options.mode === 'hang') {
-    const base = fake(options.mode === 'hang' ? ['--fake-hang'] : [])
+  const hangs = options.mode === 'hang' || options.mode === 'hang-with-codex'
+  if (options.mode === 'claude' || options.mode === 'claude-fresh' || options.mode === 'both' || hangs) {
+    const base = fake(hangs ? ['--fake-hang'] : [])
     const claudeOptions = options.mode === 'claude-fresh' ? { ...base, resume: false } : base
     runtimes.push(withSpawner(claudeCodeRuntime(claudeOptions), NodeServices.layer))
   }
-  if (options.mode === 'codex' || options.mode === 'both') runtimes.push(withSpawner(codexRuntime(fake(['--fake-codex'])), NodeServices.layer))
+  if (options.mode === 'codex' || options.mode === 'both' || options.mode === 'hang-with-codex')
+    runtimes.push(withSpawner(codexRuntime(fake(['--fake-codex'])), NodeServices.layer))
   const runtime = local({
     project: null,
     pluginLoad: 'off',
     builtins: [...builtinPlugins, agentLoop],
-    plugins: [fixtureWorkspace(options.workspace), ...runtimes],
+    plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))

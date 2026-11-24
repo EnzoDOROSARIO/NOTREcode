@@ -3,8 +3,14 @@ import { Option, Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
-/** The run kind one external CLI turn runs as (`runs.start { kind: 'agent.external' }`). */
+/** The prefix of the run kinds external CLI turns run as. */
 export const externalTurnKind = 'agent.external'
+
+/**
+ * The run kind of one agent's CLI turns (`agent.external.claude-code`). One kind per agent, so several external runtimes
+ * load side by side (each registers its own `runs.body` impl) and each recognizes only the runs it can interrupt.
+ */
+export const externalTurnKindOf = (agentId: string) => `${externalTurnKind}.${agentId}`
 
 /** The agent ids the built-in runtimes serve. `agent.run`'s match key is the agent id, so each one is its own impl. */
 export const claudeCodeAgentId = 'claude-code'

@@ -14,6 +14,7 @@ export {
   ExternalTurnInput,
   ExternalTurnOutput,
   externalTurnKind,
+  externalTurnKindOf,
   sessionMarkerKind,
 } from './contracts.ts'
 export type { ExternalProtocol } from './contracts.ts'

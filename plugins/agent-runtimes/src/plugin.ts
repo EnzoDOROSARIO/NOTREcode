@@ -9,7 +9,7 @@ import {
   claudeCodeProtocolId,
   type ExternalAgentDefinition,
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
-  externalTurnKind,
+  externalTurnKindOf,
   ExternalTurnInput,
   ExternalTurnOutput,
 } from './contracts.ts'
@@ -30,7 +30,7 @@ const activeRun = (threadId: string, agent: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const runs = yield* kernel
-      .invoke(runsList, { kind: externalTurnKind, threadId, states: [...activeStates], limit: 10 })
+      .invoke(runsList, { kind: externalTurnKindOf(agent), threadId, states: [...activeStates], limit: 10 })
       .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
     for (const run of runs) {
       const detail = yield* kernel.invoke(runsGet, { runId: run.runId }).pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
@@ -58,7 +58,7 @@ const infoOf = (definition: ExternalAgentDefinition): AgentInfo => ({
 })
 
 /**
- * The generic external-agent runtime: one `agent.run` impl for `definition.id`, one `agent.external` run kind, an
+ * The generic external-agent runtime: one `agent.run` impl for `definition.id`, its own `agent.external.<id>` run kind, an
  * `agents.list`/`agents.get` entry, and an `agent.interrupt` that kills the CLI's process group. The two built-ins
  * (`claudeCodeRuntime`, `codexRuntime`) only choose the protocol, id and defaults.
  */
@@ -82,6 +82,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
         return lock
       }
       const info = infoOf(definition)
+      const kind = externalTurnKindOf(definition.id)
       const body = externalTurnBody({
         binary,
         args,
@@ -146,7 +147,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
             sessionId: claimed.sessionId,
           }
           const startRun = kernel
-            .invoke(runsStart, { kind: externalTurnKind, input: turn, threadId: thread.id, runId: claimed.runId })
+            .invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId })
             .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
           if (input.wait !== true) {
             yield* Effect.forkIn(
@@ -161,7 +162,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
 
       return [
         ...runKind({
-          kind: externalTurnKind,
+          kind,
           description: 'One external agent CLI turn on a thread: spawn the CLI in the workspace, post its output, record its usage.',
           input: ExternalTurnInput,
           output: ExternalTurnOutput,
@@ -192,7 +193,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
               const detail = yield* kernel
                 .invoke(runsGet, { runId: input.runId })
                 .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
-              if (detail === null || detail.kind !== externalTurnKind) return yield* next(input)
+              // Only this agent's runs: another external runtime (or the native loop) handles its own.
+              if (detail === null || detail.kind !== kind) return yield* next(input)
               // Record the cancel first: a CLI killed before the signal is journaled could reach the settle boundary
               // and complete the run before the cancel is seen.
               const cancelled = yield* kernel
