@@ -14,8 +14,14 @@ export interface ToolRow {
   readonly status: ToolStatus
 }
 
+/** A steering message's delivery, from `agent.events` `SteerDelivery`: queued → delivered → applied. */
+export interface SteerStatus {
+  readonly state: 'queued' | 'delivered' | 'applied'
+  readonly mode: 'next-step' | 'now'
+}
+
 export type Item =
-  | { readonly _tag: 'User'; readonly key: string; readonly author: string | undefined; readonly text: string }
+  | { readonly _tag: 'User'; readonly key: string; readonly author: string | undefined; readonly text: string; readonly steer: SteerStatus | undefined }
   | { readonly _tag: 'Prose'; readonly key: string; readonly author: string | undefined; readonly text: string; readonly live: boolean }
   | (ToolRow & { readonly key: string })
   | { readonly _tag: 'Notice'; readonly key: string; readonly text: string }
@@ -36,6 +42,8 @@ export interface TimelineInput {
   /** The default agent's participant id: its messages carry no name either. */
   readonly defaultAuthor: string
   readonly busy: boolean
+  /** Steering messages by message id. */
+  readonly steers?: Readonly<Record<string, SteerStatus>>
 }
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
@@ -80,7 +88,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     let author: string | undefined = named ? nameOf(message.author.id) : undefined
     if (isHuman) {
       const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : part._tag === 'AttachmentRef' ? [part.name ?? part.uri] : [])).join('\n')
-      if (text.trim() !== '') items.push({ _tag: 'User', key: message.id, author, text })
+      if (text.trim() !== '') items.push({ _tag: 'User', key: message.id, author, text, steer: input.steers?.[message.id] })
       continue
     }
     message.parts.forEach((part, index) => {

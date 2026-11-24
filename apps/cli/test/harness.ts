@@ -45,6 +45,8 @@ export interface CliRunOptions {
   readonly stdin?: string
   /** Lines the REPL reads (a line-mode terminal); the input ends after the last one. */
   readonly lines?: ReadonlyArray<string>
+  /** Keep the scripted terminal open after the last line (a REPL that stays up until the test stops it). */
+  readonly keepOpen?: boolean
 }
 
 export interface CliResult {
@@ -60,13 +62,13 @@ export interface CliResult {
 }
 
 /** A line-mode terminal fed from a list: `readLine` returns each line, then fails like a closed stdin. */
-const scriptedTerminal = (lines: ReadonlyArray<string>) =>
+const scriptedTerminal = (lines: ReadonlyArray<string>, keepOpen = false) =>
   Layer.effect(
     Terminal.Terminal,
     Effect.gen(function* () {
       const queue = yield* Queue.unbounded<string, Terminal.QuitError>()
       for (const line of lines) yield* Queue.offer(queue, line)
-      yield* Queue.fail(queue, new Terminal.QuitError({}))
+      if (!keepOpen) yield* Queue.fail(queue, new Terminal.QuitError({}))
       return Terminal.make({
         columns: Effect.succeed(80),
         rows: Effect.succeed(24),
@@ -93,7 +95,7 @@ const environment = (options: CliRunOptions) =>
       }),
     ),
     Stdio.layerTest({ stdin: Stream.make(new TextEncoder().encode(options.stdin ?? '')), stdinIsTerminal: Effect.succeed(false) }),
-    scriptedTerminal(options.lines ?? []),
+    scriptedTerminal(options.lines ?? [], options.keepOpen ?? false),
   )
 
 /** Drives the real CLI in-process: the same `runMain` the binary uses, with a temp home and a buffered output. */

@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import type { AttentionItem } from '@maocode/inbox/contracts'
 import type { Thread } from '@maocode/threads/contracts'
 import { ThreadList } from '../src/web/views/thread-list.ts'
 
@@ -68,5 +69,50 @@ describe('thread list pages and search', () => {
     const selected = answered({ _tag: 'Selected', threadId: 'a', title: 'Alpha' })
     assert.deepStrictEqual(selected.outMessage, { _tag: 'SelectedThread', threadId: 'a', title: 'Alpha' })
     assert.strictEqual(answered({ _tag: 'StartedNew' }).outMessage?._tag, 'StartedThread')
+  })
+})
+
+const item = (id: string, threadId: string | null): AttentionItem => ({
+  id,
+  participant: { id: 'web-dev', kind: 'human', installation: null },
+  thread: threadId,
+  runId: null,
+  kind: 'notification',
+  needsYou: false,
+  title: 'Dev server',
+  body: 'ready',
+  url: null,
+  source: { kind: 'process', id: 'dev-server' },
+  status: 'unread',
+  createdAt: 1,
+  updatedAt: 1,
+})
+
+describe('thread list unread badges', () => {
+  it('counts unread inbox rows per thread and clears them with inbox.markRead when the thread is opened', () => {
+    const snapshot = answered({ _tag: 'ReceivedInbox', event: { _tag: 'Snapshot', items: [item('i1', 'a'), item('i2', 'a'), item('i3', null)], cursor: 3 } })
+    assert.deepStrictEqual(snapshot.model.unread, [
+      { id: 'i1', thread: 'a' },
+      { id: 'i2', thread: 'a' },
+    ])
+    const opened = ThreadList.update(snapshot.model, { _tag: 'Selected', threadId: 'a', title: 'a' }, undefined)
+    assert.strictEqual(opened.commands?.[0]?.name, 'MarkRead')
+    assert.deepStrictEqual(opened.commands?.[0]?.args, { ids: ['i1', 'i2'] })
+
+    const removed = ThreadList.update(opened.model, { _tag: 'ReceivedInbox', event: { _tag: 'Removed', id: 'i1', cursor: 4 } }, undefined)
+    assert.deepStrictEqual(removed.model.unread, [{ id: 'i2', thread: 'a' }])
+    const arrivedWhileOpen = ThreadList.update(
+      removed.model,
+      { _tag: 'ReceivedInbox', event: { _tag: 'Upserted', item: item('i4', 'a'), cursor: 5 } },
+      undefined,
+    )
+    assert.deepStrictEqual(arrivedWhileOpen.commands?.[0]?.args, { ids: ['i4'] }, 'rows of the open thread are read as they arrive')
+    const elsewhere = ThreadList.update(
+      arrivedWhileOpen.model,
+      { _tag: 'ReceivedInbox', event: { _tag: 'Upserted', item: item('i5', 'b'), cursor: 6 } },
+      undefined,
+    )
+    assert.deepStrictEqual(elsewhere.commands ?? [], [], 'another thread keeps its badge')
+    assert.deepInclude(elsewhere.model.unread, { id: 'i5', thread: 'b' })
   })
 })

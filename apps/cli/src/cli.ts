@@ -31,7 +31,9 @@ const outputFormats = ['text', 'json', 'stream-json'] as const
 const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
 const shells = ['bash', 'zsh', 'fish'] as const
 /** Mirrors `runStates` in `@maocode/runs`; the contract's `RunState` schema stays the source of truth. */
-const runStates = ['queued', 'running', 'waitingApproval', 'paused', 'completed', 'failed', 'cancelled'] as const
+const runStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused', 'completed', 'failed', 'cancelled'] as const
+/** Mirrors `wakeSources` in `@maocode/triggers`. */
+const wakeSources = ['timer', 'cron', 'run', 'thread', 'process', 'tests', 'event', 'poll', 'script', 'pr', 'webhook'] as const
 /** Mirrors `UsageGroupBy` in `@maocode/observability`. */
 const usageGroupBys = ['participant', 'thread', 'model'] as const
 
@@ -256,11 +258,21 @@ const threads = Command.make('threads').pipe(
           module => module.threadMessages.tail({ thread: config.thread, cursor: Option.getOrUndefined(config.cursor), pollMs: config.pollMs }),
         ),
     ).pipe(described('threads tail')),
-    Command.make('steer', { thread: Argument.String('thread').pipe(Argument.withDescription('Thread id.')), text: messageTextArgument }, config =>
-      run(
-        () => import('./commands/thread-messages.ts'),
-        module => module.threadMessages.steer({ thread: config.thread, text: config.text }),
-      ),
+    Command.make(
+      'steer',
+      {
+        thread: Argument.String('thread').pipe(Argument.withDescription('Thread id.')),
+        text: messageTextArgument,
+        now: Flag.Boolean('now').pipe(
+          Flag.withDefault(false),
+          Flag.withDescription('Interrupt the model call (and an interruptible tool) in flight and start the next step with the message.'),
+        ),
+      },
+      config =>
+        run(
+          () => import('./commands/thread-messages.ts'),
+          module => module.threadMessages.steer({ thread: config.thread, text: config.text, now: config.now }),
+        ),
     ).pipe(described('threads steer')),
     Command.make(
       'interrupt',
@@ -1179,13 +1191,122 @@ const watchtower = Command.make('watchtower').pipe(
   ]),
 )
 
+/** Mirrors the sessions contract's source literals; the operation schemas stay the source of truth. */
+const sessionSourceIds = ['claude', 'codex', 'opencode', 'pi', 'maocode'] as const
+const sessionsModule = () => import('./commands/sessions.ts')
+
+const sessions = Command.make('sessions').pipe(
+  described('sessions'),
+  Command.withSubcommands([
+    Command.make('sources', {}, () => run(sessionsModule, module => module.sessionsCommands.sources())).pipe(described('sessions sources')),
+    Command.make(
+      'enable',
+      {
+        source: Argument.Literals('source', sessionSourceIds).pipe(Argument.withDescription('claude | codex | opencode | pi | maocode.')),
+        off: Flag.Boolean('off').pipe(Flag.withDefault(false), Flag.withDescription('Disable the source and drop its sessions from the index.')),
+      },
+      config => run(sessionsModule, module => module.sessionsCommands.enable({ source: config.source, enabled: !config.off })),
+    ).pipe(described('sessions enable')),
+    Command.make(
+      'index',
+      {
+        source: Flag.optional(Flag.Literals('source', sessionSourceIds)).pipe(Flag.withDescription('Only this source; default every enabled one.')),
+        rebuild: Flag.Boolean('rebuild').pipe(Flag.withDefault(false), Flag.withDescription('Drop the index and read every raw file again.')),
+      },
+      config => run(sessionsModule, module => module.sessionsCommands.index({ source: Option.getOrUndefined(config.source), rebuild: config.rebuild })),
+    ).pipe(described('sessions index')),
+    Command.make(
+      'search',
+      {
+        query: Argument.String('query').pipe(Argument.withDescription('Words to find.')),
+        source: Flag.optional(Flag.Literals('source', sessionSourceIds)).pipe(Flag.withDescription('Only this source.')),
+        limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Most sessions to show (1-100, default 20).')),
+      },
+      config =>
+        run(sessionsModule, module =>
+          module.sessionsCommands.search({ query: config.query, source: Option.getOrUndefined(config.source), limit: Option.getOrUndefined(config.limit) }),
+        ),
+    ).pipe(described('sessions search')),
+    Command.make(
+      'show',
+      {
+        id: Argument.String('id').pipe(Argument.withDescription('Session id from `mao sessions search` (<source>:<id>).')),
+        offset: Flag.optional(Flag.Int('offset')).pipe(Flag.withDescription('Skip this many messages.')),
+        limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Messages to show (1-500, default 100).')),
+      },
+      config =>
+        run(sessionsModule, module =>
+          module.sessionsCommands.show({ id: config.id, offset: Option.getOrUndefined(config.offset), limit: Option.getOrUndefined(config.limit) }),
+        ),
+    ).pipe(described('sessions show')),
+    Command.make('import', { id: Argument.String('id').pipe(Argument.withDescription('Session id (<source>:<id>) to import as a new thread.')) }, config =>
+      run(sessionsModule, module => module.sessionsCommands.import({ id: config.id })),
+    ).pipe(described('sessions import')),
+  ]),
+)
+
+const lkgModule = () => import('./commands/lkg.ts')
+
+const lkg = Command.make('lkg').pipe(
+  described('lkg'),
+  Command.withSubcommands([
+    Command.make('status', {}, () => run(lkgModule, module => module.lkg.status())).pipe(described('lkg status')),
+    Command.make('list', {}, () => run(lkgModule, module => module.lkg.list())).pipe(described('lkg list')),
+    Command.make(
+      'promote',
+      {
+        from: Flag.optional(Flag.String('from')).pipe(Flag.withDescription('A built dist directory (apps/cli/dist) instead of building the checkout.')),
+        source: Flag.optional(Flag.String('source')).pipe(
+          Flag.withDescription('The checkout to build from and record (default: the one mao runs from, else the working directory).'),
+        ),
+        noBinaries: Flag.Boolean('no-binaries').pipe(Flag.withDefault(false), Flag.withDescription('Skip the Bun binaries when building.')),
+        tests: repeated('test', 'Also run this vitest file from the checkout as part of the gate (repeatable).'),
+      },
+      config => run(lkgModule, module => module.lkg.promote({ from: config.from, source: config.source, binaries: !config.noBinaries, tests: config.tests })),
+    ).pipe(described('lkg promote')),
+    Command.make(
+      'rollback',
+      {
+        id: Argument.optional(Argument.String('id')).pipe(
+          Argument.withDescription('A stored build id or unique prefix (`mao lkg list`); default the previous one.'),
+        ),
+        force: Flag.Boolean('force').pipe(
+          Flag.withDefault(false),
+          Flag.withDescription('Roll back even when the data has migrations that build does not know.'),
+        ),
+      },
+      config => run(lkgModule, module => module.lkg.rollback({ id: config.id, force: config.force })),
+    ).pipe(described('lkg rollback')),
+    Command.make(
+      'install-shim',
+      { dir: Flag.optional(Flag.String('dir')).pipe(Flag.withDescription('Directory on PATH for mao-lkg (default ~/.local/bin).')) },
+      config => run(lkgModule, module => module.lkg.installShim({ dir: config.dir })),
+    ).pipe(described('lkg install-shim')),
+    Command.make(
+      'config',
+      {
+        autoFallback: Flag.optional(Flag.Literals('auto-fallback', ['on', 'off'] as const)).pipe(
+          Flag.withDescription('on: re-run the LKG with the same arguments when mao crashes before a command.'),
+        ),
+        keep: Flag.optional(Flag.Int('keep')).pipe(Flag.withDescription('Stored builds kept for rollback, the current one included (1-100, default 3).')),
+        gateTests: Flag.optional(Flag.String('gate-tests')).pipe(
+          Flag.withDescription('Comma-separated vitest files the gate runs from the checkout ("" clears).'),
+        ),
+      },
+      config => run(lkgModule, module => module.lkg.configure({ autoFallback: config.autoFallback, keep: config.keep, gateTests: config.gateTests })),
+    ).pipe(described('lkg config')),
+  ]),
+)
+
 const configScopes = ['installation', 'project', 'thread'] as const
 
 const configWhere = {
   scope: Flag.optional(Flag.Literals('scope', configScopes)).pipe(
     Flag.withDescription("installation (default) | project (this project's .maocode/config.json) | thread (needs --thread)."),
   ),
-  thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Thread id for --scope thread, or to show the thread layer.')),
+  thread: Flag.optional(Flag.String('thread')).pipe(
+    Flag.withDescription('Thread id: `set`/`unset` write that thread only (approvals.mode, agent-loop.defaultModel, …); `get` shows its layer.'),
+  ),
 }
 
 const configPluginFlag = Flag.String('plugin').pipe(Flag.withDefault(''), Flag.withDescription('Comma-separated plugin ids (`mao config schema` lists them).'))
@@ -1456,6 +1577,139 @@ const rootHandler = (config: {
     )
   })
 
+const triggerArgument = Argument.String('id').pipe(Argument.withDescription('Trigger id (`mao triggers list`).'))
+
+const wake = Command.make(
+  'wake',
+  {
+    thread: Argument.String('thread').pipe(Argument.withDescription('The thread whose agent wakes up.')),
+    keyword: Argument.Literals('on', ['on']).pipe(Argument.withDescription('The word `on`.')),
+    source: Argument.Literals('source', wakeSources).pipe(Argument.withDescription('What wakes it.')),
+    target: Argument.optional(Argument.String('target')).pipe(
+      Argument.withDescription(
+        '30m / an ISO time (timer), a cron expression, a run id, a thread id, a process name, an event source, a command (poll, script), owner/repo#12 (pr), github|linear|generic (webhook).',
+      ),
+    ),
+    event: Flag.optional(Flag.String('event')).pipe(
+      Flag.withDescription('Narrow it: run state, PR event (merged, closed, review, checks, comment, push), event type, webhook event.'),
+    ),
+    match: Flag.optional(Flag.String('match')).pipe(Flag.withDescription('A regular expression the message text or process output must match.')),
+    every: Flag.optional(Flag.String('every')).pipe(Flag.withDescription('Repeat (timer) or poll interval: 30s, 5m, 1h.')),
+    secret: Flag.optional(Flag.String('secret')).pipe(Flag.withDescription('Webhook HMAC secret as secret:ALIAS.')),
+    message: Flag.optional(Flag.String('message')).pipe(Flag.withDescription('What the agent reads when it wakes.')),
+    agent: Flag.optional(Flag.String('agent')).pipe(Flag.withDescription('Agent to run (default: the thread’s last one).')),
+    once: Flag.optional(Flag.Boolean('once')).pipe(Flag.withDescription('Disable after the first wake (default: one-shot sources only).')),
+  },
+  config =>
+    run(
+      () => import('./commands/wake.ts'),
+      module => {
+        const optional = <A>(key: string, value: Option.Option<A>) => Option.match(value, { onNone: () => ({}), onSome: each => ({ [key]: each }) })
+        return module.triggers.wake({
+          threadId: config.thread,
+          on: config.source,
+          ...optional('target', config.target),
+          ...optional('event', config.event),
+          ...optional('match', config.match),
+          ...optional('every', config.every),
+          ...optional('secret', config.secret),
+          ...optional('message', config.message),
+          ...optional('agent', config.agent),
+          ...optional('once', config.once),
+        })
+      },
+    ),
+).pipe(described('wake'))
+
+const triggers = Command.make('triggers').pipe(
+  described('triggers'),
+  Command.withSubcommands([
+    Command.make(
+      'list',
+      {
+        enabled: Flag.optional(Flag.Boolean('enabled')).pipe(Flag.withDescription('Only enabled (or with --no-enabled, disabled) triggers.')),
+        thread: Flag.optional(Flag.String('thread')).pipe(Flag.withDescription('Only triggers that wake this thread.')),
+      },
+      config =>
+        run(
+          () => import('./commands/wake.ts'),
+          module => module.triggers.list({ enabled: Option.getOrUndefined(config.enabled), threadId: Option.getOrUndefined(config.thread) }),
+        ),
+    ).pipe(described('triggers list')),
+    Command.make('show', { id: triggerArgument }, config =>
+      run(
+        () => import('./commands/wake.ts'),
+        module => module.triggers.show(config.id),
+      ),
+    ).pipe(described('triggers show')),
+    Command.make(
+      'history',
+      {
+        id: Argument.optional(Argument.String('id')).pipe(Argument.withDescription('Trigger id; omitted lists every trigger’s fires.')),
+        limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Maximum fires to show (1–500).')),
+      },
+      config =>
+        run(
+          () => import('./commands/wake.ts'),
+          module => module.triggers.history({ id: Option.getOrUndefined(config.id), limit: Option.getOrUndefined(config.limit) }),
+        ),
+    ).pipe(described('triggers history')),
+    Command.make('sources', {}, () =>
+      run(
+        () => import('./commands/wake.ts'),
+        module => module.triggers.sources(),
+      ),
+    ).pipe(described('triggers sources')),
+    Command.make('enable', { id: triggerArgument }, config =>
+      run(
+        () => import('./commands/wake.ts'),
+        module => module.triggers.toggle(config.id, true),
+      ),
+    ).pipe(described('triggers enable')),
+    Command.make('disable', { id: triggerArgument }, config =>
+      run(
+        () => import('./commands/wake.ts'),
+        module => module.triggers.toggle(config.id, false),
+      ),
+    ).pipe(described('triggers disable')),
+    Command.make(
+      'remove',
+      { id: triggerArgument, confirm: Flag.Boolean('confirm').pipe(Flag.withDefault(false), Flag.withDescription('Required: the definition is deleted.')) },
+      config =>
+        run(
+          () => import('./commands/wake.ts'),
+          module => module.triggers.remove(config.id, config.confirm),
+        ),
+    ).pipe(described('triggers remove')),
+    Command.make(
+      'fire',
+      {
+        id: triggerArgument,
+        data: Flag.optional(Flag.String('data')).pipe(Flag.withDescription('The test event’s data, as JSON.')),
+        summary: Flag.optional(Flag.String('summary')).pipe(Flag.withDescription('The test event’s one-line summary.')),
+        dryRun: Flag.Boolean('dry-run').pipe(Flag.withDefault(false), Flag.withDescription('Report what would happen without running the action.')),
+      },
+      config =>
+        run(
+          () => import('./commands/wake.ts'),
+          module =>
+            module.triggers.fire({
+              id: config.id,
+              data: Option.getOrUndefined(config.data),
+              summary: Option.getOrUndefined(config.summary),
+              dryRun: config.dryRun,
+            }),
+        ),
+    ).pipe(described('triggers fire')),
+    Command.make('run', {}, () =>
+      run(
+        () => import('./commands/wake.ts'),
+        module => module.triggers.run(),
+      ),
+    ).pipe(described('triggers run')),
+  ]),
+)
+
 // `withHandler` must come before `withSubcommands`: the later combinator owns parsing, and a handler added after the
 // subcommands would be the one that always runs (effect/cli 4.1.5).
 export const cli = Command.make('mao', root, rootHandler).pipe(
@@ -1467,6 +1721,8 @@ export const cli = Command.make('mao', root, rootHandler).pipe(
     threads,
     chat,
     runs,
+    wake,
+    triggers,
     agents,
     models,
     usage,
@@ -1498,6 +1754,8 @@ export const cli = Command.make('mao', root, rootHandler).pipe(
     configCommand,
     identity,
     watchtower,
+    lkg,
+    sessions,
   ]),
 )
 

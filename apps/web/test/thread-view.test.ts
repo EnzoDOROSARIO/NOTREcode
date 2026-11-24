@@ -44,8 +44,32 @@ describe('thread view messages', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Also check the tests', busy: true, runId: 'run-1' }
     const next = send(model, { _tag: 'Submitted' })
     assert.strictEqual(next.commands?.[0]?.name, 'SteerTurn')
-    assert.deepStrictEqual(next.commands?.[0]?.args, { runId: 'run-1', text: 'Also check the tests' })
+    assert.deepStrictEqual(next.commands?.[0]?.args, { runId: 'run-1', text: 'Also check the tests', mode: 'next-step' })
     assert.strictEqual(next.model.busy, true)
+  })
+
+  it('the second action steers now, and does nothing while no turn runs', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Stop, use pnpm', busy: true, runId: 'run-1' }
+    const next = send(model, { _tag: 'SubmittedNow' })
+    assert.strictEqual(next.commands?.[0]?.name, 'SteerTurn')
+    assert.deepStrictEqual(next.commands?.[0]?.args, { runId: 'run-1', text: 'Stop, use pnpm', mode: 'now' })
+    const idle = send({ ...model, busy: false, runId: '' }, { _tag: 'SubmittedNow' })
+    assert.deepStrictEqual(idle.commands ?? [], [])
+  })
+
+  it('a steered bubble shows queued → delivered → applied, and a late event never moves it back', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), messages: [message(1)], busy: true, runId: 'run-1' }
+    const steered = send(model, { _tag: 'Steered', runId: 'run-1', delivered: 'next-step', messageId: 'm1', mode: 'now' }).model
+    assert.deepStrictEqual(steered.steers, { m1: { state: 'queued', mode: 'now' } })
+    const event = (state: 'queued' | 'delivered' | 'applied') =>
+      Schema.decodeUnknownSync(ThreadView.Message)({
+        _tag: 'ReceivedAgentEvent',
+        event: { _tag: 'SteerDelivery', runId: 'run-1', threadId: 't1', step: 2, messageId: 'm1', messageSeq: 1, mode: 'now', state },
+      })
+    const delivered = ThreadView.update(steered, event('delivered'), undefined).model
+    const applied = ThreadView.update(delivered, event('applied'), undefined).model
+    assert.deepStrictEqual(applied.steers, { m1: { state: 'applied', mode: 'now' } })
+    assert.deepStrictEqual(ThreadView.update(applied, event('queued'), undefined).model.steers, applied.steers)
   })
 
   it('the next run uses the model the picker set for the thread', () => {

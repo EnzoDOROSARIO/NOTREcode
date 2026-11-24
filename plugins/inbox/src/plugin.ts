@@ -17,6 +17,8 @@ import {
   needsYou,
   notificationsDeliver,
   notificationsSend,
+  type NotificationSource,
+  notificationsTerminal,
   operations,
 } from './contracts.ts'
 import { type MentionCandidate, parseMentions, resolveMentions } from './mentions.ts'
@@ -28,6 +30,12 @@ export interface InboxOptions {
    * (creator, message authors, watchers) are always resolved; this directory adds names and agents outside it.
    */
   readonly directory?: ReadonlyArray<MentionCandidate>
+  /**
+   * Record what programs ask for with terminal escapes (OSC 9/99/777, through `notifications.terminal`). Default true:
+   * a program only sends one when it wants attention. `false` records nothing; the escapes are still stripped from
+   * displayed output.
+   */
+  readonly terminalNotifications?: boolean
 }
 
 interface Published {
@@ -48,6 +56,7 @@ const liveFor = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     const existing = lives.get(sql)
     if (existing) return existing
+    // audit-justified unbounded-queue: watchers need every inbox change; writes are serialized by `writes` and happen at human or agent speed
     const created: Live = { changes: yield* PubSub.unbounded<Published>(), writes: yield* Semaphore.make(1) }
     const live = lives.get(sql) ?? created
     lives.set(sql, live)
@@ -149,6 +158,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         readonly title: string
         readonly body: string
         readonly url: string | null
+        readonly source?: NotificationSource | null
         readonly dedupeKey: string
         readonly notify: boolean
       }) =>
@@ -164,6 +174,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             title: clip(input.title, 200),
             body: clip(input.body, 2_000),
             url: input.url,
+            source: input.source ?? null,
             status: 'unread',
             createdAt: at,
             updatedAt: at,
@@ -240,6 +251,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               title: clip(recipient.title, 200),
               body: clip(recipient.body, 2_000),
               url: null,
+              source: null,
               status: 'unread',
               createdAt: prior?.createdAt ?? at,
               updatedAt: at,
@@ -403,16 +415,54 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             withWrites(
               record({
                 participant: input.participant,
-                thread: null,
+                thread: input.thread ?? null,
                 runId: null,
                 kind: 'notification',
                 title: input.title,
                 body: input.body,
                 url: input.url ?? null,
+                source: input.source ?? null,
                 dedupeKey: `notification:${crypto.randomUUID()}`,
                 notify: true,
               }),
             ),
+        }),
+        contribute(notificationsTerminal).impl({
+          name: 'inbox',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              if (options.terminalNotifications === false) return { items: [] }
+              const recipient = input.participant ?? humanBehind((yield* CurrentInvocation).participant)
+              if (recipient === undefined) {
+                yield* Effect.logDebug('inbox: a terminal notification has no human to notify; pass `participant`', { source: input.source })
+                return { items: [] }
+              }
+              const fallbackTitle = `${input.source.kind} ${input.source.id}`
+              const items = yield* withWrites(
+                Effect.forEach(
+                  input.notifications,
+                  notification => {
+                    const title = notification.title.trim() === '' ? fallbackTitle : notification.title.trim()
+                    const body = notification.body.trim() === '' ? title : notification.body.trim()
+                    return record({
+                      participant: recipient,
+                      thread: input.thread ?? null,
+                      runId: null,
+                      kind: 'notification',
+                      title,
+                      body,
+                      url: null,
+                      source: input.source,
+                      dedupeKey: `terminal:${crypto.randomUUID()}`,
+                      notify: true,
+                    })
+                  },
+                  { concurrency: 1 },
+                ),
+              )
+              return { items }
+            }),
         }),
         contribute(notificationsDeliver).impl({ name: 'inbox', strength: 'default', run: input => Effect.succeed(input.item) }),
 

@@ -1,4 +1,5 @@
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { Effect, PlatformError, Ref, Stream } from 'effect'
 import { ExternalAgentFailure, type ExternalEvent, type ExternalProtocol } from './contracts.ts'
 
@@ -22,6 +23,8 @@ export interface ProcessRequest<E> {
   /** Drops the registration when the process scope closes, however it ended. */
   readonly unregister: () => void
   readonly onEvents: (events: ReadonlyArray<ExternalEvent>) => Effect.Effect<void, E>
+  /** Terminal notification escapes (OSC 9/99/777) the CLI printed; they are removed from the lines it parses. */
+  readonly onNotifications?: (found: ReadonlyArray<TerminalNotification>) => Effect.Effect<void>
 }
 
 /**
@@ -84,9 +87,24 @@ export const runExternalProcess = <E>(
           yield* Ref.update(seen, count => count + 1)
           yield* request.onEvents(parsed.value)
         })
+      /** Text without notification escapes; a sequence split across chunks is held until it completes. */
+      const withoutEscapes = (text: Stream.Stream<string, PlatformError.PlatformError>) => {
+        const scanner = makeOscScanner()
+        return text.pipe(
+          Stream.mapEffect(chunk => {
+            const result = scanner.push(chunk)
+            const notify = request.onNotifications
+            return result.notifications.length === 0 || notify === undefined
+              ? Effect.succeed(result.text)
+              : Effect.as(notify(result.notifications), result.text)
+          }),
+          Stream.concat(Stream.suspend(() => Stream.make(scanner.flush()))),
+        )
+      }
       const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
         stream.pipe(
           Stream.decodeText(),
+          withoutEscapes,
           Stream.splitLines,
           Stream.runForEach(handleLine),
           Effect.catchIf(PlatformError.isPlatformError, error =>
@@ -95,6 +113,7 @@ export const runExternalProcess = <E>(
         )
       const collectStderr = handle.stderr.pipe(
         Stream.decodeText(),
+        withoutEscapes,
         Stream.splitLines,
         Stream.runForEach(line => Ref.update(stderr, lines => [...lines, line].slice(-stderrLines))),
         Effect.catchIf(PlatformError.isPlatformError, error =>

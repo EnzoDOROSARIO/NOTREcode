@@ -348,5 +348,7 @@ const payloadOf = (emitted: Emitted): Record<string, unknown> => {
       return { state: event.state, reason: event.reason }
     case 'run_activity':
       return { name: event.name, status: event.status, error: event.error }
+    case 'steer':
+      return { messageId: event.messageId, mode: event.mode, state: event.state }
   }
 }

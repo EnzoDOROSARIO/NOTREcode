@@ -1,7 +1,8 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { agentInterrupt, agentRun, agentsGet, agentsList } from '@maocode/agent-loop'
+import { agentInterrupt, agentRun, agentsGet, agentSteer, agentsList } from '@maocode/agent-loop'
 import { Kernel } from '@maocode/kernel'
+import { inboxList } from '@maocode/inbox/contracts'
 import { usageReport } from '@maocode/observability'
 import { runsGet, runsWatch } from '@maocode/runs'
 import { messagesList, messagesSend, messagesWatch, threadsCreate, type Message, type MessagePart } from '@maocode/threads/contracts'
@@ -60,6 +61,49 @@ const withSession = (mode: RuntimeMode, use: (dirs: Scratch) => Effect.Effect<vo
   })
 
 describe.concurrent('external agent runtimes', () => {
+  live(
+    'agent.steer on an external run: next-step starts the follow-up turn on the same CLI session, now is refused with a way out',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('first task')
+          const first = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          const refused = yield* Effect.flip(kernel.invoke(agentSteer, { runId: first.runId, text: 'right now', mode: 'now' }))
+          assert.strictEqual(refused._tag, 'SteerUnsupported')
+          const steer = yield* kernel.invoke(agentSteer, { runId: first.runId, text: 'and a follow-up' })
+          assert.deepInclude(steer, { delivered: 'new-run', mode: 'next-step' })
+          assert.notStrictEqual(steer.runId, first.runId)
+          const followUp = yield* kernel.stream(runsWatch, { runId: steer.runId }).pipe(
+            Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
+            Stream.runHead,
+          )
+          assert.isTrue(followUp._tag === 'Some')
+          const text = textOf(yield* messagesOf(threadId))
+          assert.include(text, 'prompt:and a follow-up resume:sess-1', 'the steering message is the next turn, resuming the CLI session')
+        }),
+      ),
+    spawns(2),
+  )
+
+  live(
+    'a terminal notification escape the CLI prints becomes an inbox row for the user, sourced to the agent and thread',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('notify-me when done')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          assert.strictEqual(started.state, 'completed', 'the escape does not break the JSON stream')
+          const inbox = yield* kernel.invoke(inboxList, { thread: threadId })
+          const row = inbox.items.find(item => item.kind === 'notification')
+          assert.deepInclude(row, { title: 'Claude Code', body: 'waiting for you', thread: threadId, source: { kind: 'agent', id: 'claude-code' } })
+          assert.notInclude(textOf(yield* messagesOf(threadId)), '\u001b')
+        }),
+      ),
+    spawns(1),
+  )
+
   live(
     'runs claude-code in the thread workspace: posts text and tool messages, records usage, stores the session',
     () =>

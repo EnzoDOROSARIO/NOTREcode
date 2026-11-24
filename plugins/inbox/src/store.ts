@@ -3,7 +3,16 @@ import { transaction } from '@maocode/storage-sqlite'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ParticipantRef } from '@maocode/threads/contracts'
-import { AttentionItem, attentionKinds, type AttentionKind, InboxItemNotFound, InboxStorageFailure, ItemStatus, needsYou } from './contracts.ts'
+import {
+  AttentionItem,
+  attentionKinds,
+  type AttentionKind,
+  InboxItemNotFound,
+  InboxStorageFailure,
+  ItemStatus,
+  needsYou,
+  NotificationSource,
+} from './contracts.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -39,9 +48,21 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-inbox-source',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          // JSON `{ kind, id }` of what produced a notification (a process, a command); null for every earlier row.
+          sql`ALTER TABLE inbox_items ADD COLUMN source TEXT`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
+const SourceJson = Schema.fromJsonString(NotificationSource)
 
 const ItemRow = Schema.Struct({
   id: Schema.String,
@@ -53,6 +74,7 @@ const ItemRow = Schema.Struct({
   title: Schema.String,
   body: Schema.String,
   url: Schema.NullOr(Schema.String),
+  source: Schema.NullOr(SourceJson),
   status: ItemStatus,
   created_at: Schema.Number,
   updated_at: Schema.Number,
@@ -68,8 +90,9 @@ const decodeIds = Schema.decodeUnknownEffect(Schema.Array(IdRow))
 const decodeCursor = Schema.decodeUnknownEffect(Schema.Array(CursorRow))
 const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 const encodeParticipant = Schema.encodeEffect(ParticipantJson)
+const encodeSource = Schema.encodeEffect(Schema.NullOr(SourceJson))
 
-const columns = 'id, participant, thread, run_id, kind, needs_you, title, body, url, status, created_at, updated_at'
+const columns = 'id, participant, thread, run_id, kind, needs_you, title, body, url, source, status, created_at, updated_at'
 
 const toItem = (row: ItemRow): AttentionItem => ({
   id: row.id,
@@ -81,6 +104,7 @@ const toItem = (row: ItemRow): AttentionItem => ({
   title: row.title,
   body: row.body,
   url: row.url,
+  source: row.source,
   status: row.status,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -221,9 +245,10 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       atomically(
         Effect.gen(function* () {
           const participant = yield* encodeParticipant(input.item.participant)
-          yield* sql`INSERT INTO inbox_items (id, participant, participant_id, thread, run_id, kind, needs_you, title, body, url, status, dedupe_key, created_at, updated_at)
+          const source = yield* encodeSource(input.item.source)
+          yield* sql`INSERT INTO inbox_items (id, participant, participant_id, thread, run_id, kind, needs_you, title, body, url, source, status, dedupe_key, created_at, updated_at)
             VALUES (${input.item.id}, ${participant}, ${input.item.participant.id}, ${input.item.thread}, ${input.item.runId}, ${input.item.kind}, ${input.item.needsYou ? 1 : 0},
-              ${input.item.title}, ${input.item.body}, ${input.item.url}, ${input.item.status}, ${input.dedupeKey}, ${input.item.createdAt}, ${input.item.updatedAt})`
+              ${input.item.title}, ${input.item.body}, ${input.item.url}, ${source}, ${input.item.status}, ${input.dedupeKey}, ${input.item.createdAt}, ${input.item.updatedAt})`
           return { item: input.item, cursor: yield* nextCursor }
         }),
       ),

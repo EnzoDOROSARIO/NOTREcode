@@ -1,4 +1,4 @@
-import { AgentLoopSettings, agentLoopPlugin } from '@maocode/agent-loop'
+import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/agent-loop'
 import { definePlugin, type Plugin } from '@maocode/kernel'
 import { instructionsPlugin } from '@maocode/instructions'
 import { memoryPlugin } from '@maocode/memory'
@@ -15,14 +15,16 @@ import {
   type ScriptedStep,
 } from '@maocode/models'
 import { CodeIntelSettings } from '@maocode/code-intel/contracts'
+import { CodemodeSettings, ToolMode } from '@maocode/codemode/contracts'
 import { withConfigBuiltin } from '@maocode/config/builtin'
-import { builtin, builtinPlugins, local, RuntimeConfig, server, type BuiltinPlugin, type RuntimeServices } from '@maocode/runtime'
+import { builtin, builtinPlugins, local, resolveSetting, RuntimeConfig, server, type BuiltinPlugin, type RuntimeServices } from '@maocode/runtime'
 import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { approvalOperations, shellMutations } from '@maocode/tools-core/contracts'
+import { ApprovalMode, approvalOperations, shellMutations } from '@maocode/tools-core/contracts'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
+import { SessionsSettings } from '@maocode/sessions/contracts'
 import { WatchtowerOptions, WeeklyOptions } from '@maocode/watchtower/options'
 import { watchtowerOperations } from '@maocode/watchtower/contracts'
-import { Effect, type FileSystem, Layer, type Path, Schema } from 'effect'
+import { Effect, type FileSystem, Layer, Option, type Path, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { FetchHttpClient } from 'effect/http'
 import type { HttpClient } from 'effect/http/HttpClient'
@@ -42,6 +44,7 @@ export const capabilities = [
   'agent-loop',
   'config',
   'watchtower',
+  'sessions',
 ] as const
 export type Capability = (typeof capabilities)[number]
 
@@ -74,7 +77,8 @@ const commandOperations = [...shellMutations.map(operation => operation.id), 'pr
 
 /**
  * The default approval policy, with its default mode read from the installation's `approvals.mode` (a project may
- * tighten it). The tools plugin itself stays policy-free, so a different policy can replace this entry.
+ * tighten it; the runtime rebuilds this plugin when it changes) and each thread's own `approvals.mode` read per guarded
+ * call through `config.resolve`. The tools plugin itself stays policy-free, so a different policy can replace this entry.
  */
 const configApprovals = definePlugin({
   id: 'approvals',
@@ -82,7 +86,11 @@ const configApprovals = definePlugin({
   operations: approvalOperations,
   setup: Effect.gen(function* () {
     const config = yield* RuntimeConfig
-    return yield* approvalsPlugin({ defaultMode: config.approvals.mode, commands: commandOperations }).setup
+    return yield* approvalsPlugin({
+      defaultMode: config.approvals.mode,
+      commands: commandOperations,
+      threadMode: thread => resolveSetting({ key: 'approvals.mode', threadId: thread, schema: ApprovalMode, threadOnly: true }),
+    }).setup
   }),
 })
 
@@ -166,15 +174,35 @@ const memoryEntry = (options: EntryOptions): BuiltinPlugin =>
     plugins: () => [memoryPlugin()],
   })
 
+const WorkspaceConfig = Schema.Struct({
+  /** Give every new thread its own JJ workspace when it is created; per thread, before its first message. Default off. */
+  autoWorkspace: Schema.optionalKey(Schema.Boolean),
+})
+
 const workspaceEntry = (options: EntryOptions): BuiltinPlugin =>
   builtin({
     id: 'workspace',
     description: 'One JJ workspace per thread; file and shell tools resolve inside it.',
     enabledByDefault: options.enabled,
-    config: NoConfig,
-    plugins: () => [
+    config: WorkspaceConfig,
+    threadSettings: ['autoWorkspace'],
+    plugins: config => [
       withSetupServices<SqlClient.SqlClient, PlatformServices>(
-        workspaceJjPlugin(options.autoWorkspace ? { autoWorkspace: { projectRoot: options.project } } : {}),
+        workspaceJjPlugin({
+          autoWorkspace: {
+            projectRoot: options.project,
+            // `--workspace` forces it for this command; otherwise the config decides, per thread when it has its own value.
+            when: scope =>
+              options.autoWorkspace
+                ? Effect.succeed(true)
+                : scope.thread === undefined
+                  ? Effect.succeed(config.autoWorkspace ?? false)
+                  : Effect.map(
+                      resolveSetting({ key: 'workspace.autoWorkspace', threadId: scope.thread, schema: Schema.Boolean, threadOnly: true }),
+                      Option.getOrElse(() => false),
+                    ),
+          },
+        }),
         options.platform,
       ),
     ],
@@ -202,6 +230,9 @@ const ProcessesConfig = Schema.Struct({
   requestTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 120_000 }))),
   spawnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 120_000 }))),
   followPollMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 10_000 }))),
+  /** Turn the notifications a process prints (OSC 9/99/777) into inbox rows for whoever started it. Default true. */
+  terminalNotifications: Schema.optionalKey(Schema.Boolean),
+  notifyPollMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))),
 })
 
 const processesEntry = (options: EntryOptions): BuiltinPlugin =>
@@ -245,12 +276,71 @@ const agentLoopEntry = (options: EntryOptions): BuiltinPlugin =>
     description: 'The native agent loop (agent.run and the agent.turn run kind).',
     enabledByDefault: options.enabled,
     config: AgentLoopSettings,
+    threadSettings: ThreadSettings.fields,
     plugins: config => [
       agentLoopPlugin({
         ...config,
         ...(config.defaultModel === undefined && options.scriptedTurns !== undefined ? { defaultModel: 'scripted/default' } : {}),
       }),
     ],
+  })
+
+/**
+ * Code mode (`code.run`, `code.api`) and its tool modes for the agent loop. Off by default: the sandbox spawns a process.
+ * `toolMode` may be set per thread; the tool-mode decorator reads it on every model call through `config.resolve`.
+ */
+const codemodeEntry = (options: EntryOptions): BuiltinPlugin =>
+  builtin({
+    id: 'codemode',
+    description: 'Code mode: agents write one TypeScript program against the typed API of their tools (code.run, code.api).',
+    enabledByDefault: false,
+    config: CodemodeSettings,
+    threadSettings: ['toolMode'],
+    load: async config => {
+      const { codemodePlugin, codemodeToolModePlugin } = await import('@maocode/codemode')
+      return [
+        withSetupServices<SqlClient.SqlClient, PlatformServices>(codemodePlugin(config), options.platform),
+        codemodeToolModePlugin(config, {
+          threadMode: thread => resolveSetting({ key: 'codemode.toolMode', threadId: thread, schema: ToolMode, threadOnly: true }),
+        }),
+      ]
+    },
+  })
+
+/**
+ * The searchable archive of Claude Code, Codex, opencode and pi sessions plus maocode threads. Imported only when
+ * enabled; other tools' directories are read only once the user enables their source (the onboarding step).
+ */
+const sessionsEntry = (options: EntryOptions): BuiltinPlugin =>
+  builtin({
+    id: 'sessions',
+    description: 'Search archive of Claude Code, Codex, opencode and pi sessions and maocode threads (sessions.*), local only.',
+    enabledByDefault: options.enabled,
+    config: SessionsSettings,
+    manifest: {
+      name: 'Session archive',
+      capabilities: { operations: ['sessions.*'], permissions: ['fs'] },
+      onboarding: [
+        {
+          id: 'session-sources',
+          title: 'Choose which agent sessions to search',
+          hint: "Enable a source to index that tool's local session files (read only, never sent anywhere), then index them.",
+          check: { operation: 'sessions.sources', path: 'enabledExternal' },
+          action: {
+            operation: 'sessions.enable',
+            input: { source: '{{source}}', enabled: true },
+            label: 'Enable source',
+            prompts: [{ key: 'source', label: 'Source', default: 'claude', choices: ['claude', 'codex', 'opencode', 'pi'] }],
+          },
+          command: 'mao sessions enable claude && mao sessions index',
+          optional: true,
+        },
+      ],
+    },
+    load: async config => {
+      const { sessionsPlugin } = await import('@maocode/sessions')
+      return [withSetupServices<SqlClient.SqlClient, PlatformServices>(sessionsPlugin(config), options.platform)]
+    },
   })
 
 const WatchtowerConfig = Schema.Struct({ ...WatchtowerOptions.fields, weekly: Schema.optionalKey(WeeklyOptions) })
@@ -316,7 +406,9 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
       processesEntry({ ...entry, enabled: options.enabled.has('processes') }),
       codeIntelEntry({ ...entry, enabled: options.enabled.has('code-intel') }),
       agentLoopEntry({ ...entry, enabled: options.enabled.has('agent-loop') }),
+      codemodeEntry({ ...entry, enabled: false }),
       watchtowerEntry({ ...entry, enabled: options.enabled.has('watchtower') }),
+      sessionsEntry({ ...entry, enabled: options.enabled.has('sessions') }),
     ],
     { enabledByDefault: options.enabled.has('config') },
   )

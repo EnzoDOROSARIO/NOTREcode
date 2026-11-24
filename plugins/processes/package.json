@@ -11,9 +11,14 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/host": "workspace:*",
+    "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/runs": "workspace:*"
   }
 }

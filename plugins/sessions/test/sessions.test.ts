@@ -1,0 +1,248 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { node } from '@maocode/storage-sqlite/node'
+import { threadsPlugin } from '@maocode/threads'
+import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Deferred, Effect, Fiber, FileSystem, Path, Ref } from 'effect'
+import { sessionsEnable, sessionsImport, sessionsIndex, sessionsSearch, sessionsShow, sessionsSources } from '../src/contracts.ts'
+import { makeLanes, rankSessions, SessionFormats, sessionsPlugin } from '../src/index.ts'
+import { claudeTranscript, codexRollout, piSession, writeFixtureHome } from './fixtures.ts'
+
+const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+
+/** A fake user home with every tool's fixtures, a fresh SQLite file and a kernel with threads and the archive. */
+const archive = <A, E>(
+  use: (input: {
+    readonly kernel: KernelShape
+    readonly home: string
+    readonly files: Effect.Success<ReturnType<typeof writeFixtureHome>>
+  }) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'sessions-' })
+    const home = path.join(root, 'home')
+    const files = yield* writeFixtureHome(home)
+    return yield* Effect.gen(function* () {
+      const kernel = yield* makeKernel([threadsPlugin, sessionsPlugin({ home, batchSize: 2 })])
+      return yield* use({ kernel, home, files }).pipe(withInvocation(alice))
+    }).pipe(Effect.provide(node({ filename: path.join(root, 'mao.db') })))
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+const enableAll = (kernel: KernelShape) =>
+  Effect.forEach(['claude', 'codex', 'opencode', 'pi'] as const, source => kernel.invoke(sessionsEnable, { source, enabled: true }), { discard: true })
+
+describe('session file formats', () => {
+  it('reads Claude Code, Codex, pi and opencode sessions into one shape, ignoring lines they do not need', () => {
+    const claude = SessionFormats.claude(claudeTranscript, 'fallback')
+    assert.deepInclude(claude, { nativeId: 'claude-1', title: 'Flaky login', cwd: '/work/app', startedAt: Date.parse('2026-11-20T10:00:00.000Z') })
+    assert.deepStrictEqual(
+      claude?.messages.map(message => message.role),
+      ['user', 'assistant', 'tool'],
+    )
+    assert.notInclude(claude?.messages[1]?.text ?? '', 'hidden', 'thinking is not text')
+
+    const codex = SessionFormats.codex(codexRollout, 'fallback')
+    assert.deepInclude(codex, { nativeId: 'codex-1', cwd: '/work/api', title: 'Add rate limiting to the login endpoint' })
+    assert.deepStrictEqual(
+      codex?.messages.map(message => `${message.role}:${message.text}`),
+      ['user:Add rate limiting to the login endpoint', 'tool:routes/login.ts', 'assistant:Added a token bucket to the endpoint.'],
+      'the replayed environment context is not a user message',
+    )
+
+    const pi = SessionFormats.pi(piSession, 'fallback')
+    assert.deepInclude(pi, { nativeId: 'pi-1', cwd: '/work/docs', title: 'Rewrite the deployment guide' })
+    assert.deepStrictEqual(
+      pi?.messages.map(message => message.role),
+      ['user', 'tool', 'assistant'],
+    )
+
+    const opencode = SessionFormats.opencode(
+      {
+        session: JSON.stringify({ id: 'ses_9', title: 'T', directory: '/d', time: { created: 1, updated: 2 } }),
+        messages: [
+          { message: JSON.stringify({ role: 'assistant', time: { created: 20 } }), parts: [JSON.stringify({ type: 'text', text: 'answer' })] },
+          { message: JSON.stringify({ role: 'user', time: { created: 10 } }), parts: [JSON.stringify({ type: 'text', text: 'question' })] },
+        ],
+      },
+      'fallback',
+    )
+    assert.deepStrictEqual(
+      opencode?.messages.map(message => message.text),
+      ['question', 'answer'],
+      'messages are ordered by creation time',
+    )
+    assert.strictEqual(SessionFormats.claude('not json\n{"type":"queue-operation"}\n', 'x'), undefined, 'no conversation, no session')
+  })
+
+  it('ranks sessions that hold more query words first, then by relevance, then newest', () => {
+    const ranked = rankSessions({
+      words: ['login', 'cookie'],
+      matches: [
+        { key: 'a', seq: 0, text: 'login login login', rank: -9 },
+        { key: 'b', seq: 0, text: 'the login sets a cookie', rank: -1 },
+        { key: 'c', seq: 0, text: 'login once', rank: -1 },
+        { key: 'd', seq: 0, text: 'login once', rank: -1 },
+      ],
+      updatedAt: key => (key === 'd' ? 2 : 1),
+    })
+    assert.deepStrictEqual(
+      ranked.map(entry => entry.key),
+      ['b', 'a', 'd', 'c'],
+    )
+  })
+})
+
+describe('session archive', () => {
+  it.live('indexes nothing from other tools until a source is enabled; maocode threads are on by default', () =>
+    archive(({ kernel }) =>
+      Effect.gen(function* () {
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'Release checklist' })
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'remember the login smoke test' }] })
+        const before = yield* kernel.invoke(sessionsSources, {})
+        assert.strictEqual(before.enabledExternal, 0)
+        assert.deepStrictEqual(
+          before.sources.map(source => `${source.source}:${source.enabled}`),
+          ['claude:false', 'codex:false', 'opencode:false', 'pi:false', 'maocode:true'],
+        )
+        assert.include(before.sources[0]?.hint ?? '', 'mao sessions enable claude')
+
+        const report = yield* kernel.invoke(sessionsIndex, {})
+        assert.deepInclude(report, { scanned: 1, indexed: 1, unsupported: 0 })
+        const found = yield* kernel.invoke(sessionsSearch, { query: 'login' })
+        assert.deepStrictEqual(
+          found.hits.map(hit => hit.session.id),
+          [`maocode:${thread.id}`],
+          'only the maocode thread: the Claude Code file was never read',
+        )
+      }),
+    ),
+  )
+
+  it.live('indexes every enabled format, searches them ranked with redacted snippets, and shows a session from its raw file', () =>
+    archive(({ kernel, files }) =>
+      Effect.gen(function* () {
+        yield* enableAll(kernel)
+        const report = yield* kernel.invoke(sessionsIndex, {})
+        assert.deepInclude(report, { scanned: 4, indexed: 4, unchanged: 0, removed: 0, unsupported: 1, failed: [] })
+
+        const login = yield* kernel.invoke(sessionsSearch, { query: 'login cookie' })
+        assert.deepStrictEqual(
+          login.hits.map(hit => hit.session.id),
+          ['claude:claude-1', 'codex:codex-1', 'opencode:ses_1'],
+          'the session with both words first',
+        )
+        assert.deepInclude(login.hits[0]?.session, { title: 'Flaky login', cwd: '/work/app', source: 'claude', path: files.claude })
+        assert.strictEqual(login.hits[0]?.words, 2)
+
+        const secret = yield* kernel.invoke(sessionsSearch, { query: 'expect cookie', source: 'claude' })
+        assert.include(secret.hits[0]?.snippet ?? '', '[REDACTED')
+        assert.notInclude(secret.hits[0]?.snippet ?? '', 'sk-ant-abcdefghijklmnop')
+
+        const guide = yield* kernel.invoke(sessionsSearch, { query: 'rollbacks' })
+        assert.deepStrictEqual(
+          guide.hits.map(hit => hit.session.id),
+          ['pi:pi-1'],
+        )
+
+        const shown = yield* kernel.invoke(sessionsShow, { id: 'claude:claude-1', limit: 2 })
+        assert.deepStrictEqual(
+          shown.messages.map(message => `${message.seq}:${message.role}`),
+          ['1:user', '2:assistant'],
+        )
+        assert.strictEqual(shown.next, 2)
+        const rest = yield* kernel.invoke(sessionsShow, { id: 'claude:claude-1', offset: 2 })
+        assert.include(rest.messages[0]?.text ?? '', '[REDACTED:api-key]')
+        assert.strictEqual((yield* Effect.flip(kernel.invoke(sessionsShow, { id: 'claude:nope' })))._tag, 'SessionNotFound')
+      }),
+    ),
+  )
+
+  it.live('reindexes only what changed by modification time and size, drops deleted files, and rebuilds from the raw files', () =>
+    archive(({ kernel, files }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        yield* enableAll(kernel)
+        yield* kernel.invoke(sessionsIndex, {})
+        assert.deepInclude(yield* kernel.invoke(sessionsIndex, {}), { scanned: 4, indexed: 0, unchanged: 4 }, 'nothing changed, nothing read')
+
+        yield* fs.writeFileString(
+          files.codex,
+          `${JSON.stringify({ timestamp: '2026-11-21T09:10:00.000Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'also add a captcha' }] } })}\n`,
+          { flag: 'a' },
+        )
+        yield* fs.remove(files.pi)
+        assert.deepInclude(yield* kernel.invoke(sessionsIndex, {}), { scanned: 3, indexed: 1, unchanged: 2, removed: 1 })
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(sessionsSearch, { query: 'captcha' })).hits.map(hit => hit.session.id),
+          ['codex:codex-1'],
+        )
+        assert.deepStrictEqual((yield* kernel.invoke(sessionsSearch, { query: 'rollbacks' })).hits, [])
+
+        assert.deepInclude(yield* kernel.invoke(sessionsIndex, { rebuild: true }), { scanned: 3, indexed: 3, unchanged: 0 })
+        const status = yield* kernel.invoke(sessionsSources, {})
+        assert.deepStrictEqual(
+          status.sources.map(source => `${source.source}:${source.sessions}`),
+          ['claude:1', 'codex:1', 'opencode:1', 'pi:0', 'maocode:0'],
+        )
+
+        yield* kernel.invoke(sessionsEnable, { source: 'claude', enabled: false })
+        assert.deepStrictEqual((yield* kernel.invoke(sessionsSearch, { query: 'flaky' })).hits, [], 'disabling a source forgets it')
+      }),
+    ),
+  )
+
+  it.live('imports an external session as a new thread through threads.import, keeping order, roles and times', () =>
+    archive(({ kernel }) =>
+      Effect.gen(function* () {
+        yield* enableAll(kernel)
+        yield* kernel.invoke(sessionsIndex, { source: 'codex' })
+        const thread = yield* kernel.invoke(sessionsImport, { id: 'codex:codex-1' })
+        assert.deepInclude(thread, { title: 'Add rate limiting to the login endpoint', createdAt: Date.parse('2026-11-21T09:00:00.000Z') })
+        assert.strictEqual(thread.importedFrom?.threadId, 'imported:codex:codex-1')
+        const messages = (yield* kernel.invoke(messagesList, { thread: thread.id })).messages
+        assert.deepStrictEqual(
+          messages.map(message => `${message.author.kind}:${message.parts[0]?._tag}`),
+          ['human:Text', 'agent:Extension', 'agent:Text'],
+        )
+        assert.strictEqual(messages[0]?.author.id, 'alice')
+        assert.strictEqual(messages[2]?.author.id, 'agent:codex')
+
+        yield* kernel.invoke(sessionsIndex, { source: 'maocode' })
+        const own = yield* kernel.invoke(sessionsSearch, { query: 'token bucket', source: 'maocode' })
+        assert.strictEqual(own.hits[0]?.session.id, `maocode:${thread.id}`, 'the imported thread is searchable as a maocode thread')
+        assert.strictEqual((yield* Effect.flip(kernel.invoke(sessionsImport, { id: `maocode:${thread.id}` })))._tag, 'SessionImportUnsupported')
+      }),
+    ),
+  )
+
+  it.live('a query in the interactive lane runs while bulk indexing waits for it', () =>
+    Effect.gen(function* () {
+      const lanes = yield* makeLanes
+      const order = yield* Ref.make<ReadonlyArray<string>>([])
+      const queryRunning = yield* Deferred.make<void>()
+      const finishQuery = yield* Deferred.make<void>()
+      const query = yield* Effect.forkChild(
+        lanes.interactive(
+          Effect.gen(function* () {
+            yield* Deferred.succeed(queryRunning, undefined)
+            yield* Deferred.await(finishQuery)
+            yield* Ref.update(order, entries => [...entries, 'query'])
+          }),
+        ),
+        { startImmediately: true },
+      )
+      yield* Deferred.await(queryRunning)
+      const bulk = yield* Effect.forkChild(lanes.bulk(lanes.batch(Ref.update(order, entries => [...entries, 'batch']))), { startImmediately: true })
+      assert.isTrue(yield* lanes.indexing)
+      assert.deepStrictEqual(yield* Ref.get(order), [], 'the batch waits while the query runs')
+      yield* Deferred.succeed(finishQuery, undefined)
+      yield* Fiber.join(query)
+      yield* Fiber.join(bulk)
+      assert.deepStrictEqual(yield* Ref.get(order), ['query', 'batch'])
+      assert.isFalse(yield* lanes.indexing)
+    }),
+  )
+})

@@ -30,7 +30,7 @@ describe('mao config', () => {
         const set = yield* mao(source, ['config', 'set', 'server.port', '8080'])
         assert.isTrue(set.success, set.output)
         assert.include(set.stdout, 'server.port = 8080  [installation:')
-        assert.include(set.stderr, 'next start')
+        assert.include(set.stderr, 'rebinds to it now')
         yield* mao(source, ['config', 'set', 'server.tokens', '[{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]'])
         yield* mao(source, ['config', 'set', 'runs.pollIntervalMillis', '250'])
         yield* mao(source, ['config', 'set', 'plugins.load', 'once', '--scope', 'project'])

@@ -13,6 +13,7 @@ import { modelsInvoke, modelsList } from '@maocode/models/contracts'
 import { decisionsRecent, usageRecord, usageReport } from '@maocode/observability'
 import { operations as pluginManagerOperations } from '@maocode/plugin-manager/contracts'
 import { processOperations } from '@maocode/processes/contracts'
+import { operations as sessionsOperations } from '@maocode/sessions/contracts'
 import { operationsExplain, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '@maocode/runtime'
 import {
   runsApprove,
@@ -23,12 +24,15 @@ import {
   runsPause,
   runsRecover,
   runsReject,
+  runsSignal,
   runsResume,
   runsRetry,
   runsStart,
   runsWatch,
 } from '@maocode/runs'
 import { operations as threadsOperations } from '@maocode/threads/contracts'
+import { operations as triggersOperations } from '@maocode/triggers/contracts'
+import { operations as delegationOperations } from '@maocode/delegation/contracts'
 import { approvalOperations, toolOperations } from '@maocode/tools-core/contracts'
 import { workspaceOperations } from '@maocode/workspace-jj/contracts'
 import { watchtowerOperations } from '@maocode/watchtower/contracts'
@@ -60,6 +64,7 @@ const cliContracts = [
   runsWatch,
   runsKinds,
   runsRecover,
+  runsSignal,
   usageRecord,
   usageReport,
   decisionsRecent,
@@ -85,6 +90,9 @@ const cliContracts = [
   testsRun,
   fleetRun,
   ...watchtowerOperations,
+  ...sessionsOperations,
+  ...triggersOperations,
+  ...delegationOperations,
 ]
 
 export const contractsPlugin = definePlugin({

@@ -1,0 +1,91 @@
+# @maocode/sessions
+
+A searchable archive of agent sessions: Claude Code, Codex, opencode and pi session files on this machine (read only,
+the user's own profile and every AI-account profile) plus maocode's own threads, in one SQLite FTS5 index. The raw
+files stay the source of truth: the index is derived, incremental by modification time and size, and rebuildable at any
+time. Adapted from joelclaw's run archive ([plans/15-inspiration.md](../../plans/15-inspiration.md), JC1–JC4): blob store
+authoritative, index rebuildable, interactive queries ahead of bulk work. Local only; nothing leaves the machine.
+
+## Operations (`@maocode/sessions/contracts`)
+
+| Operation          | Kind     | What                                                                                                                                                                                                                        |
+| ------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions.sources` | query    | Each source (`claude`, `codex`, `opencode`, `pi`, `maocode`): enabled or not, the directories it reads, indexed sessions, last index time and a `hint` with the next step; `enabledExternal` counts enabled other tools.    |
+| `sessions.enable`  | mutation | `{ source, enabled }`. Enabling lets the next index read that tool's files; disabling drops its sessions from the index (reversible: enable and index again).                                                               |
+| `sessions.index`   | mutation | `{ source?, rebuild? }` → `{ scanned, indexed, unchanged, removed, unsupported, failed[] }`. Only changed files are read; gone files are dropped; `rebuild` clears and reads everything.                                    |
+| `sessions.search`  | query    | `{ query, source?, limit? }` → hits `{ session, snippet, matches, words }` and `indexing`. More distinct query words first, then BM25, then newest. Snippets are redacted.                                                  |
+| `sessions.show`    | query    | `{ id, offset?, limit? }`: the session read again from its raw file (or thread), a page of redacted messages and `next`.                                                                                                    |
+| `sessions.import`  | mutation | `{ id }`: an external session as a new thread through `threads.import` (user text as the caller, assistant text as `agent:<tool>`, tool output as an `Extension sessions.tool-output` part, original times). Explicit only. |
+
+Ids are `<source>:<the tool's own id>` (`claude:81e6…`, `codex:01a1…`, `opencode:ses_…`, `pi:…`, `maocode:<threadId>`).
+Errors: `SessionNotFound`, `SessionImportUnsupported` (a maocode thread is already a thread), `SessionsStorageFailure`;
+each carries a `hint`.
+
+CLI: `mao sessions sources | enable <source> [--off] | index [--source s] [--rebuild] | search <words> | show <id> | import <id>`
+([apps/cli/artifacts/sessions-\*.txt](../../apps/cli/artifacts)). The CLI loads it as the `sessions` capability, with an
+optional onboarding step (`session-sources`) that enables a source.
+
+## Formats read
+
+| Source     | Where (defaults, plus `<profileDir>` of each local AI account)                                                    | What becomes a message                                                                                                                         |
+| ---------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude`   | `~/.claude/projects/<project>/<session>.jsonl`, `<CLAUDE_CONFIG_DIR>/projects`                                    | `user`/`assistant` text (string or `text` parts), `tool_result` parts as tool output; title from `custom-title`, `summary` or the first prompt |
+| `codex`    | `~/.codex/sessions/**/rollout-*.jsonl`, `~/.codex/archived_sessions`, `<CODEX_HOME>/…`                            | `response_item` messages (`input_text`/`output_text`), `function_call_output`; the replayed `<environment_context>` is skipped                 |
+| `opencode` | `$XDG_DATA_HOME/opencode/storage` (`session/<project>/<id>.json`, `message/<id>/*.json`, `part/<message>/*.json`) | `text` parts by message role, a `tool` part's `state.output`                                                                                   |
+| `pi`       | `~/.pi/agent/sessions/<cwd>/<time>_<id>.jsonl`                                                                    | `message` lines: `user`, `assistant`, `toolResult`                                                                                             |
+| `maocode`  | `threads.list` + `messages.list` (never the threads tables)                                                       | human text as user, other text as assistant, tool results as tool output                                                                       |
+
+`sources.<id>.roots` adds directories; `home` replaces `HOME` (and then the environment's `XDG_DATA_HOME` is ignored).
+
+## Design decisions
+
+1. **Off until enabled.** Another tool's directory is read only once the user enables its source (`sessions.enable`, the
+   onboarding step, or `sources.<id>.enabled` in config as the default). maocode threads are on by default: they are
+   already the installation's own data. Disabling forgets the source's rows.
+2. **Raw files are the truth.** The index keeps a clipped copy of each message's text (8 000 characters) for search and
+   nothing else; `sessions.show` and `sessions.import` re-read the file. `--rebuild` regenerates everything.
+3. **Incremental by fingerprint.** A file is read again only when its modification time or size changed (for opencode,
+   also its message directory's time and file count). Files that disappeared are dropped.
+4. **Interactive before bulk.** Two lanes (`lanes.ts`, a `SubscriptionRef` per lane): indexing writes batches of
+   `batchSize` (20) sessions, and each batch starts only while no search is in flight; a search never waits for an index
+   pass and reports `indexing: true` while one runs.
+5. **Redaction before output.** Titles, snippets and shown messages go through `@maocode/memory/redaction` (credential
+   shapes, bearer tokens, `key=value` secrets, tokenized URLs). The local index itself stores the raw text.
+6. **Ranking.** FTS5 `bm25()` over every message (LIKE fallback when the build lacks FTS5); sessions are ordered by how many
+   distinct query words they contain, then summed relevance, then recency (`rank.ts`, pure and unit-tested).
+7. **Import reuses the thread format.** `sessions.import` builds a `maocode.threads.export` v1 document and calls
+   `threads.import { asNew: true }`, so provenance (`importedFrom`) and new ids follow the threads plugin's rules.
+
+## Migrations
+
+| Id                   | What it does                                                                                 |
+| -------------------- | -------------------------------------------------------------------------------------------- |
+| `001-sessions-index` | `sessions_index` (one row per session), `sessions_chunks` (message text), `sessions_sources` |
+
+The FTS5 table `sessions_fts` is created at setup when the SQLite build has FTS5.
+
+## Tests
+
+`pnpm exec vitest run plugins/sessions` (fixtures for every format under a temporary fake home, `test/fixtures.ts`):
+
+1. Each parser on its fixture: ids, titles, cwd, roles, ignored lines (thinking, environment context, unknown types),
+   opencode ordered by time, a file with no conversation is no session.
+2. Ranking: more distinct words first, then relevance, then newest.
+3. Off by default: only the maocode thread is indexed and found until a source is enabled.
+4. Every format indexed (one compressed rollout reported unsupported), ranked search, redacted snippet and shown text,
+   paging and `SessionNotFound`.
+5. Incremental: a second pass reads nothing; an appended file is re-read, a deleted one dropped; `rebuild` reads all;
+   disabling forgets.
+6. Import through `threads.import`: order, authors, times, `importedFrom`; the imported thread is searchable as a
+   maocode thread; importing a maocode thread is refused.
+7. Lanes: a bulk batch waits for the running query.
+
+`apps/cli/test/sessions.test.ts` drives the same flow through `mao sessions …` and records the samples.
+
+## Open
+
+1. Codex `.jsonl.zst` rollouts are counted as unsupported; decompressing them needs a zstd reader.
+2. opencode's newer SQLite storage (`opencode.db`) is not read, only its JSON storage.
+3. No vector search; BM25 only. No automatic background indexing: `sessions.index` runs when asked.
+4. Accounts on remote hosts are skipped; only local profile directories are read.
+5. A session file over 64 MiB is reported in `failed` instead of being read whole.

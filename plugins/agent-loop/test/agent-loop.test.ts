@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, Verdict, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, errorHints, Kernel, Verdict, withInvocation } from '@maocode/kernel'
 import { fsRead } from '@maocode/tools-core/contracts'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { usageReport } from '@maocode/observability'
@@ -117,7 +117,22 @@ describe.concurrent('agent loop', () => {
           assert.notInclude(requests[0]?.system ?? '', 'Memory: durable notes', 'no memory plugin means no digest')
           assert.deepStrictEqual(
             requests[0]?.tools?.map(tool => tool.name),
-            ['fs_read', 'fs_write', 'fs_edit', 'fs_applyPatch', 'fs_glob', 'fs_grep', 'shell_run', 'shell_output', 'shell_kill', 'tools_search'],
+            [
+              'fs_read',
+              'fs_write',
+              'fs_edit',
+              'fs_applyPatch',
+              'fs_glob',
+              'fs_grep',
+              'shell_run',
+              'shell_output',
+              'shell_kill',
+              // The runtime loads delegation and triggers by default, so the default agent can delegate and schedule wakes.
+              'agent_delegate',
+              'agent_children',
+              'wake_me',
+              'tools_search',
+            ],
             'the exposed tools are deferred behind tools_search',
           )
           assert.include(lastText(requests[1] ?? { model, messages: [] }), 'hello world', 'the read result reaches the next model call')
@@ -213,6 +228,9 @@ describe.concurrent('agent loop', () => {
               'shell_kill',
               'memory_note',
               'memory_search',
+              'agent_delegate',
+              'agent_children',
+              'wake_me',
               'tools_search',
             ],
             'the default allowlist gains the memory tools only because the plugin is loaded',
@@ -603,7 +621,13 @@ describe.concurrent('agent loop', () => {
           const denied = seen[0]?.messages.at(-1)
           assert.deepInclude(denied?.role === 'tool' ? denied.content[0] : undefined, {
             isError: true,
-            result: { _tag: 'OperationDenied', operationId: 'fs.read', reason: 'agents may not read secrets', by: 'fixture-deny/no-secrets' },
+            result: {
+              _tag: 'OperationDenied',
+              operationId: 'fs.read',
+              reason: 'agents may not read secrets',
+              by: 'fixture-deny/no-secrets',
+              hint: errorHints.denied('fs.read', 'fixture-deny/no-secrets'),
+            },
           })
           const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
           assert.deepStrictEqual(detail.output, { steps: 2, stopReason: 'max-steps', seenThrough: 3 })

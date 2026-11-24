@@ -37,6 +37,48 @@ describe('web styles', () => {
       30_000,
     )
 
+    // The plugin styling contract: plugins read these instead of hashed custom properties (README, "Styling a plugin view").
+    it.effect(
+      'publishes the documented --mao-* token variables',
+      () =>
+        Effect.gen(function* () {
+          const files = yield* buildWeb({ write: false })
+          const sheet = files.find(file => file.fileName.endsWith('.css'))?.text ?? ''
+          const documented = [
+            '--mao-color-bg',
+            '--mao-color-bg-raised',
+            '--mao-color-fg',
+            '--mao-color-fg-muted',
+            '--mao-color-border',
+            '--mao-color-accent',
+            '--mao-color-success',
+            '--mao-color-danger',
+            '--mao-space-0-5',
+            '--mao-space-2',
+            '--mao-space-neg-1',
+            '--mao-radius-md',
+            '--mao-font-sans',
+            '--mao-text-base',
+            '--mao-weight-semibold',
+            '--mao-leading-base',
+            '--mao-elevation-raised',
+          ]
+          for (const name of documented) assert.include(sheet, `${name}:`, `${name} is documented in apps/web/README.md`)
+          // Every custom property the sheet declares is part of the contract: a hashed name would leak past the docs.
+          const declared = [...sheet.matchAll(/(?:^|[{;\s])(--[^:;\s{}]+)\s*:/gu)].map(match => match[1])
+          assert.isAbove(declared.length, 50)
+          assert.deepStrictEqual(
+            declared.filter(name => !name?.startsWith('--mao-')),
+            [],
+            'a token without an authored --mao-* name',
+          )
+          // Light is the base, dark follows the OS, as documented for plugins.
+          const dark = sheet.slice(sheet.indexOf('@media (prefers-color-scheme: dark)'))
+          assert.include(dark, '--mao-color-fg:')
+        }),
+      30_000,
+    )
+
     it.effect('views use tokens, never raw colors', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem

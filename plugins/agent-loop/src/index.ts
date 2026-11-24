@@ -25,7 +25,12 @@ export {
   DeferThreshold,
   MemorySettings,
   NothingToRun,
+  SteeringSettings,
+  SteerMode,
+  SteerState,
+  SteerUnsupported,
   turnRunKind,
 } from './contracts.ts'
 export { agentLoopPlugin } from './plugin.ts'
+export { ThreadSettings } from './thread-settings.ts'
 export { toolNameOf } from './tools.ts'

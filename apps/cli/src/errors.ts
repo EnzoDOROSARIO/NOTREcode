@@ -86,24 +86,28 @@ const codeOfTag = (tag: string | undefined): ErrorCode => {
   return 'operation_failed'
 }
 
+/**
+ * The kernel and transports put the recovery path on the wire error (`hint`); the CLI keeps its own wording only where a
+ * `mao` command says it better (unknown operations, input that fails the operation's Schema at the boundary).
+ */
 const renderWireError = (error: WireError): CliFailure => {
   switch (error._tag) {
     case 'OperationDenied':
       return failure(
         `${error.operationId} was refused by ${error.by}: ${error.reason}`,
-        'Ask a person to approve the call, or change the approval mode with `approvals.setMode`.',
+        error.hint ?? 'Ask a person to approve the call, or change the approval mode with `approvals.setMode`.',
       )
     case 'ApprovalRequired':
       return failure(
         `${error.operationId} needs approval from ${error.by}: ${error.reason}`,
-        'Approve it from the run (`mao runs approve <id>`), or lower the approval mode with `approvals.setMode`.',
+        error.hint ?? 'Approve it from the run (`mao runs approve <id>`), or lower the approval mode with `approvals.setMode`.',
       )
     case 'ResolutionError':
       return failure(
         `${error.operationId}: ${error.kind} — ${error.message}`,
         error.kind === 'UnknownOperation'
           ? 'Run `mao ops` to list the operations this installation provides.'
-          : `Check the plugins that provide ${error.operationId} (${error.involved.join(', ') || 'none loaded'}).`,
+          : (error.hint ?? `Check the plugins that provide ${error.operationId} (${error.involved.join(', ') || 'none loaded'}).`),
         error.kind === 'UnknownOperation' ? 'not_found' : 'operation_failed',
       )
     case 'InvalidInput':
@@ -111,18 +115,20 @@ const renderWireError = (error: WireError): CliFailure => {
         `invalid input for ${error.operationId}: ${error.message}`,
         error.message.includes('streamEncoded')
           ? `Use \`mao ops watch ${error.operationId} [json]\` for a streaming operation.`
-          : `Pass JSON matching the ${error.operationId} input schema (\`mao ops describe ${error.operationId}\`).`,
+          : error.by === 'boundary' || error.hint === undefined
+            ? `Pass JSON matching the ${error.operationId} input schema (\`mao ops describe ${error.operationId}\`).`
+            : error.hint,
         'invalid_value',
       )
     case 'PlanDrift':
       return failure(
         `the run was pinned on different plugins (expected ${error.expected}, found ${error.actual})`,
-        `Reinstall the removed plugins (${error.removed.join(', ') || 'none named'}), or resume on the current plugins.`,
+        error.hint ?? `Reinstall the removed plugins (${error.removed.join(', ') || 'none named'}), or resume on the current plugins.`,
       )
     case 'OperationFailed':
       return failure(
         `${error.operationId} failed: ${messageOf(error.error)}`,
-        hintOf(error.error) ?? 'Fix the input or the environment the operation needs, then retry.',
+        hintOf(error.error) ?? error.hint ?? 'Fix the input or the environment the operation needs, then retry.',
         codeOfTag(detailOf(error.error)?._tag),
       )
   }

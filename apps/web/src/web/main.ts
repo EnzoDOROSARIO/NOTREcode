@@ -444,9 +444,11 @@ const styles = {
     display: 'flex',
     flex: 1,
     flexDirection: 'column-reverse',
-    justifyContent: 'flex-end',
     minHeight: 0,
     overflowY: 'auto',
+    // Short content sits at the top through an auto margin, not `justify-content: flex-end`: that one sends a long
+    // timeline's overflow past the bottom edge, where it cannot be scrolled to (the approval card ended under the composer).
+    '& > :first-child': { marginBottom: 'auto' },
     '[data-empty="true"] &': { flex: '0 0 auto', marginTop: 'auto' },
   }),
   timelineColumn: css.class(columnBase, { paddingTop: 3, paddingBottom: 2, phone: { paddingTop: 2, paddingBottom: 1.5 } }),

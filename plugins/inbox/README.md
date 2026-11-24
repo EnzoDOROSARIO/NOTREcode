@@ -11,20 +11,22 @@ Ported from the first milestone's gap rows M6–M8 / G19 ([plan 14](../../plans/
 | Entry                      | Exports                                                                                                                                                              |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@maocode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `desktopNotificationsPlugin(options?)`, `deliverDesktopNotification`, `parseMentions`, `resolveMentions`, every contract |
-| `@maocode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`), errors, `operations`                                   |
+| `@maocode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`), errors, `operations`             |
+| `@maocode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                          |
 
 Other plugins import `contracts` only; they never import the implementation. Delivery plugins observe
 `notifications.deliver`; mention routing can reuse `parseMentions`/`resolveMentions`.
 
-| Operation               | Kind         | What                                                                                                                                     |
-| ----------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `inbox.list`            | query        | The calling participant's rows, "needs you" first then newest; `status: "unread"` (default) or `"all"`; optional `thread`; `limit` 1–200 |
-| `inbox.watch`           | subscription | Snapshot of the current rows, then one `Upserted`/`Removed` per change; reconnect with the last `cursor`                                 |
-| `inbox.markRead`        | mutation     | Mark rows read by id; an unknown id or another participant's id fails with `InboxItemNotFound` and changes nothing                       |
-| `inbox.markAllRead`     | mutation     | Mark every unread row read, or only one thread's                                                                                         |
-| `inbox.counts`          | query        | `{ unread, needsYou, byKind }` for the calling participant                                                                               |
-| `notifications.send`    | mutation     | Record `{ participant, title, body, url? }` in a participant's inbox and hand it to delivery plugins                                     |
-| `notifications.deliver` | mutation     | Internal delivery point: `{ item, notify }`; delivery plugins contribute an `observe` tap on its `Succeeded` event                       |
+| Operation                | Kind         | What                                                                                                                                     |
+| ------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `inbox.list`             | query        | The calling participant's rows, "needs you" first then newest; `status: "unread"` (default) or `"all"`; optional `thread`; `limit` 1–200 |
+| `inbox.watch`            | subscription | Snapshot of the current rows, then one `Upserted`/`Removed` per change; reconnect with the last `cursor`                                 |
+| `inbox.markRead`         | mutation     | Mark rows read by id; an unknown id or another participant's id fails with `InboxItemNotFound` and changes nothing                       |
+| `inbox.markAllRead`      | mutation     | Mark every unread row read, or only one thread's                                                                                         |
+| `inbox.counts`           | query        | `{ unread, needsYou, byKind }` for the calling participant                                                                               |
+| `notifications.send`     | mutation     | Record `{ participant, title, body, url?, thread?, source? }` in a participant's inbox and hand it to delivery plugins                   |
+| `notifications.terminal` | mutation     | `{ source, thread?, participant?, notifications }`: what a program asked for with OSC 9/99/777, for the human behind the call            |
+| `notifications.deliver`  | mutation     | Internal delivery point: `{ item, notify }`; delivery plugins contribute an `observe` tap on its `Succeeded` event                       |
 
 ### Attention rows
 
@@ -90,6 +92,22 @@ case-insensitively, and an unknown token is ignored. Inside the plugin the candi
 authors of its last 100 messages, its current watchers, and `makeInboxPlugin({ directory })` entries, so an agent can be
 mentioned by name before it posts.
 
+### Terminal notifications (OSC 9 / 99 / 777)
+
+Programs ask for attention with terminal escapes (cmux CM1): `ESC ] 9 ; body BEL` (iTerm2), `ESC ] 777 ; notify ; title ; body
+ST` (urxvt, Ghostty) and `ESC ] 99 ; i=id:d=0:p=title|body:e=1 ; payload ST` (kitty, chunked and base64). `@maocode/inbox/osc`
+parses them incrementally (a sequence split across chunks, even one byte at a time, is held until its terminator), strips
+them from the text and returns the notifications; every other escape (window titles, hyperlinks, colours, ConEmu
+`9;4` progress) passes through. A sequence over 8 KiB is passed through as text.
+
+The plugins that read program output run it: `processes` (logs and follow, plus a background scan that notifies the
+participant who started the process), `tools-core` (`shell.run` stdout and stderr) and `agent-runtimes` (an external
+agent CLI's stdout and stderr). Each calls `notifications.terminal` with its source (`process`/name, `shell`/command,
+`agent`/agent id) and the thread; the row is a `notification` with `source` set, so a UI can badge the thread or the
+process. The recipient is `participant`, else the human behind the call (an agent's `onBehalfOf`); a call with neither
+records nothing. `makeInboxPlugin({ terminalNotifications: false })` (`plugins.builtin.inbox.config.terminalNotifications`)
+records nothing; the escapes are still stripped from what is displayed.
+
 ### Desktop notifications (macOS, off by default)
 
 ```ts
@@ -149,9 +167,10 @@ A failed popup only logs a warning with a recovery hint: the item is already rec
 
 Each id is applied once and recorded in `_migrations`; never rename or edit one.
 
-| Id                | What it does                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------------ |
-| `001-inbox-items` | `inbox_items` with its four indexes, and `inbox_state` holding the monotonic change cursor |
+| Id                 | What it does                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------- |
+| `001-inbox-items`  | `inbox_items` with its four indexes, and `inbox_state` holding the monotonic change cursor        |
+| `002-inbox-source` | `inbox_items.source`: JSON `{ kind, id }` of what produced a notification (null for earlier rows) |
 
 ## Tests
 
@@ -172,6 +191,10 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
    delivered with `notify: false` but still recorded.
 9. Desktop (system test): the configured command receives one `-e` program with escaped, single-line text; the plugin is
    absent from the plan unless enabled.
+10. `test/osc.test.ts`: OSC 9/777/99 parsed and stripped; other OSC sequences, ConEmu progress and colours untouched; a
+    sequence written one byte at a time; an unterminated one held, then flushed as text; kitty chunks by id with base64;
+    a runaway sequence passed through. `notifications.terminal` records rows with source and thread for the human behind
+    an agent, nobody for an agent alone, and nothing when `terminalNotifications` is off.
 
 ## Open
 
@@ -179,8 +202,8 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
    the Open item is a channel plugin plus credentials, which belong to a transport/secret plugin.
 2. **Cross-process fan-out.** A watcher only receives changes written by its own process, like `threads.watch`. A
    reconnect snapshots the database, so nothing is lost, but another process's change does not wake a local watch.
-3. **Agent wake-up.** A mention creates the row; waking the mentioned agent (`agent.run` with the mention as the prompt)
-   is the next step and belongs to the agent loop, not the inbox.
+3. **Agent wake-up.** A mention creates the row; waking an agent on it is a trigger (`@maocode/triggers`), e.g.
+   `mao wake <thread> on thread <thread> --match '@reviewer'` or a `thread` source with `mention: 'reviewer'`.
 4. **Snooze, dismiss, per-thread unread markers and an activity history view** are not operations yet. `status: "read"` is
    the whole read model, and rows are retained forever (`inbox_items` grows with activity).
 5. **Mentions resolve against the last 100 messages** plus the directory, watchers and the creator. A participant who

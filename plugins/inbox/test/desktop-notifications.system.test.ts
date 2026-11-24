@@ -17,6 +17,7 @@ const item = (overrides: Partial<AttentionItem> = {}): AttentionItem => ({
   title: 'Approval needed: ship',
   body: 'ship the build?',
   url: null,
+  source: null,
   status: 'unread',
   createdAt: 1,
   updatedAt: 1,

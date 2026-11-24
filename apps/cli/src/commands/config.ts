@@ -52,7 +52,7 @@ const settingDetail = (setting: EffectiveSetting) =>
     yield* out.line(`${setting.key} = ${setting.hasDefault || setting.modified ? show(setting.value) : '(plugin default)'}`)
     yield* out.line(`  source   ${setting.source}`)
     yield* out.line(`  default  ${setting.hasDefault ? show(setting.default) : '(computed by the plugin)'}`)
-    yield* out.line(`  applies  ${setting.apply === 'live' ? 'live' : 'at the next start of a running process'}; scopes ${setting.scopes.join(', ')}`)
+    yield* out.line(`  applies  ${appliesText[setting.apply]}; scopes ${setting.scopes.join(', ')}`)
     for (const layer of setting.layers)
       yield* out.line(
         `  ${layer.source.padEnd(12)} ${show(layer.value)}${layer.location === null ? '' : `  (${layer.location})`}${layer.active ? '' : '  [not loaded]'}`,
@@ -82,8 +82,21 @@ const get = (options: Where & { readonly key?: string | undefined; readonly plug
     core,
   )
 
+const appliesText = {
+  live: 'live, without a restart',
+  reconnect: 'live; clients of the old address reconnect',
+  restart: 'at the next start of a running process',
+} as const
+
+/** How a running `mao serve` or web app takes the change: it watches the config, so this is said even from a one-shot command. */
 const restartLine = (result: SetResult) =>
-  result.restartRequired ? ' A running `mao serve` or web app applies it at its next start; one-shot commands see it now.' : ''
+  result.scope === 'thread'
+    ? ' Applies to this thread from its next call.'
+    : result.restartRequired
+      ? ' A running `mao serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.'
+      : result.apply === 'reconnect'
+        ? ' A running `mao serve` rebinds to it now; connected clients reconnect.'
+        : ' A running `mao serve` or web app applies it now, without a restart.'
 
 const set = (options: Where & { readonly key: string; readonly value: string }) =>
   withCliRuntime(
@@ -99,8 +112,7 @@ const set = (options: Where & { readonly key: string; readonly value: string }) 
             if (result.effective.source !== result.scope)
               yield* out.status(`effective value is ${show(result.effective.value)} from ${result.effective.source}.`)
             if (result.note !== null) yield* out.status(result.note)
-            const restart = restartLine(result)
-            if (restart !== '') yield* out.status(restart.trim())
+            yield* out.status(restartLine(result).trim())
           }),
         )
       }),
@@ -121,8 +133,7 @@ const unset = (options: Where & { readonly key: string }) =>
                 ? `${result.key} was not set at the ${result.scope} scope; it is ${show(result.effective.value)} [${result.effective.source}]`
                 : `${result.key} reset: ${show(result.previous)} → ${show(result.effective.value)} [${result.effective.source}]`,
             )
-            const restart = restartLine(result)
-            if (restart !== '' && result.previous !== null) yield* out.status(restart.trim())
+            if (result.previous !== null) yield* out.status(restartLine(result).trim())
           }),
         )
       }),
@@ -410,7 +421,11 @@ const edit = (options: Where) =>
             Effect.gen(function* () {
               if (written.changes.length === 0) return yield* out.line(`no change to ${written.location}`)
               for (const change of written.changes) yield* out.line(actionLine(change))
-              if (written.restartRequired) yield* out.status('A running `mao serve` or web app applies these at its next start.')
+              yield* out.status(
+                written.restartRequired
+                  ? 'A running `mao serve` or web app applies the rest now; the restart-only settings at its next start.'
+                  : 'A running `mao serve` or web app applies these now, without a restart.',
+              )
             }),
           )
         }

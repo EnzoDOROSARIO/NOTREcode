@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation, definePlugin, isUnaryOperation, Kernel, Verdict } from '@maocode/kernel'
+import { claimApprovalIssuer, contribute, CurrentInvocation, definePlugin, isUnaryOperation, Kernel, Verdict } from '@maocode/kernel'
 import { runKind, runsApprove, runsCancel, runsGet, runsList, runsStart, type RunSummary } from '@maocode/runs'
 import { messagesSend, threadsGet } from '@maocode/threads/contracts'
 import { Deferred, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
@@ -26,9 +26,11 @@ import {
 } from './contracts.ts'
 import { Conversation } from './history.ts'
 import { type ResolvedAgent, resolveSettings } from './settings.ts'
+import { ThreadSettings } from './thread-settings.ts'
 import { toolsFor } from './default-tools.ts'
 import { DeferredTools } from './deferred.ts'
 import { toolNameOf } from './tools.ts'
+import { makeSteering } from './steering.ts'
 import { hasPending, turnBody, TurnInput, TurnOutput } from './turn.ts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'paused'] as const
@@ -52,6 +54,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
     operations,
     setup: Effect.gen(function* () {
       const settings = resolveSettings(yield* Schema.decodeUnknownEffect(AgentLoopSettings)(options))
+      // audit-justified unbounded-queue: watchers rebuild a live turn from every delta, so none may be dropped; each subscription ends with its client
       const events = yield* PubSub.unbounded<AgentEvent>()
       const forkScope = yield* Effect.scope
       const aborts = new Map<string, Deferred.Deferred<void>>()
@@ -64,9 +67,14 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         return lock
       }
 
+      const publish = (event: AgentEvent) => Effect.asVoid(PubSub.publish(events, event))
+      const steering = makeSteering(publish)
+      const approvals = Option.getOrUndefined(yield* claimApprovalIssuer)
       const body = turnBody({
         settings,
-        publish: event => Effect.asVoid(PubSub.publish(events, event)),
+        approvals,
+        publish,
+        steering,
         registerAbort: runId =>
           Effect.map(Deferred.make<void>(), deferred => {
             aborts.set(runId, deferred)
@@ -140,8 +148,10 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const caller = yield* CurrentInvocation
-          const agent = yield* settings.agent(input.agent)
-          const model = yield* settings.modelFor(agent, input.model)
+          // A thread's own agent and model (`config.set --thread`) apply unless the caller names one.
+          const overrides = yield* ThreadSettings.overrides(input.threadId)
+          const agent = yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
+          const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model))
           const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
           const claimed = yield* lockFor(thread.id).withPermit(
             Effect.gen(function* () {
@@ -230,13 +240,17 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
               const { detail, turn } = yield* loadTurn(input.runId)
+              const mode = input.mode ?? 'next-step'
               const message = yield* kernel.invoke(messagesSend, { thread: turn.threadId, parts: [{ _tag: 'Text', text: input.text }] })
+              const sent = { messageSeq: message.seq, messageId: message.id, mode }
+              // Queued before any turn can read it, so the turn that does always reports it delivered.
+              yield* steering.queue({ runId: detail.runId, threadId: turn.threadId, messageId: message.id, seq: message.seq, mode })
               const state = (yield* kernel.invoke(runsGet, { runId: detail.runId })).state
-              if (activeStates.some(candidate => candidate === state)) return { runId: detail.runId, messageSeq: message.seq, delivered: 'next-step' as const }
+              if (activeStates.some(candidate => candidate === state)) return { runId: detail.runId, ...sent, delivered: 'next-step' as const }
               const started = yield* kernel.invoke(agentRun, { threadId: turn.threadId, agent: turn.agent, model: turn.model })
               return {
                 runId: started.runId,
-                messageSeq: message.seq,
+                ...sent,
                 delivered: started.runId === detail.runId ? ('next-step' as const) : ('new-run' as const),
               }
             }).pipe(Effect.catchTag(runErrorTags, runsFailure)),
@@ -307,13 +321,14 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const agent = yield* settings.agent(input.agent)
-              const model = yield* settings.modelFor(agent, input.model)
+              const overrides = yield* ThreadSettings.overrides(input.threadId)
+              const agent = yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
+              const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model))
               return yield* compactThread({
                 threadId: input.threadId,
                 agent,
                 model,
-                settings: settings.compaction,
+                settings: ThreadSettings.compactionFor(settings, overrides),
                 memory: settings.memory,
                 force: input.force ?? false,
                 idempotencyKey: input.idempotencyKey,

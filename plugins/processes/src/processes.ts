@@ -17,6 +17,8 @@ import {
   type RestartPolicy,
   SupervisorStopNotConfirmed,
 } from './contracts.ts'
+import { scanOsc } from '@maocode/inbox/osc'
+import type { Attention } from './attention.ts'
 import { readLogFrom, readLogTail } from './log.ts'
 import { portEnvironment, type SupervisorClient } from './supervisor/client.ts'
 
@@ -41,13 +43,20 @@ export interface ProcessDependencies {
   readonly client: SupervisorClient
   /** How often `processes.follow` asks the supervisor and the log for changes. Default 100 ms. */
   readonly followPollMs: number
+  /** Records who started a process, so its terminal notifications reach them. Absent: notifications are only stripped. */
+  readonly attention?: Attention | undefined
 }
+
+const byteLength = (text: string) => new TextEncoder().encode(text).length
+
+/** Displayed output never carries notification escapes (OSC 9/99/777); the attention scan turns them into inbox rows. */
+const withoutEscapes = (text: string) => scanOsc(text)
 
 /**
  * The `processes.*` implementations: each one resolves what the supervisor needs (cwd, port environment), then talks to
  * the supervisor. Logs are read straight from the file the supervisor appends to, so a follow costs one small read.
  */
-export const processContributions = ({ client, followPollMs }: ProcessDependencies) =>
+export const processContributions = ({ client, followPollMs, attention }: ProcessDependencies) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -74,13 +83,16 @@ export const processContributions = ({ client, followPollMs }: ProcessDependenci
       Stream.scoped(
         Stream.unwrap(
           Effect.gen(function* () {
-            const queue = yield* Queue.unbounded<ProcessLogEvent, ProcessesFailure | Cause.Done>()
+            // The poller waits when the watcher lags; the cursor makes the wait lossless.
+            const queue = yield* Queue.bounded<ProcessLogEvent, ProcessesFailure | Cause.Done>(64)
             const initial = yield* get(input.name)
             const state = { cursor: input.from ?? 0, last: initial }
             if (input.from === undefined) {
               const window = yield* readLogTail(fs, initial.log, input.tail ?? defaultTail)
-              state.cursor = window.cursor
-              yield* Queue.offer(queue, { _tag: 'Snapshot', process: initial, text: window.text, cursor: window.cursor })
+              const scanned = withoutEscapes(window.text)
+              // An escape still being written is read again with the rest of it.
+              state.cursor = window.cursor - byteLength(scanned.pending)
+              yield* Queue.offer(queue, { _tag: 'Snapshot', process: initial, text: scanned.text, cursor: state.cursor })
             } else {
               yield* Queue.offer(queue, { _tag: 'Status', process: initial })
             }
@@ -92,9 +104,13 @@ export const processContributions = ({ client, followPollMs }: ProcessDependenci
               }
               const chunk = yield* readLogFrom(fs, current.log, state.cursor)
               if (chunk !== undefined) {
-                state.cursor = chunk.cursor
-                yield* Queue.offer(queue, { _tag: 'Append', process: current, text: chunk.text, cursor: chunk.cursor })
-                return yield* loop
+                const scanned = withoutEscapes(chunk.text)
+                const cursor = chunk.cursor - byteLength(scanned.pending)
+                if (cursor > state.cursor) {
+                  state.cursor = cursor
+                  if (scanned.text !== '') yield* Queue.offer(queue, { _tag: 'Append', process: current, text: scanned.text, cursor })
+                  return yield* loop
+                }
               }
               if (terminal(current.status)) return
               yield* Effect.sleep(Duration.millis(followPollMs))
@@ -122,12 +138,14 @@ export const processContributions = ({ client, followPollMs }: ProcessDependenci
             const ports = input.ports ?? {}
             const restart: RestartPolicy = { policy: input.restart?.policy ?? 'never', maxRestarts: input.restart?.maxRestarts ?? 3 }
             const env = { ...input.env, ...portEnvironment(ports) }
-            return yield* client.call({
+            const started = yield* client.call({
               op: 'start',
               input: { name: input.name, command: input.command, cwd, env, ports, restart },
               output: Process,
               timeoutMs: startTimeoutMs,
             })
+            if (attention !== undefined) yield* attention.track({ name: started.name, log: started.log })
+            return started
           }),
       }),
 
@@ -144,7 +162,8 @@ export const processContributions = ({ client, followPollMs }: ProcessDependenci
           Effect.gen(function* () {
             const record = yield* get(input.name)
             const window = yield* readLogTail(fs, record.log, input.tail ?? defaultTail)
-            return { process: record, text: window.text, cursor: window.cursor, truncated: window.truncated }
+            const scanned = withoutEscapes(window.text)
+            return { process: record, text: scanned.text, cursor: window.cursor - byteLength(scanned.pending), truncated: window.truncated }
           }),
       }),
 

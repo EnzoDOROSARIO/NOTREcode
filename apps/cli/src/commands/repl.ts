@@ -1,12 +1,12 @@
-import { agentInterrupt, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
+import { agentInterrupt, agentSteer, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
 import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contracts'
 import { type Kernel } from '@maocode/kernel'
 import { modelsList } from '@maocode/models/contracts'
 import { runsGet } from '@maocode/runs'
-import { type Runtime, runtimeInfo, type Secrets } from '@maocode/runtime'
+import { type Runtime, runtimeInfo, type Secrets, TriggersRuntime } from '@maocode/runtime'
 import { messagesList, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
 import { shellRun } from '@maocode/tools-core/contracts'
-import { Cause, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Stdio, Terminal } from 'effect'
+import { Cause, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Stdio, Stream, Terminal } from 'effect'
 import { commandTable, replCommands } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { type EditorKey, type EditorState, lineEditor } from '../line-editor.ts'
@@ -37,9 +37,25 @@ interface Session {
 
 const historyLimit = 1_000
 
-/** Splits a slash command's arguments like a shell would for simple quoting: words, "double" and 'single' quotes. */
-export const splitWords = (text: string): ReadonlyArray<string> =>
-  [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/gu)].map(match => match[1] ?? match[2] ?? match[3] ?? '')
+/** How the REPL reads what is typed: slash arguments, and a line typed while a turn runs. */
+export class ReplInput {
+  /** Splits a slash command's arguments like a shell would for simple quoting: words, "double" and 'single' quotes. */
+  static readonly splitWords = (text: string): ReadonlyArray<string> =>
+    [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/gu)].map(match => match[1] ?? match[2] ?? match[3] ?? '')
+
+  /**
+   * A line typed while a turn runs: plain text steers at the turn's next step; `/now <text>` interrupts what is in flight
+   * and starts the next step with it. Anything else starting with `/` waits until the turn is over.
+   */
+  static readonly steerLine = (line: string): { readonly mode: 'next-step' | 'now'; readonly text: string } | undefined => {
+    const trimmed = line.trim()
+    if (trimmed.length === 0) return undefined
+    const now = /^\/now\s+(.+)$/su.exec(trimmed)
+    if (now?.[1] !== undefined) return { mode: 'now', text: now[1].trim() }
+    if (trimmed.startsWith('/') || trimmed.startsWith('!')) return undefined
+    return { mode: 'next-step', text: trimmed }
+  }
+}
 
 /** Slash names the REPL completes: its own commands, then the table's top-level commands it can run in-process. */
 const slashNames = [
@@ -58,6 +74,7 @@ type Read = Option.Option<string>
  */
 const keyFeed = Effect.gen(function* () {
   const terminal = yield* Terminal.Terminal
+  // audit-justified unbounded-queue: keystrokes arrive at human speed and the editor drains them as they come
   const keys = yield* Queue.unbounded<EditorKey, Cause.Done>()
   const pump = Effect.gen(function* () {
     while (true) {
@@ -92,6 +109,14 @@ export const runRepl = (options: ReplOptions) =>
         const stdio = yield* Stdio.Stdio
         const shared: SharedRuntimeShape = { services: { kernel, runtime, project }, context: yield* Effect.context<Kernel | Runtime | Secrets>() }
         const session = yield* Ref.make<Session>({ threadId: null, agent: options.agent, model: options.model, runId: null })
+        // Triggers fire while the REPL is open (`plugins.builtin.triggers.config.supervise`); one supervisor per process.
+        if (TriggersRuntime.supervise(runtime.config) && (yield* kernel.operations).some(operation => operation.id === 'triggers.run'))
+          yield* Effect.forkScoped(
+            kernel.streamEncoded('triggers.run', {}).pipe(
+              Stream.runDrain,
+              Effect.catchCause(cause => Effect.logDebug('the trigger supervisor stopped; mao triggers run restarts it', cause)),
+            ),
+          )
         if (options.thread !== undefined) {
           const thread = yield* kernel.invoke(threadsGet, { thread: options.thread }).pipe(Effect.mapError(cliErrors.renderError))
           yield* Ref.update(session, current => ({ ...current, threadId: thread.id }))
@@ -164,12 +189,42 @@ export const runRepl = (options: ReplOptions) =>
             const fiber = yield* Effect.forkChild(turn, { startImmediately: true })
             if (keys === undefined) return { leave: false, exit: yield* Fiber.await(fiber) }
             const leave = yield* Deferred.make<void>()
+            /** Typed while the turn runs: Enter steers it (`agent.steer`), so the next message never waits for the turn to end. */
+            const steer = (line: string) =>
+              Effect.gen(function* () {
+                const parsed = ReplInput.steerLine(line)
+                const runId = (yield* Ref.get(session)).runId
+                if (parsed === undefined || runId === null) return yield* out.status('[type a message to steer the turn, or /now <message> to interrupt it]')
+                const steered = yield* kernel.invoke(agentSteer, { runId, text: parsed.text, mode: parsed.mode }).pipe(Effect.mapError(cliErrors.renderError))
+                yield* out.status(
+                  parsed.mode === 'now'
+                    ? '[steer sent: interrupting the current step]'
+                    : `[steer sent: ${steered.delivered === 'new-run' ? 'it starts the next turn' : 'read at the next step'}]`,
+                )
+              }).pipe(Effect.catch(error => out.status(`[steer failed: ${error.message}; hint: ${error.hint}]`)))
             const watcher = yield* Effect.forkChild(
               Effect.gen(function* () {
                 let pressed = 0
+                let typed = ''
                 while (true) {
                   const key = yield* Queue.take(keys).pipe(Effect.option)
                   if (Option.isNone(key)) return yield* Deferred.succeed(leave, undefined)
+                  if (key.value.name === 'return' || key.value.name === 'enter') {
+                    yield* out.diagnostic('\n')
+                    yield* steer(typed)
+                    typed = ''
+                    continue
+                  }
+                  if (key.value.name === 'backspace') {
+                    typed = typed.slice(0, -1)
+                    yield* out.diagnostic(`\r\u001b[K› ${typed}`)
+                    continue
+                  }
+                  if (!key.value.ctrl && !key.value.meta && key.value.input !== undefined && key.value.input.length > 0 && key.value.input >= ' ') {
+                    typed += key.value.input
+                    yield* out.diagnostic(typed.length === key.value.input.length ? `\n› ${typed}` : key.value.input)
+                    continue
+                  }
                   if (!(key.value.ctrl && key.value.name === 'c')) continue
                   pressed += 1
                   if (pressed > 1) return yield* Deferred.succeed(leave, undefined)
@@ -279,7 +334,7 @@ export const runRepl = (options: ReplOptions) =>
         /** Returns true to leave the REPL. */
         const slash = (line: string) =>
           Effect.gen(function* () {
-            const words = splitWords(line.slice(1))
+            const words = ReplInput.splitWords(line.slice(1))
             const [name, ...rest] = words
             const argument = rest.join(' ')
             const current = yield* Ref.get(session)
@@ -358,6 +413,23 @@ export const runRepl = (options: ReplOptions) =>
                 return yield* answer('approve', undefined)
               case 'reject':
                 return yield* answer('reject', argument.length === 0 ? undefined : argument)
+              case 'steer':
+              case 'now': {
+                const text = (name === 'steer' ? argument.replace(/^--now\s+/u, '') : argument).trim()
+                const mode = name === 'now' || argument.startsWith('--now ') ? ('now' as const) : ('next-step' as const)
+                if (current.runId === null || text.length === 0) {
+                  yield* out.status('usage: /steer [--now] <message> (or /now <message>) while a turn is running or parked.')
+                  return false
+                }
+                const steered = yield* kernel.invoke(agentSteer, { runId: current.runId, text, mode }).pipe(Effect.mapError(cliErrors.renderError))
+                yield* Ref.update(session, state => ({ ...state, runId: steered.runId }))
+                yield* out.status(
+                  steered.delivered === 'new-run'
+                    ? `[the turn had ended; run ${steered.runId} answers it: \`mao runs watch ${steered.runId}\`]`
+                    : `[steer ${mode === 'now' ? 'sent now' : 'queued for the next step'}]`,
+                )
+                return false
+              }
               case 'interrupt':
                 if (current.runId === null) yield* out.status('no turn to interrupt.')
                 else {

@@ -1,0 +1,56 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Effect } from 'effect'
+import { click, count, fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+
+/**
+ * A turn whose tool records a dev-server notification on its thread (the same `notifications.terminal` call the
+ * processes plugin makes for an OSC 777 escape), then a plain answer. Once per viewport.
+ */
+const turns = [
+  { text: ['Starting the dev server.'], toolCalls: [{ name: 'demo_notify', params: { title: 'Dev server', body: 'listening on 5173' } }] },
+  { text: ['It is up.'] },
+]
+const script = JSON.stringify([...turns, ...turns])
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844 },
+]
+
+const openSidebar = (page: Page, viewport: Viewport) => (viewport.width < 768 ? click(page, 'button', 'Threads') : Effect.void)
+
+describe('maocode web app: terminal notifications', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'a notification on a thread shows an unread badge in the sidebar, and opening the thread marks it read',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(script)
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `notifications-${viewport.name}-${name}.png`)
+            const title = `Run the dev server ${viewport.name}`
+            yield* fill(page, '#message-draft', title)
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages', 'It is up.')
+
+            yield* openSidebar(page, viewport)
+            // Two unread rows on the thread: the dev-server notification and the finished turn.
+            yield* seeAttached(page, '#threads li [data-part="unread"][aria-label="2 unread"]')
+            yield* shoot('01-badge')
+
+            yield* Effect.promise(() => page.locator('#threads li button', { hasText: title }).first().click())
+            yield* Effect.promise(() => page.locator('#threads [data-part="unread"]').waitFor({ state: 'detached', timeout: 0 }))
+            assert.strictEqual(yield* count(page, '#threads [data-part="unread"]', '2'), 0)
+            yield* seeAttached(page, '#messages')
+            yield* shoot('02-read')
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // One dev process, one Chromium, two scripted turns per viewport; every wait is a DOM signal.
+      25_000,
+    )
+  })
+})

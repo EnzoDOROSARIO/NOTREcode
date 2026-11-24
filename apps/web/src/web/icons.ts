@@ -9,6 +9,7 @@ const outlines = {
   archive: ['M3 5h18v4H3z', 'M5 9v10h14V9', 'M10 13h4'],
   send: ['M12 19V5', 'M6 11l6-6 6 6'],
   steer: ['M4 12h12', 'M11 7l5 5-5 5', 'M20 7v10'],
+  now: ['M13 3L5 14h6l-1 7 8-11h-6l1-7z'],
   stop: ['M8 8h8v8H8z'],
   search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M16 16l4 4'],
   check: ['M5 12l5 5L20 7'],

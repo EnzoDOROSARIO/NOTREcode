@@ -21,18 +21,20 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 
 ### Operations it defines or extends
 
-| Operation                      | Phase                                                | What                                                                                                                                    |
-| ------------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent.run`                    | `impl`                                               | Matched on the runtime's agent id, strength `normal`. Starts (or joins) one `agent.external.<id>` run on the thread's pending messages. |
-| `runs.body`                    | `impl`                                               | The `agent.external.<id>` run body: one journaled process activity, then a cancellation boundary.                                       |
-| `runs.kinds`                   | `finalize`                                           | Registers `agent.external.<id>`, one kind per agent, so several runtimes load side by side.                                             |
-| `agents.list`                  | `finalize`                                           | Adds the external agent (empty tool list: the CLI runs its own tools).                                                                  |
-| `agents.get`                   | `around`                                             | Serves the external agent; delegates other ids to the native loop.                                                                      |
-| `agent.interrupt`              | `around`                                             | For its own `agent.external.<id>` runs: `runs.cancel`, then kills the CLI's process group. Other runs fall through.                     |
-| `usage.record`                 | call                                                 | Each usage line the CLI reports is recorded as the external agent, in the thread, `measured: true`.                                     |
-| `agent.external.account`       | call (defined here, registered by an account plugin) | Before each CLI process: which account and profile environment the turn runs as. Skipped while no plugin registers it.                  |
-| `agent.external.accountFailed` | call                                                 | After a quota or sign-in refusal with no output yet: records it; `retry: true` runs the turn again on the next account.                 |
-| `agent.external.rateLimits`    | call (defined here, registered by an account plugin) | Each Claude Code `rate_limit_event` of a leased turn: its windows, for the account. Dropped while no plugin registers it.               |
+| Operation                      | Phase                                                | What                                                                                                                                                    |
+| ------------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent.run`                    | `impl`                                               | Matched on the runtime's agent id, strength `normal`. Starts (or joins) one `agent.external.<id>` run on the thread's pending messages.                 |
+| `runs.body`                    | `impl`                                               | The `agent.external.<id>` run body: one journaled process activity, then a cancellation boundary.                                                       |
+| `runs.kinds`                   | `finalize`                                           | Registers `agent.external.<id>`, one kind per agent, so several runtimes load side by side.                                                             |
+| `agents.list`                  | `finalize`                                           | Adds the external agent (empty tool list: the CLI runs its own tools).                                                                                  |
+| `agents.get`                   | `around`                                             | Serves the external agent; delegates other ids to the native loop.                                                                                      |
+| `agent.interrupt`              | `around`                                             | For its own `agent.external.<id>` runs: `runs.cancel`, then kills the CLI's process group. Other runs fall through.                                     |
+| `agent.steer`                  | `around`                                             | For its own runs: `next-step` posts the message and starts the follow-up turn (same CLI session) once this one settles; `now` fails `SteerUnsupported`. |
+| `notifications.terminal`       | call                                                 | Terminal notification escapes (OSC 9/99/777) on the CLI's stdout/stderr, stripped before parsing, recorded as source `agent`/<id> in the thread.        |
+| `usage.record`                 | call                                                 | Each usage line the CLI reports is recorded as the external agent, in the thread, `measured: true`.                                                     |
+| `agent.external.account`       | call (defined here, registered by an account plugin) | Before each CLI process: which account and profile environment the turn runs as. Skipped while no plugin registers it.                                  |
+| `agent.external.accountFailed` | call                                                 | After a quota or sign-in refusal with no output yet: records it; `retry: true` runs the turn again on the next account.                                 |
+| `agent.external.rateLimits`    | call (defined here, registered by an account plugin) | Each Claude Code `rate_limit_event` of a leased turn: its windows, for the account. Dropped while no plugin registers it.                               |
 
 ## Use
 
@@ -138,7 +140,9 @@ No test calls the real CLIs (they spend the user's subscription). `test/fixtures
 prints recorded Claude Code `stream-json` and Codex `exec --json` lines and echoes the prompt, resume id and cwd; the
 runtimes point `binary` at `process.execPath` with the fixture as the first arg.
 
-`pnpm exec vitest run plugins/agent-runtimes`:
+`pnpm exec vitest run plugins/agent-runtimes` (also: a prompt containing `notify-me` makes the fake CLI print an OSC 777
+split over two writes; the test sees an inbox row sourced to `agent`/`claude-code` and no escape in the thread; `agent.steer`
+on an ended Claude run starts a follow-up turn that resumes `sess-1`, and `now` is refused):
 
 1. `test/protocols.test.ts` (unit): Claude init/assistant/tool-result/result/error lines, Codex thread/command/agent
    message/usage/failure lines, non-JSON and unknown lines, and the recommended arguments for both protocols.
@@ -163,8 +167,13 @@ state and the thread's text.
 1. **Same-process interrupt only.** `agent.interrupt` kills the child only when this process owns it. A run resumed or
    driven in another process cancels at the activity boundary (after the CLI finishes). A cross-process kill needs the
    daemon/process-registry from [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G22.
-2. **No `agent.steer` for external runs.** The native `agent.steer` expects an `agent.turn` run and fails. Post a
-   message and call `agent.run`; messages that arrive mid-turn become the next turn's prompt.
+2. **External steering is `next-step` only.** `claude -p` reads its prompt (`--input-format stream-json` on stdin, closed
+   after the prompt) and `codex exec` its argument once, at spawn, so neither accepts input mid-turn: the next safe point
+   is the end of the CLI turn. `agent.steer { mode: 'next-step' }` posts the message and, once the run settles, starts the
+   follow-up turn resuming the same CLI session (`delivered: 'next-step'`; an ended run answers `new-run` at once).
+   `mode: 'now'` fails `SteerUnsupported` with the way out (`next-step`, or `agent.interrupt` then send). No
+   `SteerDelivery` events are published for external runs. Keeping Claude's stdin open for streamed follow-ups is the
+   path to `now`.
 3. **No live `agent.events`.** Deltas are not forwarded; the thread has the committed messages. The CLI's partial output
    before a crash is lost (streamed stdout lines could be forwarded to a live feed).
 4. **Resume failure is manual.** If the stored CLI session was deleted/expired, the turn fails with the CLI's stderr;

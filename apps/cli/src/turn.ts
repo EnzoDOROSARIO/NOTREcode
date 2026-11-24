@@ -19,6 +19,7 @@ export type TurnEvent =
   | { readonly type: 'compacted'; readonly pruned: number; readonly summarizedThrough: number | null }
   | { readonly type: 'step_finish'; readonly step: number; readonly finishReason: string }
   | { readonly type: 'turn_finish'; readonly stopReason: string }
+  | { readonly type: 'steer'; readonly messageId: string; readonly mode: 'next-step' | 'now'; readonly state: 'queued' | 'delivered' | 'applied' }
   | { readonly type: 'run'; readonly state: RunState; readonly reason: string | null }
   | { readonly type: 'run_activity'; readonly name: string; readonly status: string; readonly error: string | null }
 
@@ -55,6 +56,8 @@ const fromAgentEvent = (event: AgentEvent): TurnEvent | undefined => {
       return { type: 'step_finish', step: event.step, finishReason: event.finishReason }
     case 'TurnFinished':
       return { type: 'turn_finish', stopReason: event.stopReason }
+    case 'SteerDelivery':
+      return { type: 'steer', messageId: event.messageId, mode: event.mode, state: event.state }
   }
 }
 

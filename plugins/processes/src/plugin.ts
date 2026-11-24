@@ -1,5 +1,6 @@
-import { definePlugin } from '@maocode/kernel'
+import { definePlugin, KernelHandle } from '@maocode/kernel'
 import { Config, Effect, Option } from 'effect'
+import { makeAttention, pollAttention } from './attention.ts'
 import { processOperations } from './contracts.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
@@ -18,6 +19,13 @@ export interface ProcessesOptions {
   readonly followPollMs?: number | undefined
   /** Spawn a specific program instead of the TypeScript supervisor entry (for a bundled installation). */
   readonly command?: SupervisorClientOptions['command']
+  /**
+   * Turn the terminal notifications a process prints (OSC 9/99/777) into inbox rows for whoever started it. Default
+   * true; `false` only strips the escapes from `processes.logs`/`follow`.
+   */
+  readonly terminalNotifications?: boolean | undefined
+  /** How often the logs of started processes are read for those escapes. Default 1000 ms. */
+  readonly notifyPollMs?: number | undefined
 }
 
 /** `MAOCODE_HOME`, else `$HOME/.maocode`; the same rule `packages/runtime` resolves the config directory with. */
@@ -57,6 +65,9 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       // Attach on boot when a supervisor already runs (a restart or a hot reload); never spawn here, so loading the
       // plugin in a kernel that does no process work costs one file read and no process.
       yield* client.attach.pipe(Effect.ignore)
-      return yield* processContributions({ client, followPollMs: options.followPollMs ?? 100 })
+      if (options.terminalNotifications === false) return yield* processContributions({ client, followPollMs: options.followPollMs ?? 100 })
+      const attention = yield* makeAttention({ home })
+      yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
+      return yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention })
     }),
   })

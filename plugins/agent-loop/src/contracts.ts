@@ -82,8 +82,19 @@ export const MemorySettings = Schema.Struct({
 })
 export type MemorySettings = typeof MemorySettings.Type
 
+/** How `agent.steer { mode: 'now' }` treats a tool call in flight. */
+export const SteeringSettings = Schema.Struct({
+  /**
+   * Operations a `now` steer may cancel while they run, besides every query (reads are always safe to cut). A mutation
+   * not listed here finishes first; tool calls the step had not started yet are skipped either way.
+   */
+  interruptibleTools: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type SteeringSettings = typeof SteeringSettings.Type
+
 /** Plugin configuration (`plugins.builtin.agent-loop.config` once the runtime lists it). */
 export const AgentLoopSettings = Schema.Struct({
+  steering: Schema.optionalKey(SteeringSettings),
   agents: Schema.optionalKey(Schema.Array(AgentDefinition)),
   /** The agent `agent.run` uses without `agent`. Defaults to `default`, which exists even when `agents` does not list it. */
   defaultAgent: Schema.optionalKey(Schema.String),
@@ -91,6 +102,8 @@ export const AgentLoopSettings = Schema.Struct({
   defaultModel: Schema.optionalKey(ModelId),
   /** Model calls per run before the loop stops; agents may set their own. */
   maxSteps: Schema.optionalKey(PositiveCount),
+  /** How the tool catalog reaches the model for agents that set no `deferred` of their own. Default `auto`. */
+  deferred: Schema.optionalKey(DeferredMode),
   compaction: Schema.optionalKey(CompactionSettings),
   memory: Schema.optionalKey(MemorySettings),
 })
@@ -150,14 +163,39 @@ export const agentRun = defineOperation({
   matchKey: input => input.agent ?? 'default',
 })
 
+/**
+ * `next-step` (default): the message waits for the turn's next safe point and rides its next model call, after any tool
+ * result in flight. `now`: the model call in flight is cut (its partial text kept), a running interruptible tool is
+ * cancelled, tool calls not started yet are skipped, and the next step starts at once with the message.
+ */
+export const SteerMode = Schema.Literals(['next-step', 'now'])
+export type SteerMode = typeof SteerMode.Type
+
+/** Where a steering message is: posted and waiting (`queued`), in a model call's prompt (`delivered`), answered (`applied`). */
+export const SteerState = Schema.Literals(['queued', 'delivered', 'applied'])
+export type SteerState = typeof SteerState.Type
+
+export class SteerUnsupported extends Schema.TaggedError<SteerUnsupported>()('SteerUnsupported', {
+  runId: Schema.String,
+  mode: SteerMode,
+  hint: Schema.String,
+}) {}
+
 export const agentSteer = defineOperation({
   id: 'agent.steer',
   kind: 'mutation',
   description:
-    'Posts a user message to the thread of a turn. A running turn reads it at its next model call; if the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). Runs only when the user asked.',
-  input: Schema.Struct({ runId: Schema.String, text: Schema.NonEmptyString }),
-  output: Schema.Struct({ runId: Schema.String, messageSeq: Count, delivered: Schema.Literals(['next-step', 'new-run']) }),
-  error: Schema.Union([AgentRunNotFound, AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, ...ThreadErrors]),
+    'Posts a user message to the thread of a turn. `mode: "next-step"` (default) lets a running turn read it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) in flight and starts the next step with it. If the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). Its delivery (queued, delivered, applied) is reported on agent.events. Runs only when the user asked.',
+  input: Schema.Struct({ runId: Schema.String, text: Schema.NonEmptyString, mode: Schema.optionalKey(SteerMode) }),
+  output: Schema.Struct({
+    runId: Schema.String,
+    messageSeq: Count,
+    /** The posted message; `SteerDelivery` events on agent.events name it. */
+    messageId: Schema.optionalKey(Schema.String),
+    mode: Schema.optionalKey(SteerMode),
+    delivered: Schema.Literals(['next-step', 'new-run']),
+  }),
+  error: Schema.Union([AgentRunNotFound, AgentNotFound, AgentModelMissing, NothingToRun, AgentLoopFailure, SteerUnsupported, ...ThreadErrors]),
 })
 
 export const agentInterrupt = defineOperation({
@@ -256,6 +294,8 @@ export const AgentEvent = Schema.Union([
   Schema.TaggedStruct('Compacted', { ...EventBase, pruned: Count, summarizedThrough: Schema.NullOr(Count) }),
   Schema.TaggedStruct('StepFinished', { ...EventBase, finishReason: Schema.String, messageSeq: Schema.NullOr(Count) }),
   Schema.TaggedStruct('TurnFinished', { ...EventBase, stopReason: Schema.Literals(['stop', 'max-steps', 'interrupted']) }),
+  /** A steering message moved: `queued` when posted, `delivered` when a model call's prompt includes it, `applied` once that call answered. */
+  Schema.TaggedStruct('SteerDelivery', { ...EventBase, messageId: Schema.String, messageSeq: Count, mode: SteerMode, state: SteerState }),
 ])
 export type AgentEvent = typeof AgentEvent.Type
 

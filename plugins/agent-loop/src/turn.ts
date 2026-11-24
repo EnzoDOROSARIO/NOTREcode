@@ -1,4 +1,13 @@
-import { type AnyOperation, type Invocation, Kernel, type Participant, WireError, withApproval, withInvocation } from '@maocode/kernel'
+import {
+  type AnyOperation,
+  type ApprovalIssuerShape,
+  type Invocation,
+  Kernel,
+  type Participant,
+  WireError,
+  withApproval,
+  withInvocation,
+} from '@maocode/kernel'
 import { activity, awaitApproval, RunScope } from '@maocode/runs'
 import { type MessagePart, messagesList, participantKinds } from '@maocode/threads/contracts'
 import { Deferred, Effect, Schema } from 'effect'
@@ -9,6 +18,8 @@ import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
 import { partKinds, type StepMeta } from './history.ts'
 import type { ResolvedAgent, Settings } from './settings.ts'
+import { ThreadSettings } from './thread-settings.ts'
+import type { Steering } from './steering.ts'
 
 export const TurnInput = Schema.Struct({
   threadId: Schema.String,
@@ -70,7 +81,22 @@ export interface TurnDeps {
   /** In-process cut of a model call in flight; registered per drive, completed by agent.interrupt. */
   readonly registerAbort: (runId: string) => Effect.Effect<Deferred.Deferred<void>>
   readonly unregisterAbort: (runId: string) => Effect.Effect<void>
+  /** Steering delivery states and the `now` cut (`agent.steer`). */
+  readonly steering: Steering
+  /** Mints the grant an approved tool call re-runs with; `undefined` when the kernel does not trust this plugin to approve. */
+  readonly approvals: ApprovalIssuerShape | undefined
 }
+
+/** What a tool call becomes when a `now` steer cancels or skips it: an error result the model reads before the message. */
+const steeredAway = (started: boolean): ToolOutcome => ({
+  _tag: 'Done',
+  output: {
+    error: started
+      ? 'cancelled: the user sent a message that interrupts this call; read it, then decide whether to call again'
+      : 'skipped: the user sent a message before this call started; read it, then decide whether to call it',
+  },
+  isError: true,
+})
 
 /** True when someone other than the agent posted after `seenThrough`: the turn has input it has not answered. */
 export const hasPending = (input: { readonly threadId: string; readonly seenThrough: number; readonly selfId: string }) =>
@@ -81,15 +107,11 @@ export const hasPending = (input: { readonly threadId: string; readonly seenThro
   })
 
 /**
- * The input string a grant is compared against. The kernel admits a grant on `JSON.stringify` of the decoded input,
- * whose key order is the schema's, not the model's. An undecodable input falls back to its raw form, so the grant never
- * matches and the kernel reports `InvalidInput` as usual.
+ * The input a grant covers: the decoded input, whose key order is the schema's, not the model's. An undecodable input
+ * falls back to its raw form, so the grant never matches and the kernel reports `InvalidInput` as usual.
  */
 const grantInputOf = (operation: AnyOperation, input: typeof Schema.Json.Type) =>
-  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(
-    Effect.map(decoded => JSON.stringify(decoded)),
-    Effect.orElseSucceed(() => JSON.stringify(input)),
-  )
+  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.orElseSucceed((): unknown => input))
 
 /**
  * Runs one tool call as an operation. Approval asks come back as `NeedsApproval`; every other refusal or failure is an
@@ -126,11 +148,13 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const kernel = yield* Kernel
     const scope = yield* RunScope
     const runId = scope.runId
-    const agent: ResolvedAgent = yield* deps.settings.agent(input.agent)
+    // Read once per turn: a thread setting changed mid-turn applies from the next turn.
+    const overrides = yield* ThreadSettings.overrides(input.threadId)
+    const agent: ResolvedAgent = ThreadSettings.agentFor(yield* deps.settings.agent(input.agent), overrides)
     const user: Participant = { id: input.user.id, kind: input.user.kind }
     const project = input.project ?? undefined
     const as = agentInvocation({ agent, user, threadId: input.threadId, project, correlationId: runId })
-    const compaction = deps.settings.compaction
+    const compaction = ThreadSettings.compactionFor(deps.settings, overrides)
     const abort = yield* deps.registerAbort(runId)
     yield* Effect.addFinalizer(() => deps.unregisterAbort(runId))
     const base = { runId, threadId: input.threadId }
@@ -162,21 +186,27 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           }
         }
         const { prompt, toolset } = assembled
+        yield* deps.steering.delivered({ ...base, step, through: prompt.through })
+        const cut = yield* deps.steering.arm({ threadId: input.threadId, step, through: prompt.through })
         const answer = yield* callModel({
           request: { model: input.model, system: prompt.system, messages: prompt.messages, tools: prompt.tools },
           as,
           onText: delta => deps.publish({ _tag: 'TextDelta', ...base, step, delta }),
           onReasoning: delta => deps.publish({ _tag: 'ReasoningDelta', ...base, step, delta }),
           abort,
-        })
-        const toolCalls: Array<ToolCallRecord> = answer.interrupted
-          ? []
-          : answer.toolCalls.map(call => ({
-              callId: call.id,
-              toolName: call.name,
-              operationId: toolset.operationOf.get(call.name)?.id ?? null,
-              input: call.params,
-            }))
+          cut,
+        }).pipe(Effect.ensuring(deps.steering.disarm(input.threadId)))
+        if (!answer.interrupted && !answer.steered) yield* deps.steering.applied({ ...base, step })
+        // A cut step keeps its partial text; its tool calls were never complete, so none of them runs.
+        const toolCalls: Array<ToolCallRecord> =
+          answer.interrupted || answer.steered
+            ? []
+            : answer.toolCalls.map(call => ({
+                callId: call.id,
+                toolName: call.name,
+                operationId: toolset.operationOf.get(call.name)?.id ?? null,
+                input: call.params,
+              }))
         const meta: StepMeta = { runId, step, promptThrough: prompt.through }
         const content: Array<MessagePart> = []
         if (answer.reasoning.length > 0) content.push({ _tag: 'Extension', kind: partKinds.reasoning, data: { text: answer.reasoning } })
@@ -188,7 +218,13 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             : yield* postOnce({ threadId: input.threadId, parts: [{ _tag: 'Extension', kind: partKinds.step, data: meta }, ...content], key, as })
         for (const call of toolCalls)
           yield* deps.publish({ _tag: 'ToolCalled', ...base, step, callId: call.callId, operationId: call.operationId ?? call.toolName, input: call.input })
-        yield* deps.publish({ _tag: 'StepFinished', ...base, step, finishReason: answer.finishReason ?? 'interrupted', messageSeq: posted?.seq ?? null })
+        yield* deps.publish({
+          _tag: 'StepFinished',
+          ...base,
+          step,
+          finishReason: answer.finishReason ?? (answer.steered ? 'steered' : 'interrupted'),
+          messageSeq: posted?.seq ?? null,
+        })
         return {
           interrupted: answer.interrupted,
           toolCalls,
@@ -198,7 +234,18 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         }
       })
 
-    const toolStep = (step: number, index: number, call: ToolCallRecord) =>
+    /** Runs a call, unless a `now` steer arrived after the step's prompt; an interruptible one is cancelled by a later one. */
+    const steerableTool = (call: ToolCallRecord, operation: AnyOperation | undefined, at: { readonly step: number; readonly through: number }) =>
+      Effect.gen(function* () {
+        if (yield* deps.steering.nowPending({ threadId: input.threadId, through: at.through })) return steeredAway(false)
+        if (operation === undefined || !deps.settings.steering.interruptible(operation)) return yield* runTool(call, as, agent)
+        const cut = yield* deps.steering.arm({ threadId: input.threadId, step: at.step, through: at.through })
+        return yield* Effect.raceFirst(runTool(call, as, agent), Effect.as(Deferred.await(cut), steeredAway(true))).pipe(
+          Effect.ensuring(deps.steering.disarm(input.threadId)),
+        )
+      })
+
+    const toolStep = (step: number, index: number, call: ToolCallRecord, through: number) =>
       Effect.gen(function* () {
         const name = `step:${step}:tool:${index}`
         const operation = call.operationId === null ? undefined : yield* kernel.operation(call.operationId)
@@ -208,7 +255,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           Effect.gen(function* () {
             const outcome: ToolOutcome = asksFirst
               ? { _tag: 'NeedsApproval', reason: `agent ${agent.id} asks before every change` }
-              : yield* runTool(call, as, agent)
+              : yield* steerableTool(call, operation, { step, through })
             if (outcome._tag === 'NeedsApproval') yield* deps.publish({ _tag: 'ApprovalNeeded', ...base, step, callId: call.callId, reason: outcome.reason })
             return outcome
           }),
@@ -228,8 +275,16 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           const output = { error: `the user rejected ${operation.id}${reason}; do not retry this call unless the user asks`, rejectedBy: approval.by }
           return { _tag: 'Done' as const, output, isError: true } satisfies ToolOutcome
         }
+        if (deps.approvals === undefined)
+          return {
+            _tag: 'Done' as const,
+            output: {
+              error: `approved, but this kernel does not let agent-loop issue approval grants, so ${operation.id} cannot run as the agent; add agent-loop to the kernel's approvalIssuers, or run the call yourself`,
+            },
+            isError: true,
+          } satisfies ToolOutcome
         // The grant admits the guard's Ask for this exact call only, so the call keeps the agent as its participant.
-        const grant = { operationId: operation.id, input: yield* grantInputOf(operation, call.input), by: approval.by }
+        const grant = deps.approvals.issue({ operationId: operation.id, input: yield* grantInputOf(operation, call.input), by: approval.by })
         const second = yield* activity(`${name}:approved`, runTool(call, as, agent).pipe(withApproval(grant)), { output: ToolOutcome })
         return second._tag === 'Done'
           ? second
@@ -273,7 +328,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       const results: Array<MessagePart> = []
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- tool calls run in the order the model gave them, each journaled
       for (const [index, call] of answer.toolCalls.entries()) {
-        const outcome = yield* toolStep(step, index, call)
+        const outcome = yield* toolStep(step, index, call, answer.promptThrough)
         if (outcome._tag !== 'Done') continue
         results.push({ _tag: 'ToolResult', callId: call.callId, output: outcome.output, isError: outcome.isError })
         yield* deps.publish({ _tag: 'ToolFinished', ...base, step, callId: call.callId, isError: outcome.isError })

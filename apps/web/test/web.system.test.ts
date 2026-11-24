@@ -88,11 +88,17 @@ describe('maocode web app', () => {
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'One more thing')
             yield* seeAttached(page, '#interrupt')
+            // The second action interrupts instead of waiting; the steered bubble shows its delivery state.
+            yield* seeAttached(page, '#steer-now')
+            yield* seeText(page, '[data-part="steer-status"][data-state="queued"][data-mode="next-step"]', 'Queued for the next step')
+            yield* shoot('10-steer-queued')
 
             // Approving resumes the run: the tool result is posted and the model's next answer arrives.
             yield* click(page, 'button', 'Approve')
             yield* seeText(page, '#messages', 'Saved.')
             yield* seeAttached(page, '#run-state[data-state="completed"]')
+            yield* seeText(page, '[data-part="steer-status"][data-state="applied"]', 'Applied')
+            yield* shoot('11-steer-applied')
             yield* seeText(page, '[data-part="tool"][data-status="done"]', 'Demo write')
 
             // A tool row opens to its input and result.

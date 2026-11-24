@@ -1,6 +1,6 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, Schedule } from 'effect'
 import { recordOutput, runCliIn, scratch, startCli } from './harness.ts'
 
 /** The agent answers whatever woke it: two scripted turns (a test fire and a timer wake). */
@@ -81,5 +81,30 @@ describe('mao wake / mao triggers', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Each command boots the CLI runtime in-process; the last ones run scripted agent turns.
     30_000,
+  )
+
+  it.live(
+    'the REPL runs the trigger supervisor while it is open: a due timer wakes the thread without mao serve',
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch
+        yield* dir.writeFile(`${dir.root}/script.json`, modelScript)
+        const env = { MAOCODE_SCRIPTED_MODEL: `${dir.root}/script.json` }
+        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dir.home, project: dir.project, args, env })
+        const thread = /[0-9a-f-]{36}/.exec((yield* mao('threads', 'new', 'repl wake')).stdout)?.[0] ?? ''
+        const timer = yield* mao('wake', thread, 'on', 'timer', '1ms', '--message', 'Wake from the REPL.')
+        const id = /^(trg_\w+)/.exec(timer.stdout)?.[1] ?? ''
+        // A REPL that stays open (no input yet); nothing else supervises.
+        const repl = yield* startCli({ home: dir.home, project: dir.project, args: ['repl', '--resume', thread], env, keepOpen: true })
+        // Another invocation reads the shared history until the REPL's supervisor recorded the fire.
+        const fired = yield* mao('triggers', 'history', id).pipe(
+          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: result => /\tfired\t/.test(result.stdout) }),
+          Effect.timeout('10 seconds'),
+        )
+        yield* repl.stop
+        assert.match(fired.stdout, new RegExp(`\\tfired\\t${id}\\ttimer: `))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the CLI runtime for the REPL and for each history read.
+    20_000,
   )
 })

@@ -38,6 +38,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   agents: 'Agents: the configured presets with their model, approval mode and tools.',
   models: 'Language models the installed providers offer.',
   runs: 'Durable runs: list, inspect, watch, approve, reject, cancel, pause, resume, retry.',
+  triggers: 'Triggers: what wakes an agent or starts work (timers, runs, threads, processes, tests, events, webhooks, polls, scripts, PRs) and why each fired.',
   plugins: 'Plugins: list, inspect, install (directory, git, npm), update, sync, remove, enable, disable, configure; hot plugin versions.',
   packs: 'Plugin packs: named sets of plugins with config presets, installed in one step.',
   workspaces: "One JJ workspace per thread: create, inspect, snapshot, integrate a thread's work onto its base, remove.",
@@ -52,6 +53,8 @@ export const commandGroups: Readonly<Record<string, string>> = {
   tests: 'Run test files through the fleet: planned here or sharded across workers.',
   federation: 'Share individual threads with another installation (federation.enabled in config.json).',
   watchtower: 'Watch related harnesses (t3code, OpenCode, DSH, pi, Claude Code, Codex, dshfiles) and keep the comparison current.',
+  sessions: 'Search archive of Claude Code, Codex, opencode and pi sessions and maocode threads: local, read only, redacted.',
+  lkg: 'Last known good build: a pinned, health-gated copy of the CLI that `mao-lkg` runs when the main build is broken.',
 }
 
 const turnOperations = [
@@ -173,9 +176,9 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'threads steer',
-    summary: "Post a message the thread's running turn reads at its next model call (- reads stdin).",
+    summary: "Post a message the thread's running turn reads at its next model call, or with --now at once, interrupting the step in flight (- reads stdin).",
     target: ops('threads.get', 'runs.list', 'agent.steer'),
-    json: "{runId, messageSeq, delivered: 'next-step'|'new-run'}",
+    json: "{runId, messageSeq, messageId, mode: 'next-step'|'now', delivered: 'next-step'|'new-run'}",
     complete: 'thread',
   },
   {
@@ -304,6 +307,39 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     summary: 'The run kinds plugins registered, which `runs.start` accepts.',
     target: ops('runs.kinds'),
     json: 'RunKindInfo[]',
+  },
+  {
+    path: 'wake',
+    summary:
+      'Wake a thread’s agent when something happens: `mao wake <thread> on timer 30m`, `on pr owner/repo#12 --event merged`, `on script ./check.sh`, `on run <id>`, `on thread <id>`, `on process <name>`, `on tests`, `on event mcp:github`, `on poll "<cmd>"`, `on webhook github --secret secret:GH`.',
+    target: ops('wake.me'),
+    json: '{trigger, summary}',
+    complete: 'thread',
+  },
+  { path: 'triggers list', summary: 'Every trigger: id, on/off, source, what it watches, fires, name.', target: ops('triggers.list'), json: 'Trigger[]' },
+  { path: 'triggers show', summary: 'One trigger: source, filter, action, limits and counters.', target: ops('triggers.get'), json: 'Trigger' },
+  {
+    path: 'triggers history',
+    summary: 'Why each trigger fired or did not: fired, failed, deduped, rateLimited, loop, rejected, dryRun, newest first.',
+    target: ops('triggers.history'),
+    json: 'Fire[]',
+  },
+  { path: 'triggers sources', summary: 'The source types a trigger can watch (plugins add more).', target: ops('triggers.sources'), json: 'SourceInfo[]' },
+  { path: 'triggers enable', summary: 'Turn a trigger back on.', target: ops('triggers.enable'), json: 'Trigger' },
+  { path: 'triggers disable', summary: 'Turn a trigger off without deleting it or its history.', target: ops('triggers.disable'), json: 'Trigger' },
+  { path: 'triggers remove', summary: 'Delete a trigger (needs --confirm); its history stays.', target: ops('triggers.remove'), json: '{removed, trigger}' },
+  {
+    path: 'triggers fire',
+    summary: 'Fire a trigger now with a test event (--data JSON), through the same filter, dedup, rate limit and loop checks; --dry-run only reports.',
+    target: ops('triggers.fire'),
+    json: 'Fire',
+  },
+  {
+    path: 'triggers run',
+    summary: 'Run every enabled trigger in the foreground (what `mao serve` does) and print each fire.',
+    target: ops('triggers.run'),
+    json: 'Fire (JSONL)',
+    repl: false,
   },
   {
     path: 'agents list',
@@ -665,6 +701,42 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     json: 'WatchDiff {sinceReportId, sinceAt, sources[], statusChanges[]}',
   },
   {
+    path: 'sessions sources',
+    summary: 'Each archive source: enabled or not, the directories it reads (account profiles too), indexed sessions, what to do next.',
+    target: ops('sessions.sources'),
+    json: '{sources: SourceStatus[], enabledExternal}',
+  },
+  {
+    path: 'sessions enable',
+    summary: 'Enable a source (claude, codex, opencode, pi, maocode) so its local session files are indexed; --off disables it and drops its sessions.',
+    target: ops('sessions.enable'),
+    json: 'SourceStatus',
+  },
+  {
+    path: 'sessions index',
+    summary: 'Bring the index up to date: only changed files are read again (by modification time and size); --rebuild reads everything.',
+    target: ops('sessions.index'),
+    json: '{scanned, indexed, unchanged, removed, unsupported, failed[]}',
+  },
+  {
+    path: 'sessions search',
+    summary: 'Full-text search across archived sessions, most query words first, with redacted snippets.',
+    target: ops('sessions.search'),
+    json: '{hits: [{session, snippet, matches, words}], indexing}',
+  },
+  {
+    path: 'sessions show',
+    summary: 'One archived session read from its raw file: its summary and a page of redacted messages.',
+    target: ops('sessions.show'),
+    json: '{session, messages[], next}',
+  },
+  {
+    path: 'sessions import',
+    summary: 'Import an external session as a new maocode thread (threads.import); the raw file is not changed.',
+    target: ops('sessions.import'),
+    json: 'Thread',
+  },
+  {
     path: 'federation id',
     summary: "This installation's did:key and the URL peers reach it at; creates the key on first use.",
     target: ops('installation.info'),
@@ -755,6 +827,43 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     repl: false,
   },
   {
+    path: 'lkg status',
+    summary: 'The current last known good build: version, source revision, gate checks, whether the data is newer, launcher and fallback.',
+    target: local('LKG store under $MAOCODE_HOME/lkg (works without a kernel, so it works when the main build does not)'),
+    json: '{root, current: LkgManifest | null, data: {database, migrations, newer} | null, settings, shim: {path, installed}, versions}',
+  },
+  {
+    path: 'lkg list',
+    summary: 'Every stored build, newest promotion first; * marks the one `mao-lkg` runs.',
+    target: local('LKG store under $MAOCODE_HOME/lkg (works without a kernel, so it works when the main build does not)'),
+    json: '(LkgManifest & {current})[]',
+  },
+  {
+    path: 'lkg promote',
+    summary: 'Build the checkout (or take --from <dist>), run the health gate on it, and only if it passes make it the last known good build.',
+    target: local('LKG store under $MAOCODE_HOME/lkg (works without a kernel, so it works when the main build does not)'),
+    json: '{promoted, current: LkgManifest, previous, pruned}',
+    repl: false,
+  },
+  {
+    path: 'lkg rollback',
+    summary: 'Point `mao-lkg` at the build promoted before the current one, or at <id>; refused when the data is newer than it unless --force.',
+    target: local('LKG store under $MAOCODE_HOME/lkg (works without a kernel, so it works when the main build does not)'),
+    json: '{current: LkgManifest, previous, changed}',
+  },
+  {
+    path: 'lkg install-shim',
+    summary: 'Write the `mao-lkg` launcher into the store and into --dir (default ~/.local/bin); it runs the pinned build without the checkout.',
+    target: local('LKG store under $MAOCODE_HOME/lkg (works without a kernel, so it works when the main build does not)'),
+    json: '{written: string[], onPath}',
+  },
+  {
+    path: 'lkg config',
+    summary: 'Show or change the LKG settings: --auto-fallback on|off (re-run the LKG when mao crashes before a command), --keep N, --gate-tests a,b.',
+    target: local('LKG store under $MAOCODE_HOME/lkg (works without a kernel, so it works when the main build does not)'),
+    json: '{autoFallback, keep, gateTests}',
+  },
+  {
     path: '__complete',
     summary: 'Completion candidates for the words after `mao`, one per line (used by the completion scripts).',
     target: local('candidate listing from this table, the registry and live ids'),
@@ -782,6 +891,13 @@ export const replCommands: ReadonlyArray<{ readonly name: string; readonly usage
   { name: 'approve', usage: '/approve', summary: 'Approve the call the current run waits for.', target: ops('runs.get', 'runs.approve') },
   { name: 'reject', usage: '/reject [reason]', summary: 'Reject the call the current run waits for.', target: ops('runs.get', 'runs.reject') },
   { name: 'interrupt', usage: '/interrupt', summary: 'Stop the running turn (Ctrl-C does the same).', target: ops('agent.interrupt') },
+  {
+    name: 'steer',
+    usage: '/steer [--now] <message>',
+    summary: 'Steer the current turn: read at its next step, or with --now interrupt the step in flight. Typing while a turn runs does the same.',
+    target: ops('agent.steer'),
+  },
+  { name: 'now', usage: '/now <message>', summary: 'Interrupt the step in flight and continue with this message.', target: ops('agent.steer') },
   {
     name: 'rewind',
     usage: '/rewind [checkpointId]',

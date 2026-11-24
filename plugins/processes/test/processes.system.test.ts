@@ -228,4 +228,27 @@ describe('processes supervisor', () => {
       }),
     30_000,
   )
+
+  it.live(
+    'terminal notification escapes a process prints are stripped from processes.logs',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* installation
+        const { file, directory } = yield* script(
+          'process.stdout.write("build \\u001b]9;tests passed\\u0007ok\\n")\nprocess.stdout.write("\\u001b]777;notify;Dev;ready\\u001b\\\\done\\n")\n',
+        )
+        const kernel = yield* kernelWith(home)
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            yield* kernel.invoke(processesStart, { name: 'osc', command: nodeCommand(file), cwd: directory })
+            assert.isTrue(yield* waitForLog(kernel, 'osc', 'done'))
+            const logs = yield* kernel.invoke(processesLogs, { name: 'osc', tail: 10 })
+            assert.include(logs.text, 'build ok\ndone\n')
+            assert.notInclude(logs.text, '\u001b')
+          }),
+          shutdown(kernel),
+        )
+      }),
+    30_000,
+  )
 })

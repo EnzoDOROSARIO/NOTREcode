@@ -1,4 +1,5 @@
 import { agentEvents } from '@maocode/agent-loop/contracts'
+import { InboxEvent, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
 import { threadsArchive, Thread, ThreadSearchHit, threadsList, threadsSearch } from '@maocode/threads/contracts'
 import { Clock, Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { Command, Mount, Subscription, type Update } from 'foldkit'
@@ -29,6 +30,10 @@ const Model = Schema.Struct({
   /** The clock the row ages are drawn against, ticked by a subscription so the view stays pure. */
   now: Schema.Number,
   error: Schema.String,
+  /** Unread inbox rows that belong to a thread (notifications, approvals, mentions): the row badges count them. */
+  unread: Schema.Array(Schema.Struct({ id: Schema.String, thread: Schema.String })),
+  /** The thread last picked here: its rows are marked read as they arrive, because the user is looking at it. */
+  opened: Schema.String,
 })
 type Model = typeof Model.Type
 
@@ -45,6 +50,8 @@ const Message = defineMessageUnion({
   SearchFailed: { message: Schema.String },
   ReachedEnd: {},
   Ticked: { now: Schema.Number },
+  ReceivedInbox: { event: InboxEvent },
+  MarkedRead: {},
   Failed: { message: Schema.String },
 })
 type Message = typeof Message.Type
@@ -74,6 +81,31 @@ const ArchiveThread = Command.define('ArchiveThread', {
       Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
     ),
 })
+
+/** Viewing a thread reads its inbox rows: `inbox.markRead`, so every other client's badge clears too. */
+const MarkRead = Command.define('MarkRead', {
+  args: { ids: Schema.Array(Schema.String) },
+  messages: [Message.MarkedRead, Message.Failed],
+  execute: ({ ids }: { readonly ids: ReadonlyArray<string> }) => {
+    const [first, ...rest] = ids
+    if (first === undefined) return Effect.succeed(Message.MarkedRead())
+    return KernelClient.use(client => client.invoke(inboxMarkRead, { ids: [first, ...rest] })).pipe(
+      Effect.map(() => Message.MarkedRead()),
+      Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
+    )
+  },
+})
+
+const threadRows = (items: ReadonlyArray<{ readonly id: string; readonly thread: string | null; readonly status: string }>) =>
+  items.flatMap(item => (item.thread === null || item.status !== 'unread' ? [] : [{ id: item.id, thread: item.thread }]))
+
+/** Applies one `inbox.watch` element to the unread rows: a snapshot replaces them, deltas add or drop one. */
+export const applyInbox = (unread: Model['unread'], event: InboxEvent): Model['unread'] => {
+  if (event._tag === 'Snapshot') return threadRows(event.items)
+  const id = event._tag === 'Removed' ? event.id : event.item.id
+  const rest = unread.filter(row => row.id !== id)
+  return event._tag === 'Removed' ? rest : [...rest, ...threadRows([event.item])]
+}
 
 const ReadClock = Command.define('ReadClock', {
   messages: [Message.Ticked],
@@ -111,11 +143,23 @@ const mergePage = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>):
 
 const update = (model: Model, message: Message) =>
   Message.match<Update.ReturnWithOutMessage<Model, Message, ThreadListOut, KernelClient>>(message, {
-    StartedNew: () => ({ model: { ...model, query: '', hits: [] }, outMessage: StartedThread.make({}) }),
-    Selected: ({ threadId, title }) => ({
-      model: { ...model, query: '', hits: [], searching: false },
-      outMessage: SelectedThread.make({ threadId, title }),
-    }),
+    Selected: ({ threadId, title }) => {
+      const ids = model.unread.filter(row => row.thread === threadId).map(row => row.id)
+      return {
+        model: { ...model, query: '', hits: [], searching: false, opened: threadId },
+        outMessage: SelectedThread.make({ threadId, title }),
+        ...(ids.length === 0 ? {} : { commands: [MarkRead({ ids })] }),
+      }
+    },
+    StartedNew: () => ({ model: { ...model, query: '', hits: [], opened: '' }, outMessage: StartedThread.make({}) }),
+    ReceivedInbox: ({ event }) => {
+      const unread = applyInbox(model.unread, event)
+      const before = new Set(model.unread.map(row => row.id))
+      // Only rows new to this list: one already asked for is read once the removal arrives.
+      const seen = model.opened === '' ? [] : unread.filter(row => row.thread === model.opened && !before.has(row.id)).map(row => row.id)
+      return seen.length === 0 ? { model: { ...model, unread } } : { model: { ...model, unread }, commands: [MarkRead({ ids: seen })] }
+    },
+    MarkedRead: () => ({ model }),
     ArchiveThread: ({ threadId }) => ({ model, commands: [ArchiveThread({ threadId })] }),
     Archived: ({ threadId }) => ({
       model: {
@@ -181,6 +225,18 @@ const subscriptions = () =>
             ),
           )
         },
+      },
+    ),
+    // Unread rows only: a row read anywhere (this page, another client, `mao inbox read`) arrives as a removal.
+    inbox: entry(
+      {},
+      {
+        modelToDependencies: () => ({}),
+        dependenciesToStream: () =>
+          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(inboxWatch, { status: 'unread' })))).pipe(
+            Stream.map(event => Message.ReceivedInbox({ event })),
+            Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
+          ),
       },
     ),
     clock: entry(
@@ -276,6 +332,23 @@ const styles = {
     phone: { position: 'static', opacity: 1 },
   }),
   sentinel: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '24px', color: 'fg-subtle', fontSize: 'xs' }),
+  unread: css.class({
+    flex: 'none',
+    minWidth: '18px',
+    paddingInline: 0.5,
+    borderRadius: 'full',
+    backgroundColor: 'accent',
+    color: 'bg',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    lineHeight: 'tight',
+    textAlign: 'center',
+  }),
+}
+
+const unreadBadge = (model: Model, threadId: string, h: HtmlBuilder<Message>): ReadonlyArray<Html> => {
+  const count = model.unread.filter(row => row.thread === threadId).length
+  return count === 0 ? [] : [h.span([h.Class(styles.unread), h.DataAttribute('part', 'unread'), h.AriaLabel(`${count} unread`)], [String(count)])]
 }
 
 /** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
@@ -300,6 +373,7 @@ const row = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Messag
         ],
         [
           h.span([h.Class(classes(styles.title, truncate))], [thread.title]),
+          ...unreadBadge(model, thread.id, h),
           h.span([h.Class(styles.age)], [Format.relativeTime({ now: model.now, at: thread.updatedAt })]),
         ],
       ),
@@ -393,7 +467,7 @@ export const ThreadList = Bundle.make('ThreadList', {
   Model,
   Message,
   init: () => ({
-    model: { threads: [], next: null, query: '', hits: [], searching: false, loadingMore: false, now: 0, error: '' },
+    model: { threads: [], next: null, query: '', hits: [], searching: false, loadingMore: false, now: 0, error: '', unread: [], opened: '' },
     commands: [LoadThreadsPage({ append: false }), ReadClock()],
   }),
   update,

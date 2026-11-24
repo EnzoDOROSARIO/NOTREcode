@@ -14,19 +14,42 @@ The native agent loop: the first implementation of the `agent.run` contract ([pl
 
 ### Operations
 
-| Id                | Kind         | What                                                                                                                                                                                                                                                                                       |
-| ----------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `agent.run`       | mutation     | `{ threadId, model?, agent?, wait? }` → `{ runId, started, state }`. Starts an `agent.turn` run for the thread's pending messages (forked; `wait: true` returns once it completes or parks). A thread with an active turn returns that run (`started: false`). `matchKey` is the agent id. |
-| `agent.steer`     | mutation     | `{ runId, text }`: posts the text to the turn's thread as the caller. A running turn reads it at its next model call (`next-step`); an ended one starts a new turn with the same agent and model (`new-run`).                                                                              |
-| `agent.interrupt` | mutation     | `{ runId, reason? }`: `runs.cancel`, plus an in-process cut of a model call in flight. The run ends `cancelled` at its next step boundary; partial text is kept in the thread.                                                                                                             |
-| `agents.list`     | query        | The configured agents, always including the default one.                                                                                                                                                                                                                                   |
-| `agents.get`      | query        | One agent; `tools[].available` says which allowed operations are loaded and unary.                                                                                                                                                                                                         |
-| `agent.context`   | query        | The exact prompt the next model call would send (system, messages after compaction, tools, token estimate, instruction files).                                                                                                                                                             |
-| `agent.tools`     | query        | `{ agent?, threadId? }`: the resolved tool set: mode (`none`/`eager`/`deferred`), always-loaded and loaded tools, catalog size and token estimate.                                                                                                                                         |
-| `context.compact` | mutation     | `{ threadId, agent?, model?, force?, idempotencyKey? }`: the replaceable compaction strategy (default impl at `strength: 'default'`).                                                                                                                                                      |
-| `agent.events`    | subscription | Live progress of turns in this process: `StepStarted`, `TextDelta`, `ReasoningDelta`, `ToolCalled`, `ToolFinished`, `ApprovalNeeded`, `Compacted`, `StepFinished`, `TurnFinished`, filtered by `runId`/`threadId`.                                                                         |
+| Id                | Kind         | What                                                                                                                                                                                                                                                                                                    |
+| ----------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent.run`       | mutation     | `{ threadId, model?, agent?, wait? }` → `{ runId, started, state }`. Starts an `agent.turn` run for the thread's pending messages (forked; `wait: true` returns once it completes or parks). A thread with an active turn returns that run (`started: false`). `matchKey` is the agent id.              |
+| `agent.steer`     | mutation     | `{ runId, text, mode? }`: posts the text to the turn's thread as the caller. `mode: 'next-step'` (default) rides the next model call; `'now'` cuts what is in flight and starts the next step with it (below). An ended turn starts a new one (`delivered: 'new-run'`). Returns `messageId` and `mode`. |
+| `agent.interrupt` | mutation     | `{ runId, reason? }`: `runs.cancel`, plus an in-process cut of a model call in flight. The run ends `cancelled` at its next step boundary; partial text is kept in the thread.                                                                                                                          |
+| `agents.list`     | query        | The configured agents, always including the default one.                                                                                                                                                                                                                                                |
+| `agents.get`      | query        | One agent; `tools[].available` says which allowed operations are loaded and unary.                                                                                                                                                                                                                      |
+| `agent.context`   | query        | The exact prompt the next model call would send (system, messages after compaction, tools, token estimate, instruction files).                                                                                                                                                                          |
+| `agent.tools`     | query        | `{ agent?, threadId? }`: the resolved tool set: mode (`none`/`eager`/`deferred`), always-loaded and loaded tools, catalog size and token estimate.                                                                                                                                                      |
+| `context.compact` | mutation     | `{ threadId, agent?, model?, force?, idempotencyKey? }`: the replaceable compaction strategy (default impl at `strength: 'default'`).                                                                                                                                                                   |
+| `agent.events`    | subscription | Live progress of turns in this process: `StepStarted`, `TextDelta`, `ReasoningDelta`, `ToolCalled`, `ToolFinished`, `ApprovalNeeded`, `Compacted`, `StepFinished`, `TurnFinished`, `SteerDelivery`, filtered by `runId`/`threadId`.                                                                     |
 
 It also contributes the `agent.turn` run kind (`runs.body` impl + `runs.kinds` entry) and an admit guard `agent-loop/humans-approve` on `runs.approve` that denies agent participants.
+
+### Steering: two actions, visible delivery
+
+Two explicit actions (Happier's "steer now" / "send now", Temporal's "rides the next tool result", cmux's delivery
+states; [plans/15-inspiration.md](../../plans/15-inspiration.md) HA3, TA1, CM2):
+
+1. **`next-step`** (default). The message waits for the next safe point: a tool call in flight finishes, its result is
+   posted, and the next model call's prompt holds the message after that result.
+2. **`now`**. The model call in flight is cut (its partial text is kept as the step's message, its unfinished tool calls
+   are dropped) and the next step starts at once with the message. A tool call in flight is cancelled when it is
+   interruptible (every query, plus `steering.interruptibleTools`); a mutation in flight finishes first. Tool calls the
+   step had not started are skipped. Cancelled and skipped calls get an error result telling the model why, so the
+   prompt never has a call without its result. A `now` steer is not an interrupt: the run keeps going.
+
+Each steering message reports its delivery on `agent.events` as `SteerDelivery { messageId, messageSeq, mode, state }`:
+`queued` when posted, `delivered` when a model call's prompt includes it, `applied` once that call answered without being
+cut. States only move forward. The registry is per thread and in process (`steering.ts`); the message itself is a durable
+thread message, so a resumed turn still reads it (without the live states). A parked turn (`waitingApproval`) has nothing
+in flight: either mode is delivered at the step after the approval.
+
+The web composer sends `next-step` on Enter and `now` on ⌘/Ctrl+Enter or its lightning button; the CLI has
+`mao threads steer --now`, and the REPL steers a running turn with whatever is typed (Enter) or `/now <text>`, printing
+`[steer queued|delivered|applied]`. External runtimes accept `next-step` only (see `@maocode/agent-runtimes`).
 
 ## Use
 
@@ -60,7 +83,7 @@ agentLoopPlugin({
 })
 ```
 
-The default agent (`default`, or `defaultAgent`) exists even when `agents` does not list it; its tools are the tools-core operations (`fs.*`, `shell.*`). The allowlist grows with what a plugin loaded, without a hard dependency: `memory.note` and `memory.search` when `@maocode/memory` is registered, `workspaces.integrate` when `@maocode/workspace-jj` is, `code.diagnostics` and `code.symbols` with `@maocode/code-intel`, `processes.start`, `processes.list`, `processes.logs` and `processes.stop` with `@maocode/processes`, `checkpoints.list` with `@maocode/checkpoints`, and `code.run` with `@maocode/codemode` (its tool mode decides whether the model sees it). Starting or stopping a process is a workspace-changing command: the CLI's approval policy guards it like `shell.run`. A configured `tools` list replaces that default and is used verbatim.
+The default agent (`default`, or `defaultAgent`) exists even when `agents` does not list it; its tools are the tools-core operations (`fs.*`, `shell.*`). The allowlist grows with what a plugin loaded, without a hard dependency: `memory.note` and `memory.search` when `@maocode/memory` is registered, `workspaces.integrate` when `@maocode/workspace-jj` is, `code.diagnostics` and `code.symbols` with `@maocode/code-intel`, `processes.start`, `processes.list`, `processes.logs` and `processes.stop` with `@maocode/processes`, `checkpoints.list` with `@maocode/checkpoints`, `code.run` with `@maocode/codemode` (its tool mode decides whether the model sees it), `agent.delegate` and `agent.children` with `@maocode/delegation` (start subagents, end the turn, be woken with their results) and `wake.me` with `@maocode/triggers` (schedule your own wake-up: a timer, a run, a PR, a script, …). Starting or stopping a process is a workspace-changing command: the CLI's approval policy guards it like `shell.run`. A configured `tools` list replaces that default and is used verbatim.
 
 ### Tool discovery (deferred tools)
 
@@ -111,7 +134,11 @@ When the kernel has `memory.digest` (`kernel.operation('memory.digest')`), every
 2. `compaction.test.ts`: summary of older turns with the recent turn verbatim, the thread unchanged; pruning large old tool results without a summary call.
 3. `tool-search.test.ts`: a scripted turn searches the deferred catalog, the match is loaded into the next call and called, and stays loaded (`agent.tools`, `agent.context`); the same 12-tool catalog eager versus deferred (13 versus 2 tools, under half the schema bytes); `auto` keeps a small catalog eager; an agent without a catalog is `none`.
 4. `history.test.ts`: prompt ordering of steering messages, closing dangling tool calls, marker application, the compaction cut.
-5. `agent-loop.test.ts` (memory cases): with `@maocode/memory` loaded, the digest follows the instructions in the system prompt, `agent.context.memory` counts it, the default allowlist gains `memory_note`/`memory_search`, and the byte budget truncates; with the plugin absent the prompt has no digest and the allowlist is unchanged; a disabled digest keeps the tools.
+5. `steering.test.ts`: a `now` steer cuts the held model call, keeps its partial text, completes the run (not cancelled)
+   and reports `queued → delivered → applied`, the next prompt ending with the message; `now` cancels an interruptible
+   tool in flight and skips the step's second call (results first, then the message); `next-step` lets the tool finish
+   (its real output reaches the model) and reports the same three states.
+6. `agent-loop.test.ts` (memory cases): with `@maocode/memory` loaded, the digest follows the instructions in the system prompt, `agent.context.memory` counts it, the default allowlist gains `memory_note`/`memory_search`, and the byte budget truncates; with the plugin absent the prompt has no digest and the allowlist is unchanged; a disabled digest keeps the tools.
 
 ## Open
 

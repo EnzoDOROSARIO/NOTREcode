@@ -28,6 +28,8 @@ export interface ModelAnswer {
   readonly finishReason: string | undefined
   /** True when `abort` cut the stream before the model finished. */
   readonly interrupted: boolean
+  /** True when `cut` (a `now` steer) ended the stream before the model finished; the turn goes on with a new step. */
+  readonly steered: boolean
 }
 
 /** Streams one model call, reporting deltas as they arrive. `abort` cuts the call at once. */
@@ -37,6 +39,8 @@ export const callModel = (input: {
   readonly onText?: (delta: string) => Effect.Effect<void>
   readonly onReasoning?: (delta: string) => Effect.Effect<void>
   readonly abort?: Deferred.Deferred<void>
+  /** Ends the stream like `abort`, without ending the turn. */
+  readonly cut?: Deferred.Deferred<void>
 }) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
@@ -46,7 +50,9 @@ export const callModel = (input: {
     const toolCalls: Array<ModelAnswer['toolCalls'][number]> = []
     const parts = kernel.stream(modelsInvoke, input.request)
     const abort = input.abort
-    yield* (abort === undefined ? parts : Stream.interruptWhen(parts, Deferred.await(abort))).pipe(
+    const cut = input.cut
+    const stops = [abort, cut].flatMap(deferred => (deferred === undefined ? [] : [Deferred.await(deferred)]))
+    yield* (stops.length === 0 ? parts : Stream.interruptWhen(parts, Effect.raceAll(stops))).pipe(
       Stream.runForEach(part => {
         switch (part._tag) {
           case 'TextDelta':
@@ -66,6 +72,7 @@ export const callModel = (input: {
       withInvocation(input.as),
     )
     const interrupted = finishReason === undefined && abort !== undefined && (yield* Deferred.isDone(abort))
-    const answer: ModelAnswer = { text, reasoning, toolCalls, finishReason, interrupted }
+    const steered = finishReason === undefined && !interrupted && cut !== undefined && (yield* Deferred.isDone(cut))
+    const answer: ModelAnswer = { text, reasoning, toolCalls, finishReason, interrupted, steered }
     return answer
   })

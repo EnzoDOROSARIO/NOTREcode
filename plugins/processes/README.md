@@ -35,6 +35,19 @@ and the supervisor backs off 1 s between attempts. The decision is the pure `dec
 - `requestTimeoutMs` (10 s), `spawnTimeoutMs` (15 s): bounds on one control request and on a freshly spawned supervisor.
 - `followPollMs` (100 ms): how often `processes.follow` asks the supervisor and the log for changes.
 - `command`: spawn a specific program instead of the TypeScript supervisor entry, for a bundled installation.
+- `terminalNotifications` (true), `notifyPollMs` (1000 ms): terminal notification escapes, below.
+
+### Terminal notifications
+
+A process that prints an OSC 9, OSC 99 or OSC 777 notification escape (a dev server saying it is ready, a test watcher
+saying it failed) gets an inbox row for whoever started it. `processes.logs` and `processes.follow` strip those escapes
+from the text they return (an escape cut in half is held back: the returned `cursor` stops before it). At
+`processes.start` the plugin records the caller's human (an agent's `onBehalfOf`) and thread in
+`<home>/processes/attention.json`, with the log's current size, so old output never notifies; a background scan (sleeps
+first, every `notifyPollMs`) reads only what each tracked log appended and calls `notifications.terminal` with source
+`{ kind: 'process', id: <name> }`. The cursor survives a restart. Without the inbox plugin the scan only advances its
+cursors. `terminalNotifications: false` stops the scan; the escapes are still stripped. The CLI's
+`plugins.builtin.processes.config` takes both options.
 
 Setup needs `FileSystem`, `Path` and `ChildProcessSpawner` (all in `@effect/platform-node`'s `NodeServices.layer`) and
 attaches to an existing supervisor when there is one; it never spawns during setup. `cwd` defaults to the calling
@@ -99,7 +112,11 @@ program.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 - `test/processes.test.ts` (in-process): the restart-policy decision table, the port environment names, bounded log
   tails and incremental reads (missing log, cursor at/past EOF), and the contract boundary (invalid input, a shutdown
   without `confirm`, a start with a missing `cwd` that must not spawn a supervisor).
-- `test/processes.system.test.ts` (real supervisors and real child processes): start/log/idempotent-by-name/stop with
+- `test/attention.test.ts` (in-process, a real inbox on SQLite): output before the start never notifies, an escape split
+  across two writes notifies once with its title, body, source and thread, a second pass sends nothing, and a new plugin
+  instance continues from the saved cursor.
+- `test/processes.system.test.ts` (real supervisors and real child processes): a process printing OSC 9 and OSC 777 has
+  them stripped from `processes.logs`; start/log/idempotent-by-name/stop with
   the process group proven gone; a **second kernel** reattaches, sees the running process and its earlier log, and does
   not spawn another supervisor; `follow` on a live process yields `Snapshot` + `Append` and a stopped one ends after its
   snapshot; `restart` keeps one record with a new pid, `shutdown` stops it and answers only after the registration,

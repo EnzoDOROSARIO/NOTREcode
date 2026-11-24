@@ -23,6 +23,16 @@ export const ItemStatus = Schema.Literals(itemStatuses)
 export type ItemStatus = typeof ItemStatus.Type
 
 /**
+ * What produced a notification, so a UI can badge it: a managed process (`process`, id = its name), a shell command
+ * (`shell`), an external agent CLI (`agent`, id = the agent id), or any other producer a plugin names.
+ */
+export const NotificationSource = Schema.Struct({
+  kind: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/)),
+  id: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
+})
+export type NotificationSource = typeof NotificationSource.Type
+
+/**
  * One inbox row for one recipient. The same event can produce one row per participant and thread; a row is deduplicated
  * by recipient + source (`run:<participant>:<runId>`, `mention:<participant>:<messageId>`, `notification:<id>`), so a
  * run that changes state updates its row instead of piling up.
@@ -42,6 +52,8 @@ export const AttentionItem = Schema.Struct({
   body: Schema.String,
   /** A deep link a notification or UI can open; null for derived items, which carry `thread`/`runId` instead. */
   url: Schema.NullOr(Schema.String),
+  /** What produced a notification (a process, a command, an agent CLI); null for derived rows and plain notifications. */
+  source: Schema.NullOr(NotificationSource),
   status: ItemStatus,
   createdAt: Millis,
   updatedAt: Millis,
@@ -140,8 +152,31 @@ export const notificationsSend = defineOperation({
     title: Title,
     body: Body,
     url: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2_000))),
+    /** The thread the notification belongs to, so the thread's unread badge counts it. */
+    thread: Schema.optionalKey(Schema.String),
+    source: Schema.optionalKey(NotificationSource),
   }),
   output: AttentionItem,
+  error: InboxStorageFailure,
+})
+
+export const TerminalNotificationInput = Schema.Struct({
+  title: Schema.String.check(Schema.isMaxLength(2_000)),
+  body: Schema.String.check(Schema.isMaxLength(8_192)),
+})
+
+export const notificationsTerminal = defineOperation({
+  id: 'notifications.terminal',
+  kind: 'mutation',
+  description:
+    'Records the notifications a program asked for with terminal escapes (OSC 9, OSC 99, OSC 777) in the inbox of the human behind the call (or `participant`), with their source. Called by plugins that read program output (processes, shell, external agent CLIs); returns nothing recorded when `terminalNotifications` is off. Runs only when a program the user started asked to notify.',
+  input: Schema.Struct({
+    source: NotificationSource,
+    thread: Schema.optionalKey(Schema.String),
+    participant: Schema.optionalKey(ParticipantRef),
+    notifications: Schema.NonEmptyArray(TerminalNotificationInput),
+  }),
+  output: Schema.Struct({ items: Schema.Array(AttentionItem) }),
   error: InboxStorageFailure,
 })
 
@@ -161,4 +196,13 @@ export const notificationsDeliver = defineOperation({
   error: InboxStorageFailure,
 })
 
-export const operations = [inboxList, inboxWatch, inboxMarkRead, inboxMarkAllRead, inboxCounts, notificationsSend, notificationsDeliver] as const
+export const operations = [
+  inboxList,
+  inboxWatch,
+  inboxMarkRead,
+  inboxMarkAllRead,
+  inboxCounts,
+  notificationsSend,
+  notificationsTerminal,
+  notificationsDeliver,
+] as const

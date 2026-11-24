@@ -41,6 +41,7 @@ describe.concurrent('W1 wiring', () => {
           'code-intel',
           'agent-loop',
           'watchtower',
+          'sessions',
           'config',
         ])
         const agent = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'agents.get', '{"id":"default"}'] })

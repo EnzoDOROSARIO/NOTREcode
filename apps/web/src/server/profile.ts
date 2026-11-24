@@ -7,7 +7,7 @@ import { Schema } from 'effect'
 const NoConfig = Schema.Struct({})
 
 /** The only tool the dev agent may call; the demo plugin registers `demo.write` and its `ask` guard. */
-export const demoAgentTools: ReadonlyArray<string> = ['demo.write']
+export const demoAgentTools: ReadonlyArray<string> = ['demo.write', 'demo.notify']
 
 /** The agents the dev app runs: one default agent, the scripted model when a script was given. */
 const agentLoopSettings = (options: { readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined }) => {

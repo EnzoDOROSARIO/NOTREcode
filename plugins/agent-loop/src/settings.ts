@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { type AgentApprovalMode, type AgentLoopSettings, AgentModelMissing, AgentNotFound, type DeferredMode } from './contracts.ts'
+import { type AgentApprovalMode, type AgentLoopSettings, AgentModelMissing, AgentNotFound, type CompactionSettings, type DeferredMode } from './contracts.ts'
 
 export const defaultAgentId = 'default'
 
@@ -25,6 +25,10 @@ export const optionalDefaultTools = [
   'checkpoints.list',
   // Code mode's tool modes decide whether the model sees it; in the default `tools` mode it is removed from requests.
   'code.run',
+  // Coordinator and wake-ups (`@maocode/delegation`, `@maocode/triggers`): delegate, check children, schedule your own wake.
+  'agent.delegate',
+  'agent.children',
+  'wake.me',
 ] as const
 
 /**
@@ -78,6 +82,19 @@ export interface ResolvedCompaction {
 
 export const participantIdOf = (agentId: string) => `agent:${agentId}`
 
+/** Compaction settings with their defaults filled; a thread's own `compaction` goes through it too. */
+const compactionOf = (compactionSettings: CompactionSettings = {}): ResolvedCompaction => {
+  const contextWindow = compactionSettings.contextWindow ?? 200_000
+  return {
+    enabled: compactionSettings.enabled ?? true,
+    threshold: compactionSettings.threshold ?? 0.8,
+    keepRecentTurns: compactionSettings.keepRecentTurns ?? 2,
+    pruneMinChars: compactionSettings.pruneMinChars ?? 2_000,
+    model: compactionSettings.model,
+    windowOf: model => compactionSettings.contextWindows?.[model] ?? contextWindow,
+  }
+}
+
 export const resolveSettings = (settings: AgentLoopSettings) => {
   const defaultId = settings.defaultAgent ?? defaultAgentId
   const maxSteps = settings.maxSteps ?? 50
@@ -95,23 +112,14 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     participantId: participantIdOf(definition.id),
     usesDefaultTools: definition.tools === undefined,
     deferral: {
-      mode: definition.deferred ?? 'auto',
+      mode: definition.deferred ?? settings.deferred ?? 'auto',
       catalog: definition.deferredTools ?? (definition.tools === undefined ? defaultDeferredTools : []),
       maxTools: definition.deferThreshold?.tools ?? 8,
       maxTokens: definition.deferThreshold?.tokens ?? 2_000,
     },
   }))
   const byId = new Map(agents.map(agent => [agent.id, agent]))
-  const compactionSettings = settings.compaction ?? {}
-  const contextWindow = compactionSettings.contextWindow ?? 200_000
-  const compaction: ResolvedCompaction = {
-    enabled: compactionSettings.enabled ?? true,
-    threshold: compactionSettings.threshold ?? 0.8,
-    keepRecentTurns: compactionSettings.keepRecentTurns ?? 2,
-    pruneMinChars: compactionSettings.pruneMinChars ?? 2_000,
-    model: compactionSettings.model,
-    windowOf: model => compactionSettings.contextWindows?.[model] ?? contextWindow,
-  }
+  const compaction = compactionOf(settings.compaction)
   const memory: ResolvedMemory = {
     enabled: settings.memory?.enabled ?? true,
     maxBytes: settings.memory?.maxBytes ?? 1_200,
@@ -137,7 +145,12 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     )
   }
 
-  return { agents, agent, modelFor, compaction, memory }
+  const interruptibleTools = new Set(settings.steering?.interruptibleTools ?? [])
+  const steering = {
+    interruptible: (operation: { readonly id: string; readonly kind: string }) => operation.kind === 'query' || interruptibleTools.has(operation.id),
+  }
+
+  return { agents, agent, modelFor, compaction, compactionOf, memory, steering }
 }
 
 export type Settings = ReturnType<typeof resolveSettings>

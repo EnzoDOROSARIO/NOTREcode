@@ -132,7 +132,7 @@ const noActiveTurn = (thread: string, verb: string) =>
  * Posts a message the thread's running turn reads at its next model call (`agent.steer`). Without a running turn it
  * refuses instead of starting one, because a one-shot process would leave a new turn stranded when it exits.
  */
-const steer = (options: { readonly thread: string; readonly text: string }) =>
+const steer = (options: { readonly thread: string; readonly text: string; readonly now?: boolean }) =>
   withCliRuntime(({ kernel }) =>
     Effect.gen(function* () {
       const out = yield* Output
@@ -141,12 +141,15 @@ const steer = (options: { readonly thread: string; readonly text: string }) =>
         return yield* cliErrors.failure('the message is empty', 'Pass the text as an argument, or - to read it from stdin.', 'invalid_value')
       const run = yield* activeTurn(kernel, options.thread)
       if (run === undefined) return yield* noActiveTurn(options.thread, 'steer')
-      const steered = yield* kernel.invoke(agentSteer, { runId: run.runId, text }).pipe(Effect.mapError(cliErrors.renderError))
+      const mode = options.now === true ? ('now' as const) : ('next-step' as const)
+      const steered = yield* kernel.invoke(agentSteer, { runId: run.runId, text, mode }).pipe(Effect.mapError(cliErrors.renderError))
       yield* render(
         steered,
         out.line(
           steered.delivered === 'next-step'
-            ? `steered run ${steered.runId} (${run.state}): message seq ${steered.messageSeq} is read at its next model call`
+            ? mode === 'now'
+              ? `steered run ${steered.runId} (${run.state}) now: the step in flight stops and the next one starts with message seq ${steered.messageSeq}`
+              : `steered run ${steered.runId} (${run.state}): message seq ${steered.messageSeq} is read at its next model call`
             : `the turn had ended; message seq ${steered.messageSeq} started run ${steered.runId}`,
         ),
       )

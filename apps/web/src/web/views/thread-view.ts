@@ -21,9 +21,12 @@ import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { markdownView, prose } from '../markdown.ts'
-import { type Item, timelineItems, type ToolRow } from '../timeline.ts'
+import { type Item, type SteerStatus, timelineItems, type ToolRow } from '../timeline.ts'
 
 const LiveToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
+
+const SteerMode = Schema.Literals(['next-step', 'now'])
+const SteerEntry = Schema.Struct({ state: Schema.Literals(['queued', 'delivered', 'applied']), mode: SteerMode })
 
 const LiveStep = Schema.Struct({
   runId: Schema.String,
@@ -53,15 +56,19 @@ const Model = Schema.Struct({
   agent: Schema.Struct({ id: Schema.String, model: Schema.String }),
   /** The installation's default agent, which a thread with no picker choice runs with. */
   defaultAgent: Schema.Struct({ id: Schema.String, model: Schema.String }),
+  /** Delivery of the steering messages sent from this page, by message id. */
+  steers: Schema.Record(Schema.String, SteerEntry),
 })
 type Model = typeof Model.Type
 
 const Message = defineMessageUnion({
   UpdatedDraft: { value: Schema.String },
   Submitted: {},
+  /** ⌘/Ctrl+Enter or the lightning button while a turn runs: interrupt it and send at once. */
+  SubmittedNow: {},
   CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String },
   StartedRun: { runId: Schema.String },
-  Steered: { runId: Schema.String, delivered: Schema.String },
+  Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
   ReceivedMessages: { event: MessagesEvent },
   ReceivedAgentEvent: { event: AgentEvent },
   ReceivedContext: { me: Schema.String, agentId: Schema.String, model: Schema.String },
@@ -118,11 +125,11 @@ const SendMessage = Command.define('SendMessage', {
 
 /** A message sent while a turn runs joins that turn at its next model call; it never starts a second run. */
 const SteerTurn = Command.define('SteerTurn', {
-  args: { runId: Schema.String, text: Schema.String },
+  args: { runId: Schema.String, text: Schema.String, mode: SteerMode },
   messages: [Message.Steered, Message.SteerFailed],
-  execute: ({ runId, text }: { readonly runId: string; readonly text: string }) =>
-    KernelClient.use(client => client.invoke(agentSteer, { runId, text })).pipe(
-      Effect.map(result => Message.Steered({ runId: result.runId, delivered: result.delivered })),
+  execute: ({ runId, text, mode }: { readonly runId: string; readonly text: string; readonly mode: 'next-step' | 'now' }) =>
+    KernelClient.use(client => client.invoke(agentSteer, { runId, text, mode })).pipe(
+      Effect.map(result => Message.Steered({ runId: result.runId, delivered: result.delivered, messageId: result.messageId ?? '', mode: result.mode ?? mode })),
       Effect.catch(error => Effect.succeed(Message.SteerFailed({ message: describeError(error) }))),
     ),
 })
@@ -141,6 +148,15 @@ const upsert = (messages: ReadonlyArray<ThreadMessage>, next: ThreadMessage): Re
   const index = messages.findIndex(message => message.id === next.id)
   if (index === -1) return [...messages, next].sort((left, right) => left.seq - right.seq)
   return messages.map(message => (message.id === next.id ? next : message))
+}
+
+const steerOrder = { queued: 0, delivered: 1, applied: 2 } as const
+
+/** Events can arrive before the steer's own answer: a state never moves back. */
+const advanceSteer = (steers: Model['steers'], messageId: string, next: SteerStatus): Model['steers'] => {
+  const current = steers[messageId]
+  if (messageId === '' || (current !== undefined && steerOrder[current.state] >= steerOrder[next.state])) return steers
+  return { ...steers, [messageId]: next }
 }
 
 const stepOf = (live: LiveStep, event: { readonly runId: string; readonly step: number }): LiveStep =>
@@ -172,6 +188,8 @@ const onAgentEvent = (model: Model, event: AgentEvent): Model => {
       return { ...model, toolStatus: { ...model.toolStatus, [event.callId]: 'approval' }, approvalCallId: event.callId }
     case 'TurnFinished':
       return { ...model, busy: false, approvalCallId: '' }
+    case 'SteerDelivery':
+      return { ...model, steers: advanceSteer(model.steers, event.messageId, { state: event.state, mode: event.mode }) }
     case 'ReasoningDelta':
     case 'Compacted':
     case 'StepFinished':
@@ -182,10 +200,15 @@ const onAgentEvent = (model: Model, event: AgentEvent): Model => {
 const update = (model: Model, message: Message) =>
   Message.match<Update.ReturnWithOutMessage<Model, Message, ThreadViewOut, KernelClient>>(message, {
     UpdatedDraft: ({ value }) => ({ model: { ...model, draft: value } }),
+    SubmittedNow: () => {
+      const text = model.draft.trim()
+      if (text === '' || !model.busy || model.runId === '') return { model }
+      return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text, mode: 'now' })] }
+    },
     Submitted: () => {
       const text = model.draft.trim()
       if (text === '' || (model.busy && model.runId === '')) return { model }
-      if (model.busy) return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text })] }
+      if (model.busy) return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text, mode: 'next-step' })] }
       const next = { ...model, draft: '', busy: true, error: '' }
       return model.threadId === ''
         ? { model: next, commands: [CreateThread({ text })] }
@@ -200,10 +223,12 @@ const update = (model: Model, message: Message) =>
       outMessage: ThreadCreated.make({ threadId }),
     }),
     StartedRun: ({ runId }) => ({ model: { ...model, runId, busy: true, error: '' }, outMessage: StartedRun.make({ runId }) }),
-    Steered: ({ runId, delivered }) =>
-      delivered === 'new-run'
-        ? { model: { ...model, runId, busy: true, error: '' }, outMessage: StartedRun.make({ runId }) }
-        : { model: { ...model, error: '' } },
+    Steered: ({ runId, delivered, messageId, mode }) => {
+      const steers = advanceSteer(model.steers, messageId, { state: 'queued', mode })
+      return delivered === 'new-run'
+        ? { model: { ...model, runId, busy: true, error: '', steers }, outMessage: StartedRun.make({ runId }) }
+        : { model: { ...model, error: '', steers } }
+    },
     SteerFailed: ({ message: error }) => ({ model: { ...model, error } }),
     ReceivedMessages: ({ event }) =>
       event._tag === 'Snapshot'
@@ -268,6 +293,7 @@ const itemsOf = (model: Model) =>
     me: model.me,
     defaultAuthor: `agent:${model.agent.id === '' ? 'default' : model.agent.id}`,
     busy: model.busy,
+    steers: model.steers,
   })
 
 /** The call the run waits on, for the approval card: its tool and a one-line summary of its arguments. */
@@ -417,7 +443,20 @@ const styles = {
     '&[aria-disabled="true"]': { backgroundColor: 'bg-muted', color: 'fg-subtle', opacity: 1 },
   }),
   interrupt: css.class({ borderRadius: 'full', borderColor: 'border-strong' }),
+  steerStatus: css.class({ margin: 0, marginTop: 0.25, color: 'fg-subtle', fontSize: 'xs', '&[data-state="applied"]': { color: 'success-ink' } }),
 }
+
+const steerWords = {
+  queued: { 'next-step': 'Queued for the next step', now: 'Interrupting' },
+  delivered: { 'next-step': 'Delivered', now: 'Delivered' },
+  applied: { 'next-step': 'Applied', now: 'Applied' },
+} as const
+
+const steerStatusView = (steer: SteerStatus, h: HtmlBuilder<Message>): Html =>
+  h.p(
+    [h.Class(styles.steerStatus), h.DataAttribute('part', 'steer-status'), h.DataAttribute('state', steer.state), h.DataAttribute('mode', steer.mode)],
+    [steerWords[steer.state][steer.mode]],
+  )
 
 const toolView = (row: ToolRow & { readonly key: string }, open: boolean, h: HtmlBuilder<Message>): Html => {
   const bodyId = `tool-${row.callId}`
@@ -461,7 +500,11 @@ const itemView = (model: Model, item: Item, h: HtmlBuilder<Message>): Html => {
       return h.keyed('div')(
         item.key,
         [h.Class(styles.turnUser), h.DataAttribute('turn', 'user')],
-        [...(item.author === undefined ? [] : [h.p([h.Class(styles.author)], [item.author])]), h.div([h.Class(styles.bubble)], [item.text])],
+        [
+          ...(item.author === undefined ? [] : [h.p([h.Class(styles.author)], [item.author])]),
+          h.div([h.Class(styles.bubble)], [item.text]),
+          ...(item.steer === undefined ? [] : [steerStatusView(item.steer, h)]),
+        ],
       )
     case 'Prose':
       return h.keyed('div')(
@@ -504,9 +547,10 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
             h.Rows(1),
             h.Value(model.draft),
             h.OnInput(value => Message.UpdatedDraft({ value })),
-            h.OnKeyDownPreventDefault((key, modifiers) =>
-              key === 'Enter' && !modifiers.shiftKey && !modifiers.altKey ? Option.some(Message.Submitted()) : Option.none(),
-            ),
+            h.OnKeyDownPreventDefault((key, modifiers) => {
+              if (key !== 'Enter' || modifiers.shiftKey || modifiers.altKey) return Option.none()
+              return Option.some(model.busy && (modifiers.metaKey || modifiers.ctrlKey) ? Message.SubmittedNow() : Message.Submitted())
+            }),
           ]),
           h.div(
             [h.Class(classes(styles.composerBar, phoneTargets))],
@@ -525,7 +569,18 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
                   ),
                   Button.view(
                     {
-                      label: 'Steer',
+                      label: 'Interrupt and send now (⌘/Ctrl+Enter)',
+                      icon: icon('now', h, '2xs'),
+                      style: StopStyle,
+                      disabled: model.draft.trim() === '' || model.runId === '',
+                      onClick: Message.SubmittedNow(),
+                      attributes: { button: [h.Id('steer-now'), h.Class(styles.interrupt)] },
+                    },
+                    h,
+                  ),
+                  Button.view(
+                    {
+                      label: 'Steer at the next step (Enter)',
                       icon: icon('steer', h),
                       type: 'submit',
                       style: SendStyle,
@@ -576,6 +631,7 @@ const emptyModel: Model = {
   me: '',
   agent: { id: '', model: '' },
   defaultAgent: { id: '', model: '' },
+  steers: {},
 }
 
 /** The thread view as a UI contribution: `messages.watch` (resumed by the transport) plus live `agent.events`. */

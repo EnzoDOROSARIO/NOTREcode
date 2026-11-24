@@ -1,10 +1,21 @@
-import { type AgentInfo, AgentLoopFailure, AgentNotFound, agentInterrupt, agentRun, agentsGet, agentsList, NothingToRun } from '@maocode/agent-loop'
+import {
+  type AgentInfo,
+  AgentLoopFailure,
+  AgentNotFound,
+  agentInterrupt,
+  agentRun,
+  agentsGet,
+  agentSteer,
+  agentsList,
+  NothingToRun,
+  SteerUnsupported,
+} from '@maocode/agent-loop'
 import { contribute, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
-import { runKind, runsCancel, runsGet, runsList, runsStart, type RunSummary } from '@maocode/runs'
-import { ThreadArchived, threadsGet } from '@maocode/threads/contracts'
+import { runKind, runsCancel, runsGet, runsList, runsStart, type RunSummary, runsWatch } from '@maocode/runs'
+import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { Effect, Option, Schema, Semaphore } from 'effect'
+import { Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import {
   claudeCodeProtocolId,
   type ExternalAgentDefinition,
@@ -184,6 +195,47 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
           name: definition.id,
           band: 'policy',
           wrap: next => input => (input.id === definition.id ? Effect.succeed(info) : next(input)),
+        }),
+        /**
+         * A CLI turn reads its prompt once, at spawn (stdin is closed after it), so its next safe point is the end of the
+         * turn: the message is posted now and a follow-up turn, resuming the same CLI session, starts once this one
+         * settles. `now` would need the CLI to accept input mid-turn, which `claude -p` and `codex exec` do not.
+         */
+        contribute(agentSteer).around({
+          name: definition.id,
+          band: 'policy',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const detail = yield* kernel
+                .invoke(runsGet, { runId: input.runId })
+                .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
+              if (detail === null || detail.kind !== kind) return yield* next(input)
+              const mode = input.mode ?? 'next-step'
+              if (mode === 'now')
+                return yield* new SteerUnsupported({
+                  runId: input.runId,
+                  mode,
+                  hint: `${definition.id} reads its prompt only when it starts; steer with mode "next-step" (the message starts the next turn), or agent.interrupt the run and send it.`,
+                })
+              const turn = decodeTurnInput(detail.input)
+              if (turn._tag === 'None') return yield* next(input)
+              const threadId = turn.value.threadId
+              const message = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: input.text }] })
+              const sent = { messageSeq: message.seq, messageId: message.id, mode }
+              if (activeStates.some(state => state === detail.state)) {
+                const followUp = kernel.stream(runsWatch, { runId: input.runId }).pipe(
+                  Stream.filter(entry => entry.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(entry.event.state)),
+                  Stream.runHead,
+                  Effect.andThen(start({ threadId, agent: definition.id })),
+                  Effect.catchCause(cause => Effect.logWarning('the follow-up turn for a steering message did not start; call agent.run', { cause })),
+                )
+                yield* Effect.forkIn(followUp, forkScope)
+                return { runId: input.runId, ...sent, delivered: 'next-step' as const }
+              }
+              const started = yield* start({ threadId, agent: definition.id })
+              return { runId: started.runId, ...sent, delivered: 'new-run' as const }
+            }),
         }),
         // The native interrupt expects an `agent.turn`; this one handles external turns without replacing it.
         contribute(agentInterrupt).around({

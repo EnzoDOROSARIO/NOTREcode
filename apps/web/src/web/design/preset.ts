@@ -130,6 +130,36 @@ const themed = tokens.defineSemanticTokens(
   },
 )
 
+/**
+ * The plugin styling contract: readable, prefixed custom-property names, emitted because `createCss` asks for
+ * `tokenVariableNames: 'authored'`. A plugin's own compiled CSS, plain CSS or Tailwind reads `var(--mao-color-fg)`
+ * instead of an opaque hash. Runtime-installed plugins build against these names, so renaming one is a breaking
+ * change; the documented list lives in apps/web/README.md ("Styling a plugin view").
+ */
+const authoredNames = (prefix: string, group: Readonly<Record<string, unknown>>): Record<string, string> =>
+  Object.fromEntries(
+    Object.keys(group).map(name => [
+      name,
+      `${prefix}-${name
+        .replace(/^\$/, '')
+        .replace(/^-(?=\d)/, 'neg-')
+        .replaceAll('.', '-')}`,
+    ]),
+  )
+
+const tokenVariables = {
+  colors: authoredNames('mao-color', tokens.colors),
+  spacing: authoredNames('mao-space', tokens.spacing),
+  radii: authoredNames('mao-radius', tokens.radii),
+  fonts: authoredNames('mao-font', tokens.fonts),
+  fontSizes: authoredNames('mao-text', tokens.fontSizes),
+  fontWeights: authoredNames('mao-weight', tokens.fontWeights),
+  lineHeights: authoredNames('mao-leading', tokens.lineHeights),
+  shadows: authoredNames('mao-shadow', tokens.shadows),
+  semantic: authoredNames('mao-color', themed.semantic),
+  elevation: authoredNames('mao-elevation', themed.elevation),
+}
+
 /** Every standard CSS property; the bindings below make colors, spacing, radii, type and shadows token-only. */
 const config: CsstypePreset['_config'] = {}
 
@@ -153,6 +183,7 @@ export const maocodePreset = define.preset(
       /** A pointer that cannot hover: hover-revealed controls stay visible. */
       touch: '@media (hover: none)',
     },
+    tokenVariables,
     properties: {
       $all: true,
       color,

@@ -33,6 +33,11 @@ const claude = prompt => {
     return
   }
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+  // A prompt asking for it prints a terminal notification escape split over two writes, as a CLI hook would.
+  if (prompt.includes('notify-me')) {
+    process.stdout.write('\u001b]777;notify;Claude Code;waiting for you')
+    process.stdout.write('\u0007')
+  }
   // Claude Code reports the account's binding rate-limit window on every turn (recorded shape, claude 2.1.x).
   write({
     type: 'rate_limit_event',

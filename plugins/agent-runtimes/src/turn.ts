@@ -1,4 +1,6 @@
 import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
+import { notificationsTerminal } from '@maocode/inbox/contracts'
+import type { TerminalNotification } from '@maocode/inbox/osc'
 import { usageRecord } from '@maocode/observability'
 import { activity, RunScope } from '@maocode/runs'
 import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
@@ -175,6 +177,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         yield* post(parts)
       })
 
+    const notificationsLoaded = Option.isSome(yield* Effect.option(kernel.operation(notificationsTerminal.id)))
+    /** The CLI asked for attention with a terminal escape: an inbox row for the user, sourced to this agent and thread. */
+    const onNotifications = (found: ReadonlyArray<TerminalNotification>) => {
+      const [first, ...rest] = found.map(notification => ({ title: notification.title, body: notification.body }))
+      if (!notificationsLoaded || first === undefined) return Effect.void
+      return kernel.invoke(notificationsTerminal, { source: { kind: 'agent', id: input.agent }, thread: input.threadId, notifications: [first, ...rest] }).pipe(
+        withInvocation(as),
+        Effect.asVoid,
+        Effect.catch(error =>
+          Effect.logWarning('a terminal notification from the external agent was not recorded', { agent: input.agent, error: String(error) }),
+        ),
+      )
+    }
+
     /** One CLI process per account, until one is not refused or the attempts run out. */
     const attempts = Effect.gen(function* () {
       const failed: Array<string> = []
@@ -197,6 +213,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           register: kill => deps.register(runId, kill),
           unregister: () => deps.unregister(runId),
           onEvents,
+          onNotifications,
         })
         const reported = yield* Ref.get(failure)
         const silent = (yield* Ref.get(produced)) === producedBefore
