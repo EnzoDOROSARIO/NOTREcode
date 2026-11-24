@@ -1,4 +1,4 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, type Participant } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type RunState, runsGet, runsList } from '@maocode/runs'
 import { migrate } from '@maocode/storage-sqlite'
@@ -679,9 +679,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
         }),
         ...goalTurnsSource(store),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
-        ...[exposeTools({ name: 'goals', entries: goalExposures })].map(contribution =>
-          contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec }),
-        ),
+        ...[exposeTools({ name: 'goals', entries: goalExposures })].map(whenLoaded),
       ]
     }),
   })

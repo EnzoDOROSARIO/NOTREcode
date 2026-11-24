@@ -1,4 +1,4 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { messagesSend } from '@maocode/threads/contracts'
@@ -232,9 +232,7 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
         contribute(prStewardStop).impl({ name: 'steward', run: input => stop(input.id) }),
         contribute(prStewardMerge).impl({ name: 'steward', run: merge }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
-        ...[exposeTools({ name: 'pr-steward', entries: prStewardExposures })].map(contribution =>
-          contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec }),
-        ),
+        ...[exposeTools({ name: 'pr-steward', entries: prStewardExposures })].map(whenLoaded),
       ]
     }),
   })

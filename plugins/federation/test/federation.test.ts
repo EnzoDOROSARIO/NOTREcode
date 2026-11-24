@@ -200,12 +200,16 @@ describe.concurrent('federation: independent installations share one thread thro
       const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
       yield* a.kernel.invoke(messagesSend, { thread: resource, parts: [text('one')] }).pipe(as(alice))
       yield* a.kernel
-        .invoke(messagesSend, { thread: resource, parts: [text('two'), { _tag: 'AttachmentRef', uri: 'artifact://notes', mediaType: 'text/plain' }] })
+        .invoke(messagesSend, {
+          thread: resource,
+          parts: [text('two'), { _tag: 'AttachmentRef', uri: 'https://example.com/notes.txt', mediaType: 'text/plain' }],
+        })
         .pipe(as(alice))
       const to = { installation: c.did, url: c.url }
 
       const preview = yield* a.kernel.invoke(hostingExport, { resource, to })
-      assert.deepInclude(preview, { _tag: 'Preview', messages: 2, attachments: 1, revokedCapabilities: 0 })
+      // A link that is not a stored artifact has no contents to carry; artifacts and settings are in carry.test.ts.
+      assert.deepInclude(preview, { _tag: 'Preview', messages: 2, attachments: 0, attachmentBytes: 0, settings: 0, revokedCapabilities: 0 })
       assert.include(preview._tag === 'Preview' ? preview.hint : '', 'confirm: true')
       assert.strictEqual((yield* a.kernel.invoke(resourcesResolve, { resource }))._tag, 'Local', 'the preview fences nothing')
       assert.strictEqual(yield* messageCounts(pathOf('c')), 0, 'the preview pushes nothing')

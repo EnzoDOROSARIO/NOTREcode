@@ -1,4 +1,4 @@
-import { type InvokeError, CurrentInvocation, Kernel, OperationDenied, Verdict, WireError, contribute, contributeEach, definePlugin } from '@maocode/kernel'
+import { type InvokeError, CurrentInvocation, Kernel, OperationDenied, Verdict, WireError, contribute, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import {
   type Message,
@@ -48,6 +48,7 @@ import {
   resourcesResolve,
   revocationsAccept,
 } from './contracts.ts'
+import { ThreadCarry } from './carry.ts'
 import { federationExposures } from './exposures.ts'
 import { KeyIdentities } from './identity.ts'
 import { PeerClient } from './peer-client.ts'
@@ -531,15 +532,18 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               }
               const messages = yield* ThreadsMirror.readMessages({ sql, thread: parsed.thread })
               const revoked = yield* store.revokedFor(input.resource)
+              const carried = yield* ThreadCarry.collect({ thread: parsed.thread, messages })
               if (input.confirm !== true)
                 return {
                   _tag: 'Preview',
                   resource: input.resource,
                   to: input.to,
                   messages: messages.length,
-                  attachments: messages.reduce((sum, message) => sum + message.parts.filter(part => part._tag === 'AttachmentRef').length, 0),
+                  attachments: carried.attachments.length,
+                  attachmentBytes: carried.attachmentBytes,
+                  settings: carried.settings.length,
+                  credentialSettings: carried.credentialSettings,
                   revokedCapabilities: revoked.length,
-                  staysHere: ['thread settings and agent configuration', 'attachment and artifact contents (only their references move)'],
                   hint: 'Nothing moved yet. Call hosting.export again with confirm: true (mao hosting export … --yes) to move the thread.',
                 } satisfies ExportPreview
               const record: HostRecord = {
@@ -556,6 +560,8 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 host,
                 thread,
                 messages,
+                attachments: carried.attachments,
+                settings: carried.settings,
                 revoked,
               }
               const signed: SignedBundle = { bundle, signature: yield* self.sign(bundle) }
@@ -609,6 +615,8 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               }
               // Replaying the bundle that made this installation the host must not roll the thread back to that snapshot.
               if (known !== undefined && known.record.version === record.version && known.record.installation === self.did) return
+              // Attachments and settings first: a thread whose rows landed must never reference content that did not.
+              yield* ThreadCarry.restore({ thread: signed.bundle.thread.id, attachments: signed.bundle.attachments, settings: signed.bundle.settings })
               yield* ThreadsMirror.importThread({ sql, thread: signed.bundle.thread, messages: signed.bundle.messages })
               yield* store.saveHostRecord(signed.bundle.host)
               yield* Effect.forEach(signed.bundle.revoked, capabilityId => store.revoke({ resource: record.resource, capabilityId }), {
@@ -774,14 +782,10 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
 
         ...sharingContributions({ self, store, deps, identities, redactor, fs, path }).map(contribution =>
           // `runs.body` / `runs.kinds` exist only when the runs plugin is loaded; without it federation.spread reports that.
-          contribution.operationId.startsWith('runs.')
-            ? contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })
-            : contribution,
+          contribution.operationId.startsWith('runs.') ? whenLoaded(contribution) : contribution,
         ),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
-        ...[exposeTools({ name: 'federation', entries: federationExposures })].map(contribution =>
-          contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec }),
-        ),
+        ...[exposeTools({ name: 'federation', entries: federationExposures })].map(whenLoaded),
       ]
     }),
   })

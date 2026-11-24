@@ -186,8 +186,9 @@ two runs:
    placement (`plan`) and each shard (`shard:<index>`) are journaled activities, so after a coordinator restart
    `runs.recover` resumes the run and a committed shard returns its journaled results instead of running again
    (`test/durable.test.ts`: crash after one shard, restart with no worker, the other shard runs here). Without runs it
-   runs in memory as before: a coordinator crash loses it. A resumed run keeps its journaled placement: shards whose
-   planned workers did not come back run locally rather than being re-planned onto new workers.
+   runs in memory as before: a coordinator crash loses it. Shards whose planned worker is gone (after a restart, or a worker that left before the sync) are re-planned onto
+   connected eligible workers, one replacement per lost worker; only what is still left runs locally (the test resumes
+   on a new worker `replacement-1`).
 7. **No artifact return** beyond stdout, stderr and an exit code, and `node_modules` is not synced or warmed (a worker needs
    its own dependencies for the tests it runs).
 8. **No `tests.list`.** Callers pass the files and their historical durations; discovering test files and reading history

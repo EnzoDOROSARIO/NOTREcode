@@ -2,12 +2,12 @@ import {
   type AnyOperation,
   claimApprovalIssuer,
   contribute,
-  contributeEach,
   CurrentInvocation,
   definePlugin,
   Kernel,
   WireError,
   withApproval,
+  whenLoaded,
 } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { threadsGet } from '@maocode/threads/contracts'
@@ -198,7 +198,7 @@ export const envelopesPlugin = definePlugin({
           name: 'envelopes',
           entries: envelopeExposures,
         }),
-      ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+      ].map(whenLoaded),
     ]
   }),
 })

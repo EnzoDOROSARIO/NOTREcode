@@ -1,4 +1,4 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape } from '@maocode/kernel'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { threadsGet } from '@maocode/threads/contracts'
@@ -609,7 +609,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             name: 'triggers',
             entries: triggerExposures,
           }),
-        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+        ].map(whenLoaded),
       ]
     }),
   })

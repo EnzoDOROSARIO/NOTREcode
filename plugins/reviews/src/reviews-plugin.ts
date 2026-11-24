@@ -1,4 +1,4 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, type Invocation, Kernel, withInvocation } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsSignal, runsWatch } from '@maocode/runs'
 import { type MessagePart, messagesSend, threadsCreate } from '@maocode/threads/contracts'
@@ -604,7 +604,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             name: 'reviews',
             entries: reviewExposures,
           }),
-        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+        ].map(whenLoaded),
       ]
     }),
   })

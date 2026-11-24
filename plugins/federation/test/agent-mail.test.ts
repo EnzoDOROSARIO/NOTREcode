@@ -1,12 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentMailPlugin, agentsMail, agentsMailWatch, agentsSend } from '@maocode/agent-mail'
+import { agentMailPlugin, agentsMail, agentsMailWatch, agentsSend, Mail } from '@maocode/agent-mail'
+import { membersPlugin, orgsCreate } from '@maocode/members'
+import { builtin } from '@maocode/runtime'
 import { withInvocation } from '@maocode/kernel'
 import { messagesList, threadsCreate } from '@maocode/threads/contracts'
-import { Effect, FileSystem, Option, Path, Stream } from 'effect'
-import { agentsShare, peersDiscover } from '../src/contracts.ts'
+import { Effect, Fiber, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { agentsShare, peersCall, peersDiscover } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { startAgentInstallation } from './agent-installation.ts'
 import { as, startInstallation } from './harness.ts'
+
+const NoConfig = Schema.Struct({})
 
 describe('agent mail across installations', () => {
   it.live(
@@ -53,6 +57,47 @@ describe('agent mail across installations', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     // Two installations (runtime boot, loopback federation server) and one remote agent turn.
+    20_000,
+  )
+
+  it.live(
+    'a peer messages an agent shared with it through peers.call agents.send; once B turns membership on, the same send is refused for a non-member',
+    () =>
+      Effect.gen(function* () {
+        const members = builtin({ id: 'members-fixture', description: 'Membership.', enabledByDefault: true, config: NoConfig, plugins: () => [membersPlugin] })
+        const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['noted on B'] }], builtins: [members] })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'mao-agent-mail-a-' })
+        const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite') })
+        const alice = yield* a.participant('alice')
+        const shared = yield* b.kernel.invoke(agentsShare, { agent: 'default', with: alice.id, scope: 'invoke' })
+        yield* a.kernel.invoke(peersDiscover, { url: b.url, accept: true }).pipe(as(alice))
+
+        const send = (body: string) =>
+          a.kernel.invoke(peersCall, { resource: shared.resource, operation: 'agents.send', input: { to: shared.resource, body } }).pipe(as(alice))
+        const reading = yield* Effect.forkChild(
+          b.kernel.stream(agentsMailWatch, {}).pipe(
+            Stream.filter(mail => mail.state === 'read'),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          ),
+          { startImmediately: true },
+        )
+        const sent = Schema.decodeUnknownSync(Mail)(yield* send('Please look at the flaky test.'))
+        assert.deepInclude(sent, { toKind: 'agent', to: 'agent:default', agent: 'default', state: 'delivered' })
+        assert.strictEqual(sent.from.id, alice.id)
+        const read = yield* Fiber.join(reading)
+        assert.strictEqual(read.id, sent.id)
+        assert.isNotNull(read.runId, "B's agent turn read the peer's message")
+
+        // Membership on: alice's did is no member of B's organization, so the delivery's thread and turn are refused.
+        yield* b.kernel.invoke(orgsCreate, { id: 'team' })
+        const refused = yield* Effect.flip(send('Again, please.'))
+        assert.include(JSON.stringify(refused), 'MailRefused')
+        assert.include(JSON.stringify(refused), 'notAllowed')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    // Two installations and one agent turn on B.
     20_000,
   )
 })

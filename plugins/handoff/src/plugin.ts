@@ -1,4 +1,14 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, isUnaryOperation, Kernel, type Participant, withInvocation } from '@maocode/kernel'
+import {
+  contribute,
+  contributeEach,
+  CurrentInvocation,
+  definePlugin,
+  isUnaryOperation,
+  Kernel,
+  type Participant,
+  withInvocation,
+  whenLoaded,
+} from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsInvoke } from '@maocode/models/contracts'
 import { runsList } from '@maocode/runs/contracts'
@@ -445,9 +455,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
             }),
         }),
         ownerRouting,
-        ...[exposeTools({ name: 'handoff', entries: handoffExposures })].map(contribution =>
-          contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec }),
-        ),
+        ...[exposeTools({ name: 'handoff', entries: handoffExposures })].map(whenLoaded),
       ]
     }),
   })

@@ -15,7 +15,12 @@ import { live, makeWorkspace } from './cluster.ts'
  * One simulated coordinator lifetime: a new coordinator, kernel, runs journal connection on the same sqlite file, and
  * `workers` in-process workers. Closing its scope is the crash: the coordinator, its sessions and the drive all stop.
  */
-const lifetime = Effect.fn('fleet durable lifetime')(function* (input: { readonly db: string; readonly root: string; readonly workers: number }) {
+const lifetime = Effect.fn('fleet durable lifetime')(function* (input: {
+  readonly db: string
+  readonly root: string
+  readonly workers: number
+  readonly prefix: string
+}) {
   const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
   const services = yield* Layer.build(Layer.mergeAll(node({ filename: input.db }), Workspace.layer(input.root), ShellJobs.layer))
   const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator }), runsPlugin({ lease: 2_000, heartbeat: 500 })]).pipe(
@@ -26,7 +31,7 @@ const lifetime = Effect.fn('fleet durable lifetime')(function* (input: { readonl
   const path = yield* Path.Path
   const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-durable-' })
   yield* Effect.forEach(
-    Array.from({ length: input.workers }, (_, index) => `worker-${index + 1}`),
+    Array.from({ length: input.workers }, (_, index) => `${input.prefix}-${index + 1}`),
     workerId =>
       Effect.forkScoped(
         Effect.scoped(runWorker({ url: enrollment.url, token: enrollment.token, workerId, homeDirectory: path.join(homes, workerId), slots: 1 })),
@@ -39,7 +44,7 @@ const lifetime = Effect.fn('fleet durable lifetime')(function* (input: { readonl
 
 describe('a durable tests.run (runs plugin loaded)', () => {
   it.live(
-    'survives a coordinator restart: runs.recover resumes it and a shard that finished before is not run again (L10)',
+    'survives a coordinator restart: runs.recover resumes it, a finished shard is not run again and an unfinished one moves to a connected worker (L10)',
     () =>
       live(
         Effect.gen(function* () {
@@ -55,7 +60,7 @@ describe('a durable tests.run (runs plugin loaded)', () => {
           // Lifetime A: two workers take one shard each; it ends once the quick shard committed and the slow one still runs.
           const committedBeforeCrash = yield* Effect.scoped(
             Effect.gen(function* () {
-              const kernel = yield* lifetime({ db, root, workers: 2 })
+              const kernel = yield* lifetime({ db, root, workers: 2, prefix: 'worker' })
               const running = yield* Effect.forkChild(kernel.invoke(testsRun, input))
               const detail = yield* kernel.invoke(runsList, { kind: 'tests.run' }).pipe(
                 Effect.flatMap(runs => (runs[0] === undefined ? Effect.succeed(undefined) : kernel.invoke(runsGet, { runId: runs[0].runId }))),
@@ -70,8 +75,8 @@ describe('a durable tests.run (runs plugin loaded)', () => {
           )
           assert.lengthOf(committedBeforeCrash.shards, 1, 'only the quick shard committed before the crash')
 
-          // Lifetime B: a restarted coordinator with no worker; boot recovery resumes the run from its journal.
-          const kernel = yield* lifetime({ db, root, workers: 0 })
+          // Lifetime B: a restarted coordinator whose only worker is a new one; boot recovery resumes the run from its journal.
+          const kernel = yield* lifetime({ db, root, workers: 1, prefix: 'replacement' })
           const recovery = yield* kernel.invoke(runsRecover, {})
           assert.deepStrictEqual(
             recovery.resumed.map(run => run.runId),
@@ -82,7 +87,7 @@ describe('a durable tests.run (runs plugin loaded)', () => {
           const output = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(TestsRunOutput))(detail.output)
           const ranOn = Object.fromEntries(output.results.map(result => [result.path, result.ranOn]))
           assert.match(ranOn['tests/quick.test.mjs'] ?? '', /^worker-/u, 'the committed shard is replayed from the journal, not run here again')
-          assert.strictEqual(ranOn['tests/slow.test.mjs'], 'local', 'the unfinished shard runs here: its worker is gone')
+          assert.strictEqual(ranOn['tests/slow.test.mjs'], 'replacement-1', 'the unfinished shard is re-planned onto the connected worker, not run here')
           assert.isTrue(output.results.every(result => result.exitCode === 0))
         }),
       ),

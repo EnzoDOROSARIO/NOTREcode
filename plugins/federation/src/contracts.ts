@@ -66,10 +66,20 @@ export const Invitation = Schema.Struct({ capability: SignedCapability, host: Si
 export type Invitation = typeof Invitation.Type
 
 /** Everything the new host needs to keep the same resource id serving the same thread. */
+/** An attachment a moved thread references: its bytes travel, and the target re-stores them under the same content hash. */
+export const CarriedAttachment = Schema.Struct({ id: Schema.String, mediaType: Schema.String, name: Schema.NullOr(Schema.String), base64: Schema.String })
+export type CarriedAttachment = typeof CarriedAttachment.Type
+
+/** A thread-scope setting a moved thread keeps; one holding a `secret:` reference never travels. */
+export const CarriedSetting = Schema.Struct({ key: Schema.String, value: Schema.Json })
+export type CarriedSetting = typeof CarriedSetting.Type
+
 export const ThreadBundle = Schema.Struct({
   host: SignedHostRecord,
   thread: Thread,
   messages: Schema.Array(Message),
+  attachments: Schema.Array(CarriedAttachment),
+  settings: Schema.Array(CarriedSetting),
   /** Capability ids revoked while this installation hosted the thread; they travel with the data. */
   revoked: Schema.Array(Schema.String),
 })
@@ -167,12 +177,15 @@ export const ExportPreview = Schema.TaggedStruct('Preview', {
   resource: ResourceId,
   to: Schema.Struct({ installation: Did, url: HostUrl }),
   messages: Schema.Int,
-  /** Attachment parts in those messages: their references move, the stored contents stay where they are. */
+  /** Stored attachments those messages reference: their contents move and are re-stored on the target by content hash. */
   attachments: Schema.Int,
+  attachmentBytes: Schema.Int,
+  /** Thread-scope settings that move with the thread. */
+  settings: Schema.Int,
+  /** Thread-scope settings holding a `secret:` reference: credentials stay here; set them again on the target. */
+  credentialSettings: Schema.Int,
   /** Revoked capability ids, which travel with the thread so the new host keeps refusing them. */
   revokedCapabilities: Schema.Int,
-  /** What does not leave this installation with the thread. */
-  staysHere: Schema.Array(Schema.String),
   hint: Schema.String,
 })
 export type ExportPreview = typeof ExportPreview.Type
@@ -184,7 +197,7 @@ export const hostingExport = defineOperation({
   id: 'hosting.export',
   kind: 'mutation',
   description:
-    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. Without `confirm` it changes nothing and returns a preview of what leaves (messages, attachments, revoked capabilities, what stays); `confirm: true` moves it. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
+    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. It takes the messages, the stored attachments (re-stored on the target by content hash) and the thread-scope settings; settings holding a secret: reference stay. Without `confirm` it changes nothing and returns a preview of what leaves (counts and bytes); `confirm: true` moves it. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
   input: Schema.Struct({
     resource: ResourceId,
     to: Schema.Struct({ installation: Did, url: HostUrl }),

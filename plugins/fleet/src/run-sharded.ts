@@ -31,6 +31,11 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* <E = never, R
   readonly runLocally: (paths: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<TestResult>>
   /** Set by a durable run: leftovers then run locally shard by shard, through the same step. */
   readonly step?: ShardStep<E, R>
+  /**
+   * Workers connected now that may take shards whose planned worker is gone (a resumed run after a coordinator restart,
+   * or a worker that left before the sync). At most one replacement per lost planned worker; leftovers run locally.
+   */
+  readonly replacements?: Effect.Effect<ReadonlyArray<string>>
 }) {
   const coordinator = input.coordinator
   const step: ShardStep<E, R> = input.step ?? ((_, run) => run)
@@ -38,7 +43,13 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* <E = never, R
   const syncResults = yield* Effect.forEach(workerIds, workerId => Effect.result(coordinator.syncSnapshot(workerId, input.snapshot)), {
     concurrency: 'unbounded',
   })
-  const syncs = syncResults.filter(Result.isSuccess).map(result => result.success)
+  const planned = syncResults.filter(Result.isSuccess).map(result => result.success)
+  const lost = workerIds.length - planned.length
+  const candidates = lost === 0 || input.replacements === undefined ? [] : (yield* input.replacements).filter(workerId => !workerIds.includes(workerId))
+  const replaced = yield* Effect.forEach(candidates.slice(0, lost), workerId => Effect.result(coordinator.syncSnapshot(workerId, input.snapshot)), {
+    concurrency: 'unbounded',
+  })
+  const syncs = [...planned, ...replaced.filter(Result.isSuccess).map(result => result.success)]
 
   // audit-justified unbounded-queue: holds at most the shards of this run (each retried once at a time), bounded where the list is built
   const queue = yield* Queue.unbounded<PendingShard>()

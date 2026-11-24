@@ -232,6 +232,8 @@ export const fleetPlugin = (options: FleetOptions) =>
           Effect.provide(services),
         )
 
+      const replacements = Effect.map(eligibleWorkers, workers => workers.map(worker => worker.id))
+
       /** Runs a planned test list; `step` journals each shard when a durable run drives it. */
       const execute = Effect.fn('fleet tests-execute')(function* <E = never, R = never>(input: TestsInput, placement: Placement, step?: ShardStep<E, R>) {
         const startedAt = performance.now()
@@ -243,7 +245,14 @@ export const fleetPlugin = (options: FleetOptions) =>
         const runLocallyFor = runLocally(root, input)
         const outcome =
           placement.chosen === 'remote' && placement.remote !== undefined && snapshot !== undefined
-            ? yield* runSharded({ coordinator, snapshot, shards: placement.remote.shards, runLocally: runLocallyFor, ...(step === undefined ? {} : { step }) })
+            ? yield* runSharded({
+                coordinator,
+                snapshot,
+                shards: placement.remote.shards,
+                runLocally: runLocallyFor,
+                replacements,
+                ...(step === undefined ? {} : { step }),
+              })
             : {
                 results:
                   step === undefined

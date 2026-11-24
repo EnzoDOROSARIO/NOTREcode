@@ -1,4 +1,4 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin } from '@maocode/kernel'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { usageRecord } from '@maocode/observability'
 import { runsStart } from '@maocode/runs'
@@ -114,7 +114,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
             map: entry =>
               Effect.as(engine.recordSpend(entry).pipe(Effect.catchCause(cause => Effect.logWarning('budgets did not count a usage entry', cause))), entry),
           }),
-        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+        ].map(whenLoaded),
         contributeEach({
           select: operation => quotaReadings.has(operation.id) || quotaLists.has(operation.id),
           build: operation => ({
@@ -210,7 +210,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
               { _tag: 'Tool', operation: budgetsResume.id },
             ],
           }),
-        ].map(contribution => contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })),
+        ].map(whenLoaded),
       ]
     }),
   })

@@ -1,9 +1,10 @@
 import { NodeServices } from '@effect/platform-node'
 import { AgentLoopSettings, ThreadSettings, agentLoopPlugin } from '@maocode/agent-loop'
+import { withConfigBuiltin } from '@maocode/config/builtin'
 import { instructionsPlugin } from '@maocode/instructions'
 import { definePlugin, Kernel, type Plugin } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
-import { builtin, builtinPlugins, local } from '@maocode/runtime'
+import { builtin, type BuiltinPlugin, builtinPlugins, local } from '@maocode/runtime'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { ConfigProvider, Context, Deferred, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { identitiesEnsure } from '../src/contracts.ts'
@@ -29,6 +30,10 @@ export interface AgentInstallationOptions {
   readonly name: string
   readonly turns: ReadonlyArray<ScriptedStep>
   readonly approvals?: ApprovalsOptions | undefined
+  /** Loads the config built-in (`config.*`, thread-scope settings). */
+  readonly withConfig?: boolean
+  /** More built-ins in this installation (members, for a guarded peer call). */
+  readonly builtins?: ReadonlyArray<BuiltinPlugin> | undefined
 }
 
 /**
@@ -66,7 +71,7 @@ export const startAgentInstallation = Effect.fn('federation test agent installat
     }),
   })
   const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(workspace), ShellJobs.layer))
-  const builtins = [
+  const listed = [
     ...builtinPlugins,
     builtin({
       id: 'models',
@@ -97,7 +102,9 @@ export const startAgentInstallation = Effect.fn('federation test agent installat
       threadSettings: ThreadSettings.fields,
       plugins: () => [agentLoopPlugin({ defaultModel: scriptedModel })],
     }),
+    ...(options.builtins ?? []),
   ]
+  const builtins = options.withConfig === true ? withConfigBuiltin(listed) : listed
   const runtime = local({ project: null, pluginLoad: 'off', builtins, plugins: [federationBuiltin] })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home } })))
   const context = yield* Layer.build(runtime.pipe(Layer.provide(environment)))

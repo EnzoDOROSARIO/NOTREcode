@@ -1,4 +1,4 @@
-import { type Contribution, contribute, contributeEach, definePlugin } from '@maocode/kernel'
+import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, Layer, Schema } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
@@ -21,10 +21,6 @@ export interface WebToolsOptions {
   /** Mark the operations as agent, MCP, CLI and palette tools; bound only when the mcp plugin is in the generation. Default true. */
   readonly expose?: boolean
 }
-
-/** Bound only when the generation has `tools.exposed` (the mcp plugin): a profile without it still loads web-tools. */
-const whenExposed = (contribution: Contribution) =>
-  contributeEach({ select: operation => operation.id === contribution.operationId, build: () => contribution.spec })
 
 const exposures = exposeTools({
   name: 'web-tools',
@@ -121,8 +117,8 @@ export const webToolsPlugin = (options: WebToolsOptions = {}) => {
       if (options.expose === false) return contributions
       return [
         ...contributions,
-        whenExposed(exposures),
-        whenExposed(
+        whenLoaded(exposures),
+        whenLoaded(
           exposeTools({
             name: 'web-tools-providers',
             entries: providers.operations.map(operation => ({
