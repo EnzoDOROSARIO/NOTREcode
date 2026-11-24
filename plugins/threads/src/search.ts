@@ -1,0 +1,160 @@
+import type { MessagePart, Thread, ThreadSearchHit } from './contracts.ts'
+import { Effect } from 'effect'
+import type { SqlClient } from 'effect/sql'
+
+/** A thread and one searchable entry (its title or the text of one of its messages). */
+export interface SearchRow {
+  readonly thread: Thread
+  readonly text: string
+}
+
+/** How many matched entries one query reads at most: a bound on a pathological query, never on normal search. */
+export const maxSearchEntries = 1_000
+
+/** Cap on query words in the FTS expression, mirroring the memory plugin: a long query stays cheap. */
+const maxQueryWords = 24
+
+/** Maintenance of the search index: created at setup, backfilled on every start. */
+export class ThreadSearchIndex {
+  /**
+   * Creates the standalone FTS5 index when this SQLite build has FTS5 and backfills entries it misses. A failure
+   * returns `false` (search then uses LIKE) rather than making the plugin unusable.
+   */
+  static prepare(sql: SqlClient.SqlClient) {
+    return Effect.gen(function* () {
+      yield* sql`CREATE VIRTUAL TABLE IF NOT EXISTS threads_search_fts USING fts5(entry_id UNINDEXED, thread_id UNINDEXED, kind UNINDEXED, text)`
+      yield* sql`DELETE FROM threads_search_fts WHERE entry_id NOT IN (SELECT id FROM thread_search_entries)`
+      yield* sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text)
+        SELECT entry.id, entry.thread_id, entry.kind, entry.text FROM thread_search_entries entry
+        WHERE NOT EXISTS (SELECT 1 FROM threads_search_fts WHERE threads_search_fts.entry_id = entry.id)`
+      return true
+    }).pipe(Effect.catchTag('SqlError', () => Effect.succeed(false)))
+  }
+
+  /**
+   * Fills the entries a row written outside this plugin misses (a database migrated from 001, or a thread adopted by
+   * the federation mirror, which writes thread rows directly). It inserts only what is absent, so a normal database
+   * does no work.
+   */
+  static backfill(sql: SqlClient.SqlClient) {
+    return Effect.gen(function* () {
+      yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text)
+        SELECT 'title:' || threads.id, threads.id, 'title', threads.title FROM threads
+        WHERE NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = 'title:' || threads.id)`
+      yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text)
+        SELECT m.id, m.thread_id, 'message', group_concat(json_extract(part.value, '$.text'), ' ')
+        FROM messages m, json_each(m.parts) part
+        WHERE json_extract(part.value, '$._tag') = 'Text'
+          AND NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = m.id)
+        GROUP BY m.id`
+    })
+  }
+}
+
+const wordPattern = /[\p{L}\p{N}]+(?:[._:/-][\p{L}\p{N}]+)*/gu
+
+const wordsOf = (value: string): ReadonlyArray<string> => value.toLowerCase().match(wordPattern) ?? []
+
+/** Every word of a term, so `memory.note` matches a title that says `memory note` too. */
+const expandedWords = (terms: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(terms.flatMap(term => wordsOf(term)))]
+
+/** One term as a LIKE pattern, escaping the wildcards so a literal `%` stays literal. */
+const likePattern = (term: string): string => `%${term.replace(/[\\%_]/g, match => `\\${match}`)}%`
+
+const occurrences = (haystack: string, needle: string): number => {
+  if (needle.length === 0) return 0
+  let found = 0
+  let index = haystack.indexOf(needle)
+  while (index >= 0) {
+    found++
+    index = haystack.indexOf(needle, index + needle.length)
+  }
+  return found
+}
+
+/** How strongly one entry matches the query: occurrences of any query word, used to pick the snippet. */
+const entryScore = (text: string, words: ReadonlyArray<string>): number => {
+  const haystack = text.toLowerCase()
+  return words.reduce((total, word) => total + occurrences(haystack, word), 0)
+}
+
+/** Query parsing, snippets and ranking shared by the FTS5 path and the LIKE fallback. */
+export class ThreadSearch {
+  /** The terms a query searches for: lowercased words, identifiers kept whole, deduplicated. */
+  static queryTerms(query: string): ReadonlyArray<string> {
+    return [...new Set(wordsOf(query))]
+  }
+
+  /**
+   * The query as an FTS5 OR expression: BM25 then ranks entries matching more words first. Undefined when the query
+   * has no word at all (punctuation only), which searches nothing.
+   */
+  static ftsMatchExpression(terms: ReadonlyArray<string>): string | undefined {
+    const words = [...new Set(terms.flatMap(term => [term, ...wordsOf(term)]))].slice(0, maxQueryWords)
+    if (words.length === 0) return undefined
+    return words.map(word => `"${word.replaceAll('"', '""')}"`).join(' OR ')
+  }
+
+  static likePattern(term: string): string {
+    return likePattern(term)
+  }
+
+  /** The text of a message's `Text` parts, as one entry; non-text parts are not searchable. */
+  static textOfParts(parts: ReadonlyArray<MessagePart>): string {
+    return parts
+      .filter((part): part is Extract<MessagePart, { _tag: 'Text' }> => part._tag === 'Text')
+      .map(part => part.text)
+      .join(' ')
+  }
+
+  /** One line, trimmed to a window around the first matched word, with ellipses where it was cut. */
+  static snippet(options: { readonly text: string; readonly words: ReadonlyArray<string>; readonly maxLength?: number }): string {
+    const maxLength = options.maxLength ?? 160
+    const text = options.text.replace(/\s+/g, ' ').trim()
+    const lower = text.toLowerCase()
+    const firstMatch = options.words.reduce((earliest, word) => {
+      const index = lower.indexOf(word)
+      if (index < 0) return earliest
+      return earliest < 0 ? index : Math.min(earliest, index)
+    }, -1)
+    const start = firstMatch > 60 ? firstMatch - 60 : 0
+    const end = Math.min(text.length, start + maxLength)
+    const body = text.slice(start, end)
+    return `${start > 0 ? '…' : ''}${body}${end < text.length ? '…' : ''}`
+  }
+
+  /**
+   * Groups matched entries per thread, best first: more matched entries win, then the most recently updated thread,
+   * then the id, so a repeated query returns the same order. The snippet comes from the entry with the most hits.
+   */
+  static rankHits(options: {
+    readonly rows: ReadonlyArray<SearchRow>
+    readonly terms: ReadonlyArray<string>
+    readonly limit: number
+  }): ReadonlyArray<ThreadSearchHit> {
+    const words = expandedWords(options.terms)
+    const grouped = new Map<string, { thread: Thread; matches: number; bestText: string; bestScore: number }>()
+    for (const row of options.rows) {
+      const score = entryScore(row.text, words)
+      const current = grouped.get(row.thread.id)
+      if (current === undefined) {
+        grouped.set(row.thread.id, { thread: row.thread, matches: 1, bestText: row.text, bestScore: score })
+        continue
+      }
+      current.matches++
+      if (score > current.bestScore) {
+        current.bestText = row.text
+        current.bestScore = score
+      }
+    }
+    return [...grouped.values()]
+      .sort(
+        (left, right) =>
+          right.matches - left.matches ||
+          right.thread.updatedAt - left.thread.updatedAt ||
+          (left.thread.id < right.thread.id ? -1 : left.thread.id > right.thread.id ? 1 : 0),
+      )
+      .slice(0, options.limit)
+      .map(hit => ({ thread: hit.thread, snippet: ThreadSearch.snippet({ text: hit.bestText, words }), matches: hit.matches }))
+  }
+}

@@ -1,31 +1,37 @@
 # @maocode/threads
 
-Threads, messages and presence as a plugin over SQLite. Ported from `poc/multiplayer` (provenance, snapshot + delta watch, presence actor, agent redaction), `poc/deploy-cloudflare` (threads on `SqlClient`) and `poc/startup` (threads operations).
+Threads, messages, search, fork and export/import as a plugin over SQLite. Ported from `poc/multiplayer` (provenance, snapshot + delta watch, presence actor, agent redaction), `poc/deploy-cloudflare` (threads on `SqlClient`) and `poc/startup` (threads operations).
 
 ## What it provides
 
-| Entry                        | Exports                                                                                                                         |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/threads`           | `threadsPlugin` (setup needs `SqlClient`), `agentRedactionPlugin(options?)` (optional)                                          |
-| `@maocode/threads/contracts` | Operation definitions, Schemas (`Thread`, `Message`, `MessagePart`, `ParticipantRef`, `Presence`, events), errors, `operations` |
+| Entry                        | Exports                                                                                                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@maocode/threads`           | `threadsPlugin` (setup needs `SqlClient`), `makeThreadsPlugin(options?)`, `agentRedactionPlugin(options?)` (optional)                                              |
+| `@maocode/threads/contracts` | Operation definitions, Schemas (`Thread`, `Message`, `MessagePart`, `ParticipantRef`, `ThreadExport`, `ThreadSearchHit`, `Presence`, events), errors, `operations` |
 
 Other plugins and apps import `contracts` only; they never import the implementation.
 
-| Operation           | Kind         | Notes                                                                                                          |
-| ------------------- | ------------ | -------------------------------------------------------------------------------------------------------------- |
-| `threads.create`    | mutation     | `createdBy` from the invocation                                                                                |
-| `threads.get`       | query        | archived or not                                                                                                |
-| `threads.list`      | query        | by `project`; archived left out unless `includeArchived`; most recently updated first                          |
-| `threads.watch`     | subscription | `Snapshot`, then `Upserted` / `Removed`                                                                        |
-| `threads.rename`    | mutation     | reversible by renaming again                                                                                   |
-| `threads.archive`   | mutation     | hidden, read-only, nothing deleted; idempotent                                                                 |
-| `threads.unarchive` | mutation     | reverses `threads.archive`                                                                                     |
-| `messages.send`     | mutation     | `author`, `onBehalfOf`, `correlationId` stamped from `CurrentInvocation`; the input has no such fields         |
-| `messages.list`     | query        | cursor pages by `seq`, `order: 'asc' \| 'desc'`, `limit` 1–500 (default 50), `next` or `null`                  |
-| `messages.watch`    | subscription | `Snapshot` after `cursor`, then `Delta`s; every element carries `cursor` (= seq). Kernel resume contract below |
-| `presence.get`      | query        | `attended` / `unattended` and the participants watching one thread                                             |
+`makeThreadsPlugin({ search: 'like' })` forces the LIKE search fallback, which tests use to prove both backends agree. The default `threadsPlugin` uses SQLite FTS5 when the build has it.
 
-Errors are typed and say how to recover: `ThreadNotFound`, `ThreadArchived`, `ThreadsStorageFailure` (each has a `hint`). Over the wire they arrive as `OperationFailed` with the encoded error.
+| Operation           | Kind         | Notes                                                                                                                                         |
+| ------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `threads.create`    | mutation     | `createdBy` from the invocation                                                                                                               |
+| `threads.get`       | query        | archived or not; shows `forkedFrom` and `importedFrom`                                                                                        |
+| `threads.list`      | query        | one keyset page: `{ threads, next }`; by `project`; archived left out unless `includeArchived`; `limit` 1–200 (default 50), `cursor`          |
+| `threads.search`    | query        | full-text over titles and message text; `{ hits: [{ thread, snippet, matches }] }`; archived left out unless `includeArchived`; `limit` 1–100 |
+| `threads.watch`     | subscription | `Snapshot` (every listed thread), then `Upserted` / `Removed`                                                                                 |
+| `threads.export`    | query        | `threadId` → versioned `ThreadExport` document with the thread and every message in seq order                                                 |
+| `threads.import`    | mutation     | `document` + `asNew: true` → a new thread with new ids, source ids kept as `importedFrom`                                                     |
+| `threads.fork`      | mutation     | `threadId`, `atSeq?` → a new thread with the messages up to `atSeq`, recording `forkedFrom { threadId, seq }`                                 |
+| `threads.rename`    | mutation     | reversible by renaming again; reindexes the title                                                                                             |
+| `threads.archive`   | mutation     | hidden, read-only, nothing deleted; idempotent                                                                                                |
+| `threads.unarchive` | mutation     | reverses `threads.archive`                                                                                                                    |
+| `messages.send`     | mutation     | `author`, `onBehalfOf`, `correlationId` stamped from `CurrentInvocation`; the input has no such fields                                        |
+| `messages.list`     | query        | cursor pages by `seq`, `order: 'asc' \| 'desc'`, `limit` 1–500 (default 50), `next` or `null`                                                 |
+| `messages.watch`    | subscription | `Snapshot` after `cursor`, then `Delta`s; every element carries `cursor` (= seq). Kernel resume contract below                                |
+| `presence.get`      | query        | `attended` / `unattended` and the participants watching one thread                                                                            |
+
+Errors are typed and say how to recover: `ThreadNotFound`, `ThreadArchived`, `ThreadsInvalidCursor`, `ThreadsStorageFailure` (each has a `hint`). Over the wire they arrive as `OperationFailed` with the encoded error.
 
 ## Use
 
@@ -33,33 +39,70 @@ Errors are typed and say how to recover: `ThreadNotFound`, `ThreadArchived`, `Th
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { threadsCreate, threadsList, threadsSearch } from '@maocode/threads/contracts'
 
 const program = Effect.gen(function* () {
   const kernel = yield* makeKernel([threadsPlugin])
   const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix login' })
   yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'hi' }] })
+
+  const first = yield* kernel.invoke(threadsList, { limit: 20 })
+  const rest = first.next === null ? [] : (yield* kernel.invoke(threadsList, { limit: 20, cursor: first.next })).threads
+
+  const found = yield* kernel.invoke(threadsSearch, { query: 'login' })
 }).pipe(withInvocation(invocation), Effect.provide(node({ filename: 'mao.db' })), Effect.scoped)
 ```
 
 Watch from a transport: provide `CurrentInvocation` on the whole stream (`Stream.provideService`), not on the effect that builds it; the kernel reads it when the stream starts.
 
+### Export / import
+
+```ts
+const document = yield * kernel.invoke(threadsExport, { threadId: thread.id })
+// `document.format === 'maocode.threads.export'`, `document.version === 1`
+const copy = yield * kernel.invoke(threadsImport, { document, asNew: true })
+// copy.id is new; copy.importedFrom === { threadId: document.thread.id, exportedAt, messageIds }
+```
+
+### Fork
+
+```ts
+const branch = yield * kernel.invoke(threadsFork, { threadId: thread.id, atSeq: 4 })
+// branch.forkedFrom === { threadId: thread.id, seq: 4 }
+```
+
 ## Design
 
-1. **Storage.** `setup` takes `SqlClient` and runs `migrate({ plugin: 'threads' })` from `@maocode/storage-sqlite`, so the same plugin runs on Node, Bun and Durable Objects. Tables: `threads`, `messages (thread_id, seq)` primary key. Message parts and participant refs are JSON columns, decoded with their Schemas on read.
+1. **Storage.** `setup` takes `SqlClient` and runs `migrate({ plugin: 'threads' })` from `@maocode/storage-sqlite`, so the same plugin runs on Node, Bun and Durable Objects. Tables: `threads`, `messages (thread_id, seq)` primary key, `thread_search_entries`. Message parts and participant refs are JSON columns, decoded with their Schemas on read.
 2. **Seq.** `INSERT … SELECT COALESCE(MAX(seq), 0) + 1 … RETURNING` assigns the per-thread seq in the insert itself, so two writers, even on two connections, never share one.
 3. **Live updates.** One in-process `PubSub` for threads and one for messages per database (keyed by the `SqlClient` instance, which the entry point provides once for every generation). Mutations publish after commit, under one write permit, so the feed carries each thread's messages in seq order. Subscriptions opened before a kernel reload keep receiving deltas published after it (tested). **Fan-out across processes is not this plugin's job**: it needs the transport/federation layer.
 4. **Resume contract of `messages.watch`.** Subscribe to the feed, then read the snapshot (messages after `cursor`); deltas with `seq ≤` the snapshot cursor are dropped. A delta whose seq jumps (a message written by another connection or process, which this process never published) first reads the missing range from the database, so deltas stay contiguous. Reconnecting with the last received `cursor` therefore yields every message exactly once (tested with 20 concurrent sends racing the reconnect, and with a writer on a second connection). The contract is declared on the operation (`resume: { cursor: event => String(event.cursor), from: (input, cursor) => ({ ...input, cursor: Number(cursor) }) }`), so the transport resumes a dropped socket and the kernel resumes a restart with the same numeric seq.
-5. **`onGenerationChange`.** `messages.watch` is `restart`: with the resume contract the restarted stream starts after the last delivered seq, so it re-reads nothing and new contributions apply at once (tested across `kernel.reload`). `threads.watch` is `restart` too, but its snapshot replaces the client's list and it carries no resume position: a restart re-sends the snapshot, which is harmless.
-6. **Parts.** `MessagePart` is a tagged union: `Text`, `ToolCall`, `ToolResult`, `AttachmentRef` (a URI, never the bytes), and `Extension { kind, data }` for kinds the contract does not know yet, so a plugin can add a part kind without forking the contract.
-7. **Presence.** One XState v6 actor per watched thread, driven by `messages.watch` subscriptions (a watch registers when it starts and leaves when its stream ends). `attended` means at least one **human** watches; an agent watching its own thread leaves it `unattended`, the state a run must survive. Changed from the PoC, which counted any connection.
-8. **Redaction.** `agentRedactionPlugin` is a `finalize` in the `policy` band matched on `participant: 'agent'`, applied to `messages.watch` (snapshot and every delta, through one projection) and `messages.list`. It redacts text and every string inside tool inputs, tool outputs and extension data; storage keeps the original. `explain` shows it applied for agents and skipped (`participant kind human`) for humans. Patterns and replacement are options.
-9. **Outputs use `null`, not missing keys**, for absent values (`project`, `archivedAt`, `onBehalfOf`, `installation`, `next`), so a value read back from SQLite equals the one a mutation returned.
-10. Archived threads are read-only: `messages.send` and `threads.rename` fail with `ThreadArchived` and a hint to unarchive.
+5. **Pagination of `threads.list`.** Keyset, not offset: the cursor is the last row's `(updatedAt, id)` encoded as `"<updatedAt>:<id>"`, and the next page reads `updated_at < ? OR (updated_at = ? AND id < ?)` with `ORDER BY updated_at DESC, id DESC`, backed by the `(updated_at DESC, id DESC)` index. The tie-break by id makes equal timestamps (two creates in one millisecond) stable, so a page walk never repeats or skips a thread. A page fetches `limit + 1` rows to know whether `next` exists without a `COUNT`. Output stays additive: `{ threads, next }` keeps every field a thread already had, and `next` is `null` on the last page. An unparseable cursor fails with `ThreadsInvalidCursor`, whose hint says to pass the previous `next` unchanged.
+6. **Search.** `thread_search_entries` holds one row per thread title and one per message whose `Text` parts exist (`kind` is `title` or `message`), so a message is searchable by its text only: tool inputs and outputs are not. `threads.search` parses the query into words, then either runs `threads_search_fts MATCH` (a standalone FTS5 table, OR expression of quoted words, created at setup when the build has FTS5) or the LIKE fallback over the same entries, and ranks both identically in `ThreadSearch` (pure): more matched entries first, then the most recently updated thread, then id. `snippet` is one clipped line around the best-matching entry; `matches` counts the matched entries, not occurrences. The FTS index is written in the same transaction as the entry (create, rename, send, import, fork), and `ThreadSearchIndex.backfill` runs on every start so a database migrated from 001 or a thread row written by another plugin (the federation mirror moves a host) becomes searchable without a reindex; it inserts only what is absent. A query made only of punctuation searches nothing and returns no hits.
+7. **Export format.** `ThreadExport` is `{ format: 'maocode.threads.export', version: 1, exportedAt, thread, messages }`. Version 1 accepts additive fields but no renames; `threads.import` decodes the document, so a document from a newer incompatible version fails as `InvalidInput` before any write. Export reads archived threads too; it is the document, not the list, that carries the state.
+8. **Import.** Requires `asNew: true` (no default, so nothing is imported by accident). Every id is new: the thread id and all message ids. Everything else is preserved — title, project, `createdBy`, `createdAt`, `updatedAt`, `archivedAt`, `forkedFrom`, and each message's `seq`, `parts`, `author`, `onBehalfOf`, `correlationId`, `at` — and the source ids become `importedFrom: { threadId, exportedAt, messageIds }` on the new thread. A second export of the imported thread equals the first apart from ids, which the round-trip test asserts.
+9. **Fork.** Copies the messages with `seq ≤ atSeq` (every message when omitted, clamped to the source's last seq; `3` copies the first 3, `0` copies none) into a new thread with new message ids and the same parts and provenance. The new thread is created by the invoker, unarchived, keeps the source project, and is titled `"<source title> (fork)"`, clipped to the 200-character contract. `forkedFrom.seq` is the last copied seq, so `threads.get` shows where the branch left the source. The source thread is not written; forking an archived thread is allowed because it only creates a new thread.
+10. **Parts.** `MessagePart` is a tagged union: `Text`, `ToolCall`, `ToolResult`, `AttachmentRef` (a URI, never the bytes), and `Extension { kind, data }` for kinds the contract does not know yet, so a plugin can add a part kind without forking the contract.
+11. **Presence.** One XState v6 actor per watched thread, driven by `messages.watch` subscriptions (a watch registers when it starts and leaves when its stream ends). `attended` means at least one **human** watches; an agent watching its own thread leaves it `unattended`, the state a run must survive. Changed from the PoC, which counted any connection.
+12. **Redaction.** `agentRedactionPlugin` is a `finalize` in the `policy` band matched on `participant: 'agent'`, applied to `messages.watch` (snapshot and every delta, through one projection) and `messages.list`. It redacts text and every string inside tool inputs, tool outputs and extension data; storage keeps the original. `explain` shows it applied for agents and skipped (`participant kind human`) for humans. Patterns and replacement are options.
+13. **Outputs use `null`, not missing keys**, for absent values (`project`, `archivedAt`, `onBehalfOf`, `installation`, `next`, `forkedFrom`, `importedFrom`), so a value read back from SQLite equals the one a mutation returned.
+14. Archived threads are read-only: `messages.send` and `threads.rename` fail with `ThreadArchived` and a hint to unarchive.
+
+## Migrations
+
+Each id is applied once and recorded in `_migrations`; never rename or edit one.
+
+| Id                        | What it does                                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `001-threads-messages`    | `threads`, `messages` and the updated-at index                                                         |
+| `002-threads-fork-import` | `forked_from`, `imported_from` columns; `(updated_at DESC, id DESC)` index for keyset pagination       |
+| `003-threads-search`      | `thread_search_entries` and its thread index, backfilled from existing titles and message `Text` parts |
+
+The FTS5 table is not a migration: it is created at startup when the SQLite build supports it, so a build without FTS5 still migrates and searches through the fallback.
 
 ## Tests
 
-`pnpm exec vitest run plugins/threads`: 15 in-process tests, each on a fresh temp SQLite file: CRUD, invalid input, archive reversibility, `threads.watch`, durability across kernels, spoofed provenance ignored, parts round-trip, cursor pagination both ways, watch snapshot + delta, resume without duplicates under concurrency, gap fill from a second connection, presence, a restart after a kernel reload that resumes from the last seq without replaying, agent redaction and its `explain`.
+`pnpm exec vitest run plugins/threads`: 33 in-process tests, each on a fresh temp SQLite file: CRUD, invalid input, archive reversibility, `threads.watch`, durability across kernels, spoofed provenance ignored, parts round-trip, message cursor pagination both ways, watch snapshot + delta, resume without duplicates under concurrency, gap fill from a second connection, presence, a restart after a kernel reload that resumes from the last seq without replaying, agent redaction and its `explain`; `threads.list` keyset pages with an id tie-break, the 50 default and `next` at the boundary, archive filtering per page, invalid limits and cursors; search over titles and message text with snippets and counts, the LIKE fallback returning the same hits, rename reindexing, non-text parts excluded, long-text clipping; fork at a seq, omitted and clamped, empty and unknown-source cases, export shape, the `asNew` opt-in, the export/import round trip with provenance and new ids, fork lineage and archived state surviving a move; the 001 → 003 upgrade backfilling search entries and the second generation not duplicating them.
 
 ## Open
 
@@ -71,6 +114,11 @@ Watch from a transport: provide `CurrentInvocation` on the whole stream (`Stream
 6. Correlation ids come from the invocation; the transport decides whether a client may choose its own.
 7. No message edit/delete; no `role` field (derive it from the author kind and parts until the agent loop needs one).
 8. Presence is per process and counts `messages.watch` subscriptions only.
+9. `threads.search` scans at most 1000 matched entries per query and builds snippets in process; a very frequent query over a huge database wants an FTS `snippet()`/`bm25` pushdown (ranked per thread) and an index on `thread_search_entries.text`.
+10. The federation mirror writes `threads` rows directly for a host move; its adopted threads get search entries (and the FTS index rows) at the next plugin start, not live. Routing the move through `threads.import`/`threads.export` would close the gap and delete the mirror.
+11. `threads.import` keeps the document's timestamps, so importing a very old thread leaves it at the end of `threads.list`; a `restamp` option was not added until a real workflow needs it.
+12. The LIKE fallback is ASCII-case-insensitive only (SQLite `LIKE`), while FTS5 folds Unicode case; a query with non-ASCII uppercase letters can differ between the two backends.
+13. `threads.fork` and `threads.export` read every message of the thread into memory before writing or returning; a thread of tens of thousands of messages wants a streamed or paged export.
 
 ## Kernel changes wanted
 

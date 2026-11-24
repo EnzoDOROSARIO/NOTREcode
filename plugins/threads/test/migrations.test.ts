@@ -1,0 +1,79 @@
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel } from '@maocode/kernel'
+import { migrate } from '@maocode/storage-sqlite'
+import { Effect } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { threadsGet, threadsList, threadsSearch } from '../src/contracts.ts'
+import { threadsPlugin } from '../src/index.ts'
+import { migrations } from '../src/store.ts'
+import { createThread, database, send } from './harness.ts'
+
+const legacyMigration = () => {
+  const [first] = migrations
+  if (!first) throw new Error('expected the 001 threads migration')
+  return first
+}
+
+const participant = JSON.stringify({ id: 'old', kind: 'human', installation: null })
+const parts = (texts: ReadonlyArray<string>) => JSON.stringify(texts.map(text => ({ _tag: 'Text', text })))
+
+/** A database written by the first release: only 001 applied, no search entries, no fork columns. */
+const legacyDatabase = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  yield* migrate({ plugin: 'threads', migrations: [legacyMigration()] })
+  yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at)
+    VALUES ('legacy', 'Legacy thread', 'web', ${participant}, 1000, 1000, NULL)`
+  yield* sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, correlation_id, at)
+    VALUES ('legacy-m1', 'legacy', 1, ${parts(['legacy message about the login'])}, ${participant}, NULL, 'corr-old', 1000)`
+  yield* sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, correlation_id, at)
+    VALUES ('legacy-m2', 'legacy', 2, ${parts(['alpha', 'beta'])}, ${participant}, NULL, 'corr-old', 1000)`
+})
+
+describe('threads migrations', () => {
+  it.live('an existing 001 database is upgraded in place: fork columns, search backfill, pagination', () =>
+    Effect.gen(function* () {
+      yield* legacyDatabase
+      const kernel = yield* makeKernel([threadsPlugin])
+      const sql = yield* SqlClient.SqlClient
+
+      const thread = yield* kernel.invoke(threadsGet, { thread: 'legacy' })
+      assert.strictEqual(thread.title, 'Legacy thread')
+      assert.deepStrictEqual([thread.forkedFrom, thread.importedFrom], [null, null], '002 added the columns with null')
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsList, {})).threads.map(listed => listed.id),
+        ['legacy'],
+      )
+
+      // 003 backfilled a search entry for each message's Text parts.
+      const hits = (yield* kernel.invoke(threadsSearch, { query: 'login' })).hits
+      assert.deepStrictEqual(
+        hits.map(hit => hit.thread.id),
+        ['legacy'],
+      )
+      assert.strictEqual(hits[0]?.matches, 1)
+      assert.include(hits[0]?.snippet ?? '', 'legacy message about the login')
+      assert.strictEqual((yield* kernel.invoke(threadsSearch, { query: 'alpha beta' })).hits[0]?.matches, 1, 'the Text parts of one message are one entry')
+
+      const applied = yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = 'threads' ORDER BY id`
+      assert.deepStrictEqual(
+        applied.map(row => row.id),
+        ['001-threads-messages', '002-threads-fork-import', '003-threads-search'],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a second generation keeps the data and never duplicates search entries', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([threadsPlugin])
+      const thread = yield* createThread(kernel, { title: 'Stable' })
+      yield* send(kernel, thread.id, 'stable message')
+      const before = (yield* kernel.invoke(threadsSearch, { query: 'stable' })).hits
+      assert.deepStrictEqual([before.length, before[0]?.matches], [1, 2], 'the title and the message are two entries')
+
+      yield* kernel.reload([threadsPlugin])
+      const after = (yield* kernel.invoke(threadsSearch, { query: 'stable' })).hits
+      assert.deepStrictEqual(after, before, 'restarting neither drops nor duplicates an entry')
+      assert.strictEqual((yield* kernel.invoke(threadsList, {})).threads.length, 1)
+    }).pipe(Effect.provide(database)),
+  )
+})

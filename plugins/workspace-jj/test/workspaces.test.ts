@@ -105,8 +105,8 @@ describe('auto workspace', () => {
         assert.include(failure.hint, 'threads.unarchive')
       }
       const listed = yield* kernel.invoke(threadsList, { includeArchived: true })
-      assert.lengthOf(listed, 1, 'the thread exists so it can be inspected or restored')
-      const thread = listed[0]
+      assert.lengthOf(listed.threads, 1, 'the thread exists so it can be inspected or restored')
+      const thread = listed.threads[0]
       assert.isNotNull(thread?.archivedAt, 'the half-created thread is archived')
       assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesGet, { thread: thread?.id ?? '' })))._tag, 'WorkspaceNotFound')
     }).pipe(Effect.provide(services)),

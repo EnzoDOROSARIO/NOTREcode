@@ -2,7 +2,23 @@ import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Migration } from '@maocode/storage-sqlite'
 import type { SqlError } from 'effect/sql/SqlError'
-import { type Message, MessagePart, ParticipantRef, type Thread, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from './contracts.ts'
+import {
+  type Message,
+  MessagePart,
+  type ParticipantRef,
+  ParticipantRef as ParticipantRefSchema,
+  type Thread,
+  ThreadArchived,
+  ThreadFork,
+  ThreadImport,
+  ThreadNotFound,
+  ThreadsInvalidCursor,
+  ThreadsStorageFailure,
+} from './contracts.ts'
+import { maxSearchEntries, type SearchRow, ThreadSearch } from './search.ts'
+
+/** The title of a thread lives in its own search entry, so renaming updates one row and the fork keeps the title. */
+const titleEntryId = (thread: string): string => `title:${thread}`
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -35,10 +51,49 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-threads-fork-import',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE threads ADD COLUMN forked_from TEXT`,
+          sql`ALTER TABLE threads ADD COLUMN imported_from TEXT`,
+          // Keyset pagination reads (updated_at, id) descending, so the tie-break never sorts a page in memory.
+          sql`CREATE INDEX threads_by_update_id ON threads (updated_at DESC, id DESC)`,
+        ]),
+      ),
+    ),
+  },
+  {
+    id: '003-threads-search',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE thread_search_entries (
+            id TEXT PRIMARY KEY,
+            thread_id TEXT NOT NULL REFERENCES threads(id),
+            kind TEXT NOT NULL,
+            text TEXT NOT NULL
+          )`,
+          sql`CREATE INDEX thread_search_entries_by_thread ON thread_search_entries (thread_id)`,
+          sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) SELECT 'title:' || id, id, 'title', title FROM threads`,
+          // Backfill the text of existing messages: one entry per message, its Text parts joined exactly as the
+          // runtime writer joins them, so an upgraded database is searchable without a reindex.
+          sql`INSERT INTO thread_search_entries (id, thread_id, kind, text)
+            SELECT m.id, m.thread_id, 'message', group_concat(json_extract(part.value, '$.text'), ' ')
+            FROM messages m, json_each(m.parts) part
+            WHERE json_extract(part.value, '$._tag') = 'Text'
+            GROUP BY m.id`,
+        ]),
+      ),
+    ),
+  },
 ]
 
-const ParticipantJson = Schema.fromJsonString(ParticipantRef)
+const ParticipantJson = Schema.fromJsonString(ParticipantRefSchema)
 const PartsJson = Schema.fromJsonString(Schema.Array(MessagePart))
+const ForkJson = Schema.fromJsonString(ThreadFork)
+const ImportJson = Schema.fromJsonString(ThreadImport)
 
 const ThreadRow = Schema.Struct({
   id: Schema.String,
@@ -48,6 +103,8 @@ const ThreadRow = Schema.Struct({
   created_at: Schema.Number,
   updated_at: Schema.Number,
   archived_at: Schema.NullOr(Schema.Number),
+  forked_from: Schema.NullOr(ForkJson),
+  imported_from: Schema.NullOr(ImportJson),
 })
 
 const MessageRow = Schema.Struct({
@@ -61,10 +118,15 @@ const MessageRow = Schema.Struct({
   at: Schema.Number,
 })
 
+const SearchRowDb = Schema.Struct({ ...ThreadRow.fields, entry_text: Schema.String })
+
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(ThreadRow))
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(MessageRow))
+const decodeSearchRows = Schema.decodeUnknownEffect(Schema.Array(SearchRowDb))
 const encodeParticipant = (participant: ParticipantRef) => Effect.mapError(Schema.encodeEffect(ParticipantJson)(participant), storageFailure)
 const encodeParts = (parts: ReadonlyArray<MessagePart>) => Effect.mapError(Schema.encodeEffect(PartsJson)(parts), storageFailure)
+const encodeFork = (fork: ThreadFork) => Effect.mapError(Schema.encodeEffect(ForkJson)(fork), storageFailure)
+const encodeImport = (imported: ThreadImport) => Effect.mapError(Schema.encodeEffect(ImportJson)(imported), storageFailure)
 
 const toThread = (row: typeof ThreadRow.Type): Thread => ({
   id: row.id,
@@ -74,6 +136,8 @@ const toThread = (row: typeof ThreadRow.Type): Thread => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   archivedAt: row.archived_at,
+  forkedFrom: row.forked_from,
+  importedFrom: row.imported_from,
 })
 
 const toMessage = (row: typeof MessageRow.Type): Message => ({
@@ -99,8 +163,15 @@ const threadNotFound = (thread: string) => new ThreadNotFound({ thread, hint: 'c
 
 const threadArchived = (thread: string) => new ThreadArchived({ thread, hint: 'archived threads are read-only; `threads.unarchive` restores it' })
 
-const threadColumns = 'id, title, project, created_by, created_at, updated_at, archived_at'
+const invalidCursor = (cursor: string) =>
+  new ThreadsInvalidCursor({ cursor, hint: 'pass the `next` value of a previous `threads.list` page unchanged, or omit `cursor` to start over' })
+
+const threadColumns = 'id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from'
 const messageColumns = 'id, thread_id, seq, parts, author, on_behalf_of, correlation_id, at'
+const qualifiedThreadColumns = threadColumns
+  .split(', ')
+  .map(column => `threads.${column}`)
+  .join(', ')
 
 interface NewMessage {
   readonly id: string
@@ -112,9 +183,35 @@ interface NewMessage {
   readonly at: number
 }
 
+interface SearchEntry {
+  readonly id: string
+  readonly thread: string
+  readonly kind: 'title' | 'message'
+  readonly text: string
+}
+
+/** A page cursor: the last row's `(updated_at, id)`, opaque to callers. */
+export interface ThreadCursor {
+  readonly updatedAt: number
+  readonly id: string
+}
+
+export const encodeCursor = (cursor: ThreadCursor): string => `${cursor.updatedAt}:${cursor.id}`
+
+const decodeCursor = (raw: string): ThreadCursor | undefined => {
+  const separator = raw.indexOf(':')
+  if (separator <= 0) return undefined
+  const updatedAt = Number(raw.slice(0, separator))
+  const id = raw.slice(separator + 1)
+  if (!Number.isSafeInteger(updatedAt) || id.length === 0) return undefined
+  return { updatedAt, id }
+}
+
 /** SQL for the threads plugin. Errors are the contract's: storage and row-shape failures become `ThreadsStorageFailure`. */
-export const makeStore = (sql: SqlClient.SqlClient) => {
+export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly fullTextSearch: boolean }) => {
+  const sql = options.sql
   const threadFields = sql.literal(threadColumns)
+  const joinedThreadFields = sql.literal(qualifiedThreadColumns)
   const messageFields = sql.literal(messageColumns)
   const oneThread = (thread: string) => (rows: ReadonlyArray<Thread>) => {
     const [first] = rows
@@ -136,39 +233,143 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
 
   const getThread = (thread: string) => Effect.flatMap(threads(sql`SELECT ${threadFields} FROM threads WHERE id = ${thread}`), oneThread(thread))
 
+  const filter = (input: { readonly project?: string | undefined; readonly includeArchived?: boolean | undefined }) =>
+    sql.and([
+      ...(input.project === undefined ? [] : [sql`threads.project = ${input.project}`]),
+      ...(input.includeArchived === true ? [] : [sql`threads.archived_at IS NULL`]),
+    ])
+
+  const indexEntry = (entry: SearchEntry) => {
+    const insert = sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) VALUES (${entry.id}, ${entry.thread}, ${entry.kind}, ${entry.text})`
+    return options.fullTextSearch
+      ? Effect.andThen(
+          insert,
+          sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text) VALUES (${entry.id}, ${entry.thread}, ${entry.kind}, ${entry.text})`,
+        )
+      : Effect.asVoid(insert)
+  }
+
+  const indexEntries = (entries: ReadonlyArray<SearchEntry>) => Effect.forEach(entries, entry => indexEntry(entry), { discard: true, concurrency: 1 })
+
+  const entriesOfMessage = (message: NewMessage): ReadonlyArray<SearchEntry> => {
+    const text = ThreadSearch.textOfParts(message.parts)
+    return text.length === 0 ? [] : [{ id: message.id, thread: message.thread, kind: 'message', text }]
+  }
+
+  const insertThreadRow = (thread: Thread) =>
+    Effect.gen(function* () {
+      const createdBy = yield* encodeParticipant(thread.createdBy)
+      const forkedFrom = thread.forkedFrom === null ? null : yield* encodeFork(thread.forkedFrom)
+      const importedFrom = thread.importedFrom === null ? null : yield* encodeImport(thread.importedFrom)
+      yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from)
+        VALUES (${thread.id}, ${thread.title}, ${thread.project}, ${createdBy}, ${thread.createdAt}, ${thread.updatedAt}, ${thread.archivedAt}, ${forkedFrom}, ${importedFrom})`
+    })
+
+  const insertMessageRow = (message: NewMessage & { readonly seq: number }) =>
+    Effect.gen(function* () {
+      const parts = yield* encodeParts(message.parts)
+      const author = yield* encodeParticipant(message.author)
+      const onBehalfOf = message.onBehalfOf === null ? null : yield* encodeParticipant(message.onBehalfOf)
+      yield* sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, correlation_id, at)
+        VALUES (${message.id}, ${message.thread}, ${message.seq}, ${parts}, ${author}, ${onBehalfOf}, ${message.correlationId}, ${message.at})`
+    })
+
   return {
-    createThread: (thread: Thread) =>
-      Effect.flatMap(
-        encodeParticipant(thread.createdBy),
-        createdBy =>
-          sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at) VALUES (${thread.id}, ${thread.title}, ${thread.project}, ${createdBy}, ${thread.createdAt}, ${thread.updatedAt})`,
-      ).pipe(Effect.catchTag('SqlError', failStorage), Effect.as(thread)),
+    fullTextSearch: options.fullTextSearch,
 
     getThread,
 
-    listThreads: (options: { readonly project?: string; readonly includeArchived?: boolean }) =>
-      threads(
-        sql`SELECT ${threadFields} FROM threads WHERE ${sql.and([
-          ...(options.project === undefined ? [] : [sql`project = ${options.project}`]),
-          ...(options.includeArchived === true ? [] : [sql`archived_at IS NULL`]),
-        ])} ORDER BY updated_at DESC, rowid DESC`,
+    createThread: (thread: Thread) =>
+      Effect.gen(function* () {
+        yield* insertThreadRow(thread)
+        yield* indexEntry({ id: titleEntryId(thread.id), thread: thread.id, kind: 'title', text: thread.title })
+        return thread
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    /** Creates a thread and its messages with the ids and seqs given (import and fork), in one transaction. */
+    createThreadWithMessages: (input: { readonly thread: Thread; readonly messages: ReadonlyArray<NewMessage & { readonly seq: number }> }) =>
+      Effect.gen(function* () {
+        yield* insertThreadRow(input.thread)
+        yield* indexEntry({ id: titleEntryId(input.thread.id), thread: input.thread.id, kind: 'title', text: input.thread.title })
+        for (const message of input.messages) {
+          yield* insertMessageRow(message)
+          yield* indexEntries(entriesOfMessage(message))
+        }
+        return input.thread
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    /** Every thread of a set, most recently updated first; the watch snapshot and unpaginated callers use it. */
+    listThreads: (input: { readonly project?: string; readonly includeArchived?: boolean }) =>
+      threads(sql`SELECT ${threadFields} FROM threads WHERE ${filter(input)} ORDER BY threads.updated_at DESC, threads.id DESC`),
+
+    /** One keyset page: `next` is the cursor of the following page, null on the last one. */
+    listThreadsPage: (input: {
+      readonly project?: string | undefined
+      readonly includeArchived?: boolean | undefined
+      readonly limit: number
+      readonly cursor?: string | undefined
+    }) =>
+      Effect.gen(function* () {
+        const cursor = input.cursor === undefined ? undefined : decodeCursor(input.cursor)
+        if (input.cursor !== undefined && cursor === undefined) return yield* Effect.fail(invalidCursor(input.cursor))
+        const after =
+          cursor === undefined
+            ? []
+            : [sql`(threads.updated_at < ${cursor.updatedAt} OR (threads.updated_at = ${cursor.updatedAt} AND threads.id < ${cursor.id}))`]
+        // One extra row says whether another page exists without a COUNT.
+        const rows = yield* threads(
+          sql`SELECT ${threadFields} FROM threads WHERE ${sql.and([filter(input), ...after])} ORDER BY threads.updated_at DESC, threads.id DESC LIMIT ${input.limit + 1}`,
+        )
+        const page = rows.slice(0, input.limit)
+        const last = page.at(-1)
+        return { threads: page, next: rows.length > input.limit && last ? encodeCursor(last) : null }
+      }),
+
+    /** Entries matching an FTS5 query, joined with their thread; grouping and snippets happen in `rankSearchHits`. */
+    searchFullText: (input: { readonly match: string; readonly project?: string | undefined; readonly includeArchived?: boolean | undefined }) =>
+      sql`SELECT ${joinedThreadFields}, threads_search_fts.text AS entry_text
+          FROM threads_search_fts
+          JOIN threads ON threads.id = threads_search_fts.thread_id
+          WHERE threads_search_fts MATCH ${input.match} AND ${filter(input)}
+          ORDER BY threads.updated_at DESC, threads.id DESC
+          LIMIT ${maxSearchEntries}`.pipe(
+        Effect.flatMap(decodeSearchRows),
+        Effect.mapError(storageFailure),
+        Effect.map(rows => rows.map((row): SearchRow => ({ thread: toThread(row), text: row.entry_text }))),
       ),
 
-    renameThread: (options: { readonly thread: string; readonly title: string; readonly at: number }) =>
+    /** The LIKE fallback: entries containing any term, one row per matched entry. */
+    searchLike: (input: { readonly terms: ReadonlyArray<string>; readonly project?: string | undefined; readonly includeArchived?: boolean | undefined }) =>
+      sql`SELECT ${joinedThreadFields}, thread_search_entries.text AS entry_text
+          FROM thread_search_entries
+          JOIN threads ON threads.id = thread_search_entries.thread_id
+          WHERE ${sql.and([sql.or(input.terms.map(term => sql`thread_search_entries.text LIKE ${ThreadSearch.likePattern(term)} ESCAPE '\\'`)), filter(input)])}
+          ORDER BY threads.updated_at DESC, threads.id DESC
+          LIMIT ${maxSearchEntries}`.pipe(
+        Effect.flatMap(decodeSearchRows),
+        Effect.mapError(storageFailure),
+        Effect.map(rows => rows.map((row): SearchRow => ({ thread: toThread(row), text: row.entry_text }))),
+      ),
+
+    renameThread: (input: { readonly thread: string; readonly title: string; readonly at: number }) =>
       Effect.gen(function* () {
-        const current = yield* getThread(options.thread)
-        if (current.archivedAt !== null) return yield* threadArchived(options.thread)
-        return yield* updateThread(
-          options.thread,
-          sql`UPDATE threads SET title = ${options.title}, updated_at = ${options.at} WHERE id = ${options.thread} RETURNING ${threadFields}`,
+        const current = yield* getThread(input.thread)
+        if (current.archivedAt !== null) return yield* threadArchived(input.thread)
+        const renamed = yield* updateThread(
+          input.thread,
+          sql`UPDATE threads SET title = ${input.title}, updated_at = ${input.at} WHERE id = ${input.thread} RETURNING ${threadFields}`,
         )
+        const entry = titleEntryId(input.thread)
+        yield* sql`UPDATE thread_search_entries SET text = ${input.title} WHERE id = ${entry}`
+        if (options.fullTextSearch) yield* sql`UPDATE threads_search_fts SET text = ${input.title} WHERE entry_id = ${entry}`
+        return renamed
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
     /** `archivedAt: null` unarchives. Archiving twice keeps the first timestamp. */
-    setArchived: (options: { readonly thread: string; readonly archivedAt: number | null; readonly at: number }) =>
+    setArchived: (input: { readonly thread: string; readonly archivedAt: number | null; readonly at: number }) =>
       updateThread(
-        options.thread,
-        sql`UPDATE threads SET archived_at = ${options.archivedAt === null ? null : sql`COALESCE(archived_at, ${options.archivedAt})`}, updated_at = ${options.at} WHERE id = ${options.thread} RETURNING ${threadFields}`,
+        input.thread,
+        sql`UPDATE threads SET archived_at = ${input.archivedAt === null ? null : sql`COALESCE(archived_at, ${input.archivedAt})`}, updated_at = ${input.at} WHERE id = ${input.thread} RETURNING ${threadFields}`,
       ),
 
     /** Assigns the next per-thread seq in the same statement as the insert, so two writers can never share one. */
@@ -187,14 +388,17 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
         )
         const thread = yield* updateThread(draft.thread, sql`UPDATE threads SET updated_at = ${draft.at} WHERE id = ${draft.thread} RETURNING ${threadFields}`)
         if (!inserted) return yield* Effect.die('INSERT … RETURNING returned no row')
+        yield* indexEntries(entriesOfMessage({ ...draft, parts: inserted.parts }))
         return { message: inserted, thread }
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
-    listMessages: (options: { readonly thread: string; readonly cursor: number | undefined; readonly order: 'asc' | 'desc'; readonly limit: number }) =>
+    listMessages: (input: { readonly thread: string; readonly cursor: number | undefined; readonly order: 'asc' | 'desc'; readonly limit: number }) =>
       messages(
-        options.order === 'asc'
-          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${options.thread} AND seq > ${options.cursor ?? 0} ORDER BY seq ASC LIMIT ${options.limit}`
-          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${options.thread} AND seq < ${options.cursor ?? Number.MAX_SAFE_INTEGER} ORDER BY seq DESC LIMIT ${options.limit}`,
+        input.order === 'asc'
+          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${input.cursor ?? 0} ORDER BY seq ASC LIMIT ${input.limit}`
+          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ORDER BY seq DESC LIMIT ${input.limit}`,
       ),
   }
 }
+
+export type ThreadsStore = ReturnType<typeof makeStore>

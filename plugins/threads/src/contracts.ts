@@ -14,6 +14,18 @@ const Title = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 const Seq = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Millis = Schema.Int
 
+/** Where a fork copied its messages from: the source thread and the last seq it kept. */
+export const ThreadFork = Schema.Struct({ threadId: Schema.String, seq: Seq })
+export type ThreadFork = typeof ThreadFork.Type
+
+/** Where an imported thread came from, kept as metadata: the source thread, its messages and the export time. */
+export const ThreadImport = Schema.Struct({
+  threadId: Schema.String,
+  exportedAt: Millis,
+  messageIds: Schema.Array(Schema.String),
+})
+export type ThreadImport = typeof ThreadImport.Type
+
 export const Thread = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
@@ -23,6 +35,10 @@ export const Thread = Schema.Struct({
   updatedAt: Millis,
   /** Set while the thread is archived; unarchiving clears it. */
   archivedAt: Schema.NullOr(Millis),
+  /** Set on a thread made by `threads.fork`; null otherwise. */
+  forkedFrom: Schema.NullOr(ThreadFork),
+  /** Set on a thread made by `threads.import`; null otherwise. */
+  importedFrom: Schema.NullOr(ThreadImport),
 })
 export type Thread = typeof Thread.Type
 
@@ -73,6 +89,11 @@ export class ThreadsStorageFailure extends Schema.TaggedError<ThreadsStorageFail
   hint: Schema.String,
 }) {}
 
+export class ThreadsInvalidCursor extends Schema.TaggedError<ThreadsInvalidCursor>()('ThreadsInvalidCursor', {
+  cursor: Schema.String,
+  hint: Schema.String,
+}) {}
+
 const ReadError = Schema.Union([ThreadNotFound, ThreadsStorageFailure])
 const WriteError = Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure])
 
@@ -99,9 +120,38 @@ export const threadsGet = defineOperation({
 export const threadsList = defineOperation({
   id: 'threads.list',
   kind: 'query',
-  description: 'List threads, most recently updated first. Archived threads are left out unless `includeArchived` is true.',
-  input: Schema.Struct({ project: Schema.optionalKey(Schema.String), includeArchived: Schema.optionalKey(Schema.Boolean) }),
-  output: Schema.Array(Thread),
+  description:
+    'One page of threads, most recently updated first (ties broken by id). Archived threads are left out unless `includeArchived` is true. `cursor` is the `next` of the previous page; `next` is null on the last page.',
+  input: Schema.Struct({
+    project: Schema.optionalKey(Schema.String),
+    includeArchived: Schema.optionalKey(Schema.Boolean),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+    cursor: Schema.optionalKey(Schema.String),
+  }),
+  output: Schema.Struct({ threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String) }),
+  error: Schema.Union([ThreadsStorageFailure, ThreadsInvalidCursor]),
+})
+
+/** One thread found by `threads.search`: the snippet shows the matched entry, `matches` counts matched entries. */
+export const ThreadSearchHit = Schema.Struct({
+  thread: Thread,
+  snippet: Schema.String,
+  matches: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+})
+export type ThreadSearchHit = typeof ThreadSearchHit.Type
+
+export const threadsSearch = defineOperation({
+  id: 'threads.search',
+  kind: 'query',
+  description:
+    'Full-text search over thread titles and message text, best match first. Each hit carries a snippet, the number of matched entries and the thread. Archived threads are left out unless `includeArchived` is true.',
+  input: Schema.Struct({
+    query: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
+    project: Schema.optionalKey(Schema.String),
+    includeArchived: Schema.optionalKey(Schema.Boolean),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+  }),
+  output: Schema.Struct({ hits: Schema.Array(ThreadSearchHit) }),
   error: ThreadsStorageFailure,
 })
 
@@ -122,6 +172,48 @@ export const threadsWatch = defineOperation({
   error: ThreadsStorageFailure,
   // A restart re-sends a full snapshot, which replaces the client's list, so picking up new contributions is safe.
   onGenerationChange: 'restart',
+})
+
+/** The versioned document `threads.export` writes and `threads.import` accepts. Additive fields never change version 1. */
+export const threadExportFormat = 'maocode.threads.export'
+
+export const ThreadExport = Schema.Struct({
+  format: Schema.Literal(threadExportFormat),
+  version: Schema.Literal(1),
+  exportedAt: Millis,
+  thread: Thread,
+  /** Every message of the thread, seq ascending. Provenance (author, onBehalfOf, correlationId, at) is kept verbatim. */
+  messages: Schema.Array(Message),
+})
+export type ThreadExport = typeof ThreadExport.Type
+
+export const threadsExport = defineOperation({
+  id: 'threads.export',
+  kind: 'query',
+  description: 'Export one thread with all its messages as a versioned JSON document that `threads.import` accepts.',
+  input: Schema.Struct({ threadId: Schema.String }),
+  output: ThreadExport,
+  error: ReadError,
+})
+
+export const threadsImport = defineOperation({
+  id: 'threads.import',
+  kind: 'mutation',
+  description:
+    'Import an exported thread as a new thread with new ids, keeping every message, its provenance and the source ids as `importedFrom`. Requires `asNew: true`; runs only when the user asked.',
+  input: Schema.Struct({ document: ThreadExport, asNew: Schema.Literal(true) }),
+  output: Thread,
+  error: ThreadsStorageFailure,
+})
+
+export const threadsFork = defineOperation({
+  id: 'threads.fork',
+  kind: 'mutation',
+  description:
+    'Fork a thread: a new thread holding the messages up to `atSeq` (all of them when omitted), recording `forkedFrom { threadId, seq }`. Runs only when the user asked.',
+  input: Schema.Struct({ threadId: Schema.String, atSeq: Schema.optionalKey(Seq) }),
+  output: Thread,
+  error: ReadError,
 })
 
 export const threadsRename = defineOperation({
@@ -216,7 +308,11 @@ export const operations = [
   threadsCreate,
   threadsGet,
   threadsList,
+  threadsSearch,
   threadsWatch,
+  threadsExport,
+  threadsImport,
+  threadsFork,
   threadsRename,
   threadsArchive,
   threadsUnarchive,

@@ -17,14 +17,14 @@ describe('threads', () => {
       assert.deepStrictEqual(login.createdBy, { id: 'alice', kind: 'human', installation: null })
       assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: login.id })).title, 'Fix login')
       assert.deepStrictEqual(
-        (yield* kernel.invoke(threadsList, { project: 'web' })).map(thread => thread.title),
+        (yield* kernel.invoke(threadsList, { project: 'web' })).threads.map(thread => thread.title),
         ['Fix login'],
       )
       const renamed = yield* kernel.invoke(threadsRename, { thread: login.id, title: 'Fix OAuth login' })
       assert.strictEqual(renamed.title, 'Fix OAuth login')
       assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: login.id })).title, 'Fix OAuth login')
       assert.deepStrictEqual(
-        (yield* kernel.invoke(threadsList, {})).map(thread => thread.title),
+        (yield* kernel.invoke(threadsList, {})).threads.map(thread => thread.title),
         ['Fix OAuth login', 'Write docs'],
         'most recently updated first',
       )
@@ -52,9 +52,9 @@ describe('threads', () => {
       assert.isNotNull(archived.archivedAt)
       const again = yield* kernel.invoke(threadsArchive, { thread: thread.id })
       assert.strictEqual(again.archivedAt, archived.archivedAt, 'archiving twice keeps the first timestamp')
-      assert.deepStrictEqual(yield* kernel.invoke(threadsList, {}), [])
+      assert.deepStrictEqual((yield* kernel.invoke(threadsList, {})).threads, [])
       assert.deepStrictEqual(
-        (yield* kernel.invoke(threadsList, { includeArchived: true })).map(listed => listed.id),
+        (yield* kernel.invoke(threadsList, { includeArchived: true })).threads.map(listed => listed.id),
         [thread.id],
       )
       assert.strictEqual((yield* Effect.flip(send(kernel, thread.id, 'while archived')))._tag, 'ThreadArchived')
@@ -63,7 +63,7 @@ describe('threads', () => {
       const restored = yield* kernel.invoke(threadsUnarchive, { thread: thread.id })
       assert.isNull(restored.archivedAt)
       assert.deepStrictEqual(
-        (yield* kernel.invoke(threadsList, {})).map(listed => listed.id),
+        (yield* kernel.invoke(threadsList, {})).threads.map(listed => listed.id),
         [thread.id],
       )
       yield* send(kernel, thread.id, 'after')

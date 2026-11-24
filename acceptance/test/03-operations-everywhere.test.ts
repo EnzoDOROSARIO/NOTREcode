@@ -18,8 +18,8 @@ export default definePlugin({
       strength: 'normal',
       run: (input, previous) =>
         Option.match(previous, {
-          onNone: () => Effect.succeed([]),
-          onSome: next => Effect.map(next(input), threads => [...threads].sort((left, right) => left.title.localeCompare(right.title))),
+          onNone: () => Effect.succeed({ threads: [], next: null }),
+          onSome: next => Effect.map(next(input), page => ({ ...page, threads: [...page.threads].sort((left, right) => left.title.localeCompare(right.title)) })),
         }),
     }),
   ]),
@@ -90,7 +90,7 @@ describe('criterion 3: plugins replace and decorate operations without touching 
         assert.strictEqual(gamma.title, '[triage] gamma')
         assert.strictEqual(gamma.createdBy.id, 'alice')
         const remote = yield* alice.invoke(threadsList, {})
-        const titles = remote.map(thread => thread.title)
+        const titles = remote.threads.map(thread => thread.title)
         assert.deepStrictEqual(
           titles,
           [...titles].sort((left, right) => left.localeCompare(right)),
