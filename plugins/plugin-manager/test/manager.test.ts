@@ -1,0 +1,395 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { Kernel } from '@maocode/kernel'
+import { toolsList } from '@maocode/mcp/contracts'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import {
+  Lockfile,
+  onboardingStatus,
+  operations,
+  packsExport,
+  packsInstall,
+  packsList,
+  pluginsConfigure,
+  pluginsDisable,
+  pluginsEnable,
+  pluginsInfo,
+  pluginsInstall,
+  pluginsList,
+  pluginsRemove,
+  pluginsSync,
+} from '../src/contracts.ts'
+import { scratch, session, writeGreeter } from './harness.ts'
+
+const registered = Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.operations, operations => operations.map(operation => operation.id)))
+const greet = (name: string) => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded('greet.say', { name }))
+const failureTag = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) => Effect.flip(effect).pipe(Effect.map(error => error._tag))
+
+const readJson = (file: string) => Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => Effect.map(fs.readFileString(file), text => JSON.parse(text)))
+
+// Each test boots a runtime (SQLite, built-ins, the plugin host) and imports plugin modules from disk: seconds, not milliseconds.
+const boots = 30_000
+
+describe('plugin manager', () => {
+  it.live(
+    'installs a local directory: lockfile, shim, config, live operation, list and info',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const installed = yield* kernel.invoke(pluginsInstall, { source })
+            assert.strictEqual(installed.id, 'greeter')
+            assert.strictEqual(installed.version, '1.0.0')
+            assert.deepStrictEqual(installed.lock.source, { _tag: 'Local', path: source })
+            assert.match(installed.lock.integrity, /^sha256-[0-9a-f]{64}$/)
+            assert.include(installed.generation.added, 'greeter')
+            assert.deepStrictEqual(
+              installed.onboarding.map(step => [step.id, step.status]),
+              [['greeting', 'todo']],
+            )
+            assert.strictEqual(yield* greet('ada'), 'hello ada', 'the plugin serves in the same process, no restart')
+
+            const lock = Schema.decodeUnknownSync(Lockfile)(yield* readJson(path.join(dirs.home, 'plugins.lock.json')))
+            assert.strictEqual(lock.plugins['greeter']?.integrity, installed.lock.integrity)
+            assert.isTrue(yield* fs.exists(path.join(dirs.home, 'plugins', 'greeter', 'greeter.plugin.ts')))
+            assert.deepStrictEqual((yield* readJson(path.join(dirs.home, 'config.json'))).plugins.installed, { greeter: { enabled: true } })
+
+            const listed = yield* kernel.invoke(pluginsList, {})
+            const greeter = listed.find(plugin => plugin.id === 'greeter')
+            assert.deepInclude(greeter, { kind: 'installed', status: 'enabled', version: '1.0.0', name: 'Greeter', configurable: true, onboarding: 1 })
+            assert.deepStrictEqual(greeter?.exposes, ['greet.say'])
+            assert.deepInclude(
+              listed.find(plugin => plugin.id === 'threads'),
+              { kind: 'builtin', status: 'enabled' },
+            )
+            assert.deepInclude(
+              listed.find(plugin => plugin.id === 'tracing'),
+              { kind: 'builtin', status: 'disabled' },
+            )
+            assert.deepStrictEqual(
+              (yield* kernel.invoke(pluginsList, { query: 'greets' })).map(plugin => plugin.id),
+              ['greeter'],
+            )
+            const info = yield* kernel.invoke(pluginsInfo, { id: 'greeter' })
+            assert.strictEqual(info.lock?.integrity, installed.lock.integrity)
+            assert.deepStrictEqual(info.settings.installation, { enabled: true, config: null })
+            assert.include(JSON.stringify(info.configSchema), '"greeting"')
+          }),
+        })
+        // A new process serves the installed plugin from its lockfile and shim.
+        assert.strictEqual(yield* session({ home: dirs.home, use: greet('bob') }), 'hello bob')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'configure validates against the plugin Schema with paths and hints, then applies live',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(pluginsInstall, { source })
+            const invalid = yield* Effect.flip(kernel.invoke(pluginsConfigure, { id: 'greeter', config: { greeting: '', times: 9, extra: true } }))
+            assert.strictEqual(invalid._tag, 'PluginConfigInvalid')
+            if (invalid._tag !== 'PluginConfigInvalid') return
+            assert.sameMembers(
+              invalid.issues.map(issue => issue.path),
+              ['greeting', 'times', 'extra'],
+            )
+            assert.include(invalid.hint, 'mao plugins info greeter')
+            assert.strictEqual(yield* greet('ada'), 'hello ada', 'an invalid config changes nothing')
+
+            const builtin = yield* Effect.flip(kernel.invoke(pluginsConfigure, { id: 'runs', config: { pollIntervalMillis: 1 } }))
+            assert.strictEqual(builtin._tag, 'PluginConfigInvalid')
+            assert.include(builtin.message, 'pollIntervalMillis')
+            assert.strictEqual(yield* failureTag(kernel.invoke(pluginsConfigure, { id: 'threads', config: { any: 1 } })), 'PluginConfigInvalid')
+
+            const configured = yield* kernel.invoke(pluginsConfigure, { id: 'greeter', config: { greeting: 'hey' } })
+            assert.deepStrictEqual(
+              configured.files.map(change => change.change),
+              ['plugins.installed.greeter.config = {"greeting":"hey"}'],
+            )
+            assert.strictEqual(yield* greet('ada'), 'hey ada', 'the new config serves without a restart')
+            const steps = yield* kernel.invoke(onboardingStatus, { plugin: 'greeter' })
+            assert.deepStrictEqual(steps, {
+              complete: true,
+              steps: [steps.steps[0] ?? assert.fail('a step')].map(step => ({ ...step, status: 'done' as const })),
+            })
+            yield* kernel.invoke(pluginsConfigure, { id: 'greeter', config: null })
+            assert.strictEqual(yield* greet('ada'), 'hello ada', 'null restores the defaults')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'enable and disable apply live, per scope, with requirement checks that say how to fix them',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(pluginsInstall, { source })
+            const disabled = yield* kernel.invoke(pluginsDisable, { id: 'greeter' })
+            assert.include(disabled.generation.removed, 'greeter')
+            assert.notInclude(yield* registered, 'greet.say')
+            assert.deepInclude(
+              (yield* kernel.invoke(pluginsList, {})).find(plugin => plugin.id === 'greeter'),
+              { status: 'disabled' },
+            )
+            yield* kernel.invoke(pluginsEnable, { id: 'greeter' })
+            assert.include(yield* registered, 'greet.say')
+
+            assert.include(yield* registered, 'inbox.list')
+            const inboxOff = yield* kernel.invoke(pluginsDisable, { id: 'inbox' })
+            assert.deepStrictEqual(
+              inboxOff.files.map(change => change.change),
+              ['plugins.builtin.inbox.enabled = false'],
+            )
+            assert.notInclude(yield* registered, 'inbox.list')
+            yield* kernel.invoke(pluginsEnable, { id: 'inbox' })
+            assert.include(yield* registered, 'inbox.list')
+
+            // budgets requires usage: disabling usage first makes enabling budgets explain the fix.
+            yield* kernel.invoke(pluginsDisable, { id: 'usage' })
+            const missing = yield* Effect.flip(kernel.invoke(pluginsEnable, { id: 'budgets' }))
+            assert.strictEqual(missing._tag, 'PluginRequirementsMissing')
+            if (missing._tag !== 'PluginRequirementsMissing') return
+            assert.deepStrictEqual(missing.missing, [{ kind: 'plugin', id: 'usage', fix: 'enable it: mao plugins enable usage' }])
+            yield* kernel.invoke(pluginsEnable, { id: 'usage' })
+            yield* kernel.invoke(pluginsConfigure, { id: 'budgets', config: { operations: [], budgets: [] } })
+            yield* kernel.invoke(pluginsEnable, { id: 'budgets' })
+            const dependents = yield* Effect.flip(kernel.invoke(pluginsDisable, { id: 'usage' }))
+            assert.strictEqual(dependents._tag, 'PluginRequirementsMissing')
+            if (dependents._tag !== 'PluginRequirementsMissing') return
+            assert.include(dependents.hint, 'mao plugins disable budgets')
+
+            // The manager never disables itself; the project scope needs a project.
+            assert.include((yield* Effect.flip(kernel.invoke(pluginsDisable, { id: 'plugin-manager' }))).message, 'cannot disable itself')
+            assert.include((yield* Effect.flip(kernel.invoke(pluginsDisable, { id: 'greeter', scope: 'project' }))).message, 'no project')
+            assert.strictEqual(yield* failureTag(kernel.invoke(pluginsEnable, { id: 'nope' })), 'PluginNotFound')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'project scope: a trusted project disables an installed plugin for itself only',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source })
+        yield* session({ home: dirs.home, use: Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(pluginsInstall, { source })) })
+        // A project with nothing under .maocode/ is trusted (nothing to load), so its config file may be written.
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const result = yield* kernel.invoke(pluginsDisable, { id: 'greeter', scope: 'project' })
+            assert.deepStrictEqual(result.files, [
+              { file: path.join(dirs.project, '.maocode', 'config.json'), change: 'plugins.installed.greeter.enabled = false' },
+            ])
+            assert.notInclude(yield* registered, 'greet.say')
+            const info = yield* kernel.invoke(pluginsInfo, { id: 'greeter' })
+            assert.deepStrictEqual(info.settings, { installation: { enabled: true, config: null }, project: { enabled: false, config: null } })
+          }),
+        })
+        assert.strictEqual(yield* session({ home: dirs.home, use: greet('ada') }), 'hello ada', 'another project still has it')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'sync reinstalls from the lockfile with the same integrity, and refuses changed content',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source })
+        const installed = yield* session({ home: dirs.home, use: Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(pluginsInstall, { source })) })
+        // Another machine: the lockfile and config, but no plugin files.
+        yield* fs.remove(path.join(dirs.home, 'plugins', 'greeter'), { recursive: true })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            assert.deepStrictEqual(yield* kernel.invoke(pluginsSync, {}), [{ id: 'greeter', integrity: installed.lock.integrity, fetched: true }])
+            assert.strictEqual(yield* greet('ada'), 'hello ada')
+            assert.deepStrictEqual(
+              yield* kernel.invoke(pluginsSync, {}),
+              [{ id: 'greeter', integrity: installed.lock.integrity, fetched: false }],
+              'idempotent',
+            )
+          }),
+        })
+        yield* fs.remove(path.join(dirs.home, 'plugins', 'greeter'), { recursive: true })
+        yield* writeGreeter({ directory: source, greeting: 'changed' })
+        const mismatch = yield* session({ home: dirs.home, use: Effect.flip(Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(pluginsSync, {}))) })
+        assert.strictEqual(mismatch._tag, 'PluginOperationFailed')
+        if (mismatch._tag !== 'PluginOperationFailed') return
+        assert.include(mismatch.message, 'plugins.lock.json says')
+        assert.include(mismatch.hint, 'mao plugins update')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'packs: list the built-in ones, install a pack document in one reload, export the setup',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const packs = yield* kernel.invoke(packsList, {})
+            assert.includeMembers(
+              packs.map(pack => pack.name),
+              ['coding-default', 'multiplayer-server'],
+            )
+            const unavailable = yield* Effect.flip(kernel.invoke(packsInstall, { name: 'coding-default', confirm: true }))
+            if (unavailable._tag !== 'PluginOperationFailed') return assert.fail(`expected PluginOperationFailed, got ${unavailable._tag}`)
+            assert.include(unavailable.message, 'models')
+            assert.include(unavailable.hint, 'source')
+
+            const pack = {
+              name: 'greetings',
+              description: 'Greeter with a preset, plus tracing.',
+              plugins: [{ id: 'greeter', source, config: { greeting: 'yo' } }, { id: 'tracing' }],
+            }
+            const result = yield* kernel.invoke(packsInstall, { pack, confirm: true })
+            assert.deepStrictEqual(result.installed, ['greeter'])
+            assert.deepStrictEqual(result.enabled, ['greeter', 'tracing'])
+            assert.deepStrictEqual(result.configured, ['greeter'])
+            assert.includeMembers([...result.generation.added], ['greeter', 'tracing'])
+            assert.strictEqual(yield* greet('ada'), 'yo ada')
+
+            const exported = yield* kernel.invoke(packsExport, { name: 'mine', plugins: ['greeter', 'tracing'] })
+            assert.deepStrictEqual(exported.plugins, [{ id: 'tracing' }, { id: 'greeter', source, config: { greeting: 'yo' } }])
+            const fs = yield* FileSystem.FileSystem
+            yield* fs.makeDirectory(path.join(dirs.home, 'packs'), { recursive: true })
+            yield* fs.writeFileString(path.join(dirs.home, 'packs', 'mine.json'), JSON.stringify(exported))
+            assert.deepInclude(
+              (yield* kernel.invoke(packsList, {})).find(each => each.name === 'mine'),
+              { origin: 'installation', applied: true },
+            )
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'onboarding.status: the harness steps and per-plugin steps, each with its check and fix',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const before = yield* kernel.invoke(onboardingStatus, {})
+            assert.deepStrictEqual(
+              before.steps.map(step => [step.plugin, step.id, step.status]),
+              [
+                ['harness', 'trust', 'done'],
+                ['harness', 'model-account', 'todo'],
+                ['harness', 'first-thread', 'todo'],
+              ],
+            )
+            assert.isFalse(before.complete, 'no model account yet')
+            const account = before.steps[1]
+            assert.strictEqual(account?.action?.operation, 'plugins.configure')
+            assert.strictEqual(account?.command?.startsWith('mao plugins configure models'), true)
+            yield* kernel.invokeEncoded('threads.create', { title: 'hello' })
+            const after = yield* kernel.invoke(onboardingStatus, { plugin: 'harness' })
+            assert.strictEqual(after.steps.find(step => step.id === 'first-thread')?.status, 'done')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'every manager operation is an MCP tool (via the exposure convention); remove and packs.install are marked destructive',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const listed = yield* kernel.invoke(toolsList, {})
+            const tools = new Map(listed.tools.map(tool => [tool.operation, tool] as const))
+            for (const operation of operations) assert.isTrue(tools.has(operation.id), `${operation.id} is a tool`)
+            assert.deepInclude(tools.get('plugins.remove'), { destructive: true, readOnly: false })
+            assert.deepInclude(tools.get('packs.install'), { destructive: true })
+            assert.deepInclude(tools.get('plugins.list'), { readOnly: true, destructive: false })
+            // Without the mcp built-in the manager marks nothing, and the generation still loads.
+            yield* kernel.invoke(pluginsDisable, { id: 'mcp' })
+            assert.notInclude(yield* registered, 'tools.list')
+            assert.include(yield* registered, 'plugins.list')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'remove takes an explicit confirm, deletes files, lock entry and settings, and unloads the plugin',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(pluginsInstall, { source })
+            const unconfirmed = yield* Effect.flip(kernel.invokeEncoded('plugins.remove', { id: 'greeter' }))
+            assert.strictEqual(unconfirmed._tag, 'InvalidInput', 'confirm has no default')
+            const removed = yield* kernel.invoke(pluginsRemove, { id: 'greeter', confirm: true })
+            assert.include(removed.generation.removed, 'greeter')
+            assert.notInclude(yield* registered, 'greet.say')
+            assert.isFalse(yield* fs.exists(path.join(dirs.home, 'plugins', 'greeter')))
+            assert.deepStrictEqual(Schema.decodeUnknownSync(Lockfile)(yield* readJson(path.join(dirs.home, 'plugins.lock.json'))).plugins, {})
+            assert.isUndefined((yield* readJson(path.join(dirs.home, 'config.json'))).plugins)
+            assert.strictEqual(yield* failureTag(kernel.invoke(pluginsRemove, { id: 'threads', confirm: true })), 'PluginNotFound')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+})

@@ -114,6 +114,8 @@ export const makePluginHost = (options: PluginHostOptions) =>
     const active = yield* evaluate
     const history = yield* makePluginHistory({ root: options.historyDirectory, sources: active })
     const kernel = options.kernel
+    /** The plugins that never reload; `reconfigure` replaces them (a built-in enabled, disabled or configured). */
+    let base = options.base
     const meter = yield* makeDefectMeter
     const lock = yield* Semaphore.make(1)
     const serving = yield* Ref.make<Option.Option<Serving>>(Option.none())
@@ -184,7 +186,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
     })
 
     const duplicateId = (plugins: ReadonlyArray<LoadedPlugin>) => {
-      const owners = new Map<string, string>([...options.base.map(plugin => [plugin.id, 'a base plugin'] as const), [systemPlugin.id, 'the plugin host']])
+      const owners = new Map<string, string>([...base.map(plugin => [plugin.id, 'a base plugin'] as const), [systemPlugin.id, 'the plugin host']])
       for (const loaded of plugins) {
         const other = owners.get(loaded.plugin.id)
         if (other !== undefined) return `${loaded.key} and ${other} both define plugin ${loaded.plugin.id}; rename one id or remove a file`
@@ -193,7 +195,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
       return undefined
     }
 
-    const everything = (plugins: ReadonlyArray<LoadedPlugin>) => [...options.base, systemPlugin, ...plugins.map(loaded => loaded.plugin)]
+    const everything = (plugins: ReadonlyArray<LoadedPlugin>) => [...base, systemPlugin, ...plugins.map(loaded => loaded.plugin)]
 
     /** Builds and swaps to a generation serving exactly `files`, importing only the ones not already in memory. Holds no lock itself. */
     const load = (request: { readonly files: FileHashes; readonly settle?: Settle }) =>
@@ -414,6 +416,49 @@ export const makePluginHost = (options: PluginHostOptions) =>
         .withPermit(Effect.asVoid(Effect.andThen(Ref.set(candidates, next), activate)))
         .pipe(Effect.catch(error => Effect.logWarning(`plugin sources were not updated: ${messageOf(error)}; check the directory permissions and retry`)))
 
+    /**
+     * Replaces the base plugins and/or the candidate sources, then serves the result: a file change loads like `reload`;
+     * with the same files, the generation is rebuilt on the new base. A rejected result restores the previous base and
+     * sources and is reported as `Kept`.
+     */
+    const reconfigure = (next: { readonly base?: ReadonlyArray<Plugin<unknown>>; readonly sources?: ReadonlyArray<PluginSource> }) =>
+      settle(
+        lock.withPermit(
+          Effect.gen(function* () {
+            const previous = { base, sources: yield* Ref.get(candidates) }
+            const restore = Effect.gen(function* () {
+              base = previous.base
+              yield* Ref.set(candidates, previous.sources)
+              yield* Effect.ignore(activate)
+            })
+            if (next.base !== undefined) base = next.base
+            if (next.sources !== undefined) yield* Ref.set(candidates, next.sources)
+            const started = yield* Clock.currentTimeMillis
+            const outcome = yield* reloadNow.pipe(Effect.onError(() => restore))
+            if (outcome._tag === 'Kept') yield* restore
+            if (outcome._tag !== 'Unchanged') return outcome
+            const current = yield* Ref.get(serving)
+            const rebuilt = yield* Effect.result(kernel.reload(everything(Option.isSome(current) ? current.value.plugins : []), { strict: true }))
+            if (rebuilt._tag === 'Failure') {
+              yield* restore
+              return {
+                _tag: 'Kept',
+                generation: (yield* kernel.generation).id,
+                reason: rebuilt.failure.errors.map(each => each.message).join('; '),
+              } satisfies ReloadOutcome
+            }
+            return {
+              _tag: 'Reloaded',
+              entry: Option.isSome(current) ? current.value.entry.id : 0,
+              generation: rebuilt.success.id,
+              millis: (yield* Clock.currentTimeMillis) - started,
+              changes: rebuilt.success.changes,
+              imported: [],
+            } satisfies ReloadOutcome
+          }),
+        ),
+      )
+
     const revertNow = (input: { readonly to: number; readonly restoreFiles: boolean }) =>
       Effect.gen(function* () {
         const target = yield* history.find(input.to)
@@ -495,6 +540,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
       watch,
       refreshSources,
       setSources,
+      reconfigure,
       /** The sources currently trusted and served, in candidate order. */
       sources: history.available,
       /** Every outcome from now on (reloads, reverts, automatic reverts). Subscribe before acting to never miss one. */

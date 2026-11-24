@@ -1,0 +1,89 @@
+import { contribute, type Contribution, definePlugin } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { PluginControl } from '@maocode/runtime'
+import { Effect, type FileSystem, Layer, Path, Schema } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
+import type { ChildProcessSpawner } from 'effect/process'
+import {
+  onboardingStatus,
+  operations,
+  packsExport,
+  packsInstall,
+  packsList,
+  pluginsConfigure,
+  pluginsDisable,
+  pluginsEnable,
+  pluginsInfo,
+  pluginsInstall,
+  pluginsList,
+  pluginsRemove,
+  pluginsSync,
+  pluginsUpdate,
+  PluginManagerError,
+  PluginOperationFailed,
+} from './contracts.ts'
+import { makeManager, managerId } from './manager.ts'
+
+const isManagerError = Schema.is(PluginManagerError)
+
+/** Platform, crypto and apply failures reach callers as `PluginOperationFailed`, always with a recovery hint. */
+const normalize = (error: { readonly message: string; readonly hint?: unknown }): PluginManagerError =>
+  isManagerError(error)
+    ? error
+    : new PluginOperationFailed({
+        message: error.message,
+        hint: typeof error.hint === 'string' ? error.hint : 'Check the maocode home directory (MAOCODE_HOME) and its permissions, then retry.',
+      })
+
+/** Offered as tools to agents and MCP callers; the destructive ones carry the MCP warning and require `confirm: true`. */
+const exposures = exposeTools({
+  name: managerId,
+  entries: [
+    ...[pluginsList, pluginsInfo, packsList, packsExport, onboardingStatus].map(operation => ({ _tag: 'Tool' as const, operation: operation.id })),
+    ...[pluginsInstall, pluginsUpdate, pluginsSync, pluginsEnable, pluginsDisable, pluginsConfigure].map(operation => ({
+      _tag: 'Tool' as const,
+      operation: operation.id,
+    })),
+    { _tag: 'Tool' as const, operation: pluginsRemove.id, destructive: true },
+    { _tag: 'Tool' as const, operation: packsInstall.id, destructive: true },
+  ],
+})
+
+/**
+ * Plugin management as operations: list, info, install (local, git, npm) with a lockfile, update, sync, remove,
+ * enable, disable, configure, packs and onboarding. Every change is written to the config files and applied as one
+ * generation through the runtime's `PluginControl`, so the CLI, the web UI, agents and MCP callers all change plugins
+ * the same way, and a rejected change leaves the files as they were.
+ */
+export const pluginManagerPlugin = definePlugin({
+  id: managerId,
+  version: '0.1.0',
+  operations,
+  setup: Effect.gen(function* () {
+    const control = yield* PluginControl
+    const path = yield* Path.Path
+    const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | PluginControl>()
+    const digest = yield* Layer.build(Digest.layerWebCrypto)
+    const manager = yield* makeManager({ cwd: control.project ?? path.resolve('.') })
+    const active = yield* control.active
+    const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.mapError(normalize), Effect.provideContext(digest), Effect.provideContext(services))
+    const contributions: ReadonlyArray<Contribution> = [
+      contribute(pluginsList).impl({ name: 'manager', run: input => run(manager.list(input)) }),
+      contribute(pluginsInfo).impl({ name: 'manager', run: input => run(manager.info(input)) }),
+      contribute(pluginsInstall).impl({ name: 'manager', run: input => run(manager.install(input)) }),
+      contribute(pluginsUpdate).impl({ name: 'manager', run: input => run(manager.update(input)) }),
+      contribute(pluginsSync).impl({ name: 'manager', run: () => run(manager.sync) }),
+      contribute(pluginsRemove).impl({ name: 'manager', run: input => run(manager.remove(input)) }),
+      contribute(pluginsEnable).impl({ name: 'manager', run: input => run(manager.enable(input)) }),
+      contribute(pluginsDisable).impl({ name: 'manager', run: input => run(manager.disable(input)) }),
+      contribute(pluginsConfigure).impl({ name: 'manager', run: input => run(manager.configure(input)) }),
+      contribute(packsList).impl({ name: 'manager', run: () => run(manager.packsList) }),
+      contribute(packsInstall).impl({ name: 'manager', run: input => run(manager.packsInstall(input)) }),
+      contribute(packsExport).impl({ name: 'manager', run: input => run(manager.packsExport(input)) }),
+      contribute(onboardingStatus).impl({ name: 'manager', run: input => run(manager.onboarding(input)) }),
+    ]
+    // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
+    return active.builtin.includes('mcp') ? [...contributions, exposures] : contributions
+  }),
+})
