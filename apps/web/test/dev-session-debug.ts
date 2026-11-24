@@ -138,7 +138,8 @@ export const openSession = (
 export const webmcpBrowser = ['--enable-blink-features=WebMCP'] as const
 
 /** Waits on a DOM signal (no timeout of its own); the test's deadline bounds a hung run. */
-export const seeText = (page: Page, selector: string, text: string) => Effect.promise(() => page.locator(selector, { hasText: text }).waitFor({ timeout: 15000 }))
+export const seeText = (page: Page, selector: string, text: string) =>
+  Effect.promise(() => page.locator(selector, { hasText: text }).waitFor({ timeout: 15000 }))
 
 /** Waits for an element to exist, drawn or not (a state carried only by an attribute and screen-reader text). */
 export const seeAttached = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).waitFor({ state: 'attached', timeout: 15000 }))

@@ -225,7 +225,7 @@ describe('agent mail across installations', () => {
     20_000,
   )
   it.live(
-    "a reply address must grant the thread it names, and its claimed depth is bounded by the receiving installation",
+    'a reply address must grant the thread it names, and its claimed depth is bounded by the receiving installation',
     () =>
       Effect.gen(function* () {
         const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['noted'] }] })
@@ -243,9 +243,7 @@ describe('agent mail across installations', () => {
         const otherResource = ResourceIds.of({ owner: info.did, thread: other.id })
         const described = yield* a.kernel.invoke(agentsRemoteDescribe, { agent: shared.resource }).pipe(as(alice))
         const grant = (resource: string) =>
-          a.kernel
-            .invoke(capabilitiesGrant, { resource, grantee: described.did, operations: [...federatedOperations], ttlMs: 3_600_000 })
-            .pipe(as(alice))
+          a.kernel.invoke(capabilitiesGrant, { resource, grantee: described.did, operations: [...federatedOperations], ttlMs: 3_600_000 }).pipe(as(alice))
         const encode = Schema.encodeSync(Schema.toCodecJson(Invitation))
         const send = (reply: typeof Schema.Json.Type) =>
           a.kernel
@@ -268,5 +266,4 @@ describe('agent mail across installations', () => {
     // Two installations (runtime boot, loopback federation server) and two capability grants.
     20_000,
   )
-
 })

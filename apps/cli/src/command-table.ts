@@ -572,7 +572,8 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'page tools',
-    summary: 'The tools an open maocode page registered (WebMCP), listed over the Chrome DevTools protocol: --devtools <url|port>, or --launch <url> to open Playwright\'s Chromium with WebMCP.',
+    summary:
+      "The tools an open maocode page registered (WebMCP), listed over the Chrome DevTools protocol: --devtools <url|port>, or --launch <url> to open Playwright's Chromium with WebMCP.",
     target: ops('page.tools'),
     json: '{devtools, page: {id, title, url}, tools: {name, title, description, readOnly, consequential, inputSchema}[]}',
   },
