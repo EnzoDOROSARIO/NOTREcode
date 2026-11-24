@@ -12,7 +12,7 @@ import type { Document, Html, HtmlBuilder } from 'foldkit/html'
 import { Bundle } from 'foldkit-bundle'
 import { Bundles, Button, Dialog, Recipes, Tabs } from 'foldkit-mixins-ui'
 import { Module, Surface } from 'foldkit-surface'
-import { classes, phoneTargets, settingsPanel, srOnly } from './design/common.ts'
+import { classes, phoneTargets, settingsNote, settingsPanel, srOnly } from './design/common.ts'
 import { css } from './design/css.ts'
 import { describeError } from './errors.ts'
 import { icon } from './icons.ts'
@@ -952,7 +952,10 @@ const threadsPanelView = (model: Model, h: HtmlBuilder<Message>): Html =>
   h.div(
     [h.Class(classes(styles.threadsPanel, phoneTargets)), h.DataAttribute('threads-panel', '')],
     [
-      children.threadList.view(model, h, { activeId: currentThreadId(model) }),
+      children.threadList.view(model, h, {
+        activeId: currentThreadId(model),
+        openIds: Object.values(model.threads).flatMap(item => (item.threadView.threadId === '' ? [] : [item.threadView.threadId])),
+      }),
       filled(shellSlots.sidebar) ? h.div([h.Class(styles.sidebarSlot)], [sidebarSlot(model, h, { slot: { name: shellSlots.sidebar, input: {} } })]) : null,
       // Plugin status items (`statusbar.items`): one quiet row under the list, wrapping when crowded.
       filled(shellSlots.statusbar)
@@ -1017,9 +1020,14 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
         h,
       ),
     // The first-run checklist sits on the empty page until setup is done or skipped.
-    // One placement of the checklist: only the current New thread tab draws it (two drew one slot twice and crashed).
+    // One placement of the checklist: only the current New thread tab draws it (two drew one slot twice and crashed),
+    // so another New thread tab says how to start instead of looking broken.
     onboarding: () =>
-      threadId === '' && (model.currentPanel === '' || model.threads[model.currentPanel] === item) ? children.onboarding.view(model, h) : null,
+      threadId !== ''
+        ? null
+        : model.currentPanel === '' || model.threads[model.currentPanel] === item
+          ? children.onboarding.view(model, h)
+          : h.p([h.Class(settingsNote)], ['Type below to start this thread.']),
     toolCard: (row: { readonly tool: string; readonly callId: string }) =>
       filled(shellSlots.toolCard(row.tool))
         ? slotIn(`timeline-card-slot:${row.callId}`)(model, h, {

@@ -66,7 +66,8 @@ const styles = {
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    rowGap: 0.25,
     alignItems: 'center',
     columnGap: 2,
     width: '100%',
@@ -84,7 +85,7 @@ const styles = {
   }),
   item: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
   name: css.class({ fontFamily: 'mono', fontSize: 'sm' }),
-  meta: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  meta: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', minWidth: 0 }),
   failed: css.class({ color: 'danger-ink' }),
   heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   bar: css.class({ display: 'flex', gap: 1, alignItems: 'end', flexWrap: 'wrap' }),

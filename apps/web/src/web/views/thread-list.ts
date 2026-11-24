@@ -15,6 +15,7 @@ import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { ButtonStyles } from '../ui/button.ts'
+import { listRefreshesOn, unreadCountFor } from './thread-list-helpers.ts'
 
 /** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
 const pageSize = 30
@@ -205,7 +206,7 @@ const subscriptions = () =>
         modelToDependencies: () => ({}),
         dependenciesToStream: () =>
           Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, {})))).pipe(
-            Stream.filter(event => event._tag === 'TurnFinished'),
+            Stream.filter(event => event._tag !== 'Lagged' && listRefreshesOn(event)),
             Stream.map(() => Message.Refresh()),
             Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
           ),
@@ -317,11 +318,17 @@ const styles = {
     '&[data-active="true"]': { backgroundColor: 'bg-active' },
   }),
   select: css.class(selectBase, { paddingBlock: 0.75 }),
-  hitSelect: css.class(selectBase, { flexDirection: 'column', alignItems: 'flex-start', gap: 'px', $raw: { paddingBlock: '7px' } }),
+  hitSelect: css.class(selectBase, {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 'px',
+    overflow: 'hidden',
+    $raw: { paddingBlock: '7px', paddingRight: '44px' },
+  }),
   title: css.class({ flex: 1, minWidth: 0 }),
   snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs' }),
   age: css.class(ageBase),
-  hitAge: css.class(ageBase, { position: 'absolute', top: '8px', right: '10px' }),
+  hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
   archive: css.class({
     position: 'absolute',
     right: '2px',
@@ -346,8 +353,8 @@ const styles = {
   }),
 }
 
-const unreadBadge = (model: Model, threadId: string, h: HtmlBuilder<Message>): ReadonlyArray<Html> => {
-  const count = model.unread.filter(row => row.thread === threadId).length
+const unreadBadge = (model: Model, threadId: string, openIds: ReadonlyArray<string>, h: HtmlBuilder<Message>): ReadonlyArray<Html> => {
+  const count = unreadCountFor(model.unread, threadId, openIds)
   return count === 0
     ? []
     : [h.span([h.Class(styles.unread), h.DataAttribute('part', 'unread'), h.AriaLabel(`${count} unread`)], [count > 99 ? '99+' : String(count)])]
@@ -359,6 +366,8 @@ const rowClass = classes('group', styles.row)
 interface Inputs {
   /** The thread the main column shows, so its row reads as current. */
   readonly activeId: string
+  /** Threads open in any panel: their rows never wear an unread badge. */
+  readonly openIds: ReadonlyArray<string>
 }
 
 const row = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Message>) =>
@@ -383,7 +392,7 @@ const row = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Messag
         ],
         [
           h.span([h.Class(classes(styles.title, truncate))], [thread.title]),
-          ...unreadBadge(model, thread.id, h),
+          ...unreadBadge(model, thread.id, inputs.openIds, h),
           h.span([h.Class(styles.age)], [Format.relativeTime({ now: model.now, at: thread.updatedAt })]),
         ],
       ),
@@ -408,9 +417,14 @@ const hitRow = (model: Model, hit: ThreadSearchHit, inputs: Inputs, h: HtmlBuild
       h.button(
         [h.Class(styles.hitSelect), h.OnClick(Message.Selected({ threadId: hit.thread.id, title: hit.thread.title }))],
         [
-          h.span([h.Class(classes(styles.title, truncate))], [hit.thread.title]),
+          h.span(
+            [h.Class(styles.hitTitleRow)],
+            [
+              h.span([h.Class(classes(styles.title, truncate))], [hit.thread.title]),
+              h.span([h.Class(styles.age)], [Format.relativeTime({ now: model.now, at: hit.thread.updatedAt })]),
+            ],
+          ),
           h.span([h.Class(classes(styles.snippet, truncate))], [hit.snippet]),
-          h.span([h.Class(styles.hitAge)], [Format.relativeTime({ now: model.now, at: hit.thread.updatedAt })]),
         ],
       ),
     ],

@@ -48,6 +48,7 @@ const usageTable = css.class({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
+  '& td': { whiteSpace: 'nowrap' },
   '& thead th': { color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' },
   '& tr:last-child > *': { borderBottomWidth: 0 },
 })
@@ -58,9 +59,7 @@ const groupRow = (group: UsageGroup, label: string, h: HtmlBuilder<Message>) =>
     [],
     [
       h.th([h.Scope('row')], [label]),
-      h.td([], [String(group.calls)]),
-      h.td([], [tokens(group.inputTokens + group.outputTokens)]),
-      h.td([], [`${group.estimatedCalls === 0 ? '' : '≈'}${cost(group.costMicros)}`]),
+      h.td([], [`${group.calls} · ${tokens(group.inputTokens + group.outputTokens)} · ${group.estimatedCalls === 0 ? '' : '≈'}${cost(group.costMicros)}`]),
     ],
   )
 
@@ -80,20 +79,7 @@ const table = (options: {
         : h.table(
             [h.Id(options.id), h.Class(usageTable)],
             [
-              h.thead(
-                [],
-                [
-                  h.tr(
-                    [],
-                    [
-                      h.th([h.Scope('col')], [options.heading]),
-                      h.th([h.Scope('col')], ['Calls']),
-                      h.th([h.Scope('col')], ['Tokens']),
-                      h.th([h.Scope('col')], ['Cost']),
-                    ],
-                  ),
-                ],
-              ),
+              h.thead([], [h.tr([], [h.th([h.Scope('col')], [options.heading]), h.th([h.Scope('col')], ['Calls · Tokens · Cost'])])]),
               h.tbody(
                 [],
                 options.groups.map(group => groupRow(group, options.label(group), h)),

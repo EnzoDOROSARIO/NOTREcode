@@ -1,4 +1,5 @@
 import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, isAgentProgress } from '@maocode/agent-loop/contracts'
+import { runsList } from '@maocode/runs/contracts'
 import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
@@ -83,6 +84,8 @@ const Message = defineMessageUnion({
   ReceivedMessages: { event: MessagesEvent },
   ReceivedAgentEvent: { event: AgentEvent },
   ReceivedContext: { me: Schema.String, agentId: Schema.String, model: Schema.String },
+  /** The thread's most recent run, read when the view opens (a reload shows the run state it ended in). */
+  ReceivedLastRun: { runId: Schema.String },
   ToggledTool: { callId: Schema.String },
   Interrupt: {},
   Interrupted: {},
@@ -367,6 +370,7 @@ const update = (model: Model, message: Message) =>
         agent: model.agent.id === '' ? { id: agentId, model: agentModel } : model.agent,
       },
     }),
+    ReceivedLastRun: ({ runId }) => (runId === '' || model.busy ? { model } : { model: { ...model, runId }, outMessage: StartedRun.make({ runId }) }),
     ToggledTool: ({ callId }) => ({
       model: {
         ...model,
@@ -425,6 +429,22 @@ const subscriptions = () =>
         modelToDependencies: model => ({ busy: model.busy, threadId: model.threadId }),
         dependenciesToStream: ({ busy, threadId }) =>
           busy ? Stream.empty : Attachments.pasted(threadId).pipe(Stream.map(files => Message.GotFiles({ files }))),
+      },
+    ),
+    // A reopened thread shows the state its latest run ended in; a live turn overwrites it when it starts.
+    lastRun: entry(
+      { threadId: Schema.String },
+      {
+        modelToDependencies: model => ({ threadId: model.threadId }),
+        dependenciesToStream: ({ threadId }) =>
+          threadId === ''
+            ? Stream.empty
+            : Stream.fromEffect(
+                KernelClient.use(client => client.invoke(runsList, { threadId, limit: 1 })).pipe(
+                  Effect.map(runs => Message.ReceivedLastRun({ runId: runs[0]?.runId ?? '' })),
+                  Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
+                ),
+              ),
       },
     ),
   }))
