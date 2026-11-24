@@ -1,0 +1,307 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { runsCancel, runsPlugin } from '@maocode/runs'
+import { threadsPlugin } from '@maocode/threads'
+import { Effect, Queue } from 'effect'
+import { TestClock } from 'effect/testing'
+import { type AttentionItem, type InboxEvent, inboxMarkAllRead, inboxMarkRead, inboxWatch, notificationsDeliver } from '../src/contracts.ts'
+import { inboxPlugin, makeInboxPlugin } from '../src/index.ts'
+import {
+  alice,
+  aliceRef,
+  approve,
+  bob,
+  bobRef,
+  claude,
+  countsInbox,
+  createThread,
+  database,
+  fixtureKinds,
+  listInbox,
+  notify,
+  send,
+  startRun,
+  takeUntil,
+  upsertedByKind,
+  watchInbox,
+  watchMessages,
+} from './harness.ts'
+
+/** A real delivery plugin: observes the contribution point and records what it was asked to deliver. */
+const deliveryCapture = Effect.gen(function* () {
+  const delivered = yield* Queue.unbounded<{ readonly item: AttentionItem; readonly notify: boolean }>()
+  const plugin = definePlugin({
+    id: 'capture-delivery',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(notificationsDeliver).observe({
+        name: 'capture',
+        tap: event => (event._tag === 'Succeeded' ? Queue.offer(delivered, { item: event.output, notify: event.input.notify }) : Effect.void),
+      }),
+    ]),
+  })
+  return { plugin, take: Queue.take(delivered) }
+})
+
+const plugins = () => [threadsPlugin, runsPlugin(), inboxPlugin, fixtureKinds()]
+
+const snapshotOf = (event: InboxEvent) => {
+  assert.strictEqual(event._tag, 'Snapshot')
+  if (event._tag !== 'Snapshot') throw new Error('expected a Snapshot')
+  return event
+}
+
+const openedOf = (event: InboxEvent) => {
+  assert.strictEqual(event._tag, 'Upserted')
+  if (event._tag !== 'Upserted') throw new Error('expected an Upserted')
+  return event
+}
+
+describe('attention inbox', () => {
+  it.live('a parked approval lands in the thread creator’s inbox and follows the run when approved', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel(plugins())
+      const thread = yield* createThread(kernel)
+      const inbox = yield* watchInbox(kernel, {})
+      assert.deepStrictEqual(snapshotOf(inbox.first), { _tag: 'Snapshot', items: [], cursor: 0 })
+
+      const run = yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'ship' }, threadId: thread.id })
+      assert.strictEqual(run.state, 'waitingApproval')
+
+      const parked = yield* takeUntil(inbox.next, upsertedByKind('needsApproval')).pipe(Effect.map(openedOf))
+      assert.strictEqual(parked.item.thread, thread.id)
+      assert.deepInclude(parked.item, {
+        runId: run.runId,
+        participant: aliceRef,
+        needsYou: true,
+        status: 'unread',
+        title: 'Approval needed: fixture.approval',
+        body: 'approve ship',
+      })
+
+      assert.deepStrictEqual(
+        (yield* listInbox(kernel, {})).items.map(item => item.kind),
+        ['needsApproval'],
+      )
+      const before = yield* countsInbox(kernel)
+      assert.strictEqual(before.unread, 1)
+      assert.strictEqual(before.needsYou, 1)
+      assert.deepInclude(
+        before.byKind.find(entry => entry.kind === 'needsApproval'),
+        { unread: 1 },
+      )
+      // One participant's inbox is not another's.
+      assert.deepStrictEqual((yield* listInbox(kernel, { status: 'all' }, bob)).items, [])
+
+      const approved = yield* approve(kernel, run.runId)
+      assert.strictEqual(approved.run.state, 'completed')
+
+      // The row follows the run: the approval row becomes the finished one, nothing needs the participant anymore.
+      const finished = yield* takeUntil(inbox.next, upsertedByKind('finished')).pipe(Effect.map(openedOf))
+      assert.strictEqual(finished.item.runId, run.runId)
+      assert.strictEqual(finished.item.id, parked.item.id)
+      assert.deepStrictEqual(
+        (yield* listInbox(kernel, {})).items.map(item => item.kind),
+        ['finished'],
+      )
+      const after = yield* countsInbox(kernel)
+      assert.strictEqual(after.needsYou, 0)
+      assert.strictEqual(after.unread, 1)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a failed run creates a needs-you row for the thread creator with the failure reason', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel(plugins())
+      const thread = yield* createThread(kernel)
+      const inbox = yield* watchInbox(kernel, {})
+      snapshotOf(inbox.first)
+
+      const run = yield* startRun(kernel, { kind: 'fixture.fail', input: {}, threadId: thread.id })
+      assert.strictEqual(run.state, 'failed')
+      const failed = yield* takeUntil(inbox.next, upsertedByKind('failed')).pipe(Effect.map(openedOf))
+      assert.strictEqual(failed.item.runId, run.runId)
+      assert.strictEqual(failed.item.body, run.reason)
+      assert.strictEqual(failed.item.needsYou, true)
+      assert.strictEqual((yield* countsInbox(kernel)).needsYou, 1)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('cancelling a parked run removes its row from the inbox', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel(plugins())
+      const thread = yield* createThread(kernel)
+      const inbox = yield* watchInbox(kernel, {})
+      snapshotOf(inbox.first)
+
+      const run = yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'deploy' }, threadId: thread.id })
+      const parked = yield* takeUntil(inbox.next, upsertedByKind('needsApproval')).pipe(Effect.map(openedOf))
+      const cancelled = yield* kernel.invoke(runsCancel, { runId: run.runId }).pipe(withInvocation(alice))
+      assert.strictEqual(cancelled.run.state, 'cancelled')
+
+      const removed = yield* takeUntil(inbox.next, event => event._tag === 'Removed' && event.id === parked.item.id)
+      assert.strictEqual(removed._tag === 'Removed' && removed.id, parked.item.id)
+      assert.deepStrictEqual((yield* listInbox(kernel, { status: 'all' })).items, [])
+      assert.strictEqual((yield* countsInbox(kernel)).unread, 0)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a message mentioning @id or @name creates a mentioned row for that participant only', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([
+        threadsPlugin,
+        runsPlugin(),
+        makeInboxPlugin({ directory: [{ id: 'claude', kind: 'agent', name: 'Claude' }] }),
+        fixtureKinds(),
+      ])
+      const thread = yield* createThread(kernel)
+      // Bob becomes a known participant of the thread by posting in it.
+      yield* send(kernel, thread.id, 'starting context', bob)
+      const bobInbox = yield* watchInbox(kernel, {}, bob)
+      const claudeInbox = yield* watchInbox(kernel, {}, claude)
+      snapshotOf(bobInbox.first)
+      snapshotOf(claudeInbox.first)
+
+      yield* send(kernel, thread.id, 'hey @bob and @Claude: please look', alice)
+
+      const bobMention = yield* takeUntil(bobInbox.next, upsertedByKind('mentioned')).pipe(Effect.map(openedOf))
+      assert.deepInclude(bobMention.item, { thread: thread.id, participant: bobRef, needsYou: true, title: 'Mentioned in Fix login' })
+      assert.include(bobMention.item.body, 'hey @bob and @Claude')
+
+      const claudeMention = yield* takeUntil(claudeInbox.next, upsertedByKind('mentioned')).pipe(Effect.map(openedOf))
+      assert.deepInclude(claudeMention.item, { participant: { id: 'claude', kind: 'agent', installation: null }, needsYou: true })
+
+      // The author is never notified of their own mention; nobody else in the thread gets a row.
+      assert.deepStrictEqual((yield* listInbox(kernel, { status: 'all' })).items, [])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('markRead and markAllRead move rows to read; marking another participant’s row fails typed', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel(plugins())
+      const inbox = yield* watchInbox(kernel, {})
+      snapshotOf(inbox.first)
+
+      const one = yield* notify(kernel, { participant: aliceRef, title: 'Build done', body: 'The build passed', url: 'https://example.test/build' })
+      const first = yield* takeUntil(inbox.next, event => event._tag === 'Upserted' && event.item.id === one.id).pipe(Effect.map(openedOf))
+      assert.deepStrictEqual([first.item.kind, first.item.url], ['notification', 'https://example.test/build'])
+      const second = yield* notify(kernel, { participant: aliceRef, title: 'Deploy done', body: 'Shipped' })
+      yield* takeUntil(inbox.next, event => event._tag === 'Upserted' && event.item.id === second.id)
+
+      const marked = yield* kernel.invoke(inboxMarkRead, { ids: [one.id] }).pipe(withInvocation(alice))
+      assert.strictEqual(marked.marked, 1)
+      // An unread-only watch sees the read transition as a removal.
+      yield* takeUntil(inbox.next, event => event._tag === 'Removed' && event.id === one.id)
+      assert.deepStrictEqual(
+        (yield* listInbox(kernel, {})).items.map(item => item.id),
+        [second.id],
+      )
+      // Marking an already-read row is a no-op, not an error.
+      assert.strictEqual((yield* kernel.invoke(inboxMarkRead, { ids: [one.id] }).pipe(withInvocation(alice))).marked, 0)
+
+      assert.strictEqual((yield* kernel.invoke(inboxMarkAllRead, {}).pipe(withInvocation(alice))).marked, 1)
+      assert.strictEqual((yield* countsInbox(kernel)).unread, 0)
+      assert.deepStrictEqual((yield* listInbox(kernel, {})).items, [])
+      const everything = yield* listInbox(kernel, { status: 'all' })
+      assert.deepStrictEqual(
+        everything.items.map(item => item.status),
+        ['read', 'read'],
+      )
+
+      const foreign = yield* Effect.flip(kernel.invoke(inboxMarkRead, { ids: [second.id] }).pipe(withInvocation(bob)))
+      assert.strictEqual(foreign._tag, 'InboxItemNotFound')
+      assert.deepStrictEqual(foreign._tag === 'InboxItemNotFound' && foreign.ids, [second.id])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('list orders needs-you rows first, then newest; counts reports every kind', () =>
+    Effect.gen(function* () {
+      const capture = yield* deliveryCapture
+      const kernel = yield* makeKernel([...plugins(), capture.plugin])
+      const thread = yield* createThread(kernel)
+      yield* notify(kernel, { participant: aliceRef, title: 'First', body: 'one' })
+      yield* TestClock.adjust('1 second')
+      yield* notify(kernel, { participant: aliceRef, title: 'Second', body: 'two' })
+      assert.deepStrictEqual(
+        (yield* listInbox(kernel, {})).items.map(item => item.title),
+        ['Second', 'First'],
+      )
+
+      yield* TestClock.adjust('1 second')
+      yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'go' }, threadId: thread.id })
+      // The observer is detached: wait for its delivery call before reading the ordering it just wrote.
+      yield* takeUntil(capture.take, delivered => delivered.item.kind === 'needsApproval')
+      assert.deepStrictEqual(
+        (yield* listInbox(kernel, {})).items.map(item => item.kind),
+        ['needsApproval', 'notification', 'notification'],
+      )
+      const counts = yield* countsInbox(kernel)
+      assert.strictEqual(counts.unread, 3)
+      assert.strictEqual(counts.needsYou, 1)
+      assert.deepStrictEqual(
+        counts.byKind.map(entry => entry.kind),
+        ['needsApproval', 'failed', 'mentioned', 'finished', 'notification'],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('inbox.watch resumes from its cursor: the snapshot replaces state, then deltas never repeat', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel(plugins())
+      const first = yield* watchInbox(kernel, {})
+      const base = snapshotOf(first.first)
+      const one = yield* notify(kernel, { participant: aliceRef, title: 'Build done', body: 'passing' })
+      const change = yield* first.next
+      assert.strictEqual(change._tag, 'Upserted')
+      if (change._tag !== 'Upserted') return
+      assert.strictEqual(change.item.id, one.id)
+      assert.isTrue(change.cursor > base.cursor)
+      // The resume contract is declared on the operation, so a transport or a restart can rebuild the input.
+      assert.strictEqual(inboxWatch.resume?.cursor(change), String(change.cursor))
+      assert.deepStrictEqual(inboxWatch.resume?.from({}, String(change.cursor)), { after: change.cursor })
+
+      const resumed = yield* watchInbox(kernel, { after: change.cursor })
+      const snapshot = snapshotOf(resumed.first)
+      assert.deepStrictEqual(
+        snapshot.items.map(item => item.id),
+        [one.id],
+      )
+      assert.isTrue(snapshot.cursor >= change.cursor)
+
+      const two = yield* notify(kernel, { participant: aliceRef, title: 'Deploy done', body: 'shipped' })
+      const delta = yield* resumed.next
+      assert.strictEqual(delta._tag, 'Upserted')
+      assert.strictEqual(delta._tag === 'Upserted' && delta.item.id, two.id)
+
+      // A new generation restarts the stream from the last cursor and re-sends a snapshot with the current state.
+      yield* kernel.reload(plugins())
+      const reloaded = snapshotOf(yield* takeUntil(resumed.next, event => event._tag === 'Snapshot'))
+      assert.deepStrictEqual(reloaded.items.map(item => item.id).sort(), [one.id, two.id].sort())
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('the delivery contribution point receives every row; presence keeps a finished popup quiet, not the row', () =>
+    Effect.gen(function* () {
+      const capture = yield* deliveryCapture
+      const kernel = yield* makeKernel([...plugins(), capture.plugin])
+      const thread = yield* createThread(kernel)
+
+      const sent = yield* notify(kernel, { participant: aliceRef, title: 'Heads up', body: 'Staged build is ready' })
+      const delivered = yield* takeUntil(capture.take, entry => entry.item.id === sent.id)
+      assert.strictEqual(delivered.notify, true)
+
+      const run = yield* startRun(kernel, { kind: 'fixture.finish', input: { label: 'first' }, threadId: thread.id })
+      const finished = yield* takeUntil(capture.take, entry => entry.item.runId === run.runId)
+      assert.deepInclude(finished, { notify: true })
+      assert.strictEqual(finished.item.kind, 'finished')
+
+      // Alice watches the thread: the finished row is recorded but external channels stay quiet.
+      yield* watchMessages(kernel, thread.id, alice)
+      const run2 = yield* startRun(kernel, { kind: 'fixture.finish', input: { label: 'second' }, threadId: thread.id })
+      const quiet = yield* takeUntil(capture.take, entry => entry.item.runId === run2.runId)
+      assert.deepInclude(quiet, { notify: false })
+      const rows = yield* listInbox(kernel, {})
+      assert.isTrue(rows.items.some(item => item.runId === run2.runId && item.kind === 'finished' && item.status === 'unread'))
+    }).pipe(Effect.provide(database)),
+  )
+})

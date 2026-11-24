@@ -1,0 +1,210 @@
+# @maocode/inbox
+
+Attention inbox and notifications: every run that needs a human, every mention, and every notification in one
+per-participant queue, plus a delivery contribution point. Rows are derived from real run and message events through
+`observe` contributions, so the inbox never polls.
+
+Ported from the first milestone's gap rows M6–M8 / G19 ([plan 14](../../plans/14-gap-audit.md), [plan 11](../../plans/11-feature-gap.md)).
+
+## What it provides
+
+| Entry                      | Exports                                                                                                                                                              |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@maocode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `desktopNotificationsPlugin(options?)`, `deliverDesktopNotification`, `parseMentions`, `resolveMentions`, every contract |
+| `@maocode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`), errors, `operations`                                   |
+
+Other plugins import `contracts` only; they never import the implementation. Delivery plugins observe
+`notifications.deliver`; mention routing can reuse `parseMentions`/`resolveMentions`.
+
+| Operation               | Kind         | What                                                                                                                                     |
+| ----------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `inbox.list`            | query        | The calling participant's rows, "needs you" first then newest; `status: "unread"` (default) or `"all"`; optional `thread`; `limit` 1–200 |
+| `inbox.watch`           | subscription | Snapshot of the current rows, then one `Upserted`/`Removed` per change; reconnect with the last `cursor`                                 |
+| `inbox.markRead`        | mutation     | Mark rows read by id; an unknown id or another participant's id fails with `InboxItemNotFound` and changes nothing                       |
+| `inbox.markAllRead`     | mutation     | Mark every unread row read, or only one thread's                                                                                         |
+| `inbox.counts`          | query        | `{ unread, needsYou, byKind }` for the calling participant                                                                               |
+| `notifications.send`    | mutation     | Record `{ participant, title, body, url? }` in a participant's inbox and hand it to delivery plugins                                     |
+| `notifications.deliver` | mutation     | Internal delivery point: `{ item, notify }`; delivery plugins contribute an `observe` tap on its `Succeeded` event                       |
+
+### Attention rows
+
+One row is one ask for one recipient. `kind` (and its `needsYou` flag) says what it is:
+
+| Derived from                                        | Kind            | Needs you | Recipients                                                              |
+| --------------------------------------------------- | --------------- | --------- | ----------------------------------------------------------------------- |
+| a run parks on an approval (`runs.start/approve/…`) | `needsApproval` | yes       | the human behind the caller and the thread's human creator              |
+| a run fails                                         | `failed`        | yes       | the human behind the caller and the thread's human creator              |
+| a run completes in a thread a human created         | `finished`      | no        | the thread's human creator (external delivery skipped while they watch) |
+| `messages.send` with `@id` or `@name` in the text   | `mentioned`     | yes       | the mentioned participant (human or agent), never the author            |
+| `notifications.send`                                | `notification`  | no        | the participant the notification names                                  |
+
+A run keeps one row per recipient: the row follows the run's state (`needsApproval` → `finished`) instead of piling up,
+and leaving those states (cancel, pause, resume, a new start) removes it. Re-observing the same ask does not resurrect a
+read row; a different approval reason does re-open it.
+
+## Use
+
+```ts
+import { CurrentInvocation, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { runsPlugin } from '@maocode/runs'
+import { node } from '@maocode/storage-sqlite/node'
+import { threadsPlugin } from '@maocode/threads'
+import { inboxCounts, inboxList, inboxMarkAllRead, inboxPlugin, inboxWatch, notificationsSend } from '@maocode/inbox'
+import { Effect, Stream } from 'effect'
+
+// The inbox observes `runs.*` and `messages.send`, so both plugins must be in the same generation.
+const program = Effect.gen(function* () {
+  const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), inboxPlugin])
+  const invocation: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'local' }
+  const call = <A, E>(effect: Effect.Effect<A, E>) => effect.pipe(withInvocation(invocation))
+
+  const { items } = yield* call(kernel.invoke(inboxList, {}))
+  const { unread, needsYou } = yield* call(kernel.invoke(inboxCounts, {}))
+  yield* call(kernel.invoke(inboxMarkAllRead, {}))
+
+  yield* call(kernel.invoke(notificationsSend, { participant: { id: 'alice', kind: 'human', installation: null }, title: 'Build done', body: 'All green' }))
+
+  // A transport provides CurrentInvocation on the whole stream, not just on the effect that builds it.
+  const stream = kernel.stream(inboxWatch, {}).pipe(Stream.provideService(CurrentInvocation, invocation))
+}).pipe(Effect.provide(node({ filename: 'mao.db' })), Effect.scoped)
+```
+
+### Watchers and resume
+
+`inbox.watch` declares `resume: { cursor, from }` and `onGenerationChange: 'restart'`: a dropped socket or a plugin
+reload resumes from the last delivered `cursor`, and the first element is always a snapshot of the current rows. The
+snapshot replaces state, so nothing committed while disconnected is lost; deltas after the snapshot's cursor are new.
+`after` is also accepted directly for a client that stores the cursor itself.
+
+### Mentions
+
+```ts
+import { parseMentions, resolveMentions } from '@maocode/inbox'
+
+parseMentions('hey @alice, ping @Claude.') // ['alice', 'Claude']
+resolveMentions({ text: '@Claude', candidates: [{ id: 'claude', kind: 'agent', name: 'Claude' }] }) // [{ id: 'claude', … }]
+```
+
+A mention must start a word (`bob@example.com` is not one), matches a candidate id exactly or a display name
+case-insensitively, and an unknown token is ignored. Inside the plugin the candidates are the thread's creator, the
+authors of its last 100 messages, its current watchers, and `makeInboxPlugin({ directory })` entries, so an agent can be
+mentioned by name before it posts.
+
+### Desktop notifications (macOS, off by default)
+
+```ts
+import { desktopNotificationsPlugin } from '@maocode/inbox'
+
+makeKernel([threadsPlugin, runsPlugin(), inboxPlugin, desktopNotificationsPlugin({ enabled: true })])
+```
+
+It observes `notifications.deliver` and runs `osascript -e 'display notification "…" with title "…"'` for human
+recipients. `enabled: false` (the default) contributes nothing; `command` points at another executable (the system test
+uses a shell script), and `kinds` narrows which kinds pop up. `deliverDesktopNotification({ command })` is the delivery
+function on its own. AppleScript strings are escaped and folded to one line; the command is spawned without a shell, so
+message text cannot become shell syntax.
+
+A failed popup only logs a warning with a recovery hint: the item is already recorded, so nothing is lost.
+
+## Requirements
+
+1. **Load `threads` and `runs` in the same generation.** `observe` contributions must name operations that exist in the
+   generation, so `inbox` (which extends `runs.*` and `messages.send`) is rejected without them. That is deliberate: the
+   inbox has nothing to derive attention from without runs and threads.
+2. Provide one `SqlClient` for the kernel's lifetime (as every storage plugin expects). The change feed is keyed by that
+   client, so reloading the inbox keeps open watches alive.
+
+## Design
+
+1. **Derivation, not polling.** `observe` taps on `runs.start`, `runs.resume`, `runs.retry`, `runs.approve`, `runs.reject`,
+   `runs.pause`, `runs.cancel`, `runs.recover` reconcile the run's rows from the returned `RunSummary`; a tap on
+   `messages.send` resolves mentions. Nothing reads run state on a timer, and the observed operation's result never
+   depends on the inbox.
+2. **Per participant and per thread.** Rows carry the recipient and the thread, and a unique `(recipient, dedupeKey)`
+   makes derivation idempotent: `run:<participant>:<runId>` for a run (one row that follows its state),
+   `mention:<participant>:<messageId>` for a mention, a fresh key per `notifications.send`.
+3. **Ordering is one indexed column.** `needs_you DESC, created_at DESC, id DESC`, with `needs_you` precomputed from the
+   kind at write time, so `inbox.list` and `inbox.watch` never sort in memory and the id tie-break is stable.
+4. **One change cursor.** A one-row `inbox_state.seq` allocates a monotonic cursor per change in the same transaction as
+   the row write. A snapshot reads the cursor and the rows in one transaction, so a watcher drops exactly the changes the
+   snapshot already reflects. Writes go through a per-database semaphore, so published cursors stay in commit order.
+5. **One row per run, not per state.** An approval that completes becomes a finished row for the same id and keeps its
+   `createdAt`; a cancel removes it. A read row stays read when the same ask is observed again, but a new approval reason
+   re-opens it.
+6. **Presence-aware delivery, not presence-aware recording.** When a `finished` run's creator currently watches the thread
+   (`presence.get`), the row is still recorded for the activity history but `notifications.deliver` is called with
+   `notify: false`, so a desktop popup stays quiet while the person is looking at the thread.
+7. **Delivery is a contribution point, off the result path.** `notifications.send` records first, then invokes
+   `notifications.deliver`; plugins contribute `observe` taps there. Delivery is best effort and isolated (a failed
+   delivery never fails the send), and `notify: false` asks channels to stay quiet. The default implementation only echoes
+   the item.
+8. **Mentions resolve against real participants.** A thread's creator, its recent authors, its watchers and the configured
+   directory are candidates; matching is by id or display name, and the author is never notified of their own mention.
+9. **Presence and thread lookups never break the inbox.** A missing thread or an unavailable `presence.get` is logged at
+   debug level and treated as "no thread"/"nobody watching".
+10. **Outputs use `null`, not missing keys**, for absent values (`thread`, `runId`, `url`), so a row read back equals the
+    one a mutation returned.
+
+## Migrations
+
+Each id is applied once and recorded in `_migrations`; never rename or edit one.
+
+| Id                | What it does                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `001-inbox-items` | `inbox_items` with its four indexes, and `inbox_state` holding the monotonic change cursor |
+
+## Tests
+
+`pnpm exec vitest run plugins/inbox`: 13 tests.
+
+1. Mention parsing and resolution: ids and names, case, punctuation, emails, unicode, unknown tokens.
+2. Approval park → a `needsApproval` row for the thread's human creator, readable through list/counts and delivered to
+   the participant only; approving turns the same row into `finished` and drops `needsYou` to 0.
+3. A failed run creates a `failed` row whose body is the run's reason; cancelling a parked run removes its row.
+4. A message mentioning `@bob` and `@Claude` creates one `mentioned` row per recipient (a known author and a directory
+   name), never for the author or the other participants.
+5. `markRead`/`markAllRead` move rows to read (an unread-only watch sees a `Removed`), marking twice is a no-op, and
+   marking another participant's row fails with `InboxItemNotFound`.
+6. Ordering: needs-you first, then newest (driven with `TestClock`); counts reports every kind.
+7. `inbox.watch` resume: the cursor contract is declared on the operation, a later cursor snapshots the current state,
+   subsequent deltas are new, and a kernel reload restarts the stream from the cursor with a fresh snapshot.
+8. Delivery: every recorded row reaches the contribution point; a finished row for a participant watching the thread is
+   delivered with `notify: false` but still recorded.
+9. Desktop (system test): the configured command receives one `-e` program with escaped, single-line text; the plugin is
+   absent from the plan unless enabled.
+
+## Open
+
+1. **Web push, mobile push and email are not implemented.** The delivery point is built for them (one tap per channel);
+   the Open item is a channel plugin plus credentials, which belong to a transport/secret plugin.
+2. **Cross-process fan-out.** A watcher only receives changes written by its own process, like `threads.watch`. A
+   reconnect snapshots the database, so nothing is lost, but another process's change does not wake a local watch.
+3. **Agent wake-up.** A mention creates the row; waking the mentioned agent (`agent.run` with the mention as the prompt)
+   is the next step and belongs to the agent loop, not the inbox.
+4. **Snooze, dismiss, per-thread unread markers and an activity history view** are not operations yet. `status: "read"` is
+   the whole read model, and rows are retained forever (`inbox_items` grows with activity).
+5. **Mentions resolve against the last 100 messages** plus the directory, watchers and the creator. A participant who
+   posted earlier and is not in the directory cannot be mentioned by name; raise the window or wire a participant
+   directory operation when a real thread needs it.
+6. **Mention tokens are letters, digits and `._-`.** Ids containing other punctuation (a `did:key`, for example) must be
+   matched through a display name in the directory.
+7. **Run state changes made in another process are not observed** (the derivation is an in-process `observe` tap). A run
+   approved from a second process updates its rows only when that process's inbox observes it.
+8. **Presence is per process** and only counts open message subscriptions, so the "watching" check is best effort.
+9. **No delivery retries or queue.** A failed desktop popup is a logged warning; there is no outbox, and delivery order is
+   best effort because observe taps are detached.
+10. **Desktop notifications are macOS-only** (`osascript`). Other platforms need another `command`; there is no Linux
+    `notify-send` or Windows path shipped here.
+11. **No per-thread authorization.** Any participant can list their own inbox only, but a plugin that records rows can name
+    any recipient; visibility rules belong to the policy/federation layer.
+12. **The 500-character mention body and 200-character titles are clipped**; a reader needing the whole message opens the
+    thread by `thread` id.
+
+## Kernel changes wanted
+
+1. **Optional observe targets.** A contribution that targets an operation another plugin may not load rejects the whole
+   generation. An `observe`/`admit` variant declaring "apply only if this operation exists" would let a cross-cutting
+   plugin (inbox, notifications, tracing filters) load without forcing its subjects.
+2. **Observer completion.** `observe` taps are detached, which is right for hot-path isolation but makes delivery and
+   tests non-deterministic. A way to drain observers (or a "synchronous observe" phase for after-commit effects that must
+   finish before a test/transport acknowledges) would remove the need to synchronize through the change feed.
