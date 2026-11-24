@@ -1,0 +1,86 @@
+/**
+ * Opt-in smoke test against the real CLIs: never run by vitest. `MAOCODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts`
+ *
+ * 1. Adds one fresh account per CLI kind found on PATH (claude, codex, opencode, copilot), each in a new private profile,
+ *    and asks each CLI for its auth status: a fresh profile must answer "signed out", which proves the profile
+ *    variable reaches the real CLI and isolates it from the user's own login.
+ * 2. With MAOCODE_SMOKE_CLAUDE_PROFILE and/or MAOCODE_SMOKE_CODEX_PROFILE set to a signed-in CLI config home, adopts it
+ *    and reads its status and quota (Claude `get_usage`, Codex app-server `account/rateLimits/read`). No prompt is
+ *    sent, so no tokens are spent.
+ *
+ * Prints states, methods, window percentages and resets only: never a token, an email or the CLI's raw output.
+ */
+import { NodeRuntime, NodeServices } from '@effect/platform-node'
+import { makeKernel } from '@maocode/kernel'
+import { envSecrets } from '@maocode/models'
+import { node } from '@maocode/storage-sqlite/node'
+import { Config, Console, Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { accountsAdd, accountsQuota, accountsStatus, type AccountKind } from './src/contracts.ts'
+import { aiAccountsPlugin } from './src/plugin.ts'
+
+const kinds: ReadonlyArray<Exclude<AccountKind, 'api'>> = ['claude', 'codex', 'opencode', 'copilot']
+
+interface QuotaLine {
+  readonly state: string
+  readonly remainingPercent: number | null
+  readonly exhausted: boolean
+  readonly windows: ReadonlyArray<string>
+  readonly extraUsageEnabled: boolean | null
+  readonly reason: string | null
+}
+
+interface ReportLine {
+  readonly account: string
+  readonly status: string
+  readonly hint?: string
+  readonly quota?: QuotaLine | string
+}
+
+const main = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-smoke-accounts-' })
+  const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: path.join(root, 'accounts.db') }), envSecrets))
+  const kernel = yield* makeKernel([aiAccountsPlugin({ profilesRoot: path.join(root, 'profiles') })]).pipe(Effect.provideContext(services))
+  const report: Array<ReportLine> = []
+  for (const kind of kinds) {
+    const account = yield* kernel.invoke(accountsAdd, { kind, id: `fresh-${kind}` })
+    const status = yield* Effect.result(kernel.invoke(accountsStatus, { account: account.id }))
+    if (status._tag === 'Success') report.push({ account: account.id, status: status.success.state })
+    else report.push({ account: account.id, status: `failed: ${status.failure._tag}`, hint: 'hint' in status.failure ? status.failure.hint : '' })
+  }
+  const adopted = [
+    ['claude', yield* Config.option(Config.String('MAOCODE_SMOKE_CLAUDE_PROFILE'))],
+    ['codex', yield* Config.option(Config.String('MAOCODE_SMOKE_CODEX_PROFILE'))],
+  ] as const
+  for (const [kind, profile] of adopted) {
+    if (Option.isNone(profile)) continue
+    const account = yield* kernel.invoke(accountsAdd, { kind, id: `adopted-${kind}`, profileDir: profile.value })
+    const status = yield* Effect.result(kernel.invoke(accountsStatus, { account: account.id }))
+    const quota = yield* Effect.result(kernel.invoke(accountsQuota, { account: account.id }))
+    report.push({
+      account: account.id,
+      status: status._tag === 'Success' ? `${status.success.state} (${status.success.method ?? 'no method'})` : `failed: ${status.failure._tag}`,
+      quota:
+        quota._tag === 'Success'
+          ? {
+              state: quota.success.state,
+              remainingPercent: quota.success.remainingPercent,
+              exhausted: quota.success.exhausted,
+              windows: quota.success.windows.map(
+                window => `${window.label} ${window.usedPercent}% used${window.resetsAt === null ? '' : `, resets ${new Date(window.resetsAt).toISOString()}`}`,
+              ),
+              extraUsageEnabled: quota.success.extraUsage?.enabled ?? null,
+              reason: quota.success.reason,
+            }
+          : `failed: ${quota.failure._tag}`,
+    })
+  }
+  yield* Console.log(JSON.stringify(report, null, 2))
+})
+
+Effect.gen(function* () {
+  if ((yield* Config.String('MAOCODE_SMOKE_ACCOUNTS').pipe(Config.withDefault(''))) !== '1')
+    return yield* Console.log('Skipped: set MAOCODE_SMOKE_ACCOUNTS=1 to ask the real CLIs for status and quota (no prompt is sent).')
+  yield* main
+}).pipe(Effect.scoped, Effect.provide(NodeServices.layer), NodeRuntime.runMain)

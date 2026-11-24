@@ -1,15 +1,7 @@
 import { Context, Effect, Layer, Option, Schema } from 'effect'
-import { ModelId, Price } from './contracts.ts'
+import { Account, ModelId, Price } from './contracts.ts'
 
-export const Account = Schema.Struct({
-  id: Schema.String,
-  /** The provider prefix of the models this account pays for: `anthropic`, `openai`, `deepseek`, `openrouter`, … */
-  provider: Schema.String,
-  /** A `secret:ALIAS` reference, resolved by the `Secrets` service on use. Never the key itself. */
-  apiKey: Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/)),
-  baseUrl: Schema.optionalKey(Schema.String),
-})
-export type Account = typeof Account.Type
+export { Account }
 
 export const ModelsSettings = Schema.Struct({
   accounts: Schema.optionalKey(Schema.Array(Account)),

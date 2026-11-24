@@ -23,6 +23,7 @@ Language-model access as operations on top of Effect AI (`effect/ai` `LanguageMo
    3. `Finish { reason, model, provider, account, usage: { inputTokens, cachedTokens, outputTokens, reasoningTokens }, costMicros, measured }`. `model` is the one that answered, which differs from the request after a fallback.
    4. Fails with `ModelError { model, provider, reason, message, status? }`. `reason` ∈ `rate-limited | overloaded | server | network | auth | quota | invalid-request | content-policy | invalid-output | missing-account | unknown`; the first four are `retryable`. `message` always says what to do next.
 2. `models.list` (query) `{ provider? }` → `[{ id, provider, available, price }]`. `available` means an account is configured (always true for providers without accounts).
+3. `models.account` (query, `matchKey` = provider) `{ provider, model, account? }` → `{ id, provider, apiKey: 'secret:ALIAS', baseUrl? } | null`: who pays for a call. Providers ask it per call. The default reads `models.accounts` (the pinned `account` id, else the first account for the provider); `@maocode/ai-accounts` (`aiAccountsModelsPlugin`) contributes a stronger impl that selects among several keys and falls back on quota. `models.invoke` takes an optional `account` to pin one.
 
 ## Use
 

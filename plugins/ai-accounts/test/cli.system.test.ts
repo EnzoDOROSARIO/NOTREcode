@@ -1,0 +1,263 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, definePlugin, defineOperation } from '@maocode/kernel'
+import { Effect, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { accountsAdd, accountsList, accountsLogin, accountsQuota, accountsSelect, accountsStatus } from '../src/contracts.ts'
+import { accountsKernel, fakeCli, type FakeProfiles, type KernelOptions, scratch } from './harness.ts'
+
+// Each test spawns several Node processes (the fake CLIs, one per status or quota read); on a loaded machine a cold
+// `node` start alone can take a few hundred milliseconds.
+const spawns = { timeout: 15_000 }
+// fleet.run goes through /bin/sh, which measured 0.5–9 s per start on the loaded development machine (macOS); two
+// shell starts per test.
+const shellSpawns = { timeout: 30_000 }
+
+const resetsAt = '2030-01-01T00:00:00.000Z'
+
+const profiles: FakeProfiles = {
+  'claude-1': { loggedIn: true, method: 'claude.ai', fiveHour: 30, sevenDay: 50, resetsAt },
+  'claude-2': { loggedIn: false },
+  'claude-spent': { loggedIn: true, fiveHour: 100, sevenDay: 70, resetsAt },
+  'claude-extra': {
+    loggedIn: true,
+    fiveHour: 100,
+    sevenDay: 70,
+    resetsAt,
+    extra: { is_enabled: true, monthly_limit: 5000, used_credits: 100, utilization: 2 },
+  },
+  'claude-fresh': { loggedIn: true, fiveHour: 5, sevenDay: 10, resetsAt },
+  'codex-1': { loggedIn: true, method: 'ChatGPT', primary: 12, secondary: 40, resetsAtSeconds: 1_900_000_000 },
+  'codex-2': { loggedIn: false },
+  'opencode-1': { loggedIn: true },
+  'claude-r': { loggedIn: true },
+}
+
+const kernelWithFakes = (options: { readonly probeOnSelect?: boolean; readonly plugins?: KernelOptions['plugins'] } = {}) =>
+  Effect.gen(function* () {
+    const where = yield* scratch
+    return yield* accountsKernel({
+      accounts: { cli: fakeCli(where.fakeCli, profiles), cliTimeoutMs: 10_000, probeOnSelect: options.probeOnSelect ?? false },
+      plugins: options.plugins ?? [],
+    })
+  })
+
+describe('status through the official CLIs, one profile per account', () => {
+  it.live(
+    'each account answers for its own profile: the fake CLI only knows which one through the profile variable',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* kernelWithFakes()
+        for (const input of [
+          { id: 'claude-1', kind: 'claude' },
+          { id: 'claude-2', kind: 'claude' },
+          { id: 'codex-1', kind: 'codex' },
+          { id: 'codex-2', kind: 'codex' },
+          { id: 'opencode-1', kind: 'opencode' },
+          { id: 'copilot-1', kind: 'copilot' },
+        ] as const)
+          yield* kernel.invoke(accountsAdd, input)
+        const states = yield* Effect.forEach(['claude-1', 'claude-2', 'codex-1', 'codex-2', 'opencode-1', 'copilot-1'], account =>
+          Effect.map(kernel.invoke(accountsStatus, { account }), status => [account, status.state, status.method]),
+        )
+        assert.deepStrictEqual(states, [
+          ['claude-1', 'authenticated', 'claude.ai'],
+          ['claude-2', 'unauthenticated', null],
+          ['codex-1', 'authenticated', 'chatgpt'],
+          ['codex-2', 'unauthenticated', null],
+          ['opencode-1', 'authenticated', 'opencode'],
+          ['copilot-1', 'unknown', null],
+        ])
+        const listed = yield* kernel.invoke(accountsList, { kind: 'claude' })
+        assert.deepStrictEqual(
+          listed.map(view => view.auth?.state),
+          ['authenticated', 'unauthenticated'],
+        )
+      }),
+    spawns,
+  )
+
+  it.live(
+    'a missing binary fails with the binary name and how to point at it, never the output',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel({ accounts: { cli: { codex: { binary: '/nonexistent/codex' } } } })
+        yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+        const failure = yield* Effect.flip(kernel.invoke(accountsStatus, { account: 'codex-1' }))
+        assert(failure._tag === 'AccountCliFailure')
+        assert.match(failure.message, /could not start \/nonexistent\/codex/)
+        assert.match(failure.hint, /cli\.<kind>\.binary/)
+      }),
+    spawns,
+  )
+})
+
+describe('quota through the official CLIs', () => {
+  it.live(
+    "Claude's get_usage and Codex's app-server rate limits become windows; kinds without a source are unknown",
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* kernelWithFakes()
+        yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
+        yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+        yield* kernel.invoke(accountsAdd, { id: 'opencode-1', kind: 'opencode' })
+        const claude = yield* kernel.invoke(accountsQuota, { account: 'claude-1' })
+        assert.deepInclude(claude, { state: 'known', exhausted: false, remainingPercent: 50 })
+        assert.deepStrictEqual(
+          claude.windows.map(window => [window.id, window.usedPercent]),
+          [
+            ['five_hour', 30],
+            ['seven_day', 50],
+            ['model:fable', 100],
+          ],
+          'a spent model-scoped window does not make the account exhausted',
+        )
+        const codex = yield* kernel.invoke(accountsQuota, { account: 'codex-1' })
+        assert.deepInclude(codex, { state: 'known', remainingPercent: 60 })
+        assert.strictEqual(codex.windows[0]?.resetsAt, 1_900_000_000_000)
+        const opencode = yield* kernel.invoke(accountsQuota, { account: 'opencode-1' })
+        assert.deepInclude(opencode, { state: 'unknown', remainingPercent: null })
+        assert.match(opencode.reason ?? '', /OpenCode exposes no plan quota/)
+      }),
+    spawns,
+  )
+
+  it.live(
+    'a spent plan window exhausts the account until its reset, unless the user allowed billed extra usage',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* kernelWithFakes()
+        yield* kernel.invoke(accountsAdd, { id: 'claude-spent', kind: 'claude' })
+        yield* kernel.invoke(accountsAdd, { id: 'claude-extra', kind: 'claude', allowExtraUsage: true })
+        const spent = yield* kernel.invoke(accountsQuota, { account: 'claude-spent' })
+        assert.deepInclude(spent, { exhausted: true, exhaustedUntil: Date.parse(resetsAt), reason: 'plan spent: Session' })
+        const extra = yield* kernel.invoke(accountsQuota, { account: 'claude-extra' })
+        assert.isFalse(extra.exhausted)
+        assert.deepInclude(extra.extraUsage, { enabled: true, used: 1, monthlyLimit: 50 })
+      }),
+    spawns,
+  )
+})
+
+describe('selection with fresh CLI readings', () => {
+  it.live(
+    'probeOnSelect skips signed-out and exhausted accounts; most-remaining picks the emptiest window',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* kernelWithFakes({ probeOnSelect: true })
+        yield* kernel.invoke(accountsAdd, { id: 'claude-2', kind: 'claude', priority: 0 })
+        yield* kernel.invoke(accountsAdd, { id: 'claude-spent', kind: 'claude', priority: 1 })
+        yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude', priority: 2 })
+        yield* kernel.invoke(accountsAdd, { id: 'claude-fresh', kind: 'claude', priority: 3 })
+        const byPriority = yield* kernel.invoke(accountsSelect, { kind: 'claude' })
+        assert.strictEqual(byPriority.account.id, 'claude-1')
+        assert.deepStrictEqual(
+          byPriority.skipped.map(entry => entry.account),
+          ['claude-2', 'claude-spent'],
+        )
+        assert.match(byPriority.skipped[0]?.reason ?? '', /signed out/)
+        assert.match(byPriority.skipped[1]?.reason ?? '', /quota exhausted until 2030-01-01/)
+        const emptiest = yield* kernel.invoke(accountsSelect, { kind: 'claude', strategy: 'most-remaining' })
+        assert.strictEqual(emptiest.account.id, 'claude-fresh')
+      }),
+    spawns,
+  )
+})
+
+describe('accounts.login', () => {
+  it.live(
+    'instructions name the profile and the official command; interactive runs it, then checks the status',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, profilesRoot } = yield* kernelWithFakes()
+        yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
+        const instructions = yield* kernel.invoke(accountsLogin, { account: 'claude-1' })
+        assert.deepStrictEqual(instructions.environment, { CLAUDE_CONFIG_DIR: `${profilesRoot}/claude/claude-1` })
+        assert.deepStrictEqual(instructions.command.slice(-2), ['auth', 'login'])
+        assert.match(instructions.shell, /^env -u ANTHROPIC_API_KEY .*CLAUDE_CONFIG_DIR=.*claude-1 .*auth login$/)
+        assert.isNull(instructions.status)
+        const interactive = yield* kernel.invoke(accountsLogin, { account: 'claude-1', mode: 'interactive' })
+        assert.strictEqual(interactive.status?.state, 'authenticated')
+      }),
+    spawns,
+  )
+})
+
+/** The shape of the fleet plugin's `fleet.run`, which ai-accounts calls by id. */
+const fleetRun = defineOperation({
+  id: 'fleet.run',
+  kind: 'mutation',
+  input: Schema.Struct({
+    command: Schema.String,
+    workerId: Schema.optionalKey(Schema.String),
+    placement: Schema.optionalKey(Schema.String),
+    timeoutMs: Schema.optionalKey(Schema.Number),
+  }),
+  output: Schema.Struct({
+    placement: Schema.Struct({ workerId: Schema.String }),
+    result: Schema.Struct({ exitCode: Schema.NullOr(Schema.Number), stdout: Schema.String, stderr: Schema.String }),
+  }),
+})
+
+/** A stand-in fleet worker: runs the command here through /bin/sh, as a worker would in its own environment. */
+const fakeFleet = definePlugin({
+  id: 'fake-fleet',
+  version: '1.0.0',
+  operations: [fleetRun],
+  setup: Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const run = (command: string) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const handle = yield* spawner.spawn(ChildProcess.make('/bin/sh', ['-c', command], { stdin: 'ignore' }))
+          const [exitCode, stdout, stderr] = yield* Effect.all(
+            [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
+            { concurrency: 'unbounded' },
+          )
+          return { exitCode: Number(exitCode), stdout, stderr }
+        }),
+      ).pipe(Effect.orDie)
+    return [
+      contribute(fleetRun).impl({
+        name: 'here',
+        run: input => Effect.map(run(input.command), result => ({ placement: { workerId: input.workerId ?? 'here' }, result })),
+      }),
+    ]
+  }),
+})
+
+describe('accounts on a remote host', () => {
+  it.live(
+    'the profile is created and the status is read through fleet.run; quota says why it is unknown',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, profilesRoot } = yield* kernelWithFakes({ plugins: [fakeFleet] })
+        const remoteDir = `${profilesRoot}-worker/claude-r`
+        const account = yield* kernel.invoke(accountsAdd, { id: 'claude-r', kind: 'claude', host: 'worker-1', profileDir: remoteDir })
+        assert.strictEqual(account.host, 'worker-1')
+        const status = yield* kernel.invoke(accountsStatus, { account: 'claude-r' })
+        assert.strictEqual(status.state, 'authenticated')
+        const quota = yield* kernel.invoke(accountsQuota, { account: 'claude-r' })
+        assert.deepInclude(quota, { state: 'unknown' })
+        assert.match(quota.reason ?? '', /worker-1/)
+        const login = yield* kernel.invoke(accountsLogin, { account: 'claude-r' })
+        assert.match(login.instructions, /on worker worker-1/)
+        assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsLogin, { account: 'claude-r', mode: 'interactive' })))._tag, 'InvalidAccount')
+        // Local turns never pick a remote account.
+        assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsSelect, { kind: 'claude' })))._tag, 'NoAccountAvailable')
+        assert.strictEqual((yield* kernel.invoke(accountsSelect, { kind: 'claude', host: 'worker-1' })).account.id, 'claude-r')
+      }),
+    shellSpawns,
+  )
+
+  it.live(
+    'without the fleet plugin, a remote account fails with the way out',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* kernelWithFakes()
+        const failure = yield* Effect.flip(kernel.invoke(accountsAdd, { id: 'claude-r', kind: 'claude', host: 'worker-1', profileDir: '/srv/p/claude-r' }))
+        assert(failure._tag === 'InvalidAccount')
+        assert.match(failure.hint, /Load the fleet plugin/)
+      }),
+    spawns,
+  )
+})

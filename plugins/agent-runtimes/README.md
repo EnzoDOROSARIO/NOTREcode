@@ -21,15 +21,17 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 
 ### Operations it defines or extends
 
-| Operation         | Phase      | What                                                                                                                                    |
-| ----------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent.run`       | `impl`     | Matched on the runtime's agent id, strength `normal`. Starts (or joins) one `agent.external.<id>` run on the thread's pending messages. |
-| `runs.body`       | `impl`     | The `agent.external.<id>` run body: one journaled process activity, then a cancellation boundary.                                       |
-| `runs.kinds`      | `finalize` | Registers `agent.external.<id>`, one kind per agent, so several runtimes load side by side.                                             |
-| `agents.list`     | `finalize` | Adds the external agent (empty tool list: the CLI runs its own tools).                                                                  |
-| `agents.get`      | `around`   | Serves the external agent; delegates other ids to the native loop.                                                                      |
-| `agent.interrupt` | `around`   | For its own `agent.external.<id>` runs: `runs.cancel`, then kills the CLI's process group. Other runs fall through.                     |
-| `usage.record`    | call       | Each usage line the CLI reports is recorded as the external agent, in the thread, `measured: true`.                                     |
+| Operation                      | Phase                                                | What                                                                                                                                    |
+| ------------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent.run`                    | `impl`                                               | Matched on the runtime's agent id, strength `normal`. Starts (or joins) one `agent.external.<id>` run on the thread's pending messages. |
+| `runs.body`                    | `impl`                                               | The `agent.external.<id>` run body: one journaled process activity, then a cancellation boundary.                                       |
+| `runs.kinds`                   | `finalize`                                           | Registers `agent.external.<id>`, one kind per agent, so several runtimes load side by side.                                             |
+| `agents.list`                  | `finalize`                                           | Adds the external agent (empty tool list: the CLI runs its own tools).                                                                  |
+| `agents.get`                   | `around`                                             | Serves the external agent; delegates other ids to the native loop.                                                                      |
+| `agent.interrupt`              | `around`                                             | For its own `agent.external.<id>` runs: `runs.cancel`, then kills the CLI's process group. Other runs fall through.                     |
+| `usage.record`                 | call                                                 | Each usage line the CLI reports is recorded as the external agent, in the thread, `measured: true`.                                     |
+| `agent.external.account`       | call (defined here, registered by an account plugin) | Before each CLI process: which account and profile environment the turn runs as. Skipped while no plugin registers it.                  |
+| `agent.external.accountFailed` | call                                                 | After a quota or sign-in refusal with no output yet: records it; `retry: true` runs the turn again on the next account.                 |
 
 ## Use
 
@@ -88,6 +90,17 @@ CLI session).
 
 The session marker is the only extra thread state: no new storage. A thread moved between processes keeps resuming the
 same CLI session.
+
+## Accounts
+
+The runtime does not know accounts; it defines the seam. `agent.external.account` (match key: the agent id) returns
+`{ account, environment }`: the CLI is spawned with that environment (a string sets a variable, `null` removes an
+inherited one such as `ANTHROPIC_API_KEY`). `@maocode/ai-accounts` registers it and leases a Claude or Codex profile
+(`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). When the CLI fails before posting any content and its failure text reads as a
+quota (`usage limit`, `rate limit`, `quota`, …) or sign-in refusal, the turn reports `agent.external.accountFailed` and
+runs again on the next account, up to `accountAttempts` (default 3) processes, inside the same journaled activity. The
+session marker records the account, and a turn leased to another account starts a fresh CLI session (the old one lives
+in the other profile). Without an account plugin nothing changes: the CLI uses its own login.
 
 ## Design decisions
 
@@ -161,3 +174,5 @@ state and the thread's text.
    the same thread, and the per-thread lock is process-local.
 10. **Cost precision.** Claude's cost is the conversation total the CLI reports (not just this turn) and Codex's is 0;
     a CLI that reports no usage produces no `usage.record` and no estimate.
+11. **Account refusals are recognized by text.** A CLI wording a quota or sign-in refusal differently fails the turn
+    instead of moving to the next account; a refusal after the CLI already posted output is never retried.

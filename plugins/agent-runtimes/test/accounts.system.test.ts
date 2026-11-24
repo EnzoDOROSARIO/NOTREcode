@@ -1,0 +1,133 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@maocode/agent-loop'
+import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { runsGet } from '@maocode/runs'
+import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Effect, Ref, type Scope } from 'effect'
+import { agentExternalAccount, agentExternalAccountFailed, ExternalAccountUnavailable, sessionMarkerKind } from '../src/index.ts'
+import { scratch, session } from './harness.ts'
+
+/** Two to three fake CLI starts per test, plus the real SQLite boot. */
+const timeout = 12_000
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
+
+interface Refused {
+  readonly account: string
+  readonly reason: string
+}
+
+/**
+ * A stand-in for `@maocode/ai-accounts` behind the seam this package defines: it leases the first account in
+ * `preference` that is neither excluded nor refused, as a `CLAUDE_CONFIG_DIR`, and records refusals.
+ */
+const accountRouter = (input: {
+  readonly profiles: string
+  readonly preference: Ref.Ref<ReadonlyArray<string>>
+  readonly refused: Ref.Ref<ReadonlyArray<Refused>>
+}) =>
+  definePlugin({
+    id: 'fixture-accounts',
+    version: '1.0.0',
+    operations: [agentExternalAccount, agentExternalAccountFailed],
+    setup: Effect.succeed([
+      contribute(agentExternalAccount).impl({
+        name: 'lease',
+        run: request =>
+          Effect.gen(function* () {
+            const refused = new Set((yield* Ref.get(input.refused)).map(entry => entry.account))
+            const account = (yield* Ref.get(input.preference)).find(id => !request.exclude.includes(id) && !refused.has(id))
+            if (account === undefined)
+              return yield* new ExternalAccountUnavailable({
+                agent: request.agent,
+                message: `every account refused: ${[...refused].join(', ')}`,
+                hint: 'Add another account.',
+              })
+            return { account, environment: { CLAUDE_CONFIG_DIR: `${input.profiles}/${account}`, ANTHROPIC_API_KEY: null } }
+          }),
+      }),
+      contribute(agentExternalAccountFailed).impl({
+        name: 'refused',
+        run: request =>
+          Effect.as(
+            Ref.update(input.refused, entries => [...entries, { account: request.account, reason: request.reason }]),
+            { retry: true },
+          ),
+      }),
+    ]),
+  })
+
+const textOf = (messages: ReadonlyArray<Message>) =>
+  messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))).join('\n')
+
+const markers = (messages: ReadonlyArray<Message>) =>
+  messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === sessionMarkerKind ? [part.data] : [])))
+
+const post = (threadId: string, text: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] }))
+
+const messagesOf = (threadId: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(messagesList, { thread: threadId, limit: 500 }), page => page.messages))
+
+describe.concurrent('external turns run as an account', () => {
+  live('a quota refusal before any output moves the turn to the next account, in its own profile', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const profiles = `${dirs.home}/profiles`
+      const preference = yield* Ref.make<ReadonlyArray<string>>(['exhausted', 'ok', 'spare'])
+      const refused = yield* Ref.make<ReadonlyArray<Refused>>([])
+      yield* session(
+        { ...dirs, mode: 'claude', plugins: [accountRouter({ profiles, preference, refused })] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'accounts' })
+          yield* post(thread.id, 'first')
+          const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+          assert.strictEqual(first.state, 'completed')
+          assert.deepStrictEqual(yield* Ref.get(refused), [{ account: 'exhausted', reason: 'quota' }])
+          const run = yield* kernel.invoke(runsGet, { runId: first.runId })
+          assert.deepInclude(run.output, { account: 'ok' })
+          const afterFirst = yield* messagesOf(thread.id)
+          assert.include(textOf(afterFirst), `prompt:first resume:none cwd:`)
+          assert.include(textOf(afterFirst), `profile:${profiles}/ok`)
+          assert.notInclude(textOf(afterFirst), 'usage limit', 'the refused attempt posted no content')
+          assert.deepStrictEqual(markers(afterFirst).at(-1), { agent: 'claude-code', sessionId: 'sess-1', account: 'ok' })
+
+          // Same account next turn: the session resumes. Another account: its profile lacks the session, so it starts fresh.
+          yield* post(thread.id, 'second')
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+          assert.include(textOf(yield* messagesOf(thread.id)), 'prompt:second resume:sess-1')
+          yield* Ref.set(preference, ['spare'])
+          yield* post(thread.id, 'third')
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+          const text = textOf(yield* messagesOf(thread.id))
+          assert.include(text, 'prompt:third resume:none')
+          assert.include(text, `profile:${profiles}/spare`)
+        }),
+      )
+    }),
+  )
+
+  live('when every account is refused, the run fails with the router message and its way out', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const preference = yield* Ref.make<ReadonlyArray<string>>(['exhausted'])
+      const refused = yield* Ref.make<ReadonlyArray<Refused>>([])
+      yield* session(
+        { ...dirs, mode: 'claude', plugins: [accountRouter({ profiles: `${dirs.home}/profiles`, preference, refused })] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'accounts' })
+          yield* post(thread.id, 'go')
+          const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+          assert.strictEqual(started.state, 'failed')
+          const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+          assert.match(run.reason ?? '', /every account refused: exhausted/)
+          assert.match(run.reason ?? '', /Add another account/)
+        }),
+      )
+    }),
+  )
+})

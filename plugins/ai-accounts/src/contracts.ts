@@ -1,0 +1,351 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const Millis = Count.annotate({ description: 'Epoch milliseconds, from the Effect Clock.' })
+const Percent = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))
+
+/** A subscription CLI (`claude`, `codex`, `opencode`, `copilot`) or an API key (`api`). */
+export const accountKinds = ['claude', 'codex', 'opencode', 'copilot', 'api'] as const
+export const AccountKind = Schema.Literals(accountKinds)
+export type AccountKind = typeof AccountKind.Type
+
+export const AccountId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/))
+export type AccountId = typeof AccountId.Type
+
+/** `local`, or the id of a fleet worker the account's CLI profile lives on. */
+export const localHost = 'local'
+export const AccountHost = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/))
+
+export const SecretReference = Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/))
+export const Label = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/))
+
+export const Account = Schema.Struct({
+  id: AccountId,
+  kind: AccountKind,
+  displayName: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120)),
+  host: AccountHost,
+  /** The CLI's own config home for this account (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, XDG dirs, `COPILOT_HOME`). Null for API keys. */
+  profileDir: Schema.NullOr(Schema.String),
+  /** API-key accounts: a `secret:ALIAS` reference, resolved server-side on use. Never the key. */
+  secret: Schema.NullOr(SecretReference),
+  /** API-key accounts: the `models` provider prefix the key pays for (`anthropic`, `openai`, `deepseek`, …). */
+  provider: Schema.NullOr(Schema.String),
+  enabled: Schema.Boolean,
+  /** Lower runs first under the `priority` strategy and breaks ties under the others. */
+  priority: Schema.Int,
+  labels: Schema.Array(Label),
+  /**
+   * maocode's own routing policy, not a provider toggle: when false (the default) an account whose plan window is spent
+   * counts as exhausted even if the provider would bill extra usage.
+   */
+  allowExtraUsage: Schema.Boolean,
+  createdAt: Millis,
+})
+export type Account = typeof Account.Type
+
+export const AuthState = Schema.Literals(['authenticated', 'unauthenticated', 'unknown'])
+export type AuthState = typeof AuthState.Type
+
+export const AuthStatus = Schema.Struct({
+  account: AccountId,
+  state: AuthState,
+  /** What the CLI reported as the login method (`claude.ai`, `chatgpt`, `api-key`, …); never a credential. */
+  method: Schema.NullOr(Schema.String),
+  /** Why, in words, with the next step when it is not authenticated. */
+  detail: Schema.String,
+  checkedAt: Millis,
+})
+export type AuthStatus = typeof AuthStatus.Type
+
+export const QuotaWindow = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  /** `model` windows (a weekly Opus allowance, …) never make the whole account exhausted. */
+  kind: Schema.Literals(['session', 'weekly', 'monthly', 'model', 'other']),
+  usedPercent: Percent,
+  resetsAt: Schema.NullOr(Millis),
+  windowMinutes: Schema.NullOr(Count),
+})
+export type QuotaWindow = typeof QuotaWindow.Type
+
+/** Pay-as-you-go spend beyond the plan, as the provider reports it. Read-only: maocode never toggles it. */
+export const ExtraUsage = Schema.Struct({
+  enabled: Schema.Boolean,
+  usedPercent: Schema.NullOr(Percent),
+  used: Schema.NullOr(Schema.Number),
+  monthlyLimit: Schema.NullOr(Schema.Number),
+  currency: Schema.NullOr(Schema.String),
+})
+export type ExtraUsage = typeof ExtraUsage.Type
+
+export const Quota = Schema.Struct({
+  account: AccountId,
+  /** `unknown` is honest: the CLI exposes no quota for this kind or host, or the read failed (see `reason`). */
+  state: Schema.Literals(['known', 'unknown']),
+  windows: Schema.Array(QuotaWindow),
+  extraUsage: Schema.NullOr(ExtraUsage),
+  /** The plan is spent (or a runtime reported a quota error) and routing skips the account until `exhaustedUntil`. */
+  exhausted: Schema.Boolean,
+  exhaustedUntil: Schema.NullOr(Millis),
+  /** Least remaining percent over the plan windows; null when unknown. */
+  remainingPercent: Schema.NullOr(Percent),
+  reason: Schema.NullOr(Schema.String),
+  checkedAt: Millis,
+})
+export type Quota = typeof Quota.Type
+
+export const AccountView = Schema.Struct({
+  account: Account,
+  /** The last status check, or null before the first one. */
+  auth: Schema.NullOr(AuthStatus),
+  /** The last quota read, or null before the first one. */
+  quota: Schema.NullOr(Quota),
+})
+export type AccountView = typeof AccountView.Type
+
+export class AccountNotFound extends Schema.TaggedError<AccountNotFound>()('AccountNotFound', {
+  account: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class AccountExists extends Schema.TaggedError<AccountExists>()('AccountExists', {
+  account: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class InvalidAccount extends Schema.TaggedError<InvalidAccount>()('InvalidAccount', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A CLI could not be run or answered in a shape we do not know. Never carries its stdout (it may hold account details). */
+export class AccountCliFailure extends Schema.TaggedError<AccountCliFailure>()('AccountCliFailure', {
+  account: Schema.String,
+  kind: AccountKind,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class AccountStoreFailure extends Schema.TaggedError<AccountStoreFailure>()('AccountStoreFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const Skipped = Schema.Struct({ account: AccountId, reason: Schema.String })
+export type Skipped = typeof Skipped.Type
+
+export class NoAccountAvailable extends Schema.TaggedError<NoAccountAvailable>()('NoAccountAvailable', {
+  kind: AccountKind,
+  skipped: Schema.Array(Skipped),
+  hint: Schema.String,
+}) {}
+
+export const AccountsError = Schema.Union([AccountNotFound, AccountExists, InvalidAccount, AccountCliFailure, AccountStoreFailure, NoAccountAvailable])
+export type AccountsError = typeof AccountsError.Type
+
+const AccountRef = Schema.Struct({ account: AccountId })
+
+export const accountsList = defineOperation({
+  id: 'accounts.list',
+  kind: 'query',
+  description: 'AI accounts (subscription CLIs and API keys), with their last known auth status and quota. Reads only stored state; no CLI runs.',
+  input: Schema.Struct({ kind: Schema.optionalKey(AccountKind), host: Schema.optionalKey(AccountHost), enabled: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Array(AccountView),
+  error: AccountsError,
+})
+
+export const AccountsAddInput = Schema.Struct({
+  /** Defaults to `<kind>-<n>`. */
+  id: Schema.optionalKey(AccountId),
+  kind: AccountKind,
+  displayName: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120))),
+  host: Schema.optionalKey(AccountHost),
+  /** Adopt an existing CLI profile (an absolute path, left as is). Omitted: a private 0700 directory under the profiles root. */
+  profileDir: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\//))),
+  secret: Schema.optionalKey(SecretReference),
+  provider: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/))),
+  priority: Schema.optionalKey(Schema.Int),
+  labels: Schema.optionalKey(Schema.Array(Label)),
+  allowExtraUsage: Schema.optionalKey(Schema.Boolean),
+  enabled: Schema.optionalKey(Schema.Boolean),
+})
+export type AccountsAddInput = typeof AccountsAddInput.Type
+
+export const accountsAdd = defineOperation({
+  id: 'accounts.add',
+  kind: 'mutation',
+  description:
+    'Adds an AI account. Subscription kinds get an isolated CLI profile directory (mode 0700); API keys store only a secret:ALIAS reference. Does not sign in: call accounts.login next. Runs only when the user asked.',
+  input: AccountsAddInput,
+  output: Account,
+  error: AccountsError,
+})
+
+export const LoginInstructions = Schema.Struct({
+  account: AccountId,
+  host: AccountHost,
+  /** The official CLI command, argv form. Empty for API keys. */
+  command: Schema.Array(Schema.String),
+  /** Variables that select this account's profile. Paths only, never credentials. */
+  environment: Schema.Record(Schema.String, Schema.String),
+  /** One copyable shell line (`CLAUDE_CONFIG_DIR='…' claude auth login`). */
+  shell: Schema.String,
+  /** What to do, in words. */
+  instructions: Schema.String,
+  /** Set when `interactive` ran the CLI: the status checked right after it exited. */
+  status: Schema.NullOr(AuthStatus),
+})
+export type LoginInstructions = typeof LoginInstructions.Type
+
+export const accountsLogin = defineOperation({
+  id: 'accounts.login',
+  kind: 'mutation',
+  description:
+    "Signs an account in through its provider's official CLI, inside the account's own profile. `instructions` (default) returns the command and environment to run; `interactive` runs it attached to this process's terminal and then checks the status. maocode never sees or stores the resulting tokens. Runs only when the user asked.",
+  input: Schema.Struct({ account: AccountId, mode: Schema.optionalKey(Schema.Literals(['instructions', 'interactive'])) }),
+  output: LoginInstructions,
+  error: AccountsError,
+})
+
+export const accountsStatus = defineOperation({
+  id: 'accounts.status',
+  kind: 'query',
+  description:
+    "Checks whether an account is signed in by asking its official CLI (`claude auth status`, `codex login status`, `opencode auth list`), or whether an API key's secret resolves. Records the result. Never reads token files.",
+  input: AccountRef,
+  output: AuthStatus,
+  error: AccountsError,
+})
+
+export const accountsQuota = defineOperation({
+  id: 'accounts.quota',
+  kind: 'query',
+  description:
+    "Reads an account's usage windows (percent used, reset times, extra usage) through its official CLI where it exposes them (Claude Code `get_usage`, Codex app-server `account/rateLimits/read`), and records them. Kinds and hosts without a sanctioned source report `unknown`. Spends no tokens.",
+  input: AccountRef,
+  output: Quota,
+  error: AccountsError,
+})
+
+export const accountsEnable = defineOperation({
+  id: 'accounts.enable',
+  kind: 'mutation',
+  description: 'Lets routing use an account again. Does not sign in or start work. Runs only when the user asked.',
+  input: AccountRef,
+  output: Account,
+  error: AccountsError,
+})
+
+export const accountsDisable = defineOperation({
+  id: 'accounts.disable',
+  kind: 'mutation',
+  description: 'Stops routing to an account; its profile, login and quota history stay. Reverse with accounts.enable. Runs only when the user asked.',
+  input: AccountRef,
+  output: Account,
+  error: AccountsError,
+})
+
+export const accountsRemove = defineOperation({
+  id: 'accounts.remove',
+  kind: 'mutation',
+  description:
+    'Forgets an account. Destructive: requires confirm: true. `deleteProfile: true` also deletes a profile directory maocode created (never an adopted one), which signs that CLI profile out for good. Runs only when the user asked.',
+  input: Schema.Struct({ account: AccountId, confirm: Schema.Literal(true), deleteProfile: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({ account: AccountId, profileDeleted: Schema.Boolean }),
+  error: AccountsError,
+})
+
+export const Refusal = Schema.Literals(['quota', 'auth'])
+export type Refusal = typeof Refusal.Type
+
+export const accountsMarkRefused = defineOperation({
+  id: 'accounts.markRefused',
+  kind: 'mutation',
+  description:
+    'Records that a provider refused an account, so routing skips it. `quota`: until `until` (default: the reset of its fullest plan window, else the configured cool-down). `auth`: until a status check (accounts.status) sees it signed in. Called by runtimes on a refusal, or when the user asked.',
+  input: Schema.Struct({
+    account: AccountId,
+    refusal: Refusal,
+    message: Schema.String.check(Schema.isMaxLength(500)),
+    until: Schema.optionalKey(Millis),
+  }),
+  output: AccountView,
+  error: AccountsError,
+})
+
+export const Candidate = Schema.Struct({
+  account: Account,
+  remainingPercent: Schema.NullOr(Percent),
+  lastUsedAt: Schema.NullOr(Millis),
+})
+export type Candidate = typeof Candidate.Type
+
+export const RankInput = Schema.Struct({
+  strategy: Schema.String,
+  kind: AccountKind,
+  thread: Schema.NullOr(Schema.String),
+  candidates: Schema.Array(Candidate),
+})
+export type RankInput = typeof RankInput.Type
+
+export const accountsRank = defineOperation({
+  id: 'accounts.rank',
+  kind: 'query',
+  description:
+    'Orders usable accounts for one strategy (matched by name): priority, most-remaining, round-robin, sticky. Plugins add strategies with an impl matched on their name.',
+  input: RankInput,
+  output: Schema.Array(AccountId),
+  error: AccountStoreFailure,
+  matchKey: input => input.strategy,
+})
+
+export const SelectInput = Schema.Struct({
+  kind: AccountKind,
+  /** API keys: the models provider prefix. */
+  provider: Schema.optionalKey(Schema.String),
+  /** Defaults to `local`: CLIs that run in this process need a local profile. */
+  host: Schema.optionalKey(AccountHost),
+  /** Sticky routing and round-robin bookkeeping are per thread. */
+  thread: Schema.optionalKey(Schema.String),
+  /** Defaults to the plugin's `strategy` option. */
+  strategy: Schema.optionalKey(Schema.String),
+  /** Accounts that already failed this request. */
+  exclude: Schema.optionalKey(Schema.Array(AccountId)),
+  /** Only accounts carrying every label. */
+  labels: Schema.optionalKey(Schema.Array(Label)),
+})
+export type SelectInput = typeof SelectInput.Type
+
+export const Selection = Schema.Struct({
+  account: Account,
+  strategy: Schema.String,
+  /** The other usable accounts, in order: what a quota fallback tries next. */
+  alternatives: Schema.Array(AccountId),
+  skipped: Schema.Array(Skipped),
+})
+export type Selection = typeof Selection.Type
+
+export const accountsSelect = defineOperation({
+  id: 'accounts.select',
+  kind: 'query',
+  description:
+    'Picks the account a turn or model call runs as: skips disabled, signed-out and exhausted accounts, then orders the rest with a strategy. Uses recorded status and quota (refreshed when older than the configured TTL).',
+  input: SelectInput,
+  output: Selection,
+  error: AccountsError,
+})
+
+export const accountsOperations = [
+  accountsList,
+  accountsAdd,
+  accountsLogin,
+  accountsStatus,
+  accountsQuota,
+  accountsEnable,
+  accountsDisable,
+  accountsRemove,
+  accountsMarkRefused,
+  accountsRank,
+  accountsSelect,
+] as const

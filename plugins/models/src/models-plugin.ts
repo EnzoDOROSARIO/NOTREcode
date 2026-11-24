@@ -2,7 +2,7 @@ import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@mao
 import { usageRecord } from '@maocode/observability'
 import { Context, Effect, ExecutionPlan, Stream } from 'effect'
 import { currentSettings } from './config.ts'
-import { ModelError, type ModelPart, type ModelRequest, modelsInvoke, modelsList } from './contracts.ts'
+import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList } from './contracts.ts'
 
 /** Set on the nested calls a fallback chain makes, so a later model's own chain does not expand again. */
 const InsideFallback = Context.Reference<boolean>('maocode/models/InsideFallback', { defaultValue: () => false })
@@ -36,7 +36,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
   definePlugin({
     id: 'models',
     version: '1.0.0',
-    operations: [modelsList, modelsInvoke],
+    operations: [modelsList, modelsInvoke, modelsAccount],
     setup: Effect.gen(function* () {
       const settings = yield* currentSettings
       const chains = new Map((settings.fallbacks ?? []).map(chain => [chain[0], chain]))
@@ -94,6 +94,16 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
 
       return [
         contribute(modelsList).impl({ name: 'catalog', strength: 'default', run: () => Effect.succeed([]) }),
+        contribute(modelsAccount).impl({
+          name: 'settings',
+          strength: 'default',
+          run: input =>
+            Effect.succeed(
+              (settings.accounts ?? []).find(account =>
+                input.account === undefined ? account.provider === input.provider : account.id === input.account && account.provider === input.provider,
+              ) ?? null,
+            ),
+        }),
         ...(options.usage === false ? [] : [usage]),
         ...(chains.size > 0 ? [fallback] : []),
       ]

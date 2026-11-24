@@ -9,15 +9,31 @@ const flag = name => {
 }
 const write = line => process.stdout.write(`${JSON.stringify(line)}\n`)
 
+// The account's profile, as ai-accounts selects it. A profile named `exhausted` answers like Claude Code at its usage
+// limit, before any assistant output.
+const profile = process.env.CLAUDE_CONFIG_DIR ?? 'default'
+
 const claude = prompt => {
   const session = flag('--resume') ?? 'sess-1'
+  if (profile.endsWith('/exhausted')) {
+    write({ type: 'system', subtype: 'init', session_id: 'sess-exhausted', model: 'claude-sonnet-4-5' })
+    write({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      result: 'Claude AI usage limit reached|1764000000',
+      session_id: 'sess-exhausted',
+    })
+    process.exitCode = 1
+    return
+  }
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
   write({
     type: 'assistant',
     session_id: session,
     message: {
       content: [
-        { type: 'text', text: `prompt:${prompt} resume:${flag('--resume') ?? 'none'} cwd:${process.cwd()}` },
+        { type: 'text', text: `prompt:${prompt} resume:${flag('--resume') ?? 'none'} cwd:${process.cwd()} profile:${profile}` },
         { type: 'tool_use', id: 'toolu-1', name: 'Read', input: { path: 'README.md' } },
       ],
     },

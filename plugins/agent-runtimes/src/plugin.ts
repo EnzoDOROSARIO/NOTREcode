@@ -88,6 +88,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
         args,
         protocol,
         model: definition.model,
+        accountAttempts: definition.accountAttempts ?? 3,
         spawner,
         register: (runId, kill) => {
           kills.set(runId, kill)
@@ -127,13 +128,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
                   thread: thread.id,
                   hint: 'Post a message with messages.send (or agent.steer), then call agent.run.',
                 })
-              const sessionId = definition.resume === false ? null : ExternalThreadHistory.session(messages, definition.id)
+              const session = definition.resume === false ? null : ExternalThreadHistory.session(messages, definition.id)
               return {
                 _tag: 'Claimed' as const,
                 runId: crypto.randomUUID(),
                 after,
                 through,
-                sessionId,
+                session,
               }
             }),
           )
@@ -144,7 +145,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
             user: { id: caller.participant.id, kind: caller.participant.kind },
             after: claimed.after,
             through: claimed.through,
-            sessionId: claimed.sessionId,
+            sessionId: claimed.session?.sessionId ?? null,
+            sessionAccount: claimed.session?.account ?? null,
           }
           const startRun = kernel
             .invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId })

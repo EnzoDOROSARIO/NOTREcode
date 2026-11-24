@@ -2,10 +2,14 @@ import { claudeCodeAgentId, claudeCodeProtocolId, codexAgentId, codexProtocolId,
 import { externalAgentPlugin } from './plugin.ts'
 
 export {
+  agentExternalAccount,
+  agentExternalAccountFailed,
   claudeCodeAgentId,
   claudeCodeProtocolId,
   codexAgentId,
   codexProtocolId,
+  ExternalAccountLease,
+  ExternalAccountUnavailable,
   ExternalAgentDefinition,
   ExternalAgentFailure,
   ExternalEvent,

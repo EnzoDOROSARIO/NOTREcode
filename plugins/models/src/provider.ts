@@ -1,4 +1,4 @@
-import { contribute, definePlugin } from '@maocode/kernel'
+import { contribute, definePlugin, invoke, type Kernel } from '@maocode/kernel'
 import { Effect, Option, type Redacted, Schema, Stream } from 'effect'
 import { type AiError, LanguageModel, type Prompt, type Response, Tool, type Toolkit } from 'effect/ai'
 import { type Account, currentSettings } from './config.ts'
@@ -7,6 +7,7 @@ import {
   type ModelMessage,
   ModelError,
   modelNameOf,
+  modelsAccount,
   type ModelPart,
   type ModelRequest,
   modelsInvoke,
@@ -157,13 +158,32 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
       const services = yield* Effect.context<R>()
       const prices = new Map<string, Price>(spec.catalog.flatMap(entry => (entry.price ? [[`${spec.id}/${entry.name}`, entry.price] as const] : [])))
       const priceOf = (model: string) => settings.prices?.[model] ?? prices.get(model)
-      const account = settings.accounts?.find(candidate => candidate.provider === spec.id)
-      const spanAttributes = (request: ModelRequest) => {
-        const attributes = { 'model.id': request.model, 'model.provider': spec.id }
-        return account ? { ...attributes, 'model.account': account.id } : attributes
-      }
+      const configured = settings.accounts?.some(candidate => candidate.provider === spec.id) === true
+      const spanAttributes = (request: ModelRequest) => ({ 'model.id': request.model, 'model.provider': spec.id })
 
-      const resolveKey = (target: { readonly model: string }) =>
+      /** `models.account` decides who pays: the settings by default, an account plugin when one is loaded. */
+      const accountFor = (request: ModelRequest) =>
+        spec.needsAccount
+          ? invoke(
+              modelsAccount,
+              request.account === undefined
+                ? { provider: spec.id, model: request.model }
+                : { provider: spec.id, model: request.model, account: request.account },
+            ).pipe(
+              Effect.map(found => found ?? undefined),
+              Effect.mapError(
+                error =>
+                  new ModelError({
+                    model: request.model,
+                    provider: spec.id,
+                    reason: 'missing-account',
+                    message: `could not choose a ${spec.id} account (${error._tag}); check the account plugin, or configure models.accounts`,
+                  }),
+              ),
+            )
+          : Effect.succeed(undefined)
+
+      const resolveKey = (target: { readonly model: string }, account: Account | undefined) =>
         Effect.gen(function* () {
           if (!account) {
             if (!spec.needsAccount) return undefined
@@ -171,7 +191,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
               model: target.model,
               provider: spec.id,
               reason: 'missing-account',
-              message: `no ${spec.id} account is configured; add { id, provider: '${spec.id}', apiKey: 'secret:${spec.id.toUpperCase()}_API_KEY' } to models.accounts`,
+              message: `no ${spec.id} account is configured; add { id, provider: '${spec.id}', apiKey: 'secret:${spec.id.toUpperCase()}_API_KEY' } to models.accounts, or add an API-key account with accounts.add (ai-accounts)`,
             })
           }
           if (Option.isNone(secrets))
@@ -191,10 +211,12 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
             )
         })
 
-      const call = (request: ModelRequest): Stream.Stream<ModelPart, ModelError> =>
+      const call = (request: ModelRequest): Stream.Stream<ModelPart, ModelError, Kernel> =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const apiKey = yield* resolveKey(request)
+            const account = yield* accountFor(request)
+            if (account) yield* Effect.annotateCurrentSpan({ 'model.account': account.id })
+            const apiKey = yield* resolveKey(request, account)
             const where = { model: request.model, provider: spec.id }
             const target = { ...where, secrets: apiKey ? [apiKey] : [] }
             const model = yield* spec.languageModel({ model: modelNameOf(request.model), request, account, apiKey }).pipe(Effect.provideContext(services))
@@ -265,7 +287,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
 
       const listed = spec.catalog.map(entry => {
         const id = `${spec.id}/${entry.name}`
-        return { id, provider: spec.id, available: !spec.needsAccount || account !== undefined, price: priceOf(id) ?? null }
+        return { id, provider: spec.id, available: !spec.needsAccount || configured, price: priceOf(id) ?? null }
       })
 
       return [

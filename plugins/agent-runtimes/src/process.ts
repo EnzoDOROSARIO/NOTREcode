@@ -12,6 +12,8 @@ export interface ProcessRequest<E> {
   /** Extra arguments from the runtime settings, before the protocol's own flags. */
   readonly extraArgs: ReadonlyArray<string>
   readonly cwd: string
+  /** Selects the account's CLI profile: a string sets a variable, null removes an inherited one. */
+  readonly environment: Readonly<Record<string, string | null>>
   readonly protocol: ExternalProtocol
   readonly prompt: string
   readonly sessionId: string | null
@@ -41,6 +43,7 @@ export const runExternalProcess = <E>(
         .spawn(
           ChildProcess.make(request.binary, [...request.extraArgs, ...args], {
             cwd: request.cwd,
+            env: Object.fromEntries(Object.entries(request.environment).map(([name, value]) => [name, value ?? undefined])),
             stdin: stdin === null ? 'ignore' : 'pipe',
             stdout: 'pipe',
             stderr: 'pipe',

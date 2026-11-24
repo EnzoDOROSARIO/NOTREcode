@@ -1,0 +1,80 @@
+import { NodeServices } from '@effect/platform-node'
+import { makeKernel, type Plugin } from '@maocode/kernel'
+import { envSecrets, type Secrets } from '@maocode/models'
+import { node } from '@maocode/storage-sqlite/node'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Tracer } from 'effect'
+import type { SqlClient } from 'effect/sql'
+import { aiAccountsPlugin, type AiAccountsOptions } from '../src/plugin.ts'
+
+/** A value no output, error or span may contain: the test's stand-in for an API key. */
+export const sentinel = 'sk-sentinel-never-print-4f1c'
+
+export const recordingTracer = () => {
+  const spans: Array<Tracer.NativeSpan> = []
+  const tracer = Tracer.make({
+    span: options => {
+      const span = new Tracer.NativeSpan(options)
+      spans.push(span)
+      return span
+    },
+  })
+  return { spans, tracer }
+}
+
+/** Per-profile behavior of the fake CLIs, keyed by the profile directory's basename (the account id for owned profiles). */
+export type FakeProfiles = Record<
+  string,
+  {
+    readonly loggedIn: boolean
+    readonly method?: string
+    readonly fiveHour?: number
+    readonly sevenDay?: number
+    readonly resetsAt?: string
+    /** Claude's `extra_usage` block, in its wire shape. */
+    readonly extra?: { readonly is_enabled: boolean; readonly monthly_limit?: number; readonly used_credits?: number; readonly utilization?: number }
+    readonly primary?: number
+    readonly secondary?: number
+    readonly resetsAtSeconds?: number
+    readonly plan?: string
+  }
+>
+
+export const fakeCli = (fakeCliPath: string, profiles: FakeProfiles): NonNullable<AiAccountsOptions['cli']> => {
+  const as = (kind: string) => ({ binary: process.execPath, args: [fakeCliPath, '--as', kind, '--fixture', JSON.stringify(profiles)] })
+  return { claude: as('claude'), codex: as('codex'), opencode: as('opencode'), copilot: as('copilot') }
+}
+
+/** A scratch directory for the database and the profiles root, removed with the test scope. */
+export const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-ai-accounts-' })
+  return {
+    database: path.join(root, 'accounts.db'),
+    profilesRoot: path.join(root, 'profiles'),
+    fakeCli: yield* path.fromFileUrl(new URL('./fixtures/fake-cli.mjs', import.meta.url)),
+  }
+}).pipe(Effect.provide(NodeServices.layer))
+
+/** `secret:` references resolve when the call runs, against the call's ConfigProvider. */
+export const withEnv =
+  (env: Record<string, string>) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provide(effect, ConfigProvider.layer(ConfigProvider.fromUnknown(env)))
+
+export interface KernelOptions {
+  readonly accounts?: AiAccountsOptions
+  readonly plugins?: ReadonlyArray<Plugin<NodeServices.NodeServices | SqlClient.SqlClient | Secrets>>
+}
+
+/** A kernel with ai-accounts over a fresh SQLite file, real platform services and `envSecrets` reading `env`. */
+export const accountsKernel = (options: KernelOptions = {}) =>
+  Effect.gen(function* () {
+    const where = yield* scratch
+    // Built in the test scope: the SQLite connection must outlive makeKernel, for every later call.
+    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, node({ filename: where.database }), envSecrets))
+    const kernel = yield* makeKernel([aiAccountsPlugin({ profilesRoot: where.profilesRoot, ...options.accounts }), ...(options.plugins ?? [])]).pipe(
+      Effect.provideContext(services),
+    )
+    return { kernel, ...where }
+  })

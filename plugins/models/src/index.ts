@@ -8,6 +8,7 @@ export {
   modelNameOf,
   ModelPart,
   ModelRequest,
+  modelsAccount,
   modelsInvoke,
   modelsList,
   Price,

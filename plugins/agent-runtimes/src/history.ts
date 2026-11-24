@@ -6,7 +6,8 @@ import { sessionMarkerKind } from './contracts.ts'
 const Page = 500
 const participantIdOf = (agent: string) => `agent:${agent}`
 
-const SessionData = Schema.Struct({ agent: Schema.String, sessionId: Schema.String })
+/** `account` is the ai-accounts account the session was created under; a session lives in that account's CLI profile. */
+const SessionData = Schema.Struct({ agent: Schema.String, sessionId: Schema.String, account: Schema.optionalKey(Schema.NullOr(Schema.String)) })
 const decodeSession = Schema.decodeUnknownOption(SessionData)
 
 const promptLine = (message: Message) =>
@@ -42,15 +43,15 @@ export class ExternalThreadHistory {
       0,
     )
 
-  /** The CLI session id stored by an earlier turn of the same agent, or null. */
-  static readonly session = (messages: ReadonlyArray<Message>, agent: string): string | null => {
+  /** The CLI session stored by an earlier turn of the same agent (and the account it ran as), or null. */
+  static readonly session = (messages: ReadonlyArray<Message>, agent: string): { readonly sessionId: string; readonly account: string | null } | null => {
     for (let index = messages.length - 1; index >= 0; index--) {
       const message = messages[index]
       if (message === undefined || message.author.kind !== 'agent' || message.author.id !== participantIdOf(agent)) continue
       for (const part of message.parts) {
         if (part._tag !== 'Extension' || part.kind !== sessionMarkerKind) continue
         const decoded = decodeSession(part.data)
-        if (decoded._tag === 'Some' && decoded.value.agent === agent) return decoded.value.sessionId
+        if (decoded._tag === 'Some' && decoded.value.agent === agent) return { sessionId: decoded.value.sessionId, account: decoded.value.account ?? null }
       }
     }
     return null

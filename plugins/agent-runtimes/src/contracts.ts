@@ -1,3 +1,4 @@
+import { defineOperation } from '@maocode/kernel'
 import { participantKinds } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 
@@ -34,6 +35,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
   model: Schema.optionalKey(Schema.String),
   /** Resume the CLI session stored in the thread. Defaults to true; false always starts a fresh CLI session. */
   resume: Schema.optionalKey(Schema.Boolean),
+  /**
+   * With an account plugin loaded: accounts tried per turn when the CLI refuses one for quota or sign-in before it
+   * produced anything. Defaults to 3.
+   */
+  accountAttempts: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 })
 export type ExternalRuntimeOptions = typeof ExternalRuntimeOptions.Type
 
@@ -81,6 +87,9 @@ export const ExternalProcessResult = Schema.Struct({
   events: Count,
   /** Last lines of stderr, bounded: the recovery path names the CLI's own error. */
   stderr: Schema.String,
+  /** The account the final attempt ran as, and the accounts that failed before it (quota or sign-in). */
+  account: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  failedAccounts: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type ExternalProcessResult = typeof ExternalProcessResult.Type
 
@@ -96,11 +105,15 @@ export const ExternalTurnInput = Schema.Struct({
   through: Count,
   /** The CLI session to resume, or null for a fresh one. */
   sessionId: Schema.NullOr(Schema.String),
+  /** The account that session was created under; a different account starts a fresh session (its profile lacks it). */
+  sessionAccount: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type ExternalTurnInput = typeof ExternalTurnInput.Type
 
 export const ExternalTurnOutput = Schema.Struct({
   sessionId: Schema.NullOr(Schema.String),
+  /** The account the turn ran as, null without an account plugin. */
+  account: Schema.optionalKey(Schema.NullOr(Schema.String)),
   exitCode: Schema.NullOr(Schema.Int),
   toolCalls: Count,
 })
@@ -124,3 +137,48 @@ export interface ExternalProtocol {
   /** Decodes one stdout line. None for non-JSON and shapes this protocol does not know. */
   readonly parseLine: (line: string) => Option.Option<ReadonlyArray<ExternalEvent>>
 }
+
+/** No account can run this agent's turn; the message lists why each one was skipped. */
+export class ExternalAccountUnavailable extends Schema.TaggedError<ExternalAccountUnavailable>()('ExternalAccountUnavailable', {
+  agent: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** The account a turn runs as and the environment that selects its CLI profile: a string sets a variable, null removes it. */
+export const ExternalAccountLease = Schema.Struct({
+  account: Schema.NullOr(Schema.String),
+  environment: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+})
+export type ExternalAccountLease = typeof ExternalAccountLease.Type
+
+/**
+ * The seam an account plugin (`@maocode/ai-accounts`) fills: which account (CLI profile) an external turn runs as.
+ * This package only defines the contract; the account plugin registers it. While nobody registers it, the CLI runs with
+ * its own default login, as before.
+ */
+export const agentExternalAccount = defineOperation({
+  id: 'agent.external.account',
+  kind: 'query',
+  description: "Chooses the account an external agent CLI turn runs as and the environment selecting that account's CLI profile. Never returns credentials.",
+  input: Schema.Struct({ agent: Schema.String, threadId: Schema.String, exclude: Schema.Array(Schema.String) }),
+  output: ExternalAccountLease,
+  error: ExternalAccountUnavailable,
+  matchKey: input => input.agent,
+})
+
+/** Reported when a turn's CLI refused the account for quota or sign-in before producing anything; `retry` asks for another account. */
+export const agentExternalAccountFailed = defineOperation({
+  id: 'agent.external.accountFailed',
+  kind: 'mutation',
+  description: 'Records that an external agent CLI refused its account (quota exhausted, signed out) so routing skips it; called by the runtime, not by users.',
+  input: Schema.Struct({
+    agent: Schema.String,
+    threadId: Schema.String,
+    account: Schema.String,
+    reason: Schema.Literals(['quota', 'auth']),
+    message: Schema.String,
+  }),
+  output: Schema.Struct({ retry: Schema.Boolean }),
+  matchKey: input => input.agent,
+})

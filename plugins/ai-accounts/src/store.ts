@@ -1,0 +1,227 @@
+import type { Migration } from '@maocode/storage-sqlite'
+import { Effect, Option, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { Account, AccountStoreFailure, AuthStatus, Quota } from './contracts.ts'
+
+export const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-ai-accounts',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE ai_accounts (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            host TEXT NOT NULL,
+            profile_dir TEXT,
+            profile_owned INTEGER NOT NULL,
+            secret TEXT,
+            provider TEXT,
+            enabled INTEGER NOT NULL,
+            priority INTEGER NOT NULL,
+            labels TEXT NOT NULL,
+            allow_extra_usage INTEGER NOT NULL,
+            created_at INTEGER NOT NULL
+          )`,
+          sql`CREATE TABLE ai_accounts_state (
+            account_id TEXT PRIMARY KEY REFERENCES ai_accounts (id) ON DELETE CASCADE,
+            auth TEXT,
+            quota TEXT,
+            exhausted_until INTEGER,
+            exhausted_reason TEXT,
+            last_used_at INTEGER
+          )`,
+          sql`CREATE TABLE ai_accounts_sticky (
+            thread_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            account_id TEXT NOT NULL REFERENCES ai_accounts (id) ON DELETE CASCADE,
+            PRIMARY KEY (thread_id, kind)
+          )`,
+        ]),
+      ),
+    ),
+  },
+]
+
+const AccountRow = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  display_name: Schema.String,
+  host: Schema.String,
+  profile_dir: Schema.NullOr(Schema.String),
+  profile_owned: Schema.Number,
+  secret: Schema.NullOr(Schema.String),
+  provider: Schema.NullOr(Schema.String),
+  enabled: Schema.Number,
+  priority: Schema.Number,
+  labels: Schema.String,
+  allow_extra_usage: Schema.Number,
+  created_at: Schema.Number,
+})
+type AccountRow = typeof AccountRow.Type
+
+const StateRow = Schema.Struct({
+  account_id: Schema.String,
+  auth: Schema.NullOr(Schema.String),
+  quota: Schema.NullOr(Schema.String),
+  exhausted_until: Schema.NullOr(Schema.Number),
+  exhausted_reason: Schema.NullOr(Schema.String),
+  last_used_at: Schema.NullOr(Schema.Number),
+})
+
+const decodeAccount = Schema.decodeUnknownEffect(Account)
+const decodeAuth = Schema.decodeUnknownEffect(Schema.fromJsonString(AuthStatus))
+const decodeQuota = Schema.decodeUnknownEffect(Schema.fromJsonString(Quota))
+const encodeAuth = Schema.encodeEffect(Schema.fromJsonString(AuthStatus))
+const encodeQuota = Schema.encodeEffect(Schema.fromJsonString(Quota))
+const decodeLabels = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))
+
+export interface StoredAccount {
+  readonly account: Account
+  /** True when maocode created the profile directory, so `deleteProfile` may remove it. */
+  readonly profileOwned: boolean
+}
+
+export interface AccountState {
+  readonly auth: AuthStatus | null
+  readonly quota: Quota | null
+  readonly exhaustedUntil: number | null
+  readonly exhaustedReason: string | null
+  readonly lastUsedAt: number | null
+}
+
+const emptyState: AccountState = { auth: null, quota: null, exhaustedUntil: null, exhaustedReason: null, lastUsedAt: null }
+
+const storeFailure = (what: string) => () =>
+  new AccountStoreFailure({
+    message: `could not ${what} in the accounts table`,
+    hint: 'Check that the maocode database is writable and migrated (mao doctor), then retry.',
+  })
+
+const fromRow = (row: AccountRow) =>
+  Effect.gen(function* () {
+    const labels = yield* decodeLabels(row.labels)
+    const account = yield* decodeAccount({
+      id: row.id,
+      kind: row.kind,
+      displayName: row.display_name,
+      host: row.host,
+      profileDir: row.profile_dir,
+      secret: row.secret,
+      provider: row.provider,
+      enabled: row.enabled === 1,
+      priority: row.priority,
+      labels,
+      allowExtraUsage: row.allow_extra_usage === 1,
+      createdAt: row.created_at,
+    })
+    return { account, profileOwned: row.profile_owned === 1 }
+  })
+
+const nullable = <A, E>(value: string | null, decode: (value: string) => Effect.Effect<A, E>) =>
+  value === null ? Effect.succeed(null) : Effect.orElseSucceed(decode(value), () => null)
+
+/** The accounts table and the per-account routing state, over the `SqlClient` the entry point provides. */
+export const makeStore = (sql: SqlClient.SqlClient) => {
+  const rows = (query: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
+    Effect.flatMap(query, found => Effect.forEach(found, row => Effect.flatMap(Schema.decodeUnknownEffect(AccountRow)(row), fromRow)))
+
+  const list = (filter: { readonly kind?: string; readonly host?: string; readonly enabled?: boolean }) =>
+    rows(sql`SELECT * FROM ai_accounts ORDER BY priority ASC, created_at ASC, id ASC`).pipe(
+      Effect.map(found =>
+        found.filter(
+          stored =>
+            (filter.kind === undefined || stored.account.kind === filter.kind) &&
+            (filter.host === undefined || stored.account.host === filter.host) &&
+            (filter.enabled === undefined || stored.account.enabled === filter.enabled),
+        ),
+      ),
+      Effect.mapError(storeFailure('read accounts')),
+    )
+
+  const get = (id: string) =>
+    rows(sql`SELECT * FROM ai_accounts WHERE id = ${id}`).pipe(
+      Effect.map(found => Option.fromNullishOr(found[0])),
+      Effect.mapError(storeFailure('read the account')),
+    )
+
+  const insert = (stored: StoredAccount) =>
+    Effect.gen(function* () {
+      const account = stored.account
+      yield* sql`INSERT INTO ai_accounts (id, kind, display_name, host, profile_dir, profile_owned, secret, provider, enabled, priority, labels, allow_extra_usage, created_at)
+        VALUES (${account.id}, ${account.kind}, ${account.displayName}, ${account.host}, ${account.profileDir}, ${stored.profileOwned ? 1 : 0}, ${account.secret},
+          ${account.provider}, ${account.enabled ? 1 : 0}, ${account.priority}, ${JSON.stringify(account.labels)}, ${account.allowExtraUsage ? 1 : 0}, ${account.createdAt})`
+      yield* sql`INSERT INTO ai_accounts_state (account_id) VALUES (${account.id})`
+    }).pipe(sql.withTransaction, Effect.mapError(storeFailure('add the account')))
+
+  const setEnabled = (id: string, enabled: boolean) =>
+    sql`UPDATE ai_accounts SET enabled = ${enabled ? 1 : 0} WHERE id = ${id}`.pipe(Effect.asVoid, Effect.mapError(storeFailure('update the account')))
+
+  const remove = (id: string) =>
+    Effect.all([
+      sql`DELETE FROM ai_accounts_sticky WHERE account_id = ${id}`,
+      sql`DELETE FROM ai_accounts_state WHERE account_id = ${id}`,
+      sql`DELETE FROM ai_accounts WHERE id = ${id}`,
+    ]).pipe(sql.withTransaction, Effect.asVoid, Effect.mapError(storeFailure('remove the account')))
+
+  const states = (ids: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const found = yield* sql`SELECT * FROM ai_accounts_state`
+      const decoded = yield* Effect.forEach(found, raw =>
+        Effect.gen(function* () {
+          const row = yield* Schema.decodeUnknownEffect(StateRow)(raw)
+          const state: AccountState = {
+            auth: yield* nullable(row.auth, decodeAuth),
+            quota: yield* nullable(row.quota, decodeQuota),
+            exhaustedUntil: row.exhausted_until,
+            exhaustedReason: row.exhausted_reason,
+            lastUsedAt: row.last_used_at,
+          }
+          return [row.account_id, state] as const
+        }),
+      )
+      const byId = new Map(decoded)
+      return new Map(ids.map(id => [id, byId.get(id) ?? emptyState]))
+    }).pipe(Effect.mapError(storeFailure('read account state')))
+
+  const state = (id: string) => Effect.map(states([id]), found => found.get(id) ?? emptyState)
+
+  const saveAuth = (status: AuthStatus) =>
+    Effect.flatMap(encodeAuth(status), json => sql`UPDATE ai_accounts_state SET auth = ${json} WHERE account_id = ${status.account}`).pipe(
+      Effect.asVoid,
+      Effect.mapError(storeFailure('record the auth status')),
+    )
+
+  const saveQuota = (quota: Quota) =>
+    Effect.flatMap(encodeQuota(quota), json => sql`UPDATE ai_accounts_state SET quota = ${json} WHERE account_id = ${quota.account}`).pipe(
+      Effect.asVoid,
+      Effect.mapError(storeFailure('record the quota')),
+    )
+
+  const markExhausted = (id: string, until: number | null, reason: string | null) =>
+    sql`UPDATE ai_accounts_state SET exhausted_until = ${until}, exhausted_reason = ${reason} WHERE account_id = ${id}`.pipe(
+      Effect.asVoid,
+      Effect.mapError(storeFailure('record the exhaustion')),
+    )
+
+  const touch = (id: string, at: number) =>
+    sql`UPDATE ai_accounts_state SET last_used_at = ${at} WHERE account_id = ${id}`.pipe(Effect.asVoid, Effect.mapError(storeFailure('record the selection')))
+
+  const sticky = (thread: string, kind: string) =>
+    sql<{ readonly account_id: string }>`SELECT account_id FROM ai_accounts_sticky WHERE thread_id = ${thread} AND kind = ${kind}`.pipe(
+      Effect.map(found => found[0]?.account_id ?? null),
+      Effect.mapError(storeFailure('read the thread account')),
+    )
+
+  const stick = (thread: string, kind: string, account: string) =>
+    sql`INSERT INTO ai_accounts_sticky (thread_id, kind, account_id) VALUES (${thread}, ${kind}, ${account})
+      ON CONFLICT (thread_id, kind) DO UPDATE SET account_id = excluded.account_id`.pipe(
+      Effect.asVoid,
+      Effect.mapError(storeFailure('record the thread account')),
+    )
+
+  return { list, get, insert, setEnabled, remove, states, state, saveAuth, saveQuota, markExhausted, touch, sticky, stick }
+}
+
+export type Store = ReturnType<typeof makeStore>

@@ -44,8 +44,20 @@ export type ToolSpec = typeof ToolSpec.Type
 export const ReasoningEffort = Schema.Literals(['low', 'medium', 'high'])
 export type ReasoningEffort = typeof ReasoningEffort.Type
 
+export const Account = Schema.Struct({
+  id: Schema.String,
+  /** The provider prefix of the models this account pays for: `anthropic`, `openai`, `deepseek`, `openrouter`, … */
+  provider: Schema.String,
+  /** A `secret:ALIAS` reference, resolved by the `Secrets` service on use. Never the key itself. */
+  apiKey: Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/)),
+  baseUrl: Schema.optionalKey(Schema.String),
+})
+export type Account = typeof Account.Type
+
 export const ModelRequest = Schema.Struct({
   model: ModelId,
+  /** Pins the account that pays (an id `models.account` knows). Omitted: `models.account` picks one for the provider. */
+  account: Schema.optionalKey(Schema.String),
   system: Schema.optionalKey(Schema.String),
   messages: Schema.Array(ModelMessage),
   tools: Schema.optionalKey(Schema.Array(ToolSpec)),
@@ -144,6 +156,20 @@ export const modelsList = defineOperation({
   description: 'Language models the installed providers offer, with prices and whether an account is configured for them.',
   input: Schema.Struct({ provider: Schema.optionalKey(Schema.String) }),
   output: Schema.Array(ModelInfo),
+})
+
+/**
+ * Which configured account pays for a call. The default reads `models.accounts` from the settings (the pinned id, else
+ * the first account for the provider); an account plugin (`@maocode/ai-accounts`) contributes a stronger impl that
+ * selects among several. Returns references only, never a key.
+ */
+export const modelsAccount = defineOperation({
+  id: 'models.account',
+  kind: 'query',
+  description: 'The account (id and secret reference, never the key) a model call to a provider runs as.',
+  input: Schema.Struct({ provider: Schema.String, model: Schema.String, account: Schema.optionalKey(Schema.String) }),
+  output: Schema.NullOr(Account),
+  matchKey: input => input.provider,
 })
 
 export const modelsInvoke = defineOperation({

@@ -63,6 +63,8 @@ export interface SessionOptions {
   readonly workspace: string
   readonly fakeCli: string
   readonly mode: RuntimeMode
+  /** Extra plugins next to the runtimes (an account router, …). */
+  readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
 }
 
 /**
@@ -87,7 +89,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     project: null,
     pluginLoad: 'off',
     builtins: [...builtinPlugins, agentLoop],
-    plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes],
+    plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes, ...(options.plugins ?? [])],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))

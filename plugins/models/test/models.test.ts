@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { usageReport } from '@maocode/observability'
 import { Effect, Stream, Tracer } from 'effect'
 import type { ModelsSettings } from '../src/config.ts'
-import { modelsInvoke, modelsList } from '../src/contracts.ts'
+import { modelsAccount, modelsInvoke, modelsList } from '../src/contracts.ts'
 import { scriptedModels } from '../src/scripted.ts'
 import { anthropicProvider } from '../src/anthropic.ts'
 import { deepseekProvider } from '../src/deepseek.ts'
@@ -277,6 +277,36 @@ describe('models.list', () => {
       const onlyDeepseek = yield* kernel.invoke(modelsList, { provider: 'deepseek' })
       assert.isTrue(onlyDeepseek.every(model => model.provider === 'deepseek'))
       assert.isAbove(onlyDeepseek.length, 0)
+    }),
+  )
+})
+
+describe('models.account', () => {
+  it.effect('the settings choose the first account for the provider; a request can pin another one by id', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([deepseekProvider()], {
+        accounts: [
+          { id: 'personal', provider: 'deepseek', apiKey: 'secret:DS_PERSONAL' },
+          { id: 'work', provider: 'deepseek', apiKey: 'secret:DS_WORK' },
+          { id: 'other', provider: 'openai', apiKey: 'secret:OPENAI' },
+        ],
+      })
+      const chosen = yield* kernel.invoke(modelsAccount, { provider: 'deepseek', model: 'deepseek/deepseek-chat' })
+      assert.strictEqual(chosen?.id, 'personal')
+      assert.strictEqual((yield* kernel.invoke(modelsAccount, { provider: 'deepseek', model: 'deepseek/deepseek-chat', account: 'work' }))?.id, 'work')
+      // An id of another provider's account never pays for this one.
+      assert.isNull(yield* kernel.invoke(modelsAccount, { provider: 'deepseek', model: 'deepseek/deepseek-chat', account: 'other' }))
+      assert.isNull(yield* kernel.invoke(modelsAccount, { provider: 'anthropic', model: 'anthropic/claude-sonnet-4-5' }))
+    }),
+  )
+
+  it.effect('a call pinned to an unknown account fails with missing-account and the way to configure one', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([deepseekProvider()], { accounts: [{ id: 'personal', provider: 'deepseek', apiKey: 'secret:DS_PERSONAL' }] })
+      const error = yield* Effect.flip(collect(kernel, { ...ask('deepseek/deepseek-chat', 'hi'), account: 'nope' }))
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.reason, 'missing-account')
+      assert.match(error.message, /models\.accounts/)
     }),
   )
 })

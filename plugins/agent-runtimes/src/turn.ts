@@ -4,8 +4,11 @@ import { activity, RunScope } from '@maocode/runs'
 import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
-import { Effect, Ref, Schema } from 'effect'
+import { Effect, Option, Ref, Schema } from 'effect'
 import {
+  agentExternalAccount,
+  agentExternalAccountFailed,
+  type ExternalAccountLease,
   ExternalAgentFailure,
   type ExternalEvent,
   ExternalProcessResult,
@@ -36,12 +39,23 @@ const partOf = (event: ExternalEvent): MessagePart | undefined => {
 const failureHint = (binary: string) =>
   `Check that ${binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. To start a fresh CLI session, load the runtime with { resume: false }.`
 
+/** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
+const refusalOf = (text: string): 'quota' | 'auth' | null => {
+  if (/usage limit|rate[ _-]?limit|limit reached|hit your limit|quota|out of credits|insufficient_quota|\b429\b/i.test(text)) return 'quota'
+  if (/not logged in|please run \/login|unauthori[sz]ed|authenticat|\b401\b|invalid api key|login required|not signed in/i.test(text)) return 'auth'
+  return null
+}
+
+const noAccount: ExternalAccountLease = { account: null, environment: {} }
+
 export interface TurnDeps {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly binary: string
   readonly args: ReadonlyArray<string>
   readonly protocol: ExternalProtocol
   readonly model: string | undefined
+  /** Accounts tried per turn when the account plugin reports a refused one (quota, sign-in). */
+  readonly accountAttempts: number
   readonly register: (runId: string, kill: Effect.Effect<void>) => void
   readonly unregister: (runId: string) => void
 }
@@ -71,6 +85,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
     const toolCalls = yield* Ref.make(0)
+    /** Content messages posted (not session markers): a refused account is retried only before any. */
+    const produced = yield* Ref.make(0)
+    const currentAccount = yield* Ref.make<string | null>(null)
+    const accountsLoaded = Option.isSome(yield* Effect.option(kernel.operation(agentExternalAccount.id)))
+    const lease = (exclude: ReadonlyArray<string>) =>
+      accountsLoaded
+        ? kernel.invoke(agentExternalAccount, { agent: input.agent, threadId: input.threadId, exclude: [...exclude] }).pipe(
+            withInvocation(as),
+            // The run reason carries only the message, so the way out goes in it too.
+            Effect.catchTag('ExternalAccountUnavailable', error =>
+              Effect.fail(new ExternalAgentFailure({ message: `${error.message}. ${error.hint}`, hint: error.hint })),
+            ),
+          )
+        : Effect.succeed(noAccount)
 
     const post = (parts: ReadonlyArray<MessagePart>) => {
       const [first, ...rest] = parts
@@ -88,7 +116,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (event._tag === 'Session') {
             yield* Ref.set(sessionId, event.sessionId)
             if (event.sessionId !== input.sessionId)
-              yield* post([{ _tag: 'Extension', kind: sessionMarkerKind, data: { agent: input.agent, sessionId: event.sessionId } }])
+              yield* post([
+                {
+                  _tag: 'Extension',
+                  kind: sessionMarkerKind,
+                  data: { agent: input.agent, sessionId: event.sessionId, account: yield* Ref.get(currentAccount) },
+                },
+              ])
             continue
           }
           if (event._tag === 'Model') {
@@ -125,25 +159,55 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (part !== undefined) parts.push(part)
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)
         }
+        if (parts.length > 0) yield* Ref.update(produced, count => count + 1)
         yield* post(parts)
       })
 
-    const outcome: ExternalProcessResult = yield* activity(
-      'external',
-      () =>
-        runExternalProcess(deps.spawner, {
+    /** One CLI process per account, until one is not refused or the attempts run out. */
+    const attempts = Effect.gen(function* () {
+      const failed: Array<string> = []
+      while (true) {
+        const leased = yield* lease(failed)
+        // A CLI session lives in the profile that created it: another account starts fresh.
+        const resumable = leased.account === (input.sessionAccount ?? null) ? input.sessionId : null
+        yield* Ref.set(currentAccount, leased.account)
+        yield* Ref.set(sessionId, resumable)
+        yield* Ref.set(failure, null)
+        const producedBefore = yield* Ref.get(produced)
+        const result = yield* runExternalProcess(deps.spawner, {
           binary: deps.binary,
           extraArgs: deps.args,
           cwd: root.root,
+          environment: leased.environment,
           protocol: deps.protocol,
           prompt,
-          sessionId: input.sessionId,
+          sessionId: resumable,
           register: kill => deps.register(runId, kill),
           unregister: () => deps.unregister(runId),
           onEvents,
-        }),
-      { output: ExternalProcessResult },
-    )
+        })
+        const reported = yield* Ref.get(failure)
+        const silent = (yield* Ref.get(produced)) === producedBefore
+        const refusal =
+          (reported !== null || result.exitCode !== 0) && silent && result.signal === null ? refusalOf(`${reported ?? ''}\n${result.stderr}`) : null
+        if (leased.account === null || refusal === null) return { ...result, account: leased.account, failedAccounts: failed }
+        const answer = yield* kernel
+          .invoke(agentExternalAccountFailed, {
+            agent: input.agent,
+            threadId: input.threadId,
+            account: leased.account,
+            reason: refusal,
+            message: (reported ?? result.stderr).slice(0, 500),
+          })
+          .pipe(withInvocation(as))
+        if (!answer.retry || failed.length + 1 >= deps.accountAttempts)
+          return { ...result, account: leased.account, failedAccounts: [...failed, leased.account] }
+        failed.push(leased.account)
+        yield* Effect.annotateCurrentSpan({ 'account.fallback.from': leased.account, 'account.fallback.reason': refusal })
+      }
+    })
+
+    const outcome: ExternalProcessResult = yield* activity('external', () => attempts, { output: ExternalProcessResult })
     // A cancel that arrived while the CLI ran applies here, before its outcome is interpreted.
     yield* activity('settle', () => Effect.succeed({}), { output: Schema.Struct({}) })
     const storedSession = yield* Ref.get(sessionId)
@@ -158,5 +222,5 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
         hint: failureHint(deps.binary),
       })
-    return { sessionId: storedSession ?? input.sessionId, exitCode: outcome.exitCode, toolCalls: yield* Ref.get(toolCalls) }
+    return { sessionId: storedSession, exitCode: outcome.exitCode, toolCalls: yield* Ref.get(toolCalls), account: outcome.account ?? null }
   })

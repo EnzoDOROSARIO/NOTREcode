@@ -1,0 +1,377 @@
+import { Option, Schema } from 'effect'
+import type { AccountKind, AuthState, ExtraUsage, QuotaWindow } from './contracts.ts'
+
+/**
+ * One subscription CLI: how its profile is selected (environment only), how to ask it for auth status, how to sign in,
+ * and how to read quota through a documented or sanctioned channel. Ported in spirit from `@dshfiles/ai-accounts`
+ * (`claude-auth-status.ts`, `codex-home.ts`) and t3code (`claudeUsageLimits.ts`, `codexUsageLimits.ts`), MIT; here every
+ * quota read goes through the official CLI, never through a token pulled out of its files.
+ */
+
+/** Variables a child gets: a string sets it, null removes it (so an inherited API key cannot override the subscription). */
+export type ProfileEnvironment = Readonly<Record<string, string | null>>
+
+export interface CliOutput {
+  readonly exitCode: number | null
+  readonly stdout: ReadonlyArray<string>
+  readonly stderr: ReadonlyArray<string>
+}
+
+export interface StatusReading {
+  readonly state: AuthState
+  readonly method: string | null
+  readonly detail: string
+}
+
+export interface QuotaReading {
+  readonly windows: ReadonlyArray<QuotaWindow>
+  readonly extraUsage: ExtraUsage | null
+  /** Set when the CLI answered but exposes no quota (an API-key login, a plan without windows). */
+  readonly unavailable: string | null
+}
+
+/** A long-lived exchange: write `stdin`, keep it open, stop at the first stdout line `done` accepts. */
+export interface QuotaProbe {
+  readonly args: ReadonlyArray<string>
+  readonly stdin: ReadonlyArray<string>
+  readonly done: (line: string) => boolean
+  readonly parse: (lines: ReadonlyArray<string>) => Option.Option<QuotaReading>
+}
+
+export interface Driver {
+  readonly kind: Exclude<AccountKind, 'api'>
+  readonly binary: string
+  readonly environment: (profileDir: string) => ProfileEnvironment
+  readonly status: { readonly args: ReadonlyArray<string>; readonly parse: (output: CliOutput) => StatusReading } | null
+  /** Why status is unknown when `status` is null: the recovery path. */
+  readonly statusUnknown: string
+  readonly login: ReadonlyArray<string>
+  readonly loginNote: string
+  readonly quota: QuotaProbe | null
+  readonly quotaUnknown: string
+}
+
+const sessionMinutes = 5 * 60
+const weekMinutes = 7 * 24 * 60
+const monthMinutes = 30 * 24 * 60
+
+const clamp = (value: number) => Math.min(100, Math.max(0, value))
+
+const parseJson = (line: string): Option.Option<unknown> => {
+  try {
+    return Option.some(JSON.parse(line))
+  } catch {
+    return Option.none()
+  }
+}
+
+const isoMillis = (value: string | null | undefined): number | null => {
+  if (value === null || value === undefined) return null
+  const millis = Date.parse(value)
+  return Number.isFinite(millis) ? millis : null
+}
+
+const epochSecondsMillis = (value: number | null | undefined): number | null =>
+  value === null || value === undefined || !Number.isFinite(value) || value <= 0 ? null : Math.round(value * 1000)
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Claude Code
+
+const ClaudeStatus = Schema.Struct({
+  loggedIn: Schema.Boolean,
+  authMethod: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  subscriptionType: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+const decodeClaudeStatus = Schema.decodeUnknownOption(ClaudeStatus)
+
+const ClaudeWindow = Schema.Struct({
+  utilization: Schema.NullOr(Schema.Number),
+  resets_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+const ClaudeRateLimits = Schema.Struct({
+  five_hour: Schema.optionalKey(Schema.NullOr(ClaudeWindow)),
+  seven_day: Schema.optionalKey(Schema.NullOr(ClaudeWindow)),
+  seven_day_opus: Schema.optionalKey(Schema.NullOr(ClaudeWindow)),
+  seven_day_sonnet: Schema.optionalKey(Schema.NullOr(ClaudeWindow)),
+  model_scoped: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.Struct({ ...ClaudeWindow.fields, display_name: Schema.String })))),
+  extra_usage: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        is_enabled: Schema.Boolean,
+        monthly_limit: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+        used_credits: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+        utilization: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+        currency: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        decimal_places: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+      }),
+    ),
+  ),
+})
+const ClaudeUsageResponse = Schema.Struct({
+  type: Schema.Literal('control_response'),
+  response: Schema.Struct({
+    subtype: Schema.String,
+    request_id: Schema.String,
+    error: Schema.optionalKey(Schema.String),
+    response: Schema.optionalKey(
+      Schema.Struct({
+        rate_limits_available: Schema.optionalKey(Schema.Boolean),
+        rate_limits: Schema.optionalKey(Schema.NullOr(ClaudeRateLimits)),
+      }),
+    ),
+  }),
+})
+const decodeClaudeUsage = Schema.decodeUnknownOption(ClaudeUsageResponse)
+
+const usageRequestId = 'maocode-usage'
+
+const claudeWindow = (
+  id: string,
+  label: string,
+  kind: QuotaWindow['kind'],
+  minutes: number,
+  window: typeof ClaudeWindow.Type | null | undefined,
+): ReadonlyArray<QuotaWindow> =>
+  window === null || window === undefined || window.utilization === null
+    ? []
+    : [{ id, label, kind, usedPercent: clamp(window.utilization), resetsAt: isoMillis(window.resets_at), windowMinutes: minutes }]
+
+const claudeQuota = (lines: ReadonlyArray<string>): Option.Option<QuotaReading> => {
+  for (const line of lines) {
+    const decoded = Option.flatMap(parseJson(line), decodeClaudeUsage)
+    if (Option.isNone(decoded) || decoded.value.response.request_id !== usageRequestId) continue
+    const response = decoded.value.response
+    if (response.subtype !== 'success')
+      return Option.some({ windows: [], extraUsage: null, unavailable: `Claude Code refused the usage read: ${response.error ?? response.subtype}` })
+    const limits = response.response?.rate_limits
+    if (response.response?.rate_limits_available !== true || limits === null || limits === undefined)
+      return Option.some({
+        windows: [],
+        extraUsage: null,
+        unavailable: 'Claude Code reports no plan usage for this login (an API key or a plan without windows).',
+      })
+    const scoped = (limits.model_scoped ?? []).flatMap(entry =>
+      claudeWindow(`model:${entry.display_name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, `Weekly · ${entry.display_name}`, 'model', weekMinutes, entry),
+    )
+    const extra = limits.extra_usage
+    const scale = 10 ** (extra?.decimal_places ?? 2)
+    return Option.some({
+      windows: [
+        ...claudeWindow('five_hour', 'Session', 'session', sessionMinutes, limits.five_hour),
+        ...claudeWindow('seven_day', 'Weekly', 'weekly', weekMinutes, limits.seven_day),
+        ...claudeWindow('seven_day_opus', 'Weekly · Opus', 'model', weekMinutes, limits.seven_day_opus),
+        ...claudeWindow('seven_day_sonnet', 'Weekly · Sonnet', 'model', weekMinutes, limits.seven_day_sonnet),
+        ...scoped,
+      ],
+      extraUsage:
+        extra === null || extra === undefined
+          ? null
+          : {
+              enabled: extra.is_enabled,
+              usedPercent: extra.utilization === null || extra.utilization === undefined ? null : clamp(extra.utilization),
+              used: extra.used_credits === null || extra.used_credits === undefined ? null : extra.used_credits / scale,
+              monthlyLimit: extra.monthly_limit === null || extra.monthly_limit === undefined ? null : extra.monthly_limit / scale,
+              currency: extra.currency ?? null,
+            },
+      unavailable: null,
+    })
+  }
+  return Option.none()
+}
+
+const claudeDriver: Driver = {
+  kind: 'claude',
+  binary: 'claude',
+  environment: profileDir => ({
+    CLAUDE_CONFIG_DIR: profileDir,
+    // An inherited key or token would win over the profile's subscription login and bill the API instead.
+    ANTHROPIC_API_KEY: null,
+    ANTHROPIC_AUTH_TOKEN: null,
+    CLAUDE_CODE_OAUTH_TOKEN: null,
+  }),
+  status: {
+    args: ['auth', 'status', '--json'],
+    parse: output => {
+      const decoded = decodeClaudeStatus(Option.getOrUndefined(parseJson(output.stdout.join('\n'))))
+      if (Option.isNone(decoded))
+        return {
+          state: 'unknown',
+          method: null,
+          detail: `claude auth status answered in an unknown shape (exit ${output.exitCode ?? 'signal'}); update Claude Code.`,
+        }
+      if (!decoded.value.loggedIn)
+        return { state: 'unauthenticated', method: null, detail: 'Claude Code is not signed in for this profile; run accounts.login.' }
+      const method = decoded.value.authMethod ?? null
+      return { state: 'authenticated', method, detail: `signed in${method === null ? '' : ` with ${method}`}` }
+    },
+  },
+  statusUnknown: '',
+  login: ['auth', 'login'],
+  loginNote: 'Opens the Claude sign-in page; add --console to bill an Anthropic Console organization instead of the subscription.',
+  quota: {
+    args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
+    stdin: [JSON.stringify({ type: 'control_request', request_id: usageRequestId, request: { subtype: 'get_usage' } })],
+    done: line => line.includes(usageRequestId) && line.includes('control_response'),
+    parse: claudeQuota,
+  },
+  quotaUnknown: '',
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Codex
+
+const CodexWindow = Schema.Struct({
+  usedPercent: Schema.Number,
+  resetsAt: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  windowDurationMins: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+})
+const CodexSnapshot = Schema.Struct({
+  limitId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  planType: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  primary: Schema.optionalKey(Schema.NullOr(CodexWindow)),
+  secondary: Schema.optionalKey(Schema.NullOr(CodexWindow)),
+})
+const CodexRateLimitsReply = Schema.Struct({
+  id: Schema.Literal(2),
+  result: Schema.optionalKey(Schema.Struct({ rateLimits: Schema.optionalKey(Schema.NullOr(CodexSnapshot)) })),
+  error: Schema.optionalKey(Schema.Struct({ message: Schema.String })),
+})
+const decodeCodexReply = Schema.decodeUnknownOption(CodexRateLimitsReply)
+
+const codexKind = (minutes: number): QuotaWindow['kind'] => (minutes >= monthMinutes ? 'monthly' : minutes >= weekMinutes ? 'weekly' : 'session')
+const kindLabel = { session: 'Session', weekly: 'Weekly', monthly: 'Monthly', model: 'Model', other: 'Other' } as const
+
+const codexQuota = (lines: ReadonlyArray<string>): Option.Option<QuotaReading> => {
+  for (const line of lines) {
+    const decoded = Option.flatMap(parseJson(line), decodeCodexReply)
+    if (Option.isNone(decoded)) continue
+    if (decoded.value.error !== undefined)
+      return Option.some({ windows: [], extraUsage: null, unavailable: `Codex refused the rate-limit read: ${decoded.value.error.message}` })
+    const snapshot = decoded.value.result?.rateLimits
+    if (snapshot === null || snapshot === undefined)
+      return Option.some({ windows: [], extraUsage: null, unavailable: 'Codex reports no plan rate limits for this login (an API key login has none).' })
+    const monthlyPlan = snapshot.planType === 'free' || snapshot.planType === 'go'
+    const positions = [
+      ['primary', snapshot.primary, monthlyPlan ? monthMinutes : sessionMinutes],
+      ['secondary', snapshot.secondary, weekMinutes],
+    ] as const
+    const windows = positions.flatMap(([id, window, fallback]): ReadonlyArray<QuotaWindow> => {
+      if (window === null || window === undefined || !Number.isFinite(window.usedPercent)) return []
+      const minutes = window.windowDurationMins ?? fallback
+      const kind = codexKind(minutes)
+      return [
+        { id, label: kindLabel[kind], kind, usedPercent: clamp(window.usedPercent), resetsAt: epochSecondsMillis(window.resetsAt), windowMinutes: minutes },
+      ]
+    })
+    return Option.some({ windows, extraUsage: null, unavailable: null })
+  }
+  return Option.none()
+}
+
+const codexDriver: Driver = {
+  kind: 'codex',
+  binary: 'codex',
+  environment: profileDir => ({ CODEX_HOME: profileDir }),
+  status: {
+    args: ['login', 'status'],
+    parse: output => {
+      // `codex login status` prints to stderr on some versions and stdout on others.
+      const text = [...output.stdout, ...output.stderr].join('\n')
+      if (/not logged in/i.test(text) || (output.exitCode !== 0 && !/logged in/i.test(text)))
+        return { state: 'unauthenticated', method: null, detail: 'Codex is not signed in for this profile; run accounts.login.' }
+      if (output.exitCode === 0 && /logged in/i.test(text)) {
+        const method = /chatgpt/i.test(text) ? 'chatgpt' : /api key/i.test(text) ? 'api-key' : null
+        return { state: 'authenticated', method, detail: `signed in${method === null ? '' : ` with ${method}`}` }
+      }
+      return { state: 'unknown', method: null, detail: `codex login status answered in an unknown shape (exit ${output.exitCode ?? 'signal'}); update Codex.` }
+    },
+  },
+  statusUnknown: '',
+  login: ['login'],
+  loginNote: 'Opens the ChatGPT sign-in page; on a headless machine add --device-auth for a device code.',
+  quota: {
+    args: ['app-server'],
+    stdin: [
+      JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'maocode', title: 'maocode', version: '0.1.0' } } }),
+      JSON.stringify({ method: 'initialized' }),
+      JSON.stringify({ id: 2, method: 'account/rateLimits/read' }),
+    ],
+    done: line => Option.isSome(Option.flatMap(parseJson(line), decodeCodexReply)),
+    parse: codexQuota,
+  },
+  quotaUnknown: '',
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// OpenCode and Copilot: sign-in and status through their CLIs; neither exposes plan quota non-interactively.
+
+const opencodeDriver: Driver = {
+  kind: 'opencode',
+  binary: 'opencode',
+  environment: profileDir => ({
+    XDG_CONFIG_HOME: `${profileDir}/config`,
+    XDG_DATA_HOME: `${profileDir}/data`,
+    XDG_STATE_HOME: `${profileDir}/state`,
+    XDG_CACHE_HOME: `${profileDir}/cache`,
+  }),
+  status: {
+    // OpenCode 2 talks to one shared background service by default, which would answer for its own profile, not this
+    // one; `--standalone` runs a private server inside this profile's XDG directories.
+    args: ['auth', 'list', '--standalone'],
+    parse: output => {
+      const text = [...output.stdout, ...output.stderr].join('\n')
+      if (/no authenticated integrations|no credentials/i.test(text))
+        return { state: 'unauthenticated', method: null, detail: 'OpenCode has no signed-in integration in this profile; run accounts.login.' }
+      if (output.exitCode === 0) return { state: 'authenticated', method: 'opencode', detail: 'OpenCode lists a signed-in integration' }
+      return {
+        state: 'unknown',
+        method: null,
+        detail: `opencode auth list failed (exit ${output.exitCode ?? 'signal'}); run it by hand in the profile to see why.`,
+      }
+    },
+  },
+  statusUnknown: '',
+  login: ['auth', 'login', '--standalone'],
+  loginNote: 'Pick OpenCode Go (or another integration) in the wizard.',
+  quota: null,
+  quotaUnknown: 'OpenCode exposes no plan quota through its CLI; usage windows stay unknown.',
+}
+
+const copilotDriver: Driver = {
+  kind: 'copilot',
+  binary: 'copilot',
+  environment: profileDir => ({
+    COPILOT_HOME: profileDir,
+    // These take precedence over the profile's stored login.
+    COPILOT_GITHUB_TOKEN: null,
+    GH_TOKEN: null,
+    GITHUB_TOKEN: null,
+  }),
+  status: null,
+  statusUnknown: 'The GitHub Copilot CLI has no non-interactive status command; run accounts.login once, then routing treats the account as usable.',
+  login: ['login'],
+  loginNote: 'Uses the browser flow on a desktop and a device code on a headless machine (force one with --device-code).',
+  quota: null,
+  quotaUnknown: 'The GitHub Copilot CLI shows premium-request usage only interactively; usage windows stay unknown.',
+}
+
+export const drivers = {
+  claude: claudeDriver,
+  codex: codexDriver,
+  opencode: opencodeDriver,
+  copilot: copilotDriver,
+} satisfies Record<Exclude<AccountKind, 'api'>, Driver>
+
+/** The variables that select `kind`'s profile at `profileDir`. Paths only; null removes an inherited credential variable. */
+export const profileEnvironment = (kind: Exclude<AccountKind, 'api'>, profileDir: string): ProfileEnvironment => drivers[kind].environment(profileDir)
+
+const shellQuote = (value: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`)
+
+/** `env -u ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR='…' claude auth login`: one copyable line, no credentials. */
+export const shellLine = (input: { readonly environment: ProfileEnvironment; readonly command: ReadonlyArray<string> }) => {
+  const entries = Object.entries(input.environment)
+  const unset = entries.flatMap(([name, value]) => (value === null ? ['-u', name] : []))
+  const set = entries.flatMap(([name, value]) => (value === null ? [] : [`${name}=${shellQuote(value)}`]))
+  const prefix = unset.length > 0 ? ['env', ...unset, ...set] : set
+  return [...prefix, ...input.command.map(shellQuote)].join(' ')
+}

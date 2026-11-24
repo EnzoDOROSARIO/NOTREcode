@@ -1,0 +1,36 @@
+# MAOCODE_SMOKE_ACCOUNTS=1 MAOCODE_SMOKE_CLAUDE_PROFILE=~/.claude node plugins/ai-accounts/smoke.ts
+# 2026-11-24T09:35Z, macOS arm64; claude 2.1.314, codex 0.159.2, opencode opencode v2.0.20, copilot 1.0.98
+[
+  {
+    "account": "fresh-claude",
+    "status": "unauthenticated"
+  },
+  {
+    "account": "fresh-codex",
+    "status": "unauthenticated"
+  },
+  {
+    "account": "fresh-opencode",
+    "status": "unauthenticated"
+  },
+  {
+    "account": "fresh-copilot",
+    "status": "unknown"
+  },
+  {
+    "account": "adopted-claude",
+    "status": "authenticated (claude.ai)",
+    "quota": {
+      "state": "known",
+      "remainingPercent": 60,
+      "exhausted": false,
+      "windows": [
+        "Session 40% used, resets 2026-11-24T11:29:59.927Z",
+        "Weekly 24% used, resets 2026-11-25T07:00:00.927Z",
+        "Weekly · Fable 0% used, resets 2026-11-25T07:00:00.000Z"
+      ],
+      "extraUsageEnabled": true,
+      "reason": null
+    }
+  }
+]
