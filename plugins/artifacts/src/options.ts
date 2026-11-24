@@ -20,6 +20,15 @@ export const ArtifactsOptions = Schema.Struct({
   maxImagesPerRequest: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
   /** Let `url` sources reach loopback and private networks. Off by default: a model could otherwise probe the LAN. */
   allowPrivateUrls: Schema.optionalKey(Schema.Boolean),
+  /** Hosts, IP addresses or CIDR ranges a `url` source may reach although they are private (an intranet, a local dev server). */
+  allowHosts: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Redirects a `url` source may follow; every hop passes the address guard. Default 5. */
+  maxRedirects: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 }))),
+  /**
+   * Let remote callers (MCP clients, transport tokens, relay devices: anyone but the installation's own participant and
+   * local agents) attach files by `path`, inside the workspace root only, like agents. Off by default.
+   */
+  allowRemotePaths: Schema.optionalKey(Schema.Boolean),
   /** Seconds a `url` source may take to download. Default 15. */
   fetchTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))),
 })
@@ -33,10 +42,13 @@ export const defaults = {
   maxInlineTextChars: 50_000,
   maxImagesPerRequest: 8,
   fetchTimeoutSeconds: 15,
+  maxRedirects: 5,
 } as const
 
 export type ResolvedOptions = { readonly [K in keyof typeof defaults]: number } & {
   readonly allowPrivateUrls: boolean
+  readonly allowRemotePaths: boolean
+  readonly allowHosts: ReadonlyArray<string>
 }
 
 export const resolveOptions = (options: ArtifactsOptions): ResolvedOptions => ({
@@ -47,5 +59,8 @@ export const resolveOptions = (options: ArtifactsOptions): ResolvedOptions => ({
   maxInlineTextChars: options.maxInlineTextChars ?? defaults.maxInlineTextChars,
   maxImagesPerRequest: options.maxImagesPerRequest ?? defaults.maxImagesPerRequest,
   fetchTimeoutSeconds: options.fetchTimeoutSeconds ?? defaults.fetchTimeoutSeconds,
+  maxRedirects: options.maxRedirects ?? defaults.maxRedirects,
   allowPrivateUrls: options.allowPrivateUrls ?? false,
+  allowRemotePaths: options.allowRemotePaths ?? false,
+  allowHosts: options.allowHosts ?? [],
 })

@@ -29,6 +29,18 @@ export const catalogMigrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Who keeps an artifact alive besides its own expiry: `run:<id>` for a run record's prompt text (`holder` on put).
+    id: '002-artifact-holders',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE artifact_holders (artifact_id TEXT NOT NULL, holder TEXT NOT NULL, PRIMARY KEY (artifact_id, holder)) WITHOUT ROWID`,
+          sql`CREATE INDEX artifact_holders_by_holder ON artifact_holders (holder)`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -48,6 +60,7 @@ const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const decodeCreatedBy = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ id: Schema.String, kind: Schema.String })))
 const decodeArtifact = Schema.decodeUnknownEffect(Artifact)
 const decodeTotal = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ total: Schema.NullOr(Schema.Number) })))
+const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ artifact_id: Schema.String })))
 const decodeKey = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ key: Schema.Uint8Array })))
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -131,10 +144,38 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
 
   expired: (now: number) =>
     sql
-      .unsafe(`SELECT ${columns} FROM artifacts WHERE pinned = 0 AND expires_at IS NOT NULL AND expires_at <= ?`, [now])
+      .unsafe(
+        `SELECT ${columns} FROM artifacts WHERE pinned = 0 AND expires_at IS NOT NULL AND expires_at <= ?
+          AND NOT EXISTS (SELECT 1 FROM artifact_holders h WHERE h.artifact_id = artifacts.id)`,
+        [now],
+      )
       .pipe(Effect.flatMap(decodeRows), Effect.flatMap(toArtifacts), Effect.mapError(storageFailure)),
 
-  remove: (id: string) => Effect.asVoid(sql`DELETE FROM artifacts WHERE id = ${id}`).pipe(Effect.mapError(storageFailure)),
+  remove: (id: string) =>
+    Effect.asVoid(Effect.andThen(sql`DELETE FROM artifact_holders WHERE artifact_id = ${id}`, sql`DELETE FROM artifacts WHERE id = ${id}`)).pipe(
+      Effect.mapError(storageFailure),
+    ),
+
+  hold: (id: string, holder: string) =>
+    Effect.asVoid(sql`INSERT OR IGNORE INTO artifact_holders (artifact_id, holder) VALUES (${id}, ${holder})`).pipe(Effect.mapError(storageFailure)),
+
+  /** `to` holds everything `from` holds (a forked run keeps its source's recorded prompts). */
+  copyHolder: (from: string, to: string) =>
+    Effect.asVoid(
+      sql`INSERT OR IGNORE INTO artifact_holders (artifact_id, holder) SELECT artifact_id, ${to} FROM artifact_holders WHERE holder = ${from}`,
+    ).pipe(Effect.mapError(storageFailure)),
+
+  /** Drops `holder`; returns the ids of the artifacts it held that nothing holds any more. */
+  release: (holder: string) =>
+    Effect.gen(function* () {
+      // Read before the delete: the ids this holder kept that no other holder keeps.
+      const orphans = yield* decodeIds(
+        yield* sql`SELECT artifact_id FROM artifact_holders h WHERE h.holder = ${holder}
+          AND NOT EXISTS (SELECT 1 FROM artifact_holders o WHERE o.artifact_id = h.artifact_id AND o.holder != ${holder})`,
+      )
+      yield* sql`DELETE FROM artifact_holders WHERE holder = ${holder}`
+      return orphans.map(row => row.artifact_id)
+    }).pipe(Effect.mapError(storageFailure)),
 
   /** The handle-signing key, created on first use. */
   handleKey: (fresh: Uint8Array) =>

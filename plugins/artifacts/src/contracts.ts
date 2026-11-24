@@ -53,7 +53,7 @@ export class ArtifactNotFound extends Schema.TaggedError<ArtifactNotFound>()('Ar
 }) {}
 
 export class ArtifactRejected extends Schema.TaggedError<ArtifactRejected>()('ArtifactRejected', {
-  reason: Schema.Literals(['too-large', 'store-full', 'invalid-source', 'unreadable', 'fetch-failed', 'blocked-url']),
+  reason: Schema.Literals(['too-large', 'store-full', 'invalid-source', 'unreadable', 'fetch-failed', 'blocked-url', 'blocked-path']),
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -79,6 +79,11 @@ export const ArtifactPutInput = Schema.Struct({
   thread: Schema.optionalKey(Schema.String),
   /** Keep until removed. Default false: the artifact expires after the configured retention. */
   pinned: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Keep the artifact while this holder holds it (`run:<runId>`: a run record's prompt text), instead of its own
+   * retention: it is deleted once its last holder is released (the run pruned) unless pinned or kept by its own expiry.
+   */
+  holder: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z]+:.+$/))),
   /** Expire after this many seconds instead of the configured retention. */
   ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 315_360_000 }))),
 })
@@ -88,7 +93,7 @@ export const artifactsPut = defineOperation({
   id: 'artifacts.put',
   kind: 'mutation',
   description:
-    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server), `url` (fetched by the server), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. Runs only when the user asked, or to keep a file a tool produced (a screenshot).',
+    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. Runs only when the user asked, or to keep a file a tool produced (a screenshot).',
   input: ArtifactPutInput,
   output: Artifact,
   error: Schema.Union([ArtifactRejected, ArtifactStorageFailure]),

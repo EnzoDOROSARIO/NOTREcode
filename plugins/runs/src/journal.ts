@@ -509,6 +509,54 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           }),
         ),
 
+      /**
+       * Seeds a fork: copies the named committed steps of `from` into the new run `to`, in order, each with its
+       * `committed` event, so the new run replays them and its own replay sees the same order. Plus their records.
+       */
+      copySteps: (options: { readonly from: string; readonly to: string; readonly names: ReadonlyArray<string> }) =>
+        atomically(
+          'copySteps',
+          Effect.gen(function* () {
+            const at = yield* now
+            for (const name of options.names) {
+              yield* sql`INSERT INTO run_activities (run_id, name, result, epoch, committed_at, compensable)
+                SELECT ${options.to}, name, result, 0, ${at}, compensable FROM run_activities WHERE run_id = ${options.from} AND name = ${name}`
+              yield* sql`INSERT OR REPLACE INTO run_records (run_id, name, at, data)
+                SELECT ${options.to}, name, at, data FROM run_records WHERE run_id = ${options.from} AND name = ${name}`
+              yield* insertEvent(options.to, at, { _tag: 'Activity', name, idempotencyKey: `${options.from}/${name}`, status: 'committed', error: null })
+            }
+          }),
+        ),
+
+      /** Settled top-level runs (no saga pending or running) last updated before `before`, oldest first. */
+      prunable: (options: { readonly before: number; readonly limit: number }) =>
+        query('prunable')(
+          Effect.flatMap(
+            sql`SELECT * FROM runs WHERE parent_run_id IS NULL AND state IN ('completed', 'failed', 'cancelled')
+              AND (compensation IS NULL OR compensation IN ('done', 'failed')) AND updated_at < ${options.before}
+              ORDER BY updated_at LIMIT ${options.limit}`,
+            decodeRuns,
+          ),
+        ),
+
+      /** Deletes one run and everything journaled for it. */
+      deleteRun: (runId: string) =>
+        atomically(
+          'deleteRun',
+          Effect.forEach(
+            [
+              sql`DELETE FROM run_activities WHERE run_id = ${runId}`,
+              sql`DELETE FROM run_signals WHERE run_id = ${runId}`,
+              sql`DELETE FROM run_events WHERE run_id = ${runId}`,
+              sql`DELETE FROM run_waits WHERE run_id = ${runId}`,
+              sql`DELETE FROM run_records WHERE run_id = ${runId}`,
+              sql`DELETE FROM runs WHERE run_id = ${runId}`,
+            ],
+            statement => statement,
+            { discard: true },
+          ),
+        ),
+
       records: (runId: string) =>
         query('records')(Effect.flatMap(sql`SELECT name, at, data FROM run_records WHERE run_id = ${runId} ORDER BY rowid LIMIT 10000`, decodeRecords)),
 

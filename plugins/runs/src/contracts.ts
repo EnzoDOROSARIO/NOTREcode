@@ -533,6 +533,68 @@ export const runsReplay = defineOperation({
   error: RunError,
 })
 
+export const RunForked = Schema.Struct({
+  /** The new run: the kept steps replayed from the copied journal, the rest ran live. */
+  run: RunSummary,
+  from: Schema.String,
+  through: Schema.Int,
+  /** The thread the new run works in: a fork of the original thread for kinds that have one (an agent turn). */
+  threadId: Schema.NullOr(Schema.String),
+})
+export type RunForked = typeof RunForked.Type
+
+export const runsFork = defineOperation({
+  id: 'runs.fork',
+  kind: 'mutation',
+  description:
+    'A "what if" branch of a run: a new run on the current plugins that keeps the first `through` journaled steps (answered from a copy of the journal, not repeated) and runs the rest live. The run kind decides what else forks: an agent turn continues in a fork of its thread (`threads.fork`, linked in `threads.tree`), so the original thread is never touched. Runs only when the user asked.',
+  input: Schema.Struct({
+    runId: Schema.String,
+    through: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description: 'How many journaled steps to keep (runs.replay lists them in order); the next one runs live.',
+    }),
+  }),
+  output: RunForked,
+  error: Schema.Union([RunNotFound, UnknownRunKind, RunStateConflict, PlanDrift, JournalError, StaleEpoch, RunBodyFailed]),
+})
+
+export const JournaledStep = Schema.Struct({ name: Schema.String, result: Schema.Json })
+export type JournaledStep = typeof JournaledStep.Type
+
+/** Internal registry: how a run kind forks its input (an agent turn forks its thread). Contribute with `runKind({ fork })`. */
+export const runsForkInput = defineOperation({
+  id: 'runs.forkInput',
+  kind: 'mutation',
+  description: 'Internal to the runs plugin: runs.fork asks the run kind for the forked run input. Runs only when the user asked.',
+  input: Schema.Struct({
+    runId: Schema.String,
+    kind: Schema.String,
+    input: Schema.Json,
+    threadId: Schema.NullOr(Schema.String),
+    /** The steps the fork keeps, in journal order, each with its journaled result (`{ value }` for an activity). */
+    kept: Schema.Array(JournaledStep),
+    /** Every committed step of the source run, in journal order. */
+    journal: Schema.Array(JournaledStep),
+  }),
+  output: Schema.Struct({ input: Schema.Json, threadId: Schema.NullOr(Schema.String) }),
+  error: RunBodyFailed,
+  matchKey: input => input.kind,
+})
+
+export const runsPrune = defineOperation({
+  id: 'runs.prune',
+  kind: 'mutation',
+  description:
+    'Deletes settled runs (completed, failed or cancelled, no saga pending) with their journal, records and child runs: the runs named in `runIds`, or every one last updated more than `olderThanDays` ago. What they held (a recorded system prompt) is released and deleted once nothing else holds it. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+  input: Schema.Struct({
+    runIds: Schema.optionalKey(Schema.Array(Schema.String)),
+    olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+    confirm: Schema.Literal(true).annotate({ description: 'Required: the runs, their journal and their records are deleted for good.' }),
+  }),
+  output: Schema.Struct({ pruned: Schema.Array(Schema.String) }),
+  error: RunError,
+})
+
 /** Internal: drives a claimed run on its pin. Its version names the lifecycle machine, so a machine change is drift too. */
 export const runsDrive = defineOperation({
   id: 'runs.drive',

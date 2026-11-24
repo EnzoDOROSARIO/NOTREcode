@@ -1,7 +1,19 @@
 import { assert, describe, it } from '@effect/vitest'
 import { definePlugin } from '@maocode/kernel'
 import { Effect, Ref, Schema } from 'effect'
-import { activity, awaitApproval, runKind, runsDiffRecords, runsRecord, runsReplay, runsStart, StepRecords } from '../src/index.ts'
+import {
+  activity,
+  awaitApproval,
+  runKind,
+  runsDiffRecords,
+  runsFork,
+  runsGet,
+  runsPrune,
+  runsRecord,
+  runsReplay,
+  runsStart,
+  StepRecords,
+} from '../src/index.ts'
 import { platform, restart, scratch } from './fixtures.ts'
 
 const Step = Schema.Struct({ n: Schema.Number })
@@ -202,6 +214,69 @@ describe('runs.replay and run records', () => {
       })
       assert.deepInclude(record, { recorded: false, plugins: [], entries: [] })
       assert.strictEqual(report.outcome, 'identical')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('runs.fork keeps the first steps from the journal and runs the rest live; its own replay is identical', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const effects = yield* Ref.make(0)
+      yield* restart({
+        db,
+        plugins: [pathPlugin({ effects })],
+        use: session => session.kernel.invoke(runsStart, { kind: 'fixture.path', input: { ask: false }, runId: 'src-1' }),
+      })
+      assert.strictEqual(yield* Ref.get(effects), 2)
+      const { forked, replay, record, refused } = yield* restart({
+        db,
+        plugins: [pathPlugin({ effects, variant: 'other' })],
+        use: session =>
+          Effect.gen(function* () {
+            const forked = yield* session.kernel.invoke(runsFork, { runId: 'src-1', through: 1 })
+            return {
+              forked,
+              replay: yield* session.kernel.invoke(runsReplay, { runId: forked.run.runId }),
+              record: yield* session.kernel.invoke(runsRecord, { runId: forked.run.runId }),
+              refused: yield* Effect.flip(session.kernel.invoke(runsFork, { runId: 'src-1', through: 3 })),
+            }
+          }),
+      })
+      assert.deepInclude(forked, { from: 'src-1', through: 1, threadId: null })
+      assert.strictEqual(forked.run.state, 'completed')
+      assert.strictEqual(yield* Ref.get(effects), 3, 'the kept step was not repeated; the live step (now `other`) ran once')
+      assert.deepInclude(replay, { outcome: 'identical', replayed: ['first', 'other'] })
+      assert.deepInclude(
+        record.entries.find(entry => entry.name === 'run:fork'),
+        { data: { from: 'src-1', through: 1 } },
+      )
+      assert.strictEqual(refused._tag, 'RunStateConflict')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('runs.prune deletes settled runs with their journal and records, and refuses one still parked', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const effects = yield* Ref.make(0)
+      yield* restart({
+        db,
+        plugins: [pathPlugin({ effects })],
+        use: session =>
+          Effect.gen(function* () {
+            yield* session.kernel.invoke(runsStart, { kind: 'fixture.path', input: { ask: false }, runId: 'old-1' })
+            yield* session.kernel.invoke(runsStart, { kind: 'fixture.path', input: { ask: true }, runId: 'parked-1' })
+            const refused = yield* Effect.flip(session.kernel.invoke(runsPrune, { runIds: ['parked-1'], confirm: true }))
+            assert.strictEqual(refused._tag, 'RunStateConflict')
+            const pruned = yield* session.kernel.invoke(runsPrune, { runIds: ['old-1'], confirm: true })
+            assert.deepStrictEqual(pruned.pruned, ['old-1'])
+            assert.strictEqual((yield* Effect.flip(session.kernel.invoke(runsGet, { runId: 'old-1' })))._tag, 'RunNotFound')
+            assert.strictEqual((yield* Effect.flip(session.kernel.invoke(runsRecord, { runId: 'old-1' })))._tag, 'RunNotFound')
+            assert.deepStrictEqual(
+              (yield* session.kernel.invoke(runsPrune, { olderThanDays: 0, confirm: true })).pruned,
+              [],
+              'nothing older than now is settled except what is left parked',
+            )
+          }),
+      })
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

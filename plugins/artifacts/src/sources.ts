@@ -1,6 +1,6 @@
 import { Duration, Effect, FileSystem, Path, Result, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
-import type { HttpClient } from 'effect/http'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ArtifactRejected } from './contracts.ts'
 
 /** The bytes of one source plus what it says about itself. */
@@ -24,25 +24,6 @@ const reject = (reason: ArtifactRejected['reason'], message: string, hint: strin
 const tooLarge = (size: number | string, max: number) =>
   reject('too-large', `the file is ${size} bytes, over the ${max}-byte limit`, `Attach a smaller file, or raise plugins.builtin.artifacts.config.maxBytes.`)
 
-/** `localhost`, loopback, link-local, private and unique-local ranges: a fetched URL may not point there unless allowed. */
-const isPrivateHost = (host: string) => {
-  const bare = host.replace(/^\[|\]$/g, '').toLowerCase()
-  if (bare === 'localhost' || bare.endsWith('.localhost') || bare === '::1' || bare === '::' || bare === '0.0.0.0') return true
-  if (/^(fc|fd)[0-9a-f]{2}:/.test(bare) || bare.startsWith('fe80:')) return true
-  const octets = bare.split('.').map(Number)
-  if (octets.length !== 4 || octets.some(octet => !Number.isInteger(octet))) return false
-  const [a = 0, b = 0] = octets
-  return (
-    a === 10 ||
-    a === 127 ||
-    a === 0 ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127)
-  )
-}
-
 const nameFromUrl = (url: URL) => {
   const last = url.pathname.split('/').filter(Boolean).at(-1)
   return last === undefined ? undefined : decodeURIComponent(last)
@@ -60,17 +41,19 @@ const fromBase64 = (value: string, max: number) => {
 }
 
 /**
- * Reads exactly one source. Paths resolve against `baseDir` (the project) and are read on this machine. URLs must be
- * http(s), are fetched with a timeout and read as a bounded stream, so a huge or endless body stops at `maxBytes`.
+ * Reads exactly one source. `resolvePath` decides whether the caller may read a path and where it points (see
+ * plugin.ts); URLs must be http(s), every hop (redirects are followed by hand) passes `guardUrl`, and the body is read
+ * as a bounded stream under one deadline, so a huge or endless body stops at `maxBytes`.
  */
-export const loadSource = (options: {
+export const loadSource = <R>(options: {
   readonly input: SourceInput
   readonly maxBytes: number
-  readonly baseDir: string | undefined
+  readonly resolvePath: (input: string) => Effect.Effect<string, ArtifactRejected, R>
+  readonly guardUrl: (url: URL) => Effect.Effect<void, ArtifactRejected>
   readonly http: HttpClient.HttpClient
-  readonly allowPrivateUrls: boolean
+  readonly maxRedirects: number
   readonly fetchTimeoutSeconds: number
-}): Effect.Effect<Loaded, ArtifactRejected, FileSystem.FileSystem | Path.Path> =>
+}): Effect.Effect<Loaded, ArtifactRejected, FileSystem.FileSystem | Path.Path | R> =>
   Effect.gen(function* () {
     const input = options.input
     const given = [input.path, input.url, input.base64, input.text].filter(value => value !== undefined)
@@ -93,7 +76,7 @@ export const loadSource = (options: {
     if (input.path !== undefined) {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const file = options.baseDir === undefined ? path.resolve(input.path) : path.resolve(options.baseDir, input.path)
+      const file = yield* options.resolvePath(input.path)
       const unreadable = (detail: string) => reject('unreadable', `${file} could not be read: ${detail}`, 'Check the path exists and is a readable file.')
       const info = yield* fs.stat(file).pipe(Effect.mapError(error => unreadable(error.message)))
       if (info.type !== 'File') return yield* unreadable(`it is a ${info.type.toLowerCase()}, not a file`)
@@ -105,35 +88,59 @@ export const loadSource = (options: {
     const url = URL.canParse(raw) ? new URL(raw) : undefined
     if (url === undefined || (url.protocol !== 'http:' && url.protocol !== 'https:'))
       return yield* reject('invalid-source', `${raw} is not an http(s) URL`, 'Pass an absolute http:// or https:// URL, or attach the file by path.')
-    if (!options.allowPrivateUrls && isPrivateHost(url.hostname))
-      return yield* reject(
-        'blocked-url',
-        `${url.hostname} is a local or private address`,
-        'Download the file yourself and attach it by path, or set plugins.builtin.artifacts.config.allowPrivateUrls to true.',
-      )
     return yield* fetchUrl({
       url,
       maxBytes: options.maxBytes,
       http: options.http,
+      guardUrl: options.guardUrl,
+      maxRedirects: options.maxRedirects,
       fetchTimeoutSeconds: options.fetchTimeoutSeconds,
       name: input.name,
       mediaType: input.mediaType,
     })
   })
 
-/** One bounded download: `content-length` first, then a stream that fails past `maxBytes`, under one deadline. */
+const redirectStatuses = new Set([301, 302, 303, 307, 308])
+
+/**
+ * One bounded download: redirects followed by hand so every hop passes the guard, then `content-length` first and a
+ * stream that fails past `maxBytes`, all under one deadline.
+ */
 const fetchUrl = (options: {
   readonly url: URL
   readonly maxBytes: number
   readonly http: HttpClient.HttpClient
+  readonly guardUrl: (url: URL) => Effect.Effect<void, ArtifactRejected>
+  readonly maxRedirects: number
   readonly fetchTimeoutSeconds: number
   readonly name: string | undefined
   readonly mediaType: string | undefined
 }): Effect.Effect<Loaded, ArtifactRejected> =>
   Effect.gen(function* () {
-    const url = options.url
+    const client = HttpClient.withScope(options.http)
+    let url = options.url
     const failed = (detail: string) => reject('fetch-failed', `${url.href} could not be downloaded: ${detail}`, 'Check the URL opens in a browser, then retry.')
-    const response = yield* options.http.get(url).pipe(Effect.mapError(error => failed(error.message)))
+    // Each hop is guarded before it is requested: a public URL may redirect to a private one.
+    const hop = (target: URL) =>
+      options.guardUrl(target).pipe(
+        Effect.andThen(client.execute(HttpClientRequest.get(target))),
+        Effect.mapError(error => (error._tag === 'ArtifactRejected' ? error : failed(error.message))),
+      )
+    let response = yield* hop(url)
+    for (let redirects = 0; redirectStatuses.has(response.status) && response.headers['location'] !== undefined; redirects++) {
+      if (redirects >= options.maxRedirects)
+        return yield* reject(
+          'fetch-failed',
+          `${options.url.href} redirected more than ${options.maxRedirects} times`,
+          `Attach the last URL directly (${url.href}), or raise plugins.builtin.artifacts.config.maxRedirects.`,
+        )
+      const location = response.headers['location'] ?? ''
+      const next = URL.canParse(location, url) ? new URL(location, url) : undefined
+      if (next === undefined || (next.protocol !== 'http:' && next.protocol !== 'https:'))
+        return yield* failed(`it redirected to ${location}, which is not an http(s) URL`)
+      url = next
+      response = yield* hop(url)
+    }
     if (response.status < 200 || response.status >= 300) return yield* failed(`HTTP ${response.status}`)
     const announced = Number(response.headers['content-length'] ?? Number.NaN)
     if (Number.isFinite(announced) && announced > options.maxBytes) return yield* tooLarge(announced, options.maxBytes)
@@ -159,10 +166,17 @@ const fetchUrl = (options: {
     return { bytes, name: options.name ?? nameFromUrl(url), declared: options.mediaType ?? contentType }
   }).pipe(
     Effect.scoped,
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: 'manual' }),
     Effect.timeoutOrElse({
       duration: Duration.seconds(options.fetchTimeoutSeconds),
       orElse: () =>
-        Effect.fail(reject('fetch-failed', `${options.url.href} gave no complete answer within ${options.fetchTimeoutSeconds} s`, 'Retry, or download the file and attach it by path.')),
+        Effect.fail(
+          reject(
+            'fetch-failed',
+            `${options.url.href} gave no complete answer within ${options.fetchTimeoutSeconds} s`,
+            'Retry, or download the file and attach it by path.',
+          ),
+        ),
     }),
     Effect.withSpan('artifact fetch', { attributes: { host: options.url.host } }),
   )

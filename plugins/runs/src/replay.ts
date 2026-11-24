@@ -14,7 +14,7 @@ import {
   WaitOutcome,
 } from './contracts.ts'
 import { fingerprint } from './fingerprint.ts'
-import type { Journal, RunRow } from './journal.ts'
+import type { EventRow, Journal, RunRow } from './journal.ts'
 import { describe } from './run-control.ts'
 import { RunLifecycle } from './run-machine.ts'
 import { CurrentRunScope, type RunScopeShape } from './run-scope.ts'
@@ -74,6 +74,14 @@ const summarize = (input: {
   return `replayed all ${input.replayed} steps${input.drift} without repeating an effect: same path, same inputs, same end`
 }
 
+/** The committed steps of a run in commit order (saga undos excluded): what a replay walks and a fork keeps a prefix of. */
+export const journalOrder = (events: ReadonlyArray<EventRow>): ReadonlyArray<string> =>
+  events.flatMap(entry =>
+    entry.body._tag === 'Activity' && (entry.body.status === 'committed' || entry.body.status === 'skipped') && !entry.body.name.startsWith('compensate:')
+      ? [entry.body.name]
+      : [],
+  )
+
 interface ReplayState {
   position: number
   readonly replayed: Array<string>
@@ -94,11 +102,7 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
     const runId = row.run_id
     const view = RunLifecycle.read(row.snapshot)
     const events = yield* journal.runEvents(runId)
-    const order = events.flatMap(entry =>
-      entry.body._tag === 'Activity' && (entry.body.status === 'committed' || entry.body.status === 'skipped') && !entry.body.name.startsWith('compensate:')
-        ? [entry.body.name]
-        : [],
-    )
+    const order = journalOrder(events)
     const results = new Map((yield* journal.activities(runId)).map(entry => [entry.name, entry.result]))
     const entries = yield* journal.records(runId)
     const records = new Map(entries.map(entry => [entry.name, entry.data]))

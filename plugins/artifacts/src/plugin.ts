@@ -1,5 +1,6 @@
 import { contribute, CurrentInvocation, definePlugin, invoke, localParticipant, type Participant, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { runsFork, runsPrune } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { makeResolver } from '@maocode/tools-core/workspace'
 import { allowListOf, checkUrl } from '@maocode/web-tools/address-guard'
@@ -243,6 +244,18 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
 
       yield* prune.pipe(Effect.catchCause(cause => Effect.logWarning('artifacts: pruning expired artifacts at start failed; run artifacts.prune', cause)))
 
+      /** Drops a holder and deletes what it alone kept: unpinned artifacts whose own expiry has passed. */
+      const release = (holder: string) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          for (const id of yield* entries.release(holder)) {
+            const artifact = yield* entries.get(id)
+            if (artifact === undefined || artifact.pinned || artifact.expiresAt === null || artifact.expiresAt > now) continue
+            yield* entries.remove(id)
+            yield* store.remove(id).pipe(Effect.mapError(blobFailure))
+          }
+        }).pipe(Effect.withSpan('artifacts release', { attributes: { holder } }))
+
       const put = Effect.fn('artifacts put')(function* (input: ArtifactPutInput) {
         const loaded = yield* loadSource({
           input,
@@ -256,7 +269,11 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         const id = `sha256:${yield* digest.digestHex(Digest.sha256, loaded.bytes)}`
         const now = yield* Clock.currentTimeMillis
         const pinned = input.pinned === true
-        const expiresAt = pinned ? null : now + (input.ttlSeconds === undefined ? settings.retentionDays * dayMillis : input.ttlSeconds * 1000)
+        // A held artifact has no lifetime of its own unless asked for one: its holders keep it.
+        const ownLifetime = input.ttlSeconds === undefined ? (input.holder === undefined ? settings.retentionDays * dayMillis : 0) : input.ttlSeconds * 1000
+        const expiresAt = pinned ? null : now + ownLifetime
+        // Held before the entry exists, so a prune in between never sees it unheld.
+        if (input.holder !== undefined) yield* entries.hold(id, input.holder)
         yield* Effect.annotateCurrentSpan({ 'artifact.id': id, 'artifact.size': loaded.bytes.length })
         const existing = yield* entries.get(id)
         if (existing !== undefined) {
@@ -364,6 +381,29 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
             }),
         }),
         ...threadsAttachments({ put: input => invoke(artifactsPut, input) }).map(whenLoaded),
+        // Run records hold their prompt texts: a pruned run releases them, a forked run holds its source's too.
+        whenLoaded(
+          contribute(runsPrune).around({
+            name: 'release-run-holds',
+            wrap: next => input =>
+              Effect.tap(next(input), output =>
+                Effect.forEach(output.pruned, runId => release(`run:${runId}`), { discard: true }).pipe(
+                  Effect.catchCause(cause => Effect.logWarning('artifacts: releasing the prompt texts of pruned runs failed; artifacts.prune retries', cause)),
+                ),
+              ),
+          }),
+        ),
+        whenLoaded(
+          contribute(runsFork).around({
+            name: 'hold-for-fork',
+            wrap: next => input =>
+              Effect.tap(next(input), output =>
+                entries
+                  .copyHolder(`run:${output.from}`, `run:${output.run.runId}`)
+                  .pipe(Effect.catchCause(cause => Effect.logWarning('artifacts: the forked run does not hold its source prompt texts', cause))),
+              ),
+          }),
+        ),
         ...modelsAttachments({
           get: id => invoke(artifactsGet, { id, include: 'base64' }),
           maxInlineTextChars: settings.maxInlineTextChars,

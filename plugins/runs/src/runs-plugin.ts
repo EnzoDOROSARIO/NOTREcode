@@ -45,6 +45,10 @@ import {
   runsDiffRecords,
   runsRecord,
   runsReplay,
+  runsFork,
+  runsForkInput,
+  runsPrune,
+  type RunForked,
   type RunTreeEntry,
   type SignalDelivery,
   SkipRejected,
@@ -54,7 +58,7 @@ import {
 import { describe } from './run-control.ts'
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
-import { replayRun } from './replay.ts'
+import { journalOrder, replayRun } from './replay.ts'
 import { type Journal, makeJournal, migrations, type RunRow, type SignalRow } from './journal.ts'
 import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machine.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
@@ -62,6 +66,7 @@ import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-sco
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
 const StoredApproval = Schema.Union([Schema.Struct({ decision: ApprovalDecision }), Schema.Struct({ value: Schema.String })])
 const decodeStoredApproval = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredApproval))
+const decodeJsonText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))
 const encodeDecision = Schema.encodeEffect(Schema.fromJsonString(Schema.Struct({ decision: ApprovalDecision })))
 const decodeWaitOutcome = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ value: WaitOutcome })))
 const encodeWaitOutcome = Schema.encodeEffect(Schema.fromJsonString(Schema.Struct({ value: WaitOutcome })))
@@ -903,7 +908,10 @@ const makeEngine = (options: {
       return report
     }).pipe(Effect.withSpan('runs recover'))
 
-  const start = (input: typeof runsStart.input.Type) =>
+  const start = (input: typeof runsStart.input.Type) => startSeeded(input, Effect.void)
+
+  /** `runs.start`, with `seed` written right after the run row (a fork copies the steps it keeps there). */
+  const startSeeded = (input: typeof runsStart.input.Type, seed: Effect.Effect<void, JournalError | StaleEpoch>) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const kinds = yield* kernel.invoke(runsKinds, {})
@@ -931,6 +939,7 @@ const makeEngine = (options: {
             pin: { identity: pin.identity, plugins: pin.plugins },
           })
           if (!created) return Option.none<RunSummary>()
+          yield* seed
           yield* recordStart(runId)
           parkedPins.set(runId, pin)
           yield* journal.appendEvent(runId, lifecycleEvent(initial.view))
@@ -1036,6 +1045,73 @@ const makeEngine = (options: {
 
   const replay = replayRun({ journal, load })
 
+  /** The source run's committed steps in journal order, each with its journaled result. */
+  const journaledSteps = (runId: string) =>
+    Effect.gen(function* () {
+      const order = journalOrder(yield* journal.runEvents(runId))
+      const results = new Map((yield* journal.activities(runId)).map(entry => [entry.name, entry.result]))
+      return yield* Effect.forEach(order, name => Effect.map(Effect.orDie(decodeJsonText(results.get(name) ?? 'null')), result => ({ name, result })))
+    })
+
+  const fork = (input: typeof runsFork.input.Type) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const row = yield* load(input.runId)
+      const steps = yield* journaledSteps(row.run_id)
+      if (input.through > steps.length)
+        return yield* conflict(
+          row.run_id,
+          RunLifecycle.read(row.snapshot).state,
+          `run ${row.run_id} has ${steps.length} journaled steps; fork it through at most ${steps.length} (runs.replay lists them in order)`,
+        )
+      const kept = steps.slice(0, input.through)
+      const forked = yield* kernel
+        .invoke(runsForkInput, { runId: row.run_id, kind: row.kind, input: row.input, threadId: row.thread_id, kept, journal: steps })
+        .pipe(
+          Effect.catchTag('ResolutionError', error =>
+            error.kind === 'MissingImpl' ? Effect.succeed({ input: row.input, threadId: row.thread_id }) : Effect.fail(error),
+          ),
+        )
+      const runId = crypto.randomUUID()
+      const seed = Effect.andThen(
+        journal.copySteps({ from: row.run_id, to: runId, names: kept.map(step => step.name) }),
+        journal.putRecord({ runId, name: 'run:fork', data: { from: row.run_id, through: input.through } }),
+      )
+      const run = yield* startSeeded({ kind: row.kind, input: forked.input, runId, ...(forked.threadId === null ? {} : { threadId: forked.threadId }) }, seed)
+      const result: RunForked = { run, from: row.run_id, through: input.through, threadId: forked.threadId }
+      return result
+    }).pipe(Effect.withSpan('run fork', { attributes: { runId: input.runId, through: input.through } }))
+
+  const dayMillis = 86_400_000
+
+  /** The run and its child runs, children first, each deleted under its lock. */
+  const deleteTree = (runId: string): Effect.Effect<ReadonlyArray<string>, JournalError | StaleEpoch> =>
+    Effect.gen(function* () {
+      const children = yield* journal.children(runId)
+      const removed = (yield* Effect.forEach(children, child => deleteTree(child.run_id))).flat()
+      yield* exclusive(runId, journal.deleteRun(runId))
+      return [...removed, runId]
+    })
+
+  const prune = (input: typeof runsPrune.input.Type) =>
+    Effect.gen(function* () {
+      const rows =
+        input.runIds === undefined
+          ? yield* journal.prunable({ before: (yield* Clock.currentTimeMillis) - (input.olderThanDays ?? 30) * dayMillis, limit: 1000 })
+          : yield* Effect.forEach(input.runIds, load)
+      for (const row of rows) {
+        const state = RunLifecycle.read(row.snapshot).state
+        if (!isSettled(state) || row.compensation === 'pending' || row.compensation === 'running')
+          return yield* conflict(
+            row.run_id,
+            state,
+            `run ${row.run_id} is ${state}${row.compensation === null ? '' : ` (saga ${row.compensation})`}; cancel it or let its saga finish before pruning it`,
+          )
+      }
+      const pruned = (yield* Effect.forEach(rows, row => deleteTree(row.run_id))).flat()
+      return { pruned }
+    }).pipe(Effect.withSpan('runs prune'))
+
   return {
     drive,
     exclusiveAdvance,
@@ -1056,6 +1132,8 @@ const makeEngine = (options: {
     recordOf,
     diff,
     replay,
+    fork,
+    prune,
   }
 }
 
@@ -1076,9 +1154,9 @@ export interface RunsOptions {
   /** How often a driving process extends its lease (milliseconds, default 5000). Keep it well under `lease`. */
   readonly heartbeat?: number
   /**
-   * Run records (default on): the plugin set when a run starts and what each step records (`recordStep`), read with
-   * `runs.record` and `runs.diffRecords` and checked by `runs.replay`. Off stores nothing: the bench in `bench/` measures
-   * what it costs per step.
+   * Run records (default on): the plugin set when a run starts and what each step records (`StepRecords.record`), read
+   * with `runs.record` and `runs.diffRecords` and checked by `runs.replay`. Measured +0.5 ms per step (337 → 836 µs,
+   * `node plugins/runs/bench/records.ts 200`, Apple M4, load ≈ 68), against seconds per model call; off stores nothing.
    */
   readonly records?: boolean
   readonly version?: string
@@ -1111,6 +1189,9 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsRecord,
       runsDiffRecords,
       runsReplay,
+      runsFork,
+      runsForkInput,
+      runsPrune,
       runsDrive,
       runsBody,
     ],
@@ -1203,6 +1284,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsRecord).impl({ name: 'journal', run: input => engine.recordOf(input.runId) }),
         contribute(runsDiffRecords).impl({ name: 'journal', run: engine.diff }),
         contribute(runsReplay).impl({ name: 'journal', run: engine.replay }),
+        contribute(runsFork).impl({ name: 'journal', run: engine.fork }),
+        contribute(runsPrune).impl({ name: 'journal', run: engine.prune }),
       ]
     }),
   })

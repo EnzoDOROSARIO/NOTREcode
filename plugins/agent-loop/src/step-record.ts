@@ -1,5 +1,5 @@
 import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
-import { StepRecords } from '@maocode/runs/authoring'
+import { RunScope, StepRecords } from '@maocode/runs/authoring'
 import { Effect, Schema } from 'effect'
 import { assemblePrompt, type Prompt, threadMessages } from './context.ts'
 import { registered } from './registry.ts'
@@ -36,14 +36,20 @@ export const makeStepRecorder = () => {
   const stored = new Map<string, string | null>()
 
   /** The system prompt as an artifact (`artifacts.put`, content-addressed), when the artifacts plugin is loaded. */
-  const systemRef = (input: { readonly hash: string; readonly text: string; readonly threadId: string; readonly as: Invocation }) =>
+  const systemRef = (input: { readonly hash: string; readonly text: string; readonly threadId: string; readonly runId: string; readonly as: Invocation }) =>
     Effect.gen(function* () {
       const known = stored.get(input.hash)
       if (known !== undefined) return known
       const kernel = yield* Kernel
       const ref = (yield* registered('artifacts.put'))
         ? (yield* kernel
-            .invokeEncoded('artifacts.put', { text: input.text, name: 'system-prompt.md', mediaType: 'text/markdown', pinned: true, thread: input.threadId })
+            .invokeEncoded('artifacts.put', {
+              text: input.text,
+              name: 'system-prompt.md',
+              mediaType: 'text/markdown',
+              holder: `run:${input.runId}`,
+              thread: input.threadId,
+            })
             .pipe(withInvocation(recorder(input.as)), Effect.flatMap(decodeArtifact))).uri
         : null
       stored.set(input.hash, ref)
@@ -73,10 +79,11 @@ export const makeStepRecorder = () => {
   }) =>
     Effect.gen(function* () {
       if (!(yield* StepRecords.recording)) return
+      const scope = yield* RunScope
       const inputs = stepInputs(input.prompt, input.toolset, input.calls)
       const [ref, workspace] = yield* Effect.all(
         [
-          systemRef({ hash: inputs.system.hash, text: input.prompt.system, threadId: input.threadId, as: input.as }),
+          systemRef({ hash: inputs.system.hash, text: input.prompt.system, threadId: input.threadId, runId: scope.runId, as: input.as }),
           workspaceRevision(input.threadId, input.as),
         ],
         { concurrency: 'unbounded' },

@@ -47,7 +47,15 @@ export const artifactsKernel = (options: {
       ...(options.providers ?? []),
       ...(options.withArtifacts === false
         ? []
-        : [artifactsPlugin({ root: options.scratch.root, baseDir: options.scratch.dir, expose: false, ...options.artifacts })]),
+        : [
+            artifactsPlugin({
+              root: options.scratch.root,
+              baseDir: options.scratch.dir,
+              expose: false,
+              localParticipant: alice.participant,
+              ...options.artifacts,
+            }),
+          ]),
     ]
     return yield* makeKernel(plugins).pipe(Effect.provideContext(context))
   })

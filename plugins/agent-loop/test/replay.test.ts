@@ -2,9 +2,9 @@ import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
 import type { ScriptedStep, ScriptedTurn } from '@maocode/models'
-import { runsDiffRecords, runsRecord, runsReplay } from '@maocode/runs'
-import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Effect, Ref, Schema, type Scope } from 'effect'
+import { runsDiffRecords, runsFork, runsPrune, runsRecord, runsReplay } from '@maocode/runs'
+import { messagesList, messagesSend, threadsCreate, threadsTree } from '@maocode/threads/contracts'
+import { Effect, Exit, Ref, Schema, type Scope } from 'effect'
 import { agentRun } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
 
@@ -133,6 +133,69 @@ describe('agent turn replay and run records', () => {
         const plugin = changed.diff.differences.find(entry => entry.path === 'plugins.fixture-echo')
         assert.include(plugin?.explanation ?? '', 'plugin fixture-echo@1.0.0 changed what it defines: hash')
         assert.isTrue(changed.diff.differences.some(entry => entry.path === 'step:1:model.tools.byName.fixture_echo'))
+      }),
+    20_000,
+  )
+
+  // Two runtime lifetimes plus a live branch turn: 3 s alone, past 10 s on a loaded machine.
+  live(
+    'a fork keeps the first step, reruns the tool and calls the model live in a forked thread; the original thread is untouched; pruning releases the prompt text',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const modelCalls = yield* Ref.make(0)
+        const toolCalls = yield* Ref.make(0)
+        const counted =
+          (answer: ScriptedTurn): ScriptedStep =>
+          () => {
+            Effect.runSync(Ref.update(modelCalls, count => count + 1))
+            return answer
+          }
+        const base = { home: dirs.home, workspace: dirs.workspace, agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.echo'] }] } }
+        const first = yield* session(
+          {
+            ...base,
+            turns: [counted({ text: ['Echoing.'], toolCalls: [{ name: 'fixture_echo', params: { text: 'hi' } }] }), counted({ text: ['Echoed hi.'] })],
+            plugins: [echoPlugin({ calls: toolCalls, variant: 'v1' })],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('echo hi')
+            const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            return { runId: run.runId, threadId, messages: yield* transcript(threadId), record: yield* kernel.invoke(runsRecord, { runId: run.runId }) }
+          }),
+        )
+        const ref = /artifact:(sha256:[0-9a-f]{64})/.exec(JSON.stringify(first.record.entries[0]?.data))?.[1] ?? ''
+        assert.notStrictEqual(ref, '', 'the step recorded its prompt text as an artifact')
+
+        yield* session(
+          { ...base, turns: [counted({ text: ['Forked answer.'] })], plugins: [echoPlugin({ calls: toolCalls, variant: 'v1' })] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const forked = yield* kernel.invoke(runsFork, { runId: first.runId, through: 1 })
+            assert.strictEqual(forked.run.state, 'completed', forked.run.reason ?? '')
+            const branch = forked.threadId ?? ''
+            assert.notStrictEqual(branch, first.threadId)
+            assert.deepStrictEqual(yield* transcript(first.threadId), first.messages, 'the original thread is untouched')
+            const messages = yield* transcript(branch)
+            assert.deepStrictEqual(messages.slice(0, 2), first.messages.slice(0, 2), 'the branch starts with what the kept step saw and wrote')
+            assert.include(messages.at(-1) ?? '', 'Forked answer.')
+            assert.strictEqual(yield* Ref.get(modelCalls), 3, 'one live model call in the branch, none for the kept step')
+            assert.strictEqual(yield* Ref.get(toolCalls), 2, 'the tool call after the kept step ran live again')
+            const tree = JSON.stringify(yield* kernel.invoke(threadsTree, { threadId: first.threadId }))
+            assert.include(tree, branch, 'the branch is linked in the thread tree')
+
+            // A fork that keeps every step calls no model, so only the hold it inherits keeps the prompt text.
+            const journaled = (yield* kernel.invoke(runsReplay, { runId: first.runId })).journaled
+            const copy = yield* kernel.invoke(runsFork, { runId: first.runId, through: journaled })
+            assert.strictEqual(yield* Ref.get(modelCalls), 3, 'a full copy runs no model call')
+            const artifact = (id: string) => Effect.exit(kernel.invokeEncoded('artifacts.get', { id }))
+            yield* kernel.invoke(runsPrune, { runIds: [first.runId, forked.run.runId], confirm: true })
+            assert.isTrue(Exit.isSuccess(yield* artifact(ref)), 'the full copy still holds the prompt text')
+            yield* kernel.invoke(runsPrune, { runIds: [copy.run.runId], confirm: true })
+            assert.isTrue(Exit.isFailure(yield* artifact(ref)), 'no run holds it any more: deleted with the last one')
+          }),
+        )
       }),
     20_000,
   )

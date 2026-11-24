@@ -8,7 +8,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 const Runs = Schema.fromJsonString(Schema.Array(Schema.Struct({ runId: Schema.String })))
 
-describe('mao runs record / replay / diff-records', () => {
+describe('mao runs record / replay / diff-records / fork / prune', () => {
   live(
     'records two agent turns, replays one without a model call, and explains how the two differ',
     () =>
@@ -52,12 +52,24 @@ describe('mao runs record / replay / diff-records', () => {
         assert.include(diff.stdout, 'different')
         assert.include(diff.stdout, 'step:1:model.messages\tthe conversation sent to the model differs')
 
+        // A full-copy fork replays every step from the journal: no model call, so the empty script is enough.
+        const fork = yield* mao(['runs', 'fork', first, '--through', '4'], true, noModel)
+        assert.isTrue(fork.success, `${fork.output}${fork.failure?.message ?? ''} ${fork.failure?.hint ?? ''}`)
+        assert.match(fork.stdout, /^forked \S+ through step 4 → \S+ · completed/)
+        const pruned = yield* mao(['runs', 'prune', '--older-than-days', '0', '--yes'])
+        assert.isTrue(pruned.success, `${pruned.output}${pruned.failure?.message ?? ''} ${pruned.failure?.hint ?? ''}`)
+        assert.include(pruned.stdout, `pruned  ${first}`)
+
         let text = transcript.join('\n')
-        text = text.replaceAll(first, '<run-a>').replaceAll(second, '<run-b>').replaceAll(dirs.root, '<tmp>')
+        text = text
+          .replaceAll(first, '<run-a>')
+          .replaceAll(second, '<run-b>')
+          .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<id>')
+          .replaceAll(dirs.root, '<tmp>')
         text = text.replace(/\b[0-9a-f]{16}\b/g, '<hash>').replace(/sha256:[0-9a-f]{64}/g, 'sha256:<hash>')
-        yield* recordOutput({ name: 'runs-replay-session', command: 'mao runs record / replay / diff-records (one session)', text, replace: [] })
+        yield* recordOutput({ name: 'runs-replay-session', command: 'mao runs record / replay / diff-records / fork / prune (one session)', text, replace: [] })
       }),
-    // Six one-shot CLI boots and two scripted agent turns.
-    30_000,
+    // Eight one-shot CLI boots and two scripted agent turns: ~8 s alone; at load average 100 the first cold boot alone took 32 s (47 s total).
+    120_000,
   )
 })
