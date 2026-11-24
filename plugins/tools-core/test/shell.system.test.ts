@@ -76,9 +76,10 @@ describe.concurrent('shell.run', () => {
         const { kernel } = yield* workspace()
         // A grandchild records its pid and outlives the timeout; killing the group must take it down too. The deadline is
         // the command's own run, after the shell booted, so it stays short.
-        const result = yield* kernel.invoke(shellRun, { command: 'sleep 30 & echo $! > sleep.pid; echo started; wait', timeoutMs: 2_500 })
+        // Absolute binaries and builtins: exec through a Nix-store PATH can stall for seconds under memory pressure.
+        const result = yield* kernel.invoke(shellRun, { command: '/bin/sleep 30 & echo $! > sleep.pid; echo started; wait', timeoutMs: 2_500 })
         assert.deepInclude(result, { _tag: 'Completed', status: 'timedOut', exitCode: null, stdout: 'started\n' })
-        const alive = yield* kernel.invoke(shellRun, { command: 'kill -0 "$(cat sleep.pid)" 2>/dev/null && echo alive || echo gone' })
+        const alive = yield* kernel.invoke(shellRun, { command: 'read -r pid < sleep.pid; kill -0 "$pid" 2>/dev/null && echo alive || echo gone' })
         assert.deepInclude(alive, { stdout: 'gone\n' })
       }),
     spawns(2) + 2_000,
