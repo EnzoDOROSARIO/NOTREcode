@@ -1,0 +1,79 @@
+/**
+ * How this `mao` was installed, from where its code runs. Each kind upgrades differently: a binary cannot replace itself
+ * on every install (nix, npm), so `mao upgrade` names the command for the kind instead of guessing (plans/13-cli.md open
+ * question 6; t3code's `invokeInstallation` was the reference).
+ */
+export type InstallKind = 'source' | 'bun-binary' | 'npm' | 'nix' | 'unknown'
+
+export interface InstallFacts {
+  /** `argv[1]`: absent for a compiled binary. */
+  readonly script: string | undefined
+  readonly execPath: string
+  /** This module's URL: `/$bunfs/…` inside a Bun-compiled binary. */
+  readonly moduleUrl: string
+  /** The maocode checkout above the running code, when there is one. */
+  readonly checkout: string | undefined
+}
+
+export interface Installation {
+  readonly kind: InstallKind
+  /** What the kind was recognized from. */
+  readonly evidence: string
+  /** What updates the code; `mao upgrade` then gates and promotes the result. Empty when there is nothing to fetch. */
+  readonly update: ReadonlyArray<string>
+  /** Whether `mao upgrade` can build and promote the new code itself (a checkout), or only prints the command. */
+  readonly builds: boolean
+}
+
+const inNixStore = (value: string | undefined) => value?.startsWith('/nix/store/') === true
+
+export const detectInstallation = (facts: InstallFacts): Installation => {
+  const nix = [facts.script, facts.execPath, facts.moduleUrl.replace(/^file:\/\//u, '')].find(inNixStore)
+  if (nix !== undefined)
+    return {
+      kind: 'nix',
+      evidence: nix,
+      update: [
+        'nix flake update maocode   # in the flake that pins maocode, then re-apply it (nixapply, home-manager switch, …)',
+        "nix profile upgrade '.*maocode.*'   # for a profile install",
+      ],
+      builds: false,
+    }
+  if (facts.moduleUrl.includes('/$bunfs/') || (facts.script === undefined && facts.checkout === undefined))
+    return {
+      kind: 'bun-binary',
+      evidence: facts.execPath,
+      update: [
+        'node apps/cli/build.ts   # in a maocode checkout; then mao upgrade --from <checkout>/apps/cli/dist',
+        `cp <checkout>/apps/cli/dist/mao-bun-bytecode ${facts.execPath}`,
+      ],
+      builds: false,
+    }
+  const script = facts.script ?? ''
+  if (script.includes('/node_modules/') && (facts.checkout === undefined || !script.startsWith(facts.checkout)))
+    return {
+      kind: 'npm',
+      evidence: script,
+      update: [script.includes('/pnpm/') ? 'pnpm add --global @maocode/cli@latest' : 'npm install --global @maocode/cli@latest'],
+      builds: false,
+    }
+  if (facts.checkout !== undefined)
+    return {
+      kind: 'source',
+      evidence: facts.checkout,
+      update: ['jj git fetch && jj rebase -d "trunk()"   # or: git pull --ff-only', 'pnpm install'],
+      builds: true,
+    }
+  return { kind: 'unknown', evidence: script || facts.execPath, update: [], builds: false }
+}
+
+/** `-1`, `0` or `1`: numeric `major.minor.patch` order; a pre-release or build suffix is ignored. */
+export const compareVersions = (left: string, right: string) => {
+  const parts = (value: string) => (value.split(/[-+]/u)[0] ?? '').split('.').map(part => Number.parseInt(part, 10) || 0)
+  const [a, b] = [parts(left), parts(right)]
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0)
+    if (difference !== 0) return Math.sign(difference)
+  }
+  return 0
+}

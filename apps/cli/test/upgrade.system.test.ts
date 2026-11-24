@@ -1,0 +1,117 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { node as nodeSqlite } from '@maocode/storage-sqlite/node'
+import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { SqlClient } from 'effect/sql'
+import { recordOutput, runCliIn } from './harness.ts'
+
+const root = new URL('../../../', import.meta.url)
+
+const build = (options: { readonly project: string; readonly dist: string }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const path = yield* Path.Path
+      const child = yield* spawner.spawn(
+        ChildProcess.make('node', [path.join(options.project, 'apps/cli/build.ts'), '--out-dir', options.dist, '--no-binaries'], {
+          cwd: options.project,
+          extendEnv: true,
+          stdin: 'ignore',
+        }),
+      )
+      const [stderr, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode, Stream.runDrain(child.stdout)], {
+        concurrency: 'unbounded',
+      })
+      return { stderr, exitCode: Number(exitCode) }
+    }),
+  )
+
+const Check = Schema.fromJsonString(
+  Schema.Struct({
+    installation: Schema.Struct({ kind: Schema.String }),
+    candidate: Schema.Struct({ pending: Schema.Array(Schema.Struct({ plugin: Schema.String, id: Schema.String })) }),
+    downgrade: Schema.Boolean,
+  }),
+)
+
+describe('mao upgrade (built bundle)', () => {
+  it.live(
+    'previews the migrations a build applies, promotes it through the LKG gate, and refuses a build older than the data',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const project = yield* path.fromFileUrl(root)
+          const tmp = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-upgrade-' })
+          const home = path.join(tmp, 'home')
+          const elsewhere = path.join(tmp, 'elsewhere')
+          yield* fs.makeDirectory(elsewhere, { recursive: true })
+          const dist = path.join(tmp, 'dist')
+          const built = yield* build({ project, dist })
+          assert.strictEqual(built.exitCode, 0, built.stderr)
+          const mao = (...args: ReadonlyArray<string>) => runCliIn({ home, project: elsewhere, args, env: { MAOCODE_LKG_ROOT: '', MAOCODE_LKG_ID: '' } })
+          assert.isTrue((yield* mao('threads', 'new', 'kept across the upgrade')).success)
+          const sql = <A>(use: (client: SqlClient.SqlClient) => Effect.Effect<A, unknown>) =>
+            Effect.flatMap(Effect.service(SqlClient.SqlClient), use).pipe(Effect.provide(nodeSqlite({ filename: path.join(home, 'data', 'maocode.sqlite') })))
+
+          // 1. The data misses one migration the build has: the check lists it as pending and changes nothing.
+          const [last] = yield* sql(
+            client => client<{ plugin: string; id: string }>`SELECT plugin, id FROM _migrations WHERE plugin = 'threads' ORDER BY id DESC LIMIT 1`,
+          )
+          assert.isDefined(last)
+          yield* sql(client => client`DELETE FROM _migrations WHERE plugin = ${last?.plugin ?? ''} AND id = ${last?.id ?? ''}`)
+          const check = yield* mao('upgrade', '--check', '--from', dist)
+          assert.isTrue(check.success, `${check.output}${check.failure?.message ?? ''}`)
+          assert.include(check.stdout, 'installed  source')
+          assert.match(check.stdout, /^migrations \d+ pending \(each applied when its plugin first runs\): .*threads\//mu, check.output)
+          assert.include(check.stdout, `threads/${last?.id}`)
+          const checked = yield* Schema.decodeUnknownEffect(Check)(
+            (yield* runCliIn({ home, project: elsewhere, args: ['upgrade', '--check', '--from', dist, '--json'] })).stdout,
+          )
+          assert.deepInclude(checked.candidate.pending, { plugin: 'threads', id: last?.id ?? '' })
+          assert.isFalse(checked.downgrade)
+          assert.isFalse(yield* fs.exists(path.join(home, 'lkg', 'current')), 'a check promotes nothing')
+          yield* sql(client => client`INSERT INTO _migrations (plugin, id, applied_at) VALUES (${last?.plugin ?? ''}, ${last?.id ?? ''}, 0)`)
+
+          // 2. Without --check the build goes through the LKG gate and becomes current.
+          const applied = yield* mao('upgrade', '--from', dist)
+          assert.isTrue(applied.success, `${applied.output}${applied.failure?.message ?? ''}`)
+          assert.match(applied.stdout, /^promoted 0\.0\.1-[0-9a-f]{12} \(mao 0\.0\.1\) · boots ✓ {2}ops ✓ {2}storage ✓ {2}migrations ✓$/mu)
+          assert.notInclude(applied.stderr, `threads/${last?.id}`, 'the migration is applied again, so it is no longer pending')
+
+          // 3. Data from a newer build: the check says the upgrade would refuse, and the upgrade refuses.
+          yield* sql(client => client`INSERT INTO _migrations (plugin, id, applied_at) VALUES ('threads', '9999-from-a-newer-build', 0)`)
+          const older = yield* mao('upgrade', '--check', '--from', dist)
+          assert.isTrue(older.success)
+          assert.include(older.stdout, 'downgrade  the data has migrations this build does not know: threads/9999-from-a-newer-build')
+          const refused = yield* mao('upgrade', '--from', dist)
+          assert.isFalse(refused.success)
+          assert.include(refused.failure?.message ?? '', 'refusing a build older than the data: threads/9999-from-a-newer-build')
+          assert.include(refused.failure?.hint ?? '', 'mao lkg rollback')
+
+          const show = (label: string, ran: typeof check) =>
+            `$ ${label}\n${ran.output}${ran.failure === undefined ? '' : `error: ${ran.failure.message}\nhint: ${ran.failure.hint}\n`}[exit ${ran.exitCode}]\n`
+          yield* recordOutput({
+            name: 'upgrade',
+            command: 'mao upgrade … (one session: check with a pending migration, promote through the LKG gate, refuse a build older than the data)',
+            text: [
+              '',
+              show('mao upgrade --check --from <tmp>/dist   # the data misses one migration', check),
+              show('mao upgrade --from <tmp>/dist', applied),
+              show('mao upgrade --check --from <tmp>/dist   # the data has a migration from a newer build', older),
+              show('mao upgrade --from <tmp>/dist', refused),
+            ]
+              .join('\n')
+              .replaceAll(/0\.0\.1-[0-9a-f]{12}/gu, '0.0.1-<build>')
+              .replaceAll(/(gating |candidate )[0-9a-f]{12}/gu, '$1<hash>')
+              .replaceAll(project.replace(/\/$/u, ''), '<checkout>'),
+            replace: [[tmp, '<tmp>']],
+          })
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    // One rolldown build, then the preview and the LKG gate run the bundle as ~12 Node processes.
+    180_000,
+  )
+})

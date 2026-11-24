@@ -19,6 +19,7 @@ import {
   pluginsEnable,
   pluginsInfo,
   pluginsAllowNetwork,
+  pluginsCreate,
   pluginsInstall,
   pluginsIsolation,
   pluginsList,
@@ -30,6 +31,7 @@ import {
   PluginOperationFailed,
 } from './contracts.ts'
 import { makeManager, managerId } from './manager.ts'
+import { scaffold } from './create.ts'
 
 const isManagerError = Schema.is(PluginManagerError)
 
@@ -50,6 +52,21 @@ const exposures = exposeTools({
       _tag: 'Tool' as const,
       operation: operation.id,
     })),
+    {
+      _tag: 'Tool' as const,
+      operation: pluginsCreate.id,
+      cli: { positional: ['id'] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          'created {id} in {directory} ({operation})',
+          { when: '{tests|present:x}', lines: ['tests {tests.passed|map:true=passed,*=failed} (exit {tests.exitCode})'] },
+          { when: '{tests.passed|no:x}', lines: ['{tests.output}'] },
+          { when: '{activated|present:x}', lines: ['activated {activated.id} {activated.version} · generation {activated.generation.generation}'] },
+          '{next}',
+        ],
+      },
+    },
     ...[pluginsInstall, pluginsUpdate, pluginsSync, pluginsEnable, pluginsDisable, pluginsConfigure, packsUpdate, onboardingSkip, pluginsAllowNetwork].map(
       operation => ({
         _tag: 'Tool' as const,
@@ -102,6 +119,29 @@ export const pluginManagerPlugin = definePlugin({
       contribute(onboardingSkip).impl({ name: 'manager', run: input => run(manager.skipStep(input)) }),
       contribute(pluginsIsolation).impl({ name: 'manager', run: () => run(manager.isolation) }),
       contribute(pluginsAllowNetwork).impl({ name: 'manager', run: input => run(manager.allowNetwork(input)) }),
+      contribute(pluginsCreate).impl({
+        name: 'manager',
+        run: input =>
+          run(
+            Effect.gen(function* () {
+              const directory =
+                input.directory ??
+                (control.project === null ? path.join(control.home, 'plugin-src', input.id) : path.join(control.project, '.maocode', 'plugins', input.id))
+              const created = yield* scaffold({ input, directory, testTimeout: '120 seconds' })
+              const install = `mao plugins install ${created.directory} --grant ${(input.grant ?? ['trusted']).join(' --grant ')}`
+              const testsPassed = created.tests?.passed === true || input.test === false
+              const activated =
+                input.activate === true && testsPassed ? yield* manager.install({ source: created.directory, grant: input.grant ?? ['trusted'] }) : null
+              const next =
+                activated !== null
+                  ? `Live: try \`mao ops run ${created.operation} '{"name":"Ada"}'\`; after editing, \`mao plugins update ${input.id}\`.`
+                  : created.tests !== null && !created.tests.passed
+                    ? `Tests failed: fix the files under ${created.directory}, re-run them (\`${created.tests.command.join(' ')}\`), then activate with \`${install}\`.`
+                    : `Edit the files, then activate with \`${install}\` (or call plugins.create again with activate: true for a new plugin).`
+              return { ...created, id: input.id, activated, next }
+            }),
+          ),
+      }),
     ]
     // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
     return active.builtin.includes('mcp') ? [...contributions, exposures] : contributions

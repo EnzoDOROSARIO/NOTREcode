@@ -486,10 +486,41 @@ so a broken script never affects `mao ops`.
 1. `dist/mao.mjs` — a minified, tree-shaken rolldown ESM bundle for Node with code-split chunks (dynamic imports stay
    lazy). Its entry is a few hundred bytes that imports `start` lazily, so a build whose modules fail to load still
    reaches the [last-known-good fallback](#last-known-good-build); capability code lives in `dist/chunks/`.
-2. `dist/mao-bun` and `dist/mao-bun-bytecode` — when `bun` is on `PATH`, `bun build --compile --minify` and
-   `bun build --compile --minify --bytecode --format=esm` from the same entry. The build does not fail when bun is
-   unavailable (`nix run nixpkgs#bun -- node apps/cli/build.ts`); it prints that it skipped them. `--format=esm` is
-   required: the bytecode variant defaults to CJS, which rejects the entry's top-level await.
+2. `dist/mao-bun-bytecode` — **the default install artifact**: when `bun` is on `PATH`,
+   `bun build --compile --minify --bytecode --format=esm` from the same entry (one self-contained ~80 MiB executable, no
+   Node needed). `--plain-binary` also builds `dist/mao-bun` (no bytecode, slower start; kept for comparison). The build
+   does not fail when bun is unavailable (`nix run nixpkgs#bun -- node apps/cli/build.ts`); it prints that it skipped
+   it. `--format=esm` is required: the bytecode variant defaults to CJS, which rejects the entry's top-level await.
+
+**Install** (the binary is the default; the bundle stays for Node-only machines and the LKG gate):
+
+```sh
+node apps/cli/build.ts                                         # dist/mao.mjs + dist/mao-bun-bytecode
+install -m 755 apps/cli/dist/mao-bun-bytecode ~/.local/bin/mao  # the default: Bun bytecode binary
+mao lkg promote --from apps/cli/dist && mao lkg install-shim    # pin it as last known good (optional)
+```
+
+Later updates: `mao upgrade` (see [Upgrading](#upgrading)).
+
+**Startup, Node bundle vs Bun bytecode binary** (`hyperfine -N --warmup 5 --runs 30`, Apple M4, Node 24.11.1, Bun from
+nixpkgs, a home with one thread, load average 17–20 from other agents, so read the minimums; 2026-11-24):
+
+| Command        | Node bundle mean / min | Bun bytecode mean / min |
+| -------------- | ---------------------- | ----------------------- |
+| `--version`    | 124 / 78 ms            | 72 / 51 ms              |
+| `ops --json`   | 144 / 106 ms           | 64 / 58 ms              |
+| `threads list` | 188 / 156 ms           | 104 / 93 ms             |
+
+An earlier run at load 17 (same build minus the slim below) gave `--version` 81 / 67 vs 47 / 39 ms and `ops --json`
+122 / 92 vs 76 / 61 ms. The binary is 1.7–1.9× faster on every command; the 50 ms warm budget still needs an idle
+machine to confirm ([plans/17-verification-debt.md](../../plans/17-verification-debt.md) T1).
+
+**What a command loads** (bytes of `dist/chunks` a Node process imports, traced with a `module.registerHooks` load
+hook; deterministic, unlike the timings): `--version` 7 chunks / 562 KiB (effect core, `effect/cli`, the command table),
+`ops --json` 40 / 1.0 MiB, `threads list` 79 / 2.5 MiB. Slimmed: the backup built-in's archive code now loads on its
+first call instead of at every boot (`threads list` 2 587 838 → 2 578 307 bytes, same tree A/B). Not cheap, so left as
+proposals: xstate (~220 KiB rendered) reaches the shared runtime chunk through `@maocode/runs` contracts (plans/16), and
+`start` provides `FetchHttpClient` eagerly (~50 KiB, needed only by `--remote` and the model providers).
 
 The CLI detects a Bun runtime (`process.versions.bun`) and passes the `bun:sqlite` driver from
 `@maocode/storage-sqlite/bun`, because Bun's `node:sqlite` refuses the option the Node driver always passes. The Node
@@ -602,6 +633,38 @@ code copied):
 yet). A rollback is checked against the data only, not re-gated: the build passed the gate when it was promoted. The
 `migrations` check relies on `plugins list` applying every plugin's
 migrations to a fresh home; a plugin that migrates lazily on first use is compared only once it has.
+
+## Upgrading
+
+`mao upgrade [--check] [--from <dist>] [--source <checkout>] [--no-binaries]` (`src/commands/upgrade.ts`, CLI-local: it
+acts on the running binary, not on installation state, so it is not an operation; plans/09-decisions.md):
+
+1. **Install kind** from where the code runs (`src/lkg/install-kind.ts`, pure): a path under `/nix/store/` is `nix`,
+   a module under `/$bunfs/` (or no script and no checkout) is `bun-binary`, a script under `node_modules` outside a
+   checkout is `npm` (pnpm when the path says so), a checkout above the module (sources or its `apps/cli/dist`) is
+   `source`. Each kind prints its update command (`nix flake update maocode` / `nix profile upgrade`, `npm|pnpm add
+   --global @maocode/cli@latest`, rebuild and copy the binary, `jj git fetch && jj rebase` + `pnpm install`).
+2. **Candidate.** In a checkout it builds `apps/cli/build.ts` into the LKG staging directory (a check builds the bundle
+   only); `--from` takes a dist you already have, for any kind.
+3. **Preview.** The candidate runs `--version` and `plugins list --json` on an empty home; its migrations are compared
+   with the installation's `_migrations`: `pending` ones apply when their plugin first runs, `unknown` ones mean the
+   build is older than the data.
+4. **Downgrade refused**: an older `major.minor.patch` than the running CLI, or any unknown migration (forward-only).
+   The hint points at `mao lkg rollback <id> --force` for an intentional step back.
+5. **Promote** through `mao lkg promote --from <candidate>`: the same health gate (boots, ops, storage on a snapshot,
+   migrations), so `mao-lkg` keeps a working build whatever the upgrade does. `--check` stops after the preview.
+
+Recorded: [artifacts/upgrade.txt](artifacts/upgrade.txt) (check with a pending migration, promote, refusal of a build
+older than the data). `mao` does not replace a nix, npm or binary install itself: it prints the command (plans/13-cli.md
+open question 6).
+
+## Backup and plugin scaffolds
+
+`mao backup create | preview | restore` and `mao plugins create` are generated from the runtime's `installation.*`
+and the plugin manager's `plugins.create` exposures (agent tools and MCP tools too): see
+[packages/runtime](../../packages/runtime/README.md) design decision 19 and
+[plugins/plugin-manager](../../plugins/plugin-manager/README.md#creating-a-plugin). Recorded:
+[artifacts/backup.txt](artifacts/backup.txt), [artifacts/plugins-create.txt](artifacts/plugins-create.txt).
 
 ## Startup measurements
 
@@ -728,6 +791,9 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
 20. `test/repl.test.ts` (steering): `/steer --now` on a parked turn prints `[steer sent now]`, then `[steer delivered (now)]` before `[steer applied (now)]` once `/approve` resumes it (`artifacts/repl-steer.txt`); typed-line parsing (`ReplInput.steerLine`).
 21. `test/generated.test.ts`: the schema-to-flags mapping (scalars, enums, `$ref`, nullable, repeated arrays, dotted objects, JSON fallback, the confirm opt-in), the plan (one command per exposed operation, overrides by path and `replaces`, reserved flag names, positional ids and their list operation), the merged parse tree, which invocations need a current manifest; then a third-party `notes` plugin installed (isolated) into a temp home: a hand-written command writes no manifest, `--help` lists `notes`, `notes add --help` shows the flags from its Schema, a call with repeated, choice and dotted flags (`--json` deep-equal), `--input -` merged with flags, a positional id, a missing flag (2, `missing_required` naming `--text`), `notes remove` refused without `--yes` and called with it (`confirm: true`), completion of verbs, choices and ids from `notes.list`, `ops exposed` (every other exposed operation overridden by a command that names it), and `notes` gone from `--help` after `plugins disable`. Without the plugin-host change the help showed only `--input` (the isolated plugin's schema was empty).
 22. `test/agent-modes.test.ts`: REPL `/plan`, a planning turn offered queries only, `/context`, `/plan approve` posting the plan and running the build turn (`artifacts/repl-plan.txt`); `mao context <thread>` (generated from the `agent.context` exposure render spec, `artifacts/context.txt`), `mao mode <thread> plan` (`artifacts/mode.txt`) and `mao usage --by thread` with the cache hit %.
+23. `test/lifecycle.test.ts` (`artifacts/backup.txt`): `mao backup create` on a home with a thread, `backup preview --home <fresh>` writes nothing, `backup restore` refused without `--yes`, then restored, and `mao threads list` on the fresh home shows the thread.
+24. `test/plugins-create.system.test.ts` (spawns vitest; `artifacts/plugins-create.txt`): `mao plugins create notes-demo --activate` scaffolds, its test passes, it is installed, and `mao ops run notes-demo.hello` answers in the next process.
+25. `test/upgrade.test.ts`: install-kind detection for a checkout, its bundle, npm (also run inside a checkout), pnpm, a Bun binary and nix; version order. `test/upgrade.system.test.ts` (one rolldown build; `artifacts/upgrade.txt`): `--check` lists a migration the data misses as pending and promotes nothing, `mao upgrade --from <dist>` promotes through the LKG gate, a migration from a newer build makes `--check` say it would refuse and `mao upgrade` refuse (exit 5) with the `mao lkg rollback` hint.
 
 Recorded output (golden rule 9) lives in [`artifacts/`](artifacts): `threads-digest.txt`, `threads-messages.txt`, `identity.txt`, `watchtower-scan.txt`, `lkg.txt` (`test/lkg.system.test.ts`), with ids, paths and times replaced by placeholders. Refresh them with `MAOCODE_SCREENSHOTS=1 pnpm exec vitest run apps/cli/test/w2-threads.test.ts apps/cli/test/identity.test.ts apps/cli/test/watchtower.test.ts`; a normal run never rewrites them. Sample:
 

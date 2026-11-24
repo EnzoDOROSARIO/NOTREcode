@@ -229,6 +229,7 @@ describe('packs schema 2', () => {
             assert.deepStrictEqual(actions(plan), [
               'add files review-kit',
               'change plugin prompt-stash',
+              'change plugin external-hooks',
               'add agent reviewer',
               'add agent scribe',
               'add skill changelog',
@@ -251,16 +252,16 @@ describe('packs schema 2', () => {
                 '.mcp.json linter API_KEY',
                 '.mcp.json docs Authorization',
                 '.mcp.json events',
-                'hooks/hooks.json PreToolUse (Bash)',
                 'hooks/hooks.json SessionStart',
               ],
             )
-            assert.include(plan.unmapped.find(each => each.part.includes('PreToolUse'))?.reason ?? '', 'admit or prepare contribution')
+            // PreToolUse has no trigger equivalent: it runs unmodified through external-hooks once a person approves it.
+            assert.isTrue(plan.warnings.some(warning => warning.includes('external-hooks plugin') && warning.includes('mao hooks approve')))
             assert.include(plan.unmapped.find(each => each.part.endsWith('API_KEY'))?.reason ?? '', 'literal credential')
             assert.isTrue(plan.warnings.some(warning => warning.includes('disabled triggers')))
 
             const result = yield* kernel.invoke(packsInstall, { source: folder, confirm: true })
-            assert.strictEqual(result.unmapped.length, 10)
+            assert.strictEqual(result.unmapped.length, 9)
             const filesRoot = path.join(dirs.home, 'packs', 'files', 'review-kit')
             assert.isTrue(yield* fs.exists(path.join(filesRoot, 'scripts', 'lint.sh')), 'the plugin folder is copied for ${CLAUDE_PLUGIN_ROOT}')
             const agents = yield* agentsOf
@@ -432,12 +433,11 @@ describe('packs schema 2', () => {
           const gateway = yield* kernel.invoke(packsPreview, { source: realPlugins.joelclaw })
           assert.deepStrictEqual(
             gateway.items.filter(item => item.kind !== 'files').map(item => `${item.action} ${item.kind} ${item.id}`),
-            ['add agent joelclaw-gateway', 'add mcp gateway'],
+            ['change plugin external-hooks', 'add agent joelclaw-gateway', 'add mcp gateway'],
           )
           assert.includeMembers(
             gateway.unmapped.map(each => each.part),
             [
-              'hooks/hooks.json SessionStart (startup|resume|clear|compact|fork)',
               'hooks/hooks.json PostCompact (manual|auto)',
               'agents/joelclaw-gateway.md model: sonnet',
             ],

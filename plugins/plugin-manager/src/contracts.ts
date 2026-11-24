@@ -675,6 +675,58 @@ export const pluginsPermissions = defineOperation({
   error: PluginManagerError,
 })
 
+export const CreateInput = Schema.Struct({
+  /** The new plugin's id: lower-case letters, digits and `-`, starting with a letter. */
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/, { message: 'a new plugin id is lower-case letters, digits and "-", starting with a letter' })),
+  description: Schema.optionalKey(Schema.NonEmptyString),
+  /** The operation the template defines. Default `<id>.hello`. */
+  operation: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*\.[a-z][A-Za-z0-9]*$/, { message: 'an operation id is <plugin>.<verb>, like notes.create' })),
+  ),
+  /** Where to write it. Default `<project>/.maocode/plugins/<id>` (a subdirectory: the plugin host loads only top-level plugin files), else `<home>/plugin-src/<id>`. Must be empty or missing. */
+  directory: Schema.optionalKey(Schema.NonEmptyString),
+  /** Run the scaffold's tests after writing it. Default true. */
+  test: Schema.optionalKey(Schema.Boolean),
+  /** Install, enable and load it live once its tests pass (`plugins.install` with `grant`). Default false. */
+  activate: Schema.optionalKey(Schema.Boolean),
+  /** The permissions activation grants. Default `["trusted"]`: your own code runs in-process. */
+  grant: Schema.optionalKey(Schema.Array(GrantToken)),
+})
+export type CreateInput = typeof CreateInput.Type
+
+export const ScaffoldTests = Schema.Struct({
+  passed: Schema.Boolean,
+  exitCode: Schema.Int,
+  command: Schema.Array(Schema.String),
+  /** The end of the test output (at most 4000 characters). */
+  output: Schema.String,
+})
+
+export const CreateResult = Schema.Struct({
+  id: Schema.String,
+  directory: Schema.String,
+  operation: Schema.String,
+  files: Schema.Array(Schema.String),
+  /** Packages linked into the scaffold's `node_modules` from this maocode. */
+  links: Schema.Array(Schema.Struct({ name: Schema.String, target: Schema.String })),
+  /** `null` when tests were not run (`test: false`, or no vitest next to this maocode). */
+  tests: Schema.NullOr(ScaffoldTests),
+  /** The install result when `activate` was set and the tests passed. */
+  activated: Schema.NullOr(InstallResult),
+  next: Schema.String,
+})
+export type CreateResult = typeof CreateResult.Type
+
+export const pluginsCreate = defineOperation({
+  id: 'plugins.create',
+  kind: 'mutation',
+  description:
+    'Scaffold a new plugin (manifest, contract, implementation, plugin, a test through a real kernel, README) into the project plugin directory, run its tests, and with `activate: true` install and load it live once they pass (runs it in-process unless `grant` says otherwise). The way an agent extends maocode: create, edit the files, `plugins.update`. Runs only when the user asked.',
+  input: CreateInput,
+  output: CreateResult,
+  error: PluginManagerError,
+})
+
 export const operations = [
   pluginsList,
   pluginsPermissions,
@@ -696,4 +748,5 @@ export const operations = [
   onboardingSkip,
   pluginsIsolation,
   pluginsAllowNetwork,
+  pluginsCreate,
 ] as const
