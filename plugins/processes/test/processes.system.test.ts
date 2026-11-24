@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import type { InvokeError } from '@maocode/kernel'
-import { Clock, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Exit, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import type { ProcessLogEvent, ProcessesError as ProcessesFailure } from '../src/contracts.ts'
 import { processesFollow, processesList, processesLogs, processesRestart, processesShutdown, processesStart, processesStop } from '../src/contracts.ts'
 import { Host } from '../src/host.ts'
@@ -105,8 +105,27 @@ describe('processes supervisor', () => {
 
                 const stopped = yield* second.invoke(processesStop, { name: 'watcher' })
                 assert.strictEqual(stopped.status, 'stopped')
-                yield* shutdown(second)
+                const shutdownStartedAt = yield* Clock.currentTimeMillis
+                const shutdownOutcome = yield* Effect.exit(shutdown(second))
+                const shutdownFinishedAt = yield* Clock.currentTimeMillis
                 const gone = yield* readRegistration(fs, home)
+                const path = yield* Path.Path
+                const lockExists = yield* fs.exists(path.join(home, 'processes', 'supervisor.lock'))
+                const daemonLog = yield* fs
+                  .readFileString(path.join(home, 'processes', 'supervisor.log'))
+                  .pipe(Effect.orElseSucceed(() => ''))
+                yield* Effect.sync(() => {
+                  globalThis.console.error(
+                    'DEBUG shutdown',
+                    JSON.stringify({
+                      ms: shutdownFinishedAt - shutdownStartedAt,
+                      outcome: Exit.isSuccess(shutdownOutcome) ? shutdownOutcome.value : String(shutdownOutcome.cause),
+                      registration: gone,
+                      lockExists,
+                      daemonLog: daemonLog.split('\n').slice(-10),
+                    }),
+                  )
+                })
                 assert.isUndefined(gone)
               }),
               shutdown(second),
