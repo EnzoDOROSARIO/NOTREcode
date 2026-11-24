@@ -1,0 +1,72 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Thread } from '@maocode/threads/contracts'
+import { ThreadList } from '../src/web/views/thread-list.ts'
+
+const thread = (id: string, updatedAt: number): Thread => ({
+  id,
+  title: id,
+  project: null,
+  createdBy: { id: 'web-dev', kind: 'human', installation: null },
+  createdAt: 1,
+  updatedAt,
+  archivedAt: null,
+  forkedFrom: null,
+  importedFrom: null,
+})
+
+const answered = (message: typeof ThreadList.Message.Type) => ThreadList.update(ThreadList.init().model, message, undefined)
+
+describe('thread list pages and search', () => {
+  it('replaces the first page and appends the next one without duplicates', () => {
+    const first = answered({ _tag: 'ReceivedPage', threads: [thread('a', 2), thread('b', 1)], next: 'cursor-1', append: false })
+    assert.deepStrictEqual(
+      first.model.threads.map(item => item.id),
+      ['a', 'b'],
+    )
+    assert.strictEqual(first.model.next, 'cursor-1')
+
+    const second = ThreadList.update(first.model, { _tag: 'ReceivedPage', threads: [thread('b', 1), thread('c', 0)], next: null, append: true }, undefined)
+    assert.deepStrictEqual(
+      second.model.threads.map(item => item.id),
+      ['a', 'b', 'c'],
+    )
+    assert.strictEqual(second.model.next, null)
+    assert.strictEqual(second.model.loadingMore, false)
+  })
+
+  it('asks for the next page with the cursor only when one exists', () => {
+    const model = { ...ThreadList.init().model, next: 'cursor-1' }
+    const more = ThreadList.update(model, { _tag: 'ReachedEnd' }, undefined)
+    assert.strictEqual(more.commands?.[0]?.name, 'LoadThreadsPage')
+    assert.deepStrictEqual(more.commands?.[0]?.args, { cursor: 'cursor-1', append: true })
+    assert.strictEqual(more.model.loadingMore, true)
+
+    const last = ThreadList.update({ ...model, next: null }, { _tag: 'ReachedEnd' }, undefined)
+    assert.strictEqual(last.commands, undefined)
+
+    const loaded = ThreadList.update({ ...model, loadingMore: true }, { _tag: 'ReachedEnd' }, undefined)
+    assert.strictEqual(loaded.commands, undefined)
+  })
+
+  it('replaces the list with search hits while the query is typed, and clears on Escape', () => {
+    const typed = ThreadList.update({ ...ThreadList.init().model, threads: [thread('a', 2)] }, { _tag: 'TypedQuery', value: 'Say hi' }, undefined)
+    assert.strictEqual(typed.model.query, 'Say hi')
+    assert.strictEqual(typed.model.searching, true)
+    const found = ThreadList.update(typed.model, { _tag: 'FoundHits', hits: [{ thread: thread('a', 2), snippet: 'Say hi', matches: 1 }] }, undefined)
+    assert.strictEqual(found.model.hits.length, 1)
+    assert.strictEqual(found.model.searching, false)
+    const cleared = ThreadList.update(found.model, { _tag: 'ClearedQuery' }, undefined)
+    assert.strictEqual(cleared.model.query, '')
+    assert.deepStrictEqual(cleared.model.hits, [])
+    assert.deepStrictEqual(
+      cleared.model.threads.map(item => item.id),
+      ['a'],
+    )
+  })
+
+  it('tells the shell which thread to open', () => {
+    const selected = answered({ _tag: 'Selected', threadId: 'a', title: 'Alpha' })
+    assert.deepStrictEqual(selected.outMessage, { _tag: 'SelectedThread', threadId: 'a', title: 'Alpha' })
+    assert.strictEqual(answered({ _tag: 'StartedNew' }).outMessage?._tag, 'StartedThread')
+  })
+})

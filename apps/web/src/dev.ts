@@ -12,7 +12,16 @@ import { loadScriptedTurns } from './server/scripted.ts'
 const packageDirectory = `${import.meta.dirname}/..`
 
 /** The kernel operations the browser needs besides the runtime's client allowlist. */
-export const webExpose: ReadonlyArray<string> = ['@default', 'agent.run', 'agent.steer', 'agent.interrupt', 'agent.events', 'agents.list']
+export const webExpose: ReadonlyArray<string> = [
+  '@default',
+  'agent.run',
+  'agent.steer',
+  'agent.interrupt',
+  'agent.events',
+  'agents.list',
+  'models.list',
+  'threads.search',
+]
 
 /** A home that already holds someone else's configuration is refused, not overwritten. */
 export class WebHomeRefused extends Schema.TaggedError<WebHomeRefused>()('WebHomeRefused', {

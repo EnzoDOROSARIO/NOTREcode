@@ -28,7 +28,10 @@ export const webBuiltins = (options: { readonly scriptedTurns: ReadonlyArray<Scr
       description: 'Language models. The dev app serves the scripted provider when MAOCODE_SCRIPTED_MODEL is set.',
       enabledByDefault: true,
       config: NoConfig,
-      plugins: () => [modelsPlugin(), ...(options.scriptedTurns === undefined ? [] : [scriptedModels({ turns: options.scriptedTurns })])],
+      plugins: () => [
+        modelsPlugin(),
+        ...(options.scriptedTurns === undefined ? [] : [scriptedModels({ turns: options.scriptedTurns, models: ['default', 'alt'] })]),
+      ],
     }),
     builtin({
       id: 'agent-loop',

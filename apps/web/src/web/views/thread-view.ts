@@ -1,4 +1,4 @@
-import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentsList } from '@maocode/agent-loop/contracts'
+import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList } from '@maocode/agent-loop/contracts'
 import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
@@ -46,9 +46,11 @@ const Model = Schema.Struct({
   runId: Schema.String,
   busy: Schema.Boolean,
   error: Schema.String,
-  /** The participant this page is signed in as, and the default agent with its model: read once from the kernel. */
+  /** The participant this page is signed in as, and the agent choice for this thread: set by the picker. */
   me: Schema.String,
   agent: Schema.Struct({ id: Schema.String, model: Schema.String }),
+  /** The installation's default agent, which a thread with no picker choice runs with. */
+  defaultAgent: Schema.Struct({ id: Schema.String, model: Schema.String }),
 })
 type Model = typeof Model.Type
 
@@ -57,18 +59,23 @@ const Message = defineMessageUnion({
   Submitted: {},
   CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String },
   StartedRun: { runId: Schema.String },
+  Steered: { runId: Schema.String, delivered: Schema.String },
   ReceivedMessages: { event: MessagesEvent },
   ReceivedAgentEvent: { event: AgentEvent },
   ReceivedContext: { me: Schema.String, agentId: Schema.String, model: Schema.String },
   ToggledTool: { callId: Schema.String },
   Interrupt: {},
   Interrupted: {},
+  SteerFailed: { message: Schema.String },
   Failed: { message: Schema.String },
 })
 type Message = typeof Message.Type
 
-/** What the thread view tells the shell: a new turn started, so run control follows that run. */
+/** What the thread view tells the shell: a new turn started, or a thread was created for its first message. */
 const StartedRun = Schema.TaggedStruct('StartedRun', { runId: Schema.String })
+const ThreadCreated = Schema.TaggedStruct('ThreadCreated', { threadId: Schema.String })
+const ThreadViewOut = Schema.Union([StartedRun, ThreadCreated])
+type ThreadViewOut = typeof ThreadViewOut.Type
 
 const idleStep: LiveStep = { runId: '', step: 0, text: '', calls: [] }
 
@@ -94,15 +101,28 @@ const CreateThread = Command.define('CreateThread', {
 })
 
 const SendMessage = Command.define('SendMessage', {
-  args: { threadId: Schema.String, text: Schema.String },
+  args: { threadId: Schema.String, text: Schema.String, agentId: Schema.String, model: Schema.String },
   messages: [Message.StartedRun, Message.Failed],
-  execute: ({ threadId, text }: { readonly threadId: string; readonly text: string }) =>
+  execute: ({ threadId, text, agentId, model }: { readonly threadId: string; readonly text: string; readonly agentId: string; readonly model: string }) =>
     Effect.gen(function* () {
       const client = yield* KernelClient
       yield* client.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] })
-      const run = yield* client.invoke(agentRun, { threadId })
+      const input =
+        agentId === '' ? (model === '' ? { threadId } : { threadId, model }) : model === '' ? { threadId, agent: agentId } : { threadId, agent: agentId, model }
+      const run = yield* client.invoke(agentRun, input)
       return Message.StartedRun({ runId: run.runId })
     }).pipe(Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) })))),
+})
+
+/** A message sent while a turn runs joins that turn at its next model call; it never starts a second run. */
+const SteerTurn = Command.define('SteerTurn', {
+  args: { runId: Schema.String, text: Schema.String },
+  messages: [Message.Steered, Message.SteerFailed],
+  execute: ({ runId, text }: { readonly runId: string; readonly text: string }) =>
+    KernelClient.use(client => client.invoke(agentSteer, { runId, text })).pipe(
+      Effect.map(result => Message.Steered({ runId: result.runId, delivered: result.delivered })),
+      Effect.catch(error => Effect.succeed(Message.SteerFailed({ message: describeError(error) }))),
+    ),
 })
 
 const InterruptTurn = Command.define('InterruptTurn', {
@@ -158,25 +178,45 @@ const onAgentEvent = (model: Model, event: AgentEvent): Model => {
 }
 
 const update = (model: Model, message: Message) =>
-  Message.match<Update.ReturnWithOutMessage<Model, Message, typeof StartedRun.Type, KernelClient>>(message, {
+  Message.match<Update.ReturnWithOutMessage<Model, Message, ThreadViewOut, KernelClient>>(message, {
     UpdatedDraft: ({ value }) => ({ model: { ...model, draft: value } }),
     Submitted: () => {
       const text = model.draft.trim()
-      if (text === '' || model.busy) return { model }
+      if (text === '' || (model.busy && model.runId === '')) return { model }
+      if (model.busy) return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text })] }
       const next = { ...model, draft: '', busy: true, error: '' }
       return model.threadId === ''
         ? { model: next, commands: [CreateThread({ text })] }
-        : { model: next, commands: [SendMessage({ threadId: model.threadId, text })] }
+        : {
+            model: next,
+            commands: [SendMessage({ threadId: model.threadId, text, agentId: model.agent.id, model: model.agent.model })],
+          }
     },
-    CreatedThread: ({ threadId, title, text }) => ({ model: { ...model, threadId, title }, commands: [SendMessage({ threadId, text })] }),
+    CreatedThread: ({ threadId, title, text }) => ({
+      model: { ...model, threadId, title },
+      commands: [SendMessage({ threadId, text, agentId: model.agent.id, model: model.agent.model })],
+      outMessage: ThreadCreated.make({ threadId }),
+    }),
     StartedRun: ({ runId }) => ({ model: { ...model, runId, busy: true, error: '' }, outMessage: StartedRun.make({ runId }) }),
+    Steered: ({ runId, delivered }) =>
+      delivered === 'new-run'
+        ? { model: { ...model, runId, busy: true, error: '' }, outMessage: StartedRun.make({ runId }) }
+        : { model: { ...model, error: '' } },
+    SteerFailed: ({ message: error }) => ({ model: { ...model, error } }),
     ReceivedMessages: ({ event }) =>
       event._tag === 'Snapshot'
         ? // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
           { model: { ...model, messages: event.messages.reduce(upsert, model.messages), error: '' } }
         : { model: { ...model, messages: upsert(model.messages, event.message), error: '' } },
     ReceivedAgentEvent: ({ event }) => ({ model: onAgentEvent(model, event) }),
-    ReceivedContext: ({ me, agentId, model: agentModel }) => ({ model: { ...model, me, agent: { id: agentId, model: agentModel } } }),
+    ReceivedContext: ({ me, agentId, model: agentModel }) => ({
+      model: {
+        ...model,
+        me,
+        defaultAgent: { id: agentId, model: agentModel },
+        agent: model.agent.id === '' ? { id: agentId, model: agentModel } : model.agent,
+      },
+    }),
     ToggledTool: ({ callId }) => ({
       model: {
         ...model,
@@ -325,9 +365,9 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
           ]),
           h.div(
             [h.Class('composer-bar')],
-            [
-              model.busy
-                ? Button.view(
+            model.busy
+              ? [
+                  Button.view(
                     {
                       label: 'Stop',
                       icon: icon('stop', h),
@@ -337,8 +377,21 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
                       attributes: { button: [h.Id('interrupt'), h.Class('composer-action')] },
                     },
                     h,
-                  )
-                : Button.view(
+                  ),
+                  Button.view(
+                    {
+                      label: 'Steer',
+                      icon: icon('steer', h),
+                      type: 'submit',
+                      style: SendStyle,
+                      disabled: model.draft.trim() === '' || model.runId === '',
+                      attributes: { button: [h.Id('send'), h.Class('composer-action')] },
+                    },
+                    h,
+                  ),
+                ]
+              : [
+                  Button.view(
                     {
                       label: 'Send',
                       icon: icon('send', h),
@@ -349,7 +402,7 @@ const composerView = (model: Model, h: HtmlBuilder<Message>): Html =>
                     },
                     h,
                   ),
-            ],
+                ],
           ),
         ],
       ),
@@ -377,6 +430,7 @@ const emptyModel: Model = {
   error: '',
   me: '',
   agent: { id: '', model: '' },
+  defaultAgent: { id: '', model: '' },
 }
 
 /** The thread view as a UI contribution: `messages.watch` (resumed by the transport) plus live `agent.events`. */
@@ -387,10 +441,20 @@ export const ThreadView = Bundle.make('ThreadView', {
   update,
   subscriptions,
   view,
+  helpers: {
+    setAgent: (model: Model, choice: { readonly id: string; readonly model: string }) => ({ model: { ...model, agent: choice } }),
+  },
 })
 
 /** The slice the shell writes when the user picks a thread (or starts one: an empty id): a fresh view, same identity. */
-export const openThread = (current: Model, threadId: string, title: string): Model => ({ ...emptyModel, me: current.me, agent: current.agent, threadId, title })
+export const openThread = (current: Model, threadId: string, title: string, choice: { readonly id: string; readonly model: string } | undefined): Model => ({
+  ...emptyModel,
+  me: current.me,
+  defaultAgent: current.defaultAgent,
+  agent: choice ?? current.defaultAgent,
+  threadId,
+  title,
+})
 
-export { StartedRun }
+export { StartedRun, ThreadCreated }
 export type ThreadViewModel = Model

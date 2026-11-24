@@ -103,6 +103,9 @@ export const click = (page: Page, role: 'button' | 'tab', name: string) => Effec
 
 export const press = (page: Page, selector: string, key: string) => Effect.promise(() => page.press(selector, key))
 
+/** A key pressed at the page level, where the shell answers shortcuts. */
+export const pressKey = (page: Page, key: string) => Effect.promise(() => page.keyboard.press(key))
+
 export const count = (page: Page, selector: string, text: string) => Effect.promise(() => page.locator(selector, { hasText: text }).count())
 
 export const text = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).innerText())

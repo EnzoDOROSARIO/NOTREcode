@@ -1,7 +1,8 @@
-import { threadsArchive, Thread, threadsWatch, ThreadsEvent } from '@maocode/threads/contracts'
-import { Clock, Effect, Schema, Stream } from 'effect'
-import { Command, Subscription, type Update } from 'foldkit'
-import type { HtmlBuilder } from 'foldkit/html'
+import { agentEvents } from '@maocode/agent-loop/contracts'
+import { threadsArchive, Thread, ThreadSearchHit, threadsList, threadsSearch } from '@maocode/threads/contracts'
+import { Clock, Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
+import { Command, Mount, Subscription, type Update } from 'foldkit'
+import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
@@ -11,8 +12,18 @@ import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 
+/** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
+const pageSize = 30
+
 const Model = Schema.Struct({
   threads: Schema.Array(Thread),
+  /** The cursor of the next page, from `threads.list`; null on the last one. */
+  next: Schema.NullOr(Schema.String),
+  /** What the search field holds; while it is not empty the list shows `threads.search` hits instead. */
+  query: Schema.String,
+  hits: Schema.Array(ThreadSearchHit),
+  searching: Schema.Boolean,
+  loadingMore: Schema.Boolean,
   /** The clock the row ages are drawn against, ticked by a subscription so the view stays pure. */
   now: Schema.Number,
   error: Schema.String,
@@ -24,7 +35,13 @@ const Message = defineMessageUnion({
   Selected: { threadId: Schema.String, title: Schema.String },
   ArchiveThread: { threadId: Schema.String },
   Archived: { threadId: Schema.String },
-  ReceivedThreads: { event: ThreadsEvent },
+  Refresh: {},
+  ReceivedPage: { threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String), append: Schema.Boolean },
+  TypedQuery: { value: Schema.String },
+  ClearedQuery: {},
+  FoundHits: { hits: Schema.Array(ThreadSearchHit) },
+  SearchFailed: { message: Schema.String },
+  ReachedEnd: {},
   Ticked: { now: Schema.Number },
   Failed: { message: Schema.String },
 })
@@ -35,6 +52,16 @@ const SelectedThread = Schema.TaggedStruct('SelectedThread', { threadId: Schema.
 const StartedThread = Schema.TaggedStruct('StartedThread', {})
 const ThreadListOut = Schema.Union([SelectedThread, StartedThread])
 type ThreadListOut = typeof ThreadListOut.Type
+
+const LoadThreadsPage = Command.define('LoadThreadsPage', {
+  args: { cursor: Schema.optionalKey(Schema.String), append: Schema.Boolean },
+  messages: [Message.ReceivedPage, Message.Failed],
+  execute: ({ cursor, append }: { readonly cursor?: string; readonly append: boolean }) =>
+    KernelClient.use(client => client.invoke(threadsList, cursor === undefined ? { limit: pageSize } : { limit: pageSize, cursor })).pipe(
+      Effect.map(page => Message.ReceivedPage({ threads: page.threads, next: page.next, append })),
+      Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
+    ),
+})
 
 const ArchiveThread = Command.define('ArchiveThread', {
   args: { threadId: Schema.String },
@@ -51,39 +78,107 @@ const ReadClock = Command.define('ReadClock', {
   execute: Effect.map(Clock.currentTimeMillis, now => Message.Ticked({ now })),
 })
 
-const applyEvent = (threads: ReadonlyArray<Thread>, event: ThreadsEvent): ReadonlyArray<Thread> => {
-  switch (event._tag) {
-    case 'Snapshot':
-      return event.threads
-    case 'Upserted':
-      return [...threads.filter(thread => thread.id !== event.thread.id), event.thread]
-    case 'Removed':
-      return threads.filter(thread => thread.id !== event.thread)
-  }
+/** The sentinel after the last row: reaching it loads the next page with the cursor `threads.list` returned. */
+const ReachedEnd = Mount.defineStream('ThreadListReachedEnd', {
+  messages: [Message.ReachedEnd],
+  execute: ({ element }) =>
+    Stream.callback<typeof Message.ReachedEnd.Type>(queue =>
+      Effect.gen(function* () {
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const observer = new IntersectionObserver(
+              entries => {
+                if (entries.some(entry => entry.isIntersecting)) Queue.offerUnsafe(queue, Message.ReachedEnd())
+              },
+              { root: element.closest('.thread-list'), rootMargin: '200px' },
+            )
+            observer.observe(element)
+            return observer
+          }),
+          observer => Effect.sync(() => observer.disconnect()),
+        )
+        return yield* Effect.never
+      }),
+    ),
+})
+
+const mergePage = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>): ReadonlyArray<Thread> => {
+  const known = new Set(current.map(thread => thread.id))
+  return [...current, ...page.filter(thread => !known.has(thread.id))]
 }
 
 const update = (model: Model, message: Message) =>
   Message.match<Update.ReturnWithOutMessage<Model, Message, ThreadListOut, KernelClient>>(message, {
-    StartedNew: () => ({ model, outMessage: StartedThread.make({}) }),
-    Selected: ({ threadId, title }) => ({ model, outMessage: SelectedThread.make({ threadId, title }) }),
+    StartedNew: () => ({ model: { ...model, query: '', hits: [] }, outMessage: StartedThread.make({}) }),
+    Selected: ({ threadId, title }) => ({
+      model: { ...model, query: '', hits: [], searching: false },
+      outMessage: SelectedThread.make({ threadId, title }),
+    }),
     ArchiveThread: ({ threadId }) => ({ model, commands: [ArchiveThread({ threadId })] }),
-    Archived: ({ threadId }) => ({ model: { ...model, threads: model.threads.filter(thread => thread.id !== threadId) } }),
-    ReceivedThreads: ({ event }) => ({ model: { ...model, threads: applyEvent(model.threads, event), error: '' }, commands: [ReadClock()] }),
+    Archived: ({ threadId }) => ({
+      model: {
+        ...model,
+        threads: model.threads.filter(thread => thread.id !== threadId),
+        hits: model.hits.filter(hit => hit.thread.id !== threadId),
+      },
+    }),
+    Refresh: () => ({ model, commands: [LoadThreadsPage({ append: false })] }),
+    ReceivedPage: ({ threads, next, append }) => ({
+      model: {
+        ...model,
+        threads: append ? mergePage(model.threads, threads) : threads,
+        next,
+        loadingMore: false,
+        error: '',
+      },
+      commands: [ReadClock()],
+    }),
+    TypedQuery: ({ value }) => ({ model: { ...model, query: value, hits: [], searching: value.trim() !== '', error: '' } }),
+    ClearedQuery: () => ({ model: { ...model, query: '', hits: [], searching: false, error: '' } }),
+    FoundHits: ({ hits }) => ({ model: { ...model, hits, searching: false, error: '' } }),
+    SearchFailed: ({ message: error }) => ({ model: { ...model, searching: false, error } }),
+    ReachedEnd: () =>
+      model.next === null || model.loadingMore || model.query.trim() !== ''
+        ? { model }
+        : {
+            model: { ...model, loadingMore: true },
+            commands: [LoadThreadsPage({ cursor: model.next, append: true })],
+          },
     Ticked: ({ now }) => ({ model: { ...model, now } }),
-    Failed: ({ message: error }) => ({ model: { ...model, error } }),
+    Failed: ({ message: error }) => ({ model: { ...model, searching: false, loadingMore: false, error } }),
   })
 
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
-    threads: entry(
+    // A finished turn bumps its thread's updatedAt, so the first page is read again and a new thread shows up.
+    turns: entry(
       {},
       {
         modelToDependencies: () => ({}),
         dependenciesToStream: () =>
-          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, {})))).pipe(
-            Stream.map(event => Message.ReceivedThreads({ event })),
+          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, {})))).pipe(
+            Stream.filter(event => event._tag === 'TurnFinished'),
+            Stream.map(() => Message.Refresh()),
             Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
           ),
+      },
+    ),
+    // Typing restarts the entry, so the delay debounces: only the query that rests for 150 ms reaches the kernel.
+    search: entry(
+      { query: Schema.String },
+      {
+        modelToDependencies: model => ({ query: model.query }),
+        dependenciesToStream: ({ query }) => {
+          const trimmed = query.trim()
+          if (trimmed === '') return Stream.empty
+          return Stream.fromEffect(
+            Effect.sleep(Duration.millis(150)).pipe(
+              Effect.andThen(KernelClient.use(client => client.invoke(threadsSearch, { query: trimmed, limit: 20 }))),
+              Effect.map(result => Message.FoundHits({ hits: result.hits })),
+              Effect.catch(error => Effect.succeed(Message.SearchFailed({ message: describeError(error) }))),
+            ),
+          )
+        },
       },
     ),
     clock: entry(
@@ -130,11 +225,62 @@ const row = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Messag
     ],
   )
 
-const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
+const hitRow = (model: Model, hit: ThreadSearchHit, inputs: Inputs, h: HtmlBuilder<Message>) =>
+  h.keyed('li')(
+    hit.thread.id,
+    [h.Class('thread-row thread-hit'), h.DataAttribute('active', hit.thread.id === inputs.activeId ? 'true' : 'false')],
+    [
+      h.button(
+        [h.Class('thread-select'), h.OnClick(Message.Selected({ threadId: hit.thread.id, title: hit.thread.title }))],
+        [
+          h.span([h.Class('thread-title')], [hit.thread.title]),
+          h.span([h.Class('thread-snippet')], [hit.snippet]),
+          h.span([h.Class('thread-age')], [Format.relativeTime({ now: model.now, at: hit.thread.updatedAt })]),
+        ],
+      ),
+    ],
+  )
+
+const listView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html => {
+  const searchActive = model.query.trim() !== ''
+  if (searchActive)
+    return model.hits.length === 0
+      ? h.p([h.Id('threads-empty'), h.Class('threads-empty')], [model.searching ? 'Searching…' : 'No threads found.'])
+      : h.ul(
+          [h.Id('threads'), h.AriaLabel('Search results')],
+          model.hits.map(hit => hitRow(model, hit, inputs, h)),
+        )
   const threads = [...model.threads].filter(thread => thread.archivedAt === null).sort((left, right) => right.updatedAt - left.updatedAt)
+  return h.ul(
+    [h.Id('threads'), h.AriaLabel('Threads')],
+    [
+      ...threads.map(thread => row(model, thread, inputs, h)),
+      ...(model.next === null
+        ? []
+        : [
+            h.li(
+              [h.Id('threads-more'), h.Class('thread-sentinel'), h.AriaHidden(true), h.OnMount(ReachedEnd())],
+              [h.span([], [model.loadingMore ? 'Loading…' : '']), h.span([h.Class('sr-only')], ['Load more threads'])],
+            ),
+          ]),
+    ],
+  )
+}
+
+const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
   return h.div(
     [h.Id('thread-list'), h.Class('thread-list')],
     [
+      h.input([
+        h.Id('thread-search'),
+        h.Class('thread-search'),
+        h.Type('search'),
+        h.AriaLabel('Search threads'),
+        h.Placeholder('Search'),
+        h.Value(model.query),
+        h.OnInput(value => Message.TypedQuery({ value })),
+        h.OnKeyDownPreventDefault(key => (key === 'Escape' ? Option.some(Message.ClearedQuery()) : Option.none())),
+      ]),
       Button.view(
         {
           label: 'New thread',
@@ -146,21 +292,19 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
         h,
       ),
       model.error === '' ? h.p([h.Id('thread-list-error')], []) : h.p([h.Id('thread-list-error'), h.Class('inline-error'), h.Role('alert')], [model.error]),
-      threads.length === 0
-        ? h.ul([h.Id('threads'), h.AriaLabel('Threads')], [])
-        : h.ul(
-            [h.Id('threads'), h.AriaLabel('Threads')],
-            threads.map(thread => row(model, thread, inputs, h)),
-          ),
+      listView(model, inputs, h),
     ],
   )
 })
 
-/** The thread list as a UI contribution: `threads.watch` is its only data path, and a pick leaves as an OutMessage. */
+/** The thread list as a UI contribution: one `threads.list` page, more on the bottom sentinel, and a debounced search. */
 export const ThreadList = Bundle.make('ThreadList', {
   Model,
   Message,
-  init: () => ({ model: { threads: [], now: 0, error: '' }, commands: [ReadClock()] }),
+  init: () => ({
+    model: { threads: [], next: null, query: '', hits: [], searching: false, loadingMore: false, now: 0, error: '' },
+    commands: [LoadThreadsPage({ append: false }), ReadClock()],
+  }),
   update,
   subscriptions,
   view,

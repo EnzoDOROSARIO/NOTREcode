@@ -1,15 +1,22 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { click, count, fill, openSession, platform, press, seeAttached, seeText, text, type Viewport } from './dev-session.ts'
+import { click, count, fill, openSession, platform, press, pressKey, seeAttached, seeText, text, type Viewport } from './dev-session.ts'
 
 const answer = ['Here is a helper:\n\n', '```ts\nexport const add = (a: number, b: number) => a + b\n```\n\n', 'It adds two numbers.']
+const secondAnswer = ['This answer came from the picked model.']
 
 /**
- * Three scripted turns per viewport: an answer with a code block, an approval-requiring tool call, then the answer
- * after the approval. The scripted provider is a real provider, so this runs the production model path without a key.
+ * Four scripted turns per viewport: an answer with a code block, an answer after the model picker, an
+ * approval-requiring tool call, then the answer after the approval. The scripted provider is a real provider, so this
+ * runs the production model path without a key.
  */
-const turns = [{ text: answer }, { text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'hello' } }] }, { text: ['Saved.'] }]
+const turns = [
+  { text: answer },
+  { text: secondAnswer },
+  { text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'hello' } }] },
+  { text: ['Saved.'] },
+]
 const script = JSON.stringify([...turns, ...turns])
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -18,6 +25,7 @@ const viewports: ReadonlyArray<Viewport> = [
 ]
 
 const phone = (viewport: Viewport) => viewport.width < 768
+const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 /** On a phone the sidebar is a drawer: open it before reaching for what it holds. */
 const openSidebar = (page: Page, viewport: Viewport) => (phone(viewport) ? click(page, 'button', 'Threads') : Effect.void)
@@ -25,7 +33,7 @@ const openSidebar = (page: Page, viewport: Viewport) => (phone(viewport) ? click
 describe('maocode web app', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'starts a thread from the composer, streams the answer once, and continues the turn after approving the inline tool call',
+      'picks a model, steers a running turn, searches threads, and runs the command palette',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(script)
@@ -52,15 +60,34 @@ describe('maocode web app', () => {
             assert.notInclude(transcript, 'agent:default')
             yield* shoot('02-conversation')
 
-            // The second turn calls demo.write; its `ask` guard parks the run and the card sits under the tool row.
+            // The header chip opens the picker; picking a model changes what the next turn runs with.
+            yield* Effect.promise(() => page.locator('#model-chip').click())
+            yield* seeAttached(page, '#model-picker')
+            yield* fill(page, '#picker-search', 'alt')
+            yield* seeAttached(page, '#model-picker [data-value="model:scripted/alt"]')
+            yield* shoot('07-picker')
+            yield* Effect.promise(() => page.locator('#model-picker [data-value="model:scripted/alt"]').click())
+            yield* seeText(page, '#model-chip', 'scripted/alt')
+            yield* fill(page, '#message-draft', 'Use the other model')
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages', 'This answer came from the picked model.')
+
+            // A running turn's composer steers instead of starting a new run; Stop stays beside it.
             yield* fill(page, '#message-draft', 'Write a note')
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#approval', 'Demo write')
             yield* seeText(page, '#approval-args', 'hello')
             yield* seeText(page, '#approval-reason', 'demo.write')
             yield* seeText(page, '#run-state[data-state="waitingApproval"]', 'Needs approval')
-            yield* seeText(page, '#interrupt', '')
+            yield* seeText(page, '#send', 'Steer')
+            yield* seeAttached(page, '#interrupt')
             yield* shoot('03-approval')
+
+            // Steering posts into the parked turn instead of calling agent.run again.
+            yield* fill(page, '#message-draft', 'One more thing')
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages', 'One more thing')
+            yield* seeAttached(page, '#interrupt')
 
             // Approving resumes the run: the tool result is posted and the model's next answer arrives.
             yield* click(page, 'button', 'Approve')
@@ -73,13 +100,32 @@ describe('maocode web app', () => {
             yield* seeText(page, '.tool-body', 'written')
             yield* shoot('04-tool-expanded')
 
-            // Plugins and usage live behind Settings; usage names the thread, not its id.
+            // The sidebar search replaces the list with `threads.search` hits and Escape restores it.
+            yield* openSidebar(page, viewport)
+            yield* fill(page, '#thread-search', 'Say hi')
+            yield* seeText(page, '#threads[aria-label="Search results"]', 'Say hi')
+            yield* shoot('09-search')
+            yield* fill(page, '#thread-search', 'zzzzzz')
+            yield* seeText(page, '#threads-empty', 'No threads found.')
+            yield* press(page, '#thread-search', 'Escape')
+            yield* seeAttached(page, '#threads[aria-label="Threads"]')
+
+            // ⌘K / Ctrl-K opens the palette; its first action starts a new thread and leaves the empty composer.
+            yield* pressKey(page, `${modKey}+k`)
+            yield* seeAttached(page, '#palette')
+            yield* fill(page, '#palette-input', 'new thread')
+            yield* shoot('08-palette')
+            yield* press(page, '#palette-input', 'Enter')
+            yield* seeAttached(page, '#thread-view[data-empty="true"]')
+
+            // Plugins and usage live behind Settings; usage names the thread and the picked model, not ids.
             yield* openSidebar(page, viewport)
             if (phone(viewport)) yield* shoot('05-drawer')
             yield* click(page, 'button', 'Settings')
             yield* seeText(page, '#plugins', 'Generation')
             yield* click(page, 'tab', 'Usage')
             yield* seeText(page, '#usage-by-thread', 'Say hi')
+            yield* seeText(page, '#usage-by-model', 'scripted/alt')
             yield* shoot('06-settings')
             yield* press(page, '#usage', 'Escape')
             yield* Effect.promise(() => page.close())
@@ -87,9 +133,9 @@ describe('maocode web app', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One Node dev process (runtime + SQLite + Vite), one Chromium and six scripted turns over two pages. Every wait
-      // above is a DOM signal, so this deadline only bounds a hung run; measured ~4 s.
-      20_000,
+      // One Node dev process (runtime + SQLite + Vite), one Chromium and eight scripted turns over two pages. Every wait
+      // above is a DOM signal, so this deadline only bounds a hung run; measured ~5 s.
+      25_000,
     )
   })
 })
