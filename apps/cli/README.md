@@ -488,8 +488,8 @@ so a broken script never affects `mao ops`.
    reaches the [last-known-good fallback](#last-known-good-build); capability code lives in `dist/chunks/`.
 2. `dist/mao-bun-bytecode` — **the default install artifact**: when `bun` is on `PATH`,
    `bun build --compile --minify --bytecode --format=esm` of `dist/mao.mjs` (one self-contained ~80 MiB executable, no
-   Node needed). It compiles rolldown's output, not the sources: Bun 1.4.2 compiling the 1 280 source modules dropped a
-   binding the server path uses, so the binary's `mao serve` died with a `ReferenceError` while every other command ran
+   Node needed). It compiles rolldown's output, not the sources: Bun 1.4.2 drops the namespace of an `export * from` an external
+   module (`ws`, re-exported by `@effect/platform-node-shared/NodeWS`, which only the server path loads), so the binary's `mao serve` died with a `ReferenceError` while every other command ran
    ([plans/upstream-issues.md](../../plans/upstream-issues.md) row 4); `test/bundle-serve.system.test.ts` starts `mao
    serve` from both artifacts. `--plain-binary` also builds `dist/mao-bun` (no bytecode, slower start; kept for comparison). The build
    does not fail when bun is unavailable (`nix run nixpkgs#bun -- node apps/cli/build.ts`); it prints that it skipped
@@ -574,15 +574,16 @@ bin/mao-lkg          the launcher
 apps/cli/build.ts --out-dir`), then runs it as separate processes on homes of its own; the first failure refuses it
 (exit 5, `not_applied`, the log path in the hint) and `current` does not move:
 
-| Check        | Passes when                                                                                                                                                                                                                            |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `boots`      | `--version` exits 0 and prints a version                                                                                                                                                                                               |
-| `ops`        | `ops --json` lists the registry, `threads.create` included                                                                                                                                                                             |
-| `storage`    | `status --json` and `threads list --json` succeed on a copy of the live data: `config.json` minus `dataDir`/`sqlite`, and a `VACUUM INTO` snapshot taken over a read-only connection, so the live database is never opened for writing |
-| `migrations` | the build's migrations (applied to a fresh home by `plugins list`) cover every `_migrations` row of the live data for the plugins it has                                                                                               |
-| `tests`      | only with `gateTests` / `--test`: `pnpm exec vitest run <files>` in the checkout                                                                                                                                                       |
+| Check        | Passes when                                                                                                                                                                                                                                                          |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boots`      | `--version` exits 0 and prints a version                                                                                                                                                                                                                             |
+| `ops`        | `ops --json` lists the registry, `threads.create` included                                                                                                                                                                                                           |
+| `storage`    | `status --json` and `threads list --json` succeed on a copy of the live data: `config.json` minus `dataDir`/`sqlite`, and a `VACUUM INTO` snapshot taken over a read-only connection, so the live database is never opened for writing                               |
+| `serve`      | `serve --port 0` on a home of its own (a random token for the probe) prints its URL within 60 s; the gate then stops it. The server path loads code no short command does: a Bun binary once crashed on `serve` alone ([plans/20-build.md](../../plans/20-build.md)) |
+| `migrations` | the build's migrations (applied to a fresh home by `plugins list`) cover every `_migrations` row of the live data for the plugins it has                                                                                                                             |
+| `tests`      | only with `gateTests` / `--test`: `pnpm exec vitest run <files>` in the checkout                                                                                                                                                                                     |
 
-`boots`, `ops` and `storage` run for the Node bundle and again for the Bun bytecode binary when the build has one (the
+`boots`, `ops`, `storage` and `serve` run for the Node bundle and again for the Bun bytecode binary when the build has one (the
 non-bytecode binary is dropped: the launcher never runs it and nothing checked it). The candidate runs with
 `MAOCODE_LKG_ROOT` cleared and its own home, so it can never fall back on the live LKG and pass by accident. Promoting a
 build identical to the current one is a no-op; every promotion keeps the newest `keep` versions (the current one always

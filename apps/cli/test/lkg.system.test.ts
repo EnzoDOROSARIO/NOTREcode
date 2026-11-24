@@ -89,7 +89,7 @@ describe('mao lkg (built bundle, real processes)', () => {
           assert.match(id1, /^0\.0\.1-[0-9a-f]{12}$/)
           assert.deepStrictEqual(
             afterFirst.current?.checks.map(check => `${check.name}:${check.ok}`),
-            ['boots:true', 'ops:true', 'storage:true', 'migrations:true'],
+            ['boots:true', 'ops:true', 'storage:true', 'serve:true', 'migrations:true'],
           )
           assert.isTrue((afterFirst.current?.migrations.length ?? 0) > 0, 'the manifest records the migrations the build knows')
           yield* mao('lkg', 'status')
@@ -106,6 +106,18 @@ describe('mao lkg (built bundle, real processes)', () => {
           assert.strictEqual((yield* status).current?.id, id1, 'current did not move')
           assert.lengthOf(yield* fs.readDirectory(path.join(home, 'lkg', 'logs')), 1, 'the refused gate left its log')
           assert.lengthOf(yield* fs.readDirectory(path.join(home, 'lkg', 'staging')), 0, 'the candidate was cleaned up')
+
+          // 2b. A build whose short commands work but whose server crashes is refused too (the Bun binary once did this).
+          const brokenServe = path.join(tmp, 'broken-serve')
+          yield* fs.copy(dist, brokenServe)
+          const serveChunk = (yield* fs.readDirectory(path.join(brokenServe, 'chunks'))).find(name => name.startsWith('serve-'))
+          assert.isDefined(serveChunk, '`mao serve` loads its own chunk')
+          yield* fs.writeFileString(path.join(brokenServe, 'chunks', serveChunk ?? ''), "throw new ReferenceError('deliberately broken serve')\n")
+          const serveRefused = yield* mao('lkg', 'promote', '--from', brokenServe)
+          assert.strictEqual(serveRefused.exitCode, 5, serveRefused.stderr)
+          assert.include(serveRefused.stderr, 'refused by the health gate: serve (node)')
+          assert.include(serveRefused.stderr, 'deliberately broken serve')
+          assert.strictEqual((yield* status).current?.id, id1, 'current did not move')
 
           // 3. A second build moves current forward; rollback goes back, and forward again by id prefix.
           const dist2 = path.join(tmp, 'dist2')
@@ -196,7 +208,8 @@ describe('mao lkg (built bundle, real processes)', () => {
           })
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
-    // One rolldown build, then ~35 short Node processes: four gates of five checks each, the launcher and the fallbacks.
-    90_000,
+    // One rolldown build, then ~40 Node processes: five gates of up to six checks each (one starts a server), the launcher
+    // and the fallbacks.
+    120_000,
   )
 })

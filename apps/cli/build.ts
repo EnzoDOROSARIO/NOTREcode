@@ -39,8 +39,9 @@ const buildCli = Effect.fn('cli build')(function* () {
 
   // Release binary: `bun build --compile --bytecode --format=esm` clears the startup budgets the Node bundle cannot
   // (README "Build and packaging" has the numbers). `--format=esm`: the bytecode variant defaults to CJS, which rejects
-  // the entry's top-level await. It compiles rolldown's output, not the sources: Bun 1.4's bundler, given the 1 280 source
-  // modules, emits references to bindings it dropped (`mao serve` died with `ReferenceError: ws is not defined`).
+  // the entry's top-level await. It compiles rolldown's output, not the sources: Bun 1.4.2 drops the binding of `export * from
+  // "ws"` in `@effect/platform-node-shared/NodeWS`, so `mao serve` died with `ReferenceError: ws is not defined`
+  // (plans/upstream-issues.md row 4).
   const bun = (name: string, args: ReadonlyArray<string>) =>
     spawner
       .exitCode(

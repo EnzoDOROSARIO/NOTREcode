@@ -9,12 +9,13 @@ and raw numbers: [bench/build-experiment/](../bench/build-experiment/README.md).
 | Item                                                               | Status      | Note                                                                                                           |
 | ------------------------------------------------------------------ | ----------- | -------------------------------------------------------------------------------------------------------------- |
 | Whole-program rolldown bundles for shipped entries                 | `PREFERRED` | Already the case for `mao` (and so `mao serve`, `mao tui`); [03-harness.md](03-harness.md#performance-budgets) |
-| `@maocode/sdk/bundled`, a self-contained Node bundle of the SDK    | `CANDIDATE` | Built and tested here, opt-in; the user accepts or drops it                                                    |
+| `@maocode/sdk/bundled`, a self-contained Node bundle of the SDK    | `DECIDED`   | Kept, opt-in (user, 2026-11-25); its options take no Effect values (README)                                    |
 | Bun binary compiled from the rolldown bundle, not from the sources | done        | Bug fix: the binary crashed on `mao serve`                                                                     |
-| Per-package `dist/` builds (tsdown or rolldown, per package)       | `CANDIDATE` | Recommendation: reject (below)                                                                                 |
-| turbo                                                              | `CANDIDATE` | Recommendation: reject; not tried, because per-package builds did not win                                      |
+| Per-package `dist/` builds (tsdown or rolldown, per package)       | `REJECTED`  | User, 2026-11-25: no gain over whole-program bundles, lose laziness (below)                                    |
+| turbo                                                              | `REJECTED`  | User, 2026-11-25: nothing to cache without per-package builds; revisit only for npm publishing                 |
 | `NODE_COMPILE_CACHE` for the Node bundle                           | `CANDIDATE` | Recommendation: skip; no measurable gain                                                                       |
-| Bundling the web dev server (`apps/web/src/dev.ts`)                | `OPEN`      | Fewer instructions likely; apps/web belongs to the web work, so only measured here                             |
+| Bundling the web dev server (`apps/web/src/dev.ts`)                | `DECIDED`   | Stays on sources (user, 2026-11-25): a dev tool; measured only                                                 |
+| LKG gate starts `mao serve`                                        | done        | A build whose server crashes is refused (`serve` check)                                                        |
 
 ## How it was measured
 
@@ -82,13 +83,17 @@ Sizes: CLI bundle 4.2 MB on disk (a 1 KB entry plus 186 chunks); Bun binary 82 M
 3. **Compile cache: no gain.** The V8 cache is accepted (`NODE_DEBUG_NATIVE=COMPILE_CACHE` logs every chunk as accepted),
    but instructions do not move (687 → 691 M, 2 391 → 2 387 M): minified chunks are lazily compiled, so the cache only
    covers top-level code. Not worth a `node:module` exception at the entry.
-4. **The Bun binary was broken for `mao serve`.** `bun build --compile` of the TypeScript sources (1 280 modules) emitted
-   references to bindings it had dropped: `mao serve` died with `ReferenceError: nEt is not defined` (minified;
+4. **The Bun binary was broken for `mao serve`.** `bun build` drops the namespace binding of `export * from "ws"` (in
+   `@effect/platform-node-shared/NodeWS`, which only the server path loads; two-file repro in
+   [upstream-issues.md](upstream-issues.md) row 4): `mao serve` died with `ReferenceError: nEt is not defined` (minified;
    `ws is not defined` without `--minify`), in today's build and yesterday's `apps/cli/dist`. `--version`, `ops` and
    `threads list` worked, which is why the LKG gate (boots, ops, storage) never saw it. Bun compiling rolldown's output
-   (186 modules) serves.
+   serves: rolldown already resolved the re-export.
 
 ## Recommendation
+
+The user accepted 1, 2 and 4 on 2026-11-25 (per-package builds and turbo `REJECTED`, the web dev server stays on
+sources).
 
 1. **Per-package builds: reject.** No startup gain over the whole-program bundles that ship (they lose code-splitting
    laziness), and they would cost: a build or watcher before `node <file>.ts` works, stale `dist/` bugs, `.d.ts` emit
@@ -119,10 +124,16 @@ Sizes: CLI bundle 4.2 MB on disk (a 1 KB entry plus 186 chunks); Bun binary 82 M
    programs keep importing `@maocode/sdk`. `packages/sdk/test/bundle.system.test.ts` builds it, asserts no chunk
    imports `effect`, `@effect/*` or `@maocode/*`, and runs a script from a temp directory with no `node_modules` that
    creates and lists a thread. Leaving `effect` external makes it fail (365 `effect` imports).
-3. `bench/build-experiment/`: the build and measurement scripts and the raw results.
+3. `bench/build-experiment/`: the build and measurement scripts and the raw results (build outputs deleted; rerun
+   `build.ts` to measure again).
+4. `apps/cli/dist` rebuilt with the fix (`serve` prints its URL from the bundle and the binary).
+5. The LKG health gate gained a `serve` check (`apps/cli/src/lkg/gate.ts`): `serve --port 0` on its own home, with a
+   random token, must print its URL within 60 s, for the bundle and the Bun binary. `apps/cli/test/lkg.system.test.ts`
+   promotes a copy of a good build whose `serve` chunk throws and expects `refused by the health gate: serve (node)`;
+   with the check forced to pass, the test fails.
 
 ## Open
 
 1. An idle-machine run, for absolute wall times against the 50 ms / 200 ms budgets
    ([17-verification-debt.md](17-verification-debt.md) T13).
-2. The Bun bundler bug is not reduced to a minimal repro or reported upstream ([upstream-issues.md](upstream-issues.md)).
+2. The Bun bundler bug is reduced to two files but not filed upstream ([upstream-issues.md](upstream-issues.md) row 4).
