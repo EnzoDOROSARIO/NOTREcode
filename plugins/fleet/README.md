@@ -16,7 +16,10 @@ floor, delta workspace sync, and rescheduling after `kill -9`).
 | `fleet.enroll`  | mutation | Issues a short-lived enrollment token (default 60 s, reusable until it expires) plus the coordinator URL workers dial. The connection is outbound, so no port forwarding, VPN or SSH is needed.                                                                                                                                                                                                                                                |
 | `tests.plan`    | query    | Estimates local versus worker-sharded execution of a test list and explains the winner. Checks a **remote floor** first so a tiny job stays local **without hashing the workspace**; otherwise hashes it and estimates transfer bytes per worker. Returns `{ chosen, reason, summary, local, remote?, remoteFloorMs?, snapshotId?, costModel }`.                                                                                               |
 | `tests.run`     | mutation | Runs each test file as its own process, here or sharded across workers — whichever `tests.plan` estimates is faster. A lost worker's lease expires, its shard returns to the pull queue, and leftover shards run here. Reuses the snapshot `tests.plan` hashed.                                                                                                                                                                                |
-| `fleet.run`     | mutation | Runs one shell command (the remote counterpart of tools-core's `shell.run`, named in the fleet namespace so fleet owns its contract) on a chosen worker (`workerId`), on an auto-picked worker (fewest outstanding requests, then most slots, then lowest id), or here (`placement: "local"`). `auto` falls back here when no worker advertises the required tool. Reports `status`, `exitCode`, stdout/stderr tails and the worker it ran on. |
+| `fleet.awaitWorker` | query | Waits until a worker id has joined (or fails with `FleetFailure` after `timeoutMs`). Internal seam for [compute](../compute/README.md); not served to clients. |
+| `fleet.drain` | mutation | Stops placing work on a worker, waits up to `timeoutMs` for what it holds, then disconnects it; answers what was still outstanding. Internal seam for `compute.release`. |
+| `fleet.acquire` | mutation | The on-demand seam: `fleet.run { labels }` asks it for a worker when none matches. Fleet's own impl answers `null`; the compute plugin replaces it when `fleet.compute.onDemand.enabled`. |
+| `fleet.run`     | mutation | Runs one shell command (the remote counterpart of tools-core's `shell.run`, named in the fleet namespace so fleet owns its contract) on a chosen worker (`workerId`), on an auto-picked worker (fewest outstanding requests, then most slots, then lowest id), or here (`placement: "local"`). `auto` falls back here when no worker advertises the required tool. `labels` is a requirement: only a worker advertising every label is picked, it never falls back here, and with no match it asks `fleet.acquire` (placement reason `provisioned-worker` when one was provisioned). Reports `status`, `exitCode`, stdout/stderr tails and the worker it ran on. |
 
 `tests.plan`, `tests.run` and `fleet.run` all resolve their workspace from tools-core's **`workspace.root`** operation when
 `workspace` is not passed, so a per-thread JJ workspace (or any workspace plugin) is what gets snapshotted and run in.
@@ -126,7 +129,8 @@ For workers on another machine, `fleet.listen.host` must be an address they can 
   forged token, capabilities, tiny job stays local without hashing, forced remote gives the same results, a big job
   shards across 3 workers, a slow link keeps it local after hashing, `workspace.root` resolution, delta sync,
   `fleet.run` (chosen worker, auto-pick, subdirectory, local fallback, unknown worker, cwd escape, timeout), and the
-  hosted plugin owning its coordinator with `onJoined`/`onMessage` callbacks.
+  hosted plugin owning its coordinator with `onJoined`/`onMessage` callbacks, and labels: placement on a matching worker,
+  no fallback here, a worker-bound token works once, a drained worker leaves.
 - `test/snapshot.test.ts` — snapshots skip `node_modules`, `.git` and `.jj`, and a blob read is refused when the file changed after the snapshot.
 - `test/worker-loss.system.test.ts` — the one cross-process claim: a `worker-main.ts` OS process is `SIGKILL`ed mid-shard;
   its lease (400 ms) expires, the shard is rescheduled to the live worker, and every result is still correct.
@@ -175,7 +179,7 @@ two runs:
    bandwidth from past runs is the next step.
 3. **Blobs travel inline** in one JSON message (base64; 256 MB server `maxPayload`, no chunking, compression or
    backpressure) and the worker blob cache is never garbage-collected.
-4. **Enrollment tokens are reusable until they expire**, and nothing authenticates the coordinator to the worker. Workers
+4. **Enrollment tokens are reusable until they expire** unless `fleet.enroll { workerId }` binds one to a worker id, which the first join spends (what [compute](../compute/README.md) issues per machine). Nothing authenticates the coordinator to the worker. Workers
    run arbitrary commands with no sandbox (security hardening is a later plan).
 5. **Retries are unbounded** at the shard level; a shard that kills every worker it touches cycles through them.
 6. **Not durable.** Coordinator state (sessions, queue, results) is in memory: a coordinator crash loses the run. The
@@ -185,7 +189,7 @@ two runs:
    its own dependencies for the tests it runs).
 8. **No `tests.list`.** Callers pass the files and their historical durations; discovering test files and reading history
    are separate capabilities.
-9. **Worker capabilities are cpus/slots/tools/platform only.** Architecture, repositories, accelerators and trust are
+9. **Worker capabilities are cpus/slots/tools/platform plus free-form labels** (`--labels gpu,region=eu`). Architecture, repositories, accelerators and trust are
    planned (`plans/05-execution-durability.md`, Fleet).
 10. **No test for `StaleReplyRejected` with a live but partitioned worker** (for example SIGSTOP then SIGCONT). The code
     path exists; the spike had the same gap.

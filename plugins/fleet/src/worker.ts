@@ -26,6 +26,8 @@ export interface WorkerOptions {
   readonly slots?: number | undefined
   /** Tools this worker advertises; the planner only assigns shards to a worker advertising the required tool. */
   readonly tools?: ReadonlyArray<string> | undefined
+  /** Tags `fleet.run { labels }` matches (`gpu`, `region=eu`); a provisioned machine carries its spec's labels. */
+  readonly labels?: ReadonlyArray<string> | undefined
   /** Node executable for test files; defaults to this process's. */
   readonly execPath?: string | undefined
   /** Runs once the coordinator accepted the worker: a caller's ready signal (`mao worker join` prints it). */
@@ -93,6 +95,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       slots: options.slots ?? 1,
       tools: [...(options.tools ?? ['node'])],
       platform: (yield* Host).platform,
+      ...(options.labels === undefined || options.labels.length === 0 ? {} : { labels: [...options.labels] }),
     },
     cachedBlobs: [...cached],
   })

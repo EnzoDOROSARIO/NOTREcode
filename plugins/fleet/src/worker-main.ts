@@ -20,6 +20,8 @@ export interface JoinWorkerInput {
   readonly slots?: number | undefined
   /** Advertised tools; the planner only assigns work requiring one of them. Default `['node']`. */
   readonly tools?: ReadonlyArray<string> | undefined
+  /** Advertised labels (`gpu`, `region=eu`); `fleet.run { labels }` places only on a worker carrying all of them. */
+  readonly labels?: ReadonlyArray<string> | undefined
   /** Node executable used for test files. Default: this process's. */
   readonly execPath?: string | undefined
   /** Blob bytes the cache keeps across restarts. Default 2 GiB. */
@@ -48,6 +50,7 @@ export const joinWorker = (input: JoinWorkerInput, options: JoinWorkerOptions = 
         homeDirectory: home,
         slots: input.slots,
         tools: input.tools,
+        labels: input.labels,
         execPath: input.execPath,
         cache: { maxBytes: input.cacheMaxBytes, maxRuns: input.cacheMaxRuns },
         ...(options.onJoined === undefined ? {} : { onJoined: options.onJoined }),
@@ -63,6 +66,12 @@ export interface JoinWorkerOptions {
   readonly onMessage?: ((message: CoordinatorMessage) => Effect.Effect<void>) | undefined
 }
 
+const splitList = (value: string) =>
+  value
+    .split(',')
+    .map(item => item.trim())
+    .filter(item => item.length > 0)
+
 /** Usage: node plugins/fleet/src/worker-main.ts --url ws://host:port --id worker-1 [--home dir] [--slots 1] [--token …] */
 const join = Command.make(
   'worker-join',
@@ -72,6 +81,9 @@ const join = Command.make(
     home: Flag.optional(Flag.String('home')).pipe(Flag.withDescription('Directory for the blob cache and materialized snapshots.')),
     slots: Flag.Int('slots').pipe(Flag.withDefault(1), Flag.withDescription('Concurrent test processes this worker runs (default 1).')),
     tools: Flag.optional(Flag.String('tools')).pipe(Flag.withDescription('Comma-separated advertised tools (default node).')),
+    labels: Flag.optional(Flag.String('labels')).pipe(
+      Flag.withDescription('Comma-separated advertised labels (`gpu,region=eu`); fleet.run --labels matches them.'),
+    ),
     cacheMaxBytes: Flag.optional(Flag.Int('cache-max-bytes')).pipe(Flag.withDescription('Blob cache bytes kept across restarts (default 2 GiB).')),
     cacheMaxRuns: Flag.optional(Flag.Int('cache-max-runs')).pipe(Flag.withDescription('Materialized snapshots kept across restarts (default 20).')),
     token: Flag.String('token').pipe(
@@ -88,14 +100,8 @@ const join = Command.make(
       slots: config.slots,
       cacheMaxBytes: Option.getOrUndefined(config.cacheMaxBytes),
       cacheMaxRuns: Option.getOrUndefined(config.cacheMaxRuns),
-      tools: Option.getOrUndefined(
-        Option.map(config.tools, value =>
-          value
-            .split(',')
-            .map(tool => tool.trim())
-            .filter(tool => tool.length > 0),
-        ),
-      ),
+      tools: Option.getOrUndefined(Option.map(config.tools, splitList)),
+      labels: Option.getOrUndefined(Option.map(config.labels, splitList)),
     }),
 )
 

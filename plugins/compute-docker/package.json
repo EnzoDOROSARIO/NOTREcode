@@ -1,0 +1,19 @@
+{
+  "name": "@maocode/compute-docker",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./options": "./src/options.ts"
+  },
+  "dependencies": {
+    "@maocode/compute": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:"
+  }
+}

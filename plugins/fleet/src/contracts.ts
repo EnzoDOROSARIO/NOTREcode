@@ -91,7 +91,7 @@ export const Placement = Schema.Struct({
 })
 export type Placement = typeof Placement.Type
 
-export const commandPlacementReasons = ['forced', 'no-eligible-workers', 'chosen-worker', 'auto-picked-worker'] as const
+export const commandPlacementReasons = ['forced', 'no-eligible-workers', 'chosen-worker', 'auto-picked-worker', 'provisioned-worker'] as const
 
 export const CommandPlacement = Schema.Struct({
   chosen: Schema.Literals(['local', 'remote']),
@@ -130,6 +130,12 @@ export const WorkerSummary = Schema.Struct({
   platform: Schema.String,
   /** Content-addressed blobs the worker already holds, so the next sync can skip them. */
   cachedBlobs: Schema.Number,
+  /** Labels the worker advertises (`gpu`, `region=eu`); `fleet.run { labels }` matches them. */
+  labels: Schema.Array(Schema.String),
+  /** Requests the worker has not answered yet. */
+  outstanding: Schema.Number,
+  /** A draining worker finishes what it holds and receives nothing new (a machine being released). */
+  draining: Schema.Boolean,
 })
 export type WorkerSummary = typeof WorkerSummary.Type
 
@@ -149,6 +155,12 @@ export const fleetEnroll = defineOperation({
   input: Schema.Struct({
     ttlMs: Schema.optional(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'How long the token stays valid. Default: the plugin option `tokenTtlMs`.' }),
+    ),
+    workerId: Schema.optional(
+      Schema.String.annotate({
+        description:
+          'Bind the token to this worker id and spend it on its first join (one-time); a provisioned machine gets one. Default: reusable until it expires.',
+      }),
     ),
   }),
   output: Schema.Struct({ url: Schema.String, token: Schema.String, expiresInMs: Schema.Number }),
@@ -201,6 +213,12 @@ export const FleetRunInput = Schema.Struct({
   command: Schema.String.annotate({ description: 'Shell command, run through /bin/sh on the target.' }),
   cwd: Schema.optional(Schema.String.annotate({ description: 'Working directory inside the workspace snapshot; `.` by default.' })),
   workerId: Schema.optional(Schema.String.annotate({ description: 'Run on this worker. Unknown or disconnected ids fail instead of falling back.' })),
+  labels: Schema.optional(
+    Schema.Array(Schema.String).annotate({
+      description:
+        'Run only on a worker advertising every label (`gpu`, `region=eu`). A requirement: never falls back here; with on-demand provisioning on (compute plugin) a matching worker is provisioned.',
+    }),
+  ),
   placement: Schema.optional(
     Schema.Literals(['auto', 'local', 'remote']).annotate({
       description: 'auto (default): a worker when one is eligible, here otherwise. remote: require a worker. local: run here.',
@@ -214,6 +232,38 @@ export const FleetRunInput = Schema.Struct({
   workspace: Schema.optional(Schema.String.annotate({ description: "Workspace root to snapshot. Default: the calling thread's `workspace.root`." })),
 })
 export type FleetRunInput = typeof FleetRunInput.Type
+
+export const fleetAwaitWorker = defineOperation({
+  id: 'fleet.awaitWorker',
+  kind: 'query',
+  description: 'Waits until the worker with this id has joined (it may already have) and returns it; fails with FleetFailure after timeoutMs.',
+  input: Schema.Struct({ workerId: Schema.String, timeoutMs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)) }),
+  output: WorkerSummary,
+  error: FleetFailure,
+})
+
+export const fleetDrain = defineOperation({
+  id: 'fleet.drain',
+  kind: 'mutation',
+  description:
+    'Stops placing work on a worker, waits up to timeoutMs for what it holds, then disconnects it. Answers how many requests were still outstanding. Runs only when the user asked (compute.release drains before it destroys a machine).',
+  input: Schema.Struct({ workerId: Schema.String, timeoutMs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  output: Schema.Struct({ workerId: Schema.String, outstanding: Schema.Number }),
+})
+
+/**
+ * The on-demand seam: `fleet.run` asks it for a worker carrying `labels` when none is connected. Fleet's own impl
+ * answers `null` (nothing provisions); the compute plugin replaces it when its on-demand policy is on.
+ */
+export const fleetAcquire = defineOperation({
+  id: 'fleet.acquire',
+  kind: 'mutation',
+  description:
+    'Finds or provisions a worker advertising every label and the required tool when none is connected. Answers the worker id, or null with the reason. May spend money: runs only as part of a call the user asked for.',
+  input: Schema.Struct({ labels: Schema.Array(Schema.String), tool: Schema.String, reason: Schema.String }),
+  output: Schema.Struct({ workerId: Schema.NullOr(Schema.String), summary: Schema.String }),
+  error: FleetFailure,
+})
 
 export const fleetRun = defineOperation({
   id: 'fleet.run',

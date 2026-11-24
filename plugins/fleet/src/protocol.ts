@@ -9,6 +9,8 @@ export const WorkerCapabilities = Schema.Struct({
   slots: Schema.Number,
   tools: Schema.Array(Schema.String),
   platform: Schema.String,
+  /** Free-form `key` or `key=value` tags (`gpu`, `region=eu`); `fleet.run { labels }` places only on a worker carrying all of them. Absent on older workers. */
+  labels: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type WorkerCapabilities = typeof WorkerCapabilities.Type
 

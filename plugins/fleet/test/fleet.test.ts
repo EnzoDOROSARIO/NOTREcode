@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { Deferred, Effect, Fiber, FileSystem, Path, PubSub, Stream } from 'effect'
 import type { CoordinatorEvent } from '../src/coordinator.ts'
-import { defaultCostModel, fleetEnroll, fleetRun, fleetWorkers, hostedFleetPlugin, testsPlan, testsRun } from '../src/index.ts'
+import { defaultCostModel, fleetDrain, fleetEnroll, fleetRun, fleetWorkers, hostedFleetPlugin, testsPlan, testsRun } from '../src/index.ts'
 import type { CoordinatorMessage } from '../src/protocol.ts'
 import { runWorker } from '../src/worker.ts'
 import { expectedOutput, type FixtureTest, live, makeWorkspace, startCluster, testPath } from './cluster.ts'
@@ -296,6 +296,45 @@ describe.concurrent('fleet', () => {
           assert.strictEqual(ran.result.ranOn, 'hosted-1')
           assert.strictEqual(ran.result.stdout, 'from the host\n')
           assert.isTrue((yield* Fiber.join(watching))._tag === 'Some', 'the worker observer saw the command frame')
+        }),
+      ),
+    deadline,
+  )
+
+  it.live(
+    'labels place fleet.run on a matching worker and never fall back here; a worker-bound token works once; a drained worker leaves',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const workspace = yield* makeWorkspace(tests(1, 0))
+          const input = { workspace: workspace.root }
+          const bound = yield* cluster.kernel.invoke(fleetEnroll, { workerId: 'gpu-1' })
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const join = (workerId: string) => ({ url: bound.url, token: bound.token, workerId, homeDirectory: path.join(cluster.homes, workerId) })
+          const stolen = yield* Effect.exit(Effect.scoped(runWorker(join('thief'))))
+          assert.include(String(stolen), 'bound to worker gpu-1')
+          const joined = yield* Deferred.make<void>()
+          yield* Effect.forkScoped(Effect.scoped(runWorker({ ...join('gpu-1'), labels: ['gpu', 'region=eu'], onJoined: Deferred.succeed(joined, undefined) })))
+          yield* Deferred.await(joined)
+          const replay = yield* Effect.exit(Effect.scoped(runWorker({ ...join('gpu-1'), homeDirectory: path.join(cluster.homes, 'replay') })))
+          assert.include(String(replay), 'unknown or expired')
+
+          const ran = yield* cluster.kernel.invoke(fleetRun, { ...input, command: 'echo on-gpu', labels: ['gpu'] })
+          assert.deepStrictEqual([ran.placement.reason, ran.result.ranOn, ran.result.stdout], ['auto-picked-worker', 'gpu-1', 'on-gpu\n'])
+          const missing = yield* Effect.flip(cluster.kernel.invoke(fleetRun, { ...input, command: 'echo nope', labels: ['tpu'] }))
+          assert.strictEqual(missing._tag, 'PlacementFailed')
+          assert.include(missing.message, 'nothing provisions workers on demand')
+          const wrong = yield* Effect.flip(cluster.kernel.invoke(fleetRun, { ...input, command: 'echo nope', labels: ['gpu'], workerId: 'worker-1' }))
+          assert.strictEqual(wrong._tag, 'PlacementFailed')
+
+          assert.deepStrictEqual(yield* cluster.kernel.invoke(fleetDrain, { workerId: 'gpu-1', timeoutMs: 1_000 }), { workerId: 'gpu-1', outstanding: 0 })
+          assert.deepStrictEqual(
+            (yield* cluster.kernel.invoke(fleetWorkers, {})).map(worker => worker.id),
+            ['worker-1'],
+          )
+          assert.isTrue(yield* fs.exists(path.join(cluster.homes, 'gpu-1')))
         }),
       ),
     deadline,

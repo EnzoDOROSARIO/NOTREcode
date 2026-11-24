@@ -31,11 +31,16 @@ export type CoordinatorEvent =
   | { readonly _tag: 'WorkerLost'; readonly workerId: string; readonly reason: string }
   | { readonly _tag: 'ShardRescheduled'; readonly fromWorkerId: string; readonly shard: number; readonly attempt: number }
   | { readonly _tag: 'StaleReplyRejected'; readonly workerId: string; readonly requestId: string }
+  | { readonly _tag: 'RequestSettled'; readonly workerId: string; readonly requestId: string }
 
+/** A live worker as callers see it, read at one instant. */
 export interface WorkerInfo {
   readonly id: string
   readonly capabilities: WorkerCapabilities
   readonly cachedBlobs: ReadonlySet<string>
+  /** Requests sent and not answered yet. */
+  readonly outstanding: number
+  readonly draining: boolean
 }
 
 /** One accepted WebSocket: writes never fail the caller (a dead peer is detected by its lease, not by a write error). */
@@ -44,13 +49,27 @@ interface Connection {
   readonly close: (code: number, reason: string) => Effect.Effect<void>
 }
 
-interface WorkerSession extends WorkerInfo {
+interface WorkerSession {
+  readonly id: string
+  readonly capabilities: WorkerCapabilities
   readonly connection: Connection
   readonly cachedBlobs: Set<string>
   readonly pending: Map<string, Deferred.Deferred<WorkerMessage, WorkerUnavailable>>
   lastHeardAt: number
   status: 'live' | 'lost'
+  /** A draining worker finishes what it holds but is never picked for new work. */
+  draining: boolean
 }
+
+/** An enrollment token: reusable until it expires, or bound to one worker id and spent by its first successful join. */
+interface IssuedToken {
+  readonly expiresAt: number
+  readonly workerId: string | undefined
+}
+
+/** True when `labels` carries every requested label. */
+export const hasLabels = (labels: ReadonlyArray<string> | undefined, requested: ReadonlyArray<string>) =>
+  requested.every(label => labels?.includes(label) === true)
 
 export interface SyncStats {
   readonly workerId: string
@@ -82,6 +101,14 @@ export interface CoordinatorOptions {
 const encodeOutbound = Schema.encodeSync(CoordinatorMessageJson)
 const decodeInbound = Schema.decodeUnknownExit(WorkerMessageJson)
 
+const infoOf = (session: WorkerSession): WorkerInfo => ({
+  id: session.id,
+  capabilities: session.capabilities,
+  cachedBlobs: session.cachedBlobs,
+  outstanding: session.pending.size,
+  draining: session.draining,
+})
+
 const toHex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 
 const nodeListen = (input: ListenInput) => NodeSocketServer.makeWebSocket({ port: input.port, host: input.host, maxPayload: input.maxPayloadBytes })
@@ -99,7 +126,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   // Observers (logs, UI) keep the newest 1024 events when they lag; scheduling never reads this hub.
   const events = yield* PubSub.sliding<CoordinatorEvent>(1_024)
   const sessions = new Map<string, WorkerSession>()
-  const tokens = new Map<string, number>()
+  const tokens = new Map<string, IssuedToken>()
   const publish = (event: CoordinatorEvent) => PubSub.publishUnsafe(events, event)
 
   const markLost = (session: WorkerSession, reason: string) =>
@@ -115,18 +142,21 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
 
   const enroll = (connection: Connection, message: Extract<WorkerMessage, { _tag: 'Hello' }>) =>
     Effect.suspend(() => {
-      const expiresAt = tokens.get(message.token)
+      const issued = tokens.get(message.token)
       const existing = sessions.get(message.workerId)
       const reason =
-        expiresAt === undefined || expiresAt < Date.now()
+        issued === undefined || issued.expiresAt < Date.now()
           ? 'enrollment token unknown or expired; ask the coordinator for a fresh one (fleet.enroll) and rejoin'
-          : existing?.status === 'live'
-            ? `worker id ${message.workerId} is already connected; start the worker with a unique id`
-            : undefined
+          : issued.workerId !== undefined && issued.workerId !== message.workerId
+            ? `this enrollment token is bound to worker ${issued.workerId}; start the worker with that id or ask for a fresh token`
+            : existing?.status === 'live'
+              ? `worker id ${message.workerId} is already connected; start the worker with a unique id`
+              : undefined
       if (reason !== undefined) {
         publish({ _tag: 'EnrollmentDenied', workerId: message.workerId, reason })
         return Effect.as(Effect.andThen(connection.send({ _tag: 'Denied', reason }), connection.close(1008, 'enrollment denied')), undefined)
       }
+      if (issued?.workerId !== undefined) tokens.delete(message.token)
       const session: WorkerSession = {
         id: message.workerId,
         capabilities: message.capabilities,
@@ -135,6 +165,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         pending: new Map(),
         lastHeardAt: Date.now(),
         status: 'live',
+        draining: false,
       }
       sessions.set(session.id, session)
       publish({ _tag: 'WorkerJoined', workerId: session.id })
@@ -163,6 +194,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       }
       session.pending.delete(message.requestId)
       Deferred.doneUnsafe(pending, Effect.succeed(message))
+      publish({ _tag: 'RequestSettled', workerId: session.id, requestId: message.requestId })
       return Effect.succeed(session)
     })
 
@@ -291,25 +323,75 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     url: `ws://${options.host ?? '127.0.0.1'}:${portOf(address)}`,
     events,
     record: publish,
-    /** A token is reusable until it expires; nothing revokes it earlier. Expired ones are dropped as new ones are issued. */
-    issueEnrollmentToken: (ttlMs: number) =>
+    /**
+     * A token is reusable until it expires; nothing revokes it earlier. With `workerId` it is bound to that id and spent
+     * by the first join (what a provisioned machine gets). Expired ones are dropped as new ones are issued.
+     */
+    issueEnrollmentToken: (ttlMs: number, options: { readonly workerId?: string | undefined } = {}) =>
       Effect.map(random.randomBytes(24), bytes => {
         const now = Date.now()
-        for (const [token, expiresAt] of tokens) if (expiresAt < now) tokens.delete(token)
+        for (const [token, issued] of tokens) if (issued.expiresAt < now) tokens.delete(token)
         const token = toHex(bytes)
-        tokens.set(token, now + ttlMs)
+        tokens.set(token, { expiresAt: now + ttlMs, workerId: options.workerId })
         return token
       }),
-    liveWorkers: Effect.sync((): ReadonlyArray<WorkerInfo> => liveSessions()),
-    /** The least loaded live worker advertising `tool`: fewest outstanding requests, then most slots, then lowest id. */
-    pickWorker: (input: { readonly tool: string }): Effect.Effect<Option.Option<WorkerInfo>> =>
+    liveWorkers: Effect.sync((): ReadonlyArray<WorkerInfo> => liveSessions().map(infoOf)),
+    /** Requests a live worker has not answered yet. */
+    outstanding: (workerId: string) => sessions.get(workerId)?.pending.size ?? 0,
+    /** Whether a live worker is draining (never picked for new work). */
+    isDraining: (workerId: string) => sessions.get(workerId)?.draining === true,
+    /**
+     * Waits until `workerId` is live (it may already be). The caller bounds the wait; a join after an interrupted wait is
+     * still a normal join.
+     */
+    awaitWorker: (workerId: string) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const joined = yield* PubSub.subscribe(events)
+          let session = sessions.get(workerId)
+          while (session?.status !== 'live') {
+            yield* PubSub.take(joined)
+            session = sessions.get(workerId)
+          }
+          return infoOf(session)
+        }),
+      ),
+    /**
+     * Stops picking `workerId`, waits until its outstanding requests settle (or `timeoutMs` passes), then closes its
+     * connection. Answers how many requests were still outstanding when it closed (0 after a clean drain).
+     */
+    drain: (workerId: string, timeoutMs: number) =>
+      Effect.gen(function* () {
+        const session = sessions.get(workerId)
+        if (session === undefined || session.status === 'lost') return 0
+        session.draining = true
+        const settled = Effect.scoped(
+          Effect.gen(function* () {
+            const updates = yield* PubSub.subscribe(events)
+            while (session.pending.size > 0 && session.status === 'live') yield* PubSub.take(updates)
+          }),
+        )
+        yield* Effect.ignore(Effect.timeout(settled, timeoutMs))
+        const left = session.pending.size
+        yield* markLost(session, 'drained')
+        return left
+      }),
+    /** The least loaded live worker advertising `tool` (and every label in `labels`): fewest outstanding requests, then most slots, then lowest id. */
+    pickWorker: (input: { readonly tool: string; readonly labels?: ReadonlyArray<string> | undefined }): Effect.Effect<Option.Option<WorkerInfo>> =>
       Effect.sync(() =>
         Option.fromUndefinedOr(
           liveSessions()
-            .filter(session => session.capabilities.tools.includes(input.tool) && session.capabilities.slots > 0)
+            .filter(
+              session =>
+                !session.draining &&
+                session.capabilities.tools.includes(input.tool) &&
+                session.capabilities.slots > 0 &&
+                hasLabels(session.capabilities.labels, input.labels ?? []),
+            )
             .sort(
               (left, right) => left.pending.size - right.pending.size || right.capabilities.slots - left.capabilities.slots || left.id.localeCompare(right.id),
-            )[0],
+            )
+            .map(infoOf)[0],
         ),
       ),
     awaitWorkers: (count: number) =>
