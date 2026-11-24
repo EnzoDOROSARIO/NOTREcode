@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Members</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font:
+          14px/1.4 system-ui,
+          sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 12px;
+        max-width: 720px;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 16px 0 8px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        text-align: left;
+        padding: 6px 4px;
+        border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+        overflow-wrap: anywhere;
+      }
+      button,
+      select,
+      input {
+        min-height: 44px;
+        min-width: 44px;
+        font: inherit;
+        box-sizing: border-box;
+      }
+      form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 8px 0;
+      }
+      input {
+        flex: 1 1 160px;
+      }
+      [role='alert'] {
+        color: #b3261e;
+      }
+      code {
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+  <body>
+    <p id="state" role="status">Loading…</p>
+    <label
+      >Organization
+      <select id="org" aria-label="Organization"></select
+    ></label>
+    <h2>Members</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Participant</th>
+          <th>Role</th>
+          <th>Source</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="members"></tbody>
+    </table>
+    <form id="add">
+      <input name="participant" placeholder="Participant id" aria-label="Participant id" required />
+      <select name="role" aria-label="Role" id="roles"></select>
+      <button>Add</button>
+    </form>
+    <h2>Invite</h2>
+    <form id="invite">
+      <select name="role" aria-label="Invited role" id="invite-roles"></select>
+      <button>Create invitation</button>
+    </form>
+    <p id="code"></p>
+    <form id="create">
+      <input name="id" placeholder="New organization id" aria-label="New organization id" required />
+      <button>Create organization</button>
+    </form>
+    <p id="error" role="alert"></p>
+    <script>
+      // Sandboxed frame: every call goes through the page as `mao.invoke`, filtered by this plugin's grants.
+      const pending = new Map()
+      let counter = 0
+      const call = (operation, input) =>
+        new Promise((resolve, reject) => {
+          const id = String(++counter)
+          pending.set(id, { resolve, reject })
+          parent.postMessage({ type: 'mao.invoke', id, operation, input }, '*')
+        })
+      window.addEventListener('message', event => {
+        const data = event.data
+        if (data?.type === 'mao.init') refresh()
+        if (data?.type !== 'mao.result') return
+        const waiting = pending.get(data.id)
+        if (!waiting) return
+        pending.delete(data.id)
+        data.ok ? waiting.resolve(data.output) : waiting.reject(new Error(data.error?.hint ? `${data.error.message} ${data.error.hint}` : data.error?.message))
+      })
+      const $ = id => document.getElementById(id)
+      const text = (tag, value) => Object.assign(document.createElement(tag), { textContent: value })
+      const fail = error => ($('error').textContent = error.message)
+      const option = (value, selected) => Object.assign(document.createElement('option'), { value, textContent: value, selected })
+      let roles = []
+
+      async function refresh() {
+        $('error').textContent = ''
+        try {
+          const listed = await call('orgs.list', {})
+          $('state').textContent = listed.enforced ? 'Membership is on.' : 'Membership is off: no organization exists, so everyone may do everything.'
+          const current = $('org').value
+          $('org').replaceChildren(...listed.orgs.map(org => option(org.id, org.id === current)))
+          if ($('org').value) await showOrg($('org').value)
+        } catch (error) {
+          fail(error)
+        }
+      }
+
+      async function showOrg(org) {
+        const detail = await call('orgs.get', { org })
+        roles = detail.roles.map(role => role.name)
+        for (const id of ['roles', 'invite-roles']) $(id).replaceChildren(...roles.map(role => option(role, role === 'member')))
+        $('members').replaceChildren(
+          ...detail.members.map(member => {
+            const row = document.createElement('tr')
+            const role = document.createElement('select')
+            role.setAttribute('aria-label', `Role of ${member.participant}`)
+            role.replaceChildren(...roles.map(name => option(name, name === member.role)))
+            role.onchange = () =>
+              call('members.update', { org, participant: member.participant, role: role.value, ...(member.project ? { project: member.project } : {}) }).then(
+                refresh,
+                fail,
+              )
+            const remove = text('button', 'Remove')
+            remove.setAttribute('aria-label', `Remove ${member.participant}`)
+            remove.onclick = () =>
+              call('members.remove', { org, participant: member.participant, confirm: true, ...(member.project ? { project: member.project } : {}) }).then(
+                refresh,
+                fail,
+              )
+            const cells = [
+              text('td', member.participant + (member.project ? ` (${member.project})` : '')),
+              document.createElement('td'),
+              text('td', member.source),
+              document.createElement('td'),
+            ]
+            cells[1].append(role)
+            cells[3].append(remove)
+            row.append(...cells)
+            return row
+          }),
+        )
+      }
+
+      $('org').onchange = () => showOrg($('org').value).catch(fail)
+      $('add').onsubmit = event => {
+        event.preventDefault()
+        const form = new FormData(event.target)
+        call('members.add', { org: $('org').value, participant: form.get('participant'), role: form.get('role') }).then(refresh, fail)
+      }
+      $('invite').onsubmit = event => {
+        event.preventDefault()
+        call('members.invite', { org: $('org').value, role: new FormData(event.target).get('role') }).then(result => {
+          $('code').replaceChildren(text('span', 'Shown once: '), text('code', result.code))
+        }, fail)
+      }
+      $('create').onsubmit = event => {
+        event.preventDefault()
+        call('orgs.create', { id: new FormData(event.target).get('id') }).then(refresh, fail)
+      }
+    </script>
+  </body>
+</html>

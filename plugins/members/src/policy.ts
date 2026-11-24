@@ -1,0 +1,212 @@
+import type { Participant } from '@maocode/kernel'
+import type { BuiltinRole, Membership, Org, OrgProject, Right, ThreadGrant, Visibility } from './contracts.ts'
+import { builtinRoles, rights } from './contracts.ts'
+
+/**
+ * The access decision as pure data → verdict, so every rule is unit-testable without a kernel. The plugin loads a
+ * `Snapshot` from SQLite, hands it here with the caller and the operation, and turns the result into a guard verdict.
+ */
+
+export interface CustomRole {
+  readonly org: string
+  readonly name: string
+  readonly operations: ReadonlyArray<string>
+}
+
+export interface ThreadSetting {
+  readonly visibility: Visibility
+  readonly grants: ReadonlyArray<ThreadGrant>
+}
+
+export interface Snapshot {
+  readonly orgs: ReadonlyArray<Org>
+  readonly memberships: ReadonlyArray<Membership>
+  readonly roles: ReadonlyArray<CustomRole>
+  readonly projects: ReadonlyArray<OrgProject>
+  readonly threads: ReadonlyMap<string, ThreadSetting>
+}
+
+export const emptySnapshot: Snapshot = { orgs: [], memberships: [], roles: [], projects: [], threads: new Map() }
+
+/** What a guard knows about the thread an operation touches. */
+export interface ThreadFacts {
+  readonly id: string
+  readonly project: string | null
+  readonly createdBy: string
+}
+
+/**
+ * Which right each guarded operation needs on the thread it names. An operation listed here gets an admit guard; one
+ * with no thread in its input (`threads.create`, `runs.start` without a thread) is checked against the caller's role only.
+ */
+export const defaultOperationRights = {
+  'threads.get': 'read',
+  'threads.export': 'read',
+  'threads.fork': 'read',
+  'threads.tree': 'read',
+  'threads.diff': 'read',
+  'threads.access': 'read',
+  'messages.list': 'read',
+  'messages.watch': 'read',
+  'presence.get': 'read',
+  'agent.context': 'read',
+  'agent.events': 'read',
+  'agent.children': 'read',
+  'runs.get': 'read',
+  'runs.list': 'read',
+  'runs.watch': 'read',
+  'runs.timeline': 'read',
+  'runs.children': 'read',
+  'messages.send': 'queue',
+  'threads.create': 'queue',
+  'agent.run': 'steer',
+  'agent.steer': 'steer',
+  'agent.interrupt': 'steer',
+  'agent.mode': 'steer',
+  'agent.delegate': 'steer',
+  'threads.handoff': 'steer',
+  'runs.start': 'steer',
+  'runs.cancel': 'steer',
+  'runs.pause': 'steer',
+  'runs.resume': 'steer',
+  'runs.retry': 'steer',
+  'runs.signal': 'steer',
+  'runs.approve': 'approve',
+  'runs.reject': 'approve',
+  'agent.plan.approve': 'approve',
+  'threads.rename': 'manage',
+  'threads.archive': 'manage',
+  'threads.unarchive': 'manage',
+  'threads.link': 'manage',
+  'threads.share': 'manage',
+  'threads.unshare': 'manage',
+} satisfies Readonly<Record<string, Right>>
+
+/**
+ * A viewer reads; a member may also send, steer and approve but shares or unshares only the threads it created; owners and admins may do everything. Lists and feeds (`threads.list`,
+ * `threads.watch`, …) are filtered per thread instead, and administrative operations check `owner`/`admin` themselves.
+ */
+const readOperations = Object.entries(defaultOperationRights)
+  .filter(([, right]) => right === 'read')
+  .map(([operation]) => operation)
+const builtinPatterns = {
+  owner: ['*'],
+  admin: ['*'],
+  member: Object.keys(defaultOperationRights).filter(operation => operation !== 'threads.share' && operation !== 'threads.unshare'),
+  viewer: readOperations,
+} satisfies Readonly<Record<BuiltinRole, ReadonlyArray<string>>>
+
+const isBuiltinRole = (role: string): role is BuiltinRole => builtinRoles.some(name => name === role)
+
+/** `*`, an exact id, or `prefix.*`. */
+const matches = (pattern: string, operation: string) =>
+  pattern === '*' || pattern === operation || (pattern.endsWith('.*') && operation.startsWith(pattern.slice(0, -1)))
+
+/** Rights travel with the person: an agent acting for someone has that person's rights, never more. */
+const subjectOf = (participant: Participant): Participant => (participant.onBehalfOf === undefined ? participant : subjectOf(participant.onBehalfOf))
+
+const enforced = (snapshot: Snapshot) => snapshot.orgs.length > 0
+
+/** The organization a project's threads belong to: the one that claimed the project, else the default one. */
+const orgOf = (snapshot: Snapshot, project: string | null): Org | undefined => {
+  const claimed = project === null ? undefined : snapshot.projects.find(entry => entry.project === project)
+  return snapshot.orgs.find(org => org.id === claimed?.org) ?? snapshot.orgs.find(org => org.isDefault) ?? snapshot.orgs[0]
+}
+
+/** A project role overrides the organization role in that project. */
+const membershipOf = (snapshot: Snapshot, options: { readonly org: string; readonly subject: string; readonly project: string | null }) => {
+  const rows = snapshot.memberships.filter(row => row.org === options.org && row.participant === options.subject)
+  return rows.find(row => options.project !== null && row.project === options.project) ?? rows.find(row => row.project === null)
+}
+
+const patternsOf = (snapshot: Snapshot, options: { readonly org: string; readonly role: string }): ReadonlyArray<string> =>
+  isBuiltinRole(options.role)
+    ? builtinPatterns[options.role]
+    : (snapshot.roles.find(role => role.org === options.org && role.name === options.role)?.operations ?? [])
+
+const isAdminRole = (role: string | undefined) => role === 'owner' || role === 'admin'
+
+const owners = (snapshot: Snapshot, org: string) => snapshot.memberships.filter(row => row.org === org && row.role === 'owner' && row.project === null)
+
+export type Decision = { readonly allowed: true } | { readonly allowed: false; readonly reason: string }
+
+const allow: Decision = { allowed: true }
+const deny = (reason: string): Decision => ({ allowed: false, reason })
+
+export interface DecideOptions {
+  readonly snapshot: Snapshot
+  readonly subject: string
+  /** Participant ids that own the installation (the configured local participant): allowed everything. */
+  readonly installationOwners: ReadonlySet<string>
+  readonly operation: string
+  readonly right: Right | undefined
+  readonly thread: ThreadFacts | undefined
+  /** The project of a call without a thread (`threads.create { project }`, the invocation's scope). */
+  readonly project: string | null
+  readonly defaultVisibility: Visibility
+}
+
+const settingOf = (options: { readonly snapshot: Snapshot; readonly thread: ThreadFacts; readonly defaultVisibility: Visibility }): ThreadSetting =>
+  options.snapshot.threads.get(options.thread.id) ?? { visibility: options.defaultVisibility, grants: [] }
+
+/**
+ * The rule, in order: no organization → allowed (today's single-user behavior); installation owner → allowed;
+ * owner or admin of the thread's organization → allowed; a member who created the thread → allowed; an explicit grant
+ * of the needed right → allowed (also for a non-member guest); a private thread → refused; not a member → refused;
+ * otherwise the member's role decides by operation pattern.
+ */
+const decide = (options: DecideOptions): Decision => {
+  if (!enforced(options.snapshot) || options.installationOwners.has(options.subject)) return allow
+  const project = options.thread === undefined ? options.project : options.thread.project
+  const org = orgOf(options.snapshot, project)
+  if (org === undefined) return allow
+  const membership = membershipOf(options.snapshot, { org: org.id, subject: options.subject, project })
+  if (isAdminRole(membership?.role)) return allow
+  if (options.thread !== undefined) {
+    if (membership !== undefined && options.thread.createdBy === options.subject) return allow
+    const setting = settingOf({ snapshot: options.snapshot, thread: options.thread, defaultVisibility: options.defaultVisibility })
+    const right = options.right
+    if (right !== undefined && setting.grants.some(grant => grant.participant === options.subject && grant.rights.includes(right))) return allow
+    if (setting.visibility === 'private')
+      return deny(
+        `thread ${options.thread.id} is private and ${options.subject} has no ${right ?? 'access'} grant on it; ask its creator or an admin of ${org.id} to run \`mao threads share ${options.thread.id} --with ${options.subject}\``,
+      )
+  }
+  if (membership === undefined)
+    return deny(
+      `${options.subject} is not a member of organization ${org.id}${project === null ? '' : ` (project ${project})`}; ask an owner or admin to run \`mao members add ${org.id} ${options.subject} --role member\` or to send an invitation (\`mao members invite ${org.id}\`)`,
+    )
+  if (patternsOf(options.snapshot, { org: org.id, role: membership.role }).some(pattern => matches(pattern, options.operation))) return allow
+  return deny(
+    `role ${membership.role} in ${org.id} does not allow ${options.operation}; ask an owner or admin to change the role (\`mao members update ${org.id} ${options.subject} --role member\`) or to grant ${options.right ?? 'it'} on the thread`,
+  )
+}
+
+/** Every right the subject holds on one thread, for `threads.access`. */
+const threadRights = (options: Omit<DecideOptions, 'operation' | 'right' | 'project'> & { readonly thread: ThreadFacts }): ReadonlyArray<Right> =>
+  rights.filter(right =>
+    Object.entries(defaultOperationRights).some(
+      ([operation, needed]) => needed === right && decide({ ...options, operation, right, project: options.thread.project }).allowed,
+    ),
+  )
+
+/** The member and the role an administrative call acts with in an organization. */
+const roleIn = (options: { readonly snapshot: Snapshot; readonly org: string; readonly subject: string }) =>
+  membershipOf(options.snapshot, { org: options.org, subject: options.subject, project: null })?.role
+
+export const Policy = {
+  subjectOf,
+  enforced,
+  orgOf,
+  membershipOf,
+  patternsOf,
+  isAdminRole,
+  isBuiltinRole,
+  builtinPatterns,
+  owners,
+  matches,
+  decide,
+  threadRights,
+  roleIn,
+  settingOf,
+}
