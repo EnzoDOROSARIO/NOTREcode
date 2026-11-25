@@ -370,6 +370,10 @@ export const WorkspaceRepoIntegration = Schema.Struct({
   conflicts: Schema.Array(Revision),
   baseAdvanced: Schema.Boolean,
   upToDate: Schema.Boolean,
+  /** The commit the base pointed at when this call read it. */
+  baseCommit: Schema.String,
+  /** `expectedBaseCommits` named another commit: nothing was rebased or landed here. */
+  baseMoved: Schema.Boolean,
   note: Schema.NullOr(Schema.String),
 })
 export type WorkspaceRepoIntegration = typeof WorkspaceRepoIntegration.Type
@@ -385,6 +389,13 @@ export const workspacesIntegrate = defineOperation({
      * `(no description set)`. The backlog fills it with `b:<id> <title>` for an item's attempt.
      */
     description: Schema.optionalKey(Schema.NonEmptyString.check(Schema.isMaxLength(2_000))),
+    land: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'false: rebase onto the base and stop, leaving the base where it is (the integration queue runs the checks in between). Default true.',
+    }),
+    expectedBaseCommits: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)).annotate({
+      description:
+        "Repository name → the commit its base must still point at (a previous call's `baseCommits`); a repository whose base moved is left alone and `baseMoved` is true.",
+    }),
   }),
   output: Schema.Struct({
     thread: Schema.String,
@@ -397,6 +408,10 @@ export const workspacesIntegrate = defineOperation({
     baseAdvanced: Schema.Boolean,
     /** Every member repository had no non-empty revision above its base, so nothing was rebased. */
     upToDate: Schema.Boolean,
+    /** Repository name → the commit its base pointed at when this call read it; every repository. */
+    baseCommits: Schema.Record(Schema.String, Schema.String),
+    /** At least one repository's base moved since `expectedBaseCommits` was taken, so nothing was landed there. */
+    baseMoved: Schema.Boolean,
     /** What to do next, or why the base was left alone. */
     note: Schema.NullOr(Schema.String),
     /** One entry per member repository of a multi-repo workspace; empty for a single-repo project. */
