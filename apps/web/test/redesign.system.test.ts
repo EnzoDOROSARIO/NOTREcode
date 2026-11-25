@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { click, fill, openSession, platform, press, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { click, fill, openMenu, openSession, platform, press, pressKey, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * The redesign proof: every main view at desktop and phone, light and dark, in one session. With
@@ -187,13 +187,13 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
       'walks every view in four variants',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openSession(script, { env: { MAOCODE_WEB_ENABLE: 'backlog' } })
           const findings: Array<string> = []
 
           for (const viewport of variants) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `redesign/${phase}/${viewport.name}-${name}.png`)
-            const openSidebar = isPhone(viewport) ? click(page, 'button', 'Threads') : Effect.void
+            const openSidebar = openMenu(page, viewport)
             const checkContrast = (view: string) =>
               Effect.map(lowContrast(page), low => {
                 if (low.length > 0) findings.push(`${viewport.name} ${view}: contrast under 4.5:1: ${low.join(', ')}`)
@@ -214,8 +214,8 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             // The one group fills the main area (an atom only packages/docklayout uses was once left out of the sheet).
             const widths = yield* Effect.promise(() =>
               page.evaluate(() => ({
-                main: document.querySelector('#thread-view')?.getBoundingClientRect().width ?? 0,
-                group: document.querySelector('[data-wb-group]')?.getBoundingClientRect().width ?? 0,
+                main: document.querySelector('[data-wb-center]')?.getBoundingClientRect().width ?? 0,
+                group: document.querySelector('[data-wb-center] [data-wb-group]')?.getBoundingClientRect().width ?? 0,
               })),
             )
             if (!isPhone(viewport)) assert.isAtLeast(widths.group, widths.main - 2, 'the layout group fills the main area')
@@ -331,7 +331,7 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
               ['Traces', '#traces', '14-settings-traces'],
               ['Budgets', '#budgets', '15-settings-budgets'],
             ] as const) {
-              yield* click(page, 'tab', tab)
+              yield* settingsTab(page, tab)
               yield* seeAttached(page, selector)
               yield* shoot(name)
             }

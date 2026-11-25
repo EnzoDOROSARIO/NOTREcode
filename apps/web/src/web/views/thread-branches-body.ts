@@ -114,7 +114,7 @@ const GhostStyle = ButtonStyles.ghostSm
 const SolidStyle = ButtonStyles.primarySm
 
 const styles = {
-  anchor: css.class({ position: 'relative', display: 'inline-flex' }),
+  anchor: css.class({ position: 'relative', display: 'inline-flex', flex: 'none' }),
   panel: css.class({
     position: 'fixed',
     top: '56px',

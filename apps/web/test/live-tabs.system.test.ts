@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, pressKey, type Viewport } from './dev-session.ts'
+import { centerGroup, openSession, platform, pressKey, type Viewport } from './dev-session.ts'
 
 /**
  * Every thread tab is a live thread view with its own state: two tabs side by side on two threads, one parked on an
@@ -36,7 +36,7 @@ const send = (page: Page, panel: string, text: string) =>
     await inPanel(page, panel, '#message-draft').press('Enter')
   })
 const bodies = (page: Page) =>
-  Effect.promise(() => page.locator('[data-wb-body]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-wb-body') ?? '')))
+  Effect.promise(() => page.locator(`${centerGroup} [data-wb-body]`).evaluateAll(nodes => nodes.map(node => node.getAttribute('data-wb-body') ?? '')))
 
 describe('live thread tabs', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -57,11 +57,11 @@ describe('live thread tabs', () => {
             yield* wait(page, first, '#run-state[data-state="waitingApproval"]')
 
             // A second thread tab, split to the right, starts thread B while A still waits.
-            yield* Effect.promise(() => page.locator('[data-wb-menu]').first().click())
+            yield* Effect.promise(() => page.locator(`${centerGroup} [data-wb-menu]`).first().click())
             yield* Effect.promise(() => page.locator('[data-wb-open-kind="thread"]').first().click())
-            yield* Effect.promise(() => page.locator('[data-wb-tab]').nth(1).waitFor())
+            yield* Effect.promise(() => page.locator(`${centerGroup} [data-wb-tab]`).nth(1).waitFor())
             yield* pressKey(page, 'Control+Alt+\\')
-            yield* Effect.promise(() => page.locator('[data-wb-group]').nth(1).waitFor())
+            yield* Effect.promise(() => page.locator(centerGroup).nth(1).waitFor())
             const shown = yield* bodies(page)
             const second = shown.find(panel => panel !== first)
             assert.strictEqual(shown.length, 2, 'two groups, each showing its tab')

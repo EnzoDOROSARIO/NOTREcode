@@ -98,7 +98,7 @@ const OptionStyle = ButtonStyles.ghostSm
 const CancelStyle = ButtonStyles.ghostSm
 
 const styles = {
-  anchor: css.class({ position: 'relative', display: 'inline-flex' }),
+  anchor: css.class({ position: 'relative', display: 'inline-flex', flex: 'none' }),
   button: css.class({ width: '30px', minWidth: '30px', height: '30px', minHeight: '30px', padding: 0 }),
   panel: css.class({
     position: 'absolute',
@@ -116,7 +116,8 @@ const styles = {
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     boxShadow: 'raised',
-    phone: { position: 'fixed', top: '56px', $raw: { right: '8px', left: '8px' }, width: 'auto' },
+    // Fixed to the screen's sides but at its static place under the button: below the header, wherever the shell puts it.
+    phone: { position: 'fixed', width: 'auto', $raw: { top: 'auto', right: '8px', left: '8px', marginTop: '48px' } },
   }),
   heading: css.class({ margin: 0, paddingInline: 1, paddingBlock: 0.5, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   option: css.class({ justifyContent: 'flex-start', width: '100%' }),

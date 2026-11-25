@@ -2,7 +2,21 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { pageTools, type ToolAnswer } from '@maocode/webmcp/driver'
 import { Effect, Schema } from 'effect'
-import { click, fill, openSession, platform, press, pressKey, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
+import {
+  centerGroup,
+  fill,
+  openSession,
+  openSettings,
+  openThreads,
+  platform,
+  press,
+  pressKey,
+  seeAttached,
+  seeText,
+  settingsTab,
+  type Viewport,
+  webmcpBrowser,
+} from './dev-session.ts'
 
 /**
  * The workbench in the real app: thread tabs per thread with live titles, a plugin's panel kind opened twice with
@@ -93,10 +107,10 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
             yield* fill(page, '#message-draft', `Alpha ${viewport.name}`)
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'Noted.')
-            if (!isPhone(viewport)) yield* seeText(page, '[data-wb-tab]', `Alpha ${viewport.name}`)
+            if (!isPhone(viewport)) yield* seeText(page, `${centerGroup} [data-wb-tab]`, `Alpha ${viewport.name}`)
 
             // The plugin's statusbar item sits in the sidebar footer, with its own state.
-            if (isPhone(viewport)) yield* click(page, 'button', 'Threads')
+            yield* openThreads(page, viewport)
             yield* Effect.promise(() => page.locator('[data-scratchpad-status]').click())
             yield* seeAttached(page, '[data-scratchpad-status="pinned"]')
             if (isPhone(viewport)) yield* pressKey(page, 'Escape')
@@ -110,9 +124,9 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
               yield* shoot('01-two-scratchpads')
 
               // Drag the second pad's tab onto the right edge of the group: a split, both texts kept.
-              const tabs = page.locator('[data-wb-tab]')
+              const tabs = page.locator(`${centerGroup} [data-wb-tab]`)
               const last = yield* Effect.promise(() => tabs.last().boundingBox())
-              const group = yield* box(page, '[data-wb-group]')
+              const group = yield* box(page, centerGroup)
               assert.isNotNull(last)
               if (last === null) return
               yield* drag(
@@ -121,7 +135,7 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
                 { x: group.x + group.width - 30, y: group.y + group.height / 2 },
                 '[data-wb-overlay="right"]',
               )
-              assert.strictEqual(yield* count(page, '[data-wb-group]'), 2, 'the drop split the group')
+              assert.strictEqual(yield* count(page, centerGroup), 2, 'the drop split the group')
               const texts = yield* Effect.promise(() =>
                 page.locator('[data-scratchpad]').evaluateAll(nodes => nodes.map(node => (node instanceof HTMLTextAreaElement ? node.value : ''))),
               )
@@ -129,23 +143,23 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
               yield* shoot('02-split')
 
               // Keyboard: maximize and restore the focused group, then float and dock it.
-              yield* Effect.promise(() => page.locator('[data-wb-tab][aria-selected="true"]').last().focus())
+              yield* Effect.promise(() => page.locator(`${centerGroup} [data-wb-tab][aria-selected="true"]`).last().focus())
               yield* pressKey(page, 'Control+Alt+Enter')
-              yield* seeAttached(page, '[data-wb-group][data-maximized]')
+              yield* seeAttached(page, `${centerGroup}[data-maximized]`)
               yield* shoot('03-maximized')
               yield* pressKey(page, 'Control+Alt+Enter')
-              yield* Effect.promise(() => page.locator('[data-wb-group][data-maximized]').waitFor({ state: 'detached' }))
+              yield* Effect.promise(() => page.locator(`${centerGroup}[data-maximized]`).waitFor({ state: 'detached' }))
               yield* pressKey(page, 'Control+Alt+f')
-              yield* seeAttached(page, '[data-wb-group][data-wb-floating]')
+              yield* seeAttached(page, `${centerGroup}[data-wb-floating]`)
               yield* shoot('04-floating')
               yield* pressKey(page, 'Control+Alt+f')
-              yield* Effect.promise(() => page.locator('[data-wb-group][data-wb-floating]').waitFor({ state: 'detached' }))
+              yield* Effect.promise(() => page.locator(`${centerGroup}[data-wb-floating]`).waitFor({ state: 'detached' }))
 
               // The arrangement and the pads' texts come back after a reload.
               yield* Effect.promise(() => page.locator('[data-wb-root][data-wb-saved="true"]').waitFor())
               yield* Effect.promise(() => page.reload())
               yield* seeAttached(page, '#thread-view [data-wb-root]:not([data-wb-loading])')
-              yield* Effect.promise(() => page.locator('[data-wb-group]').nth(1).waitFor())
+              yield* Effect.promise(() => page.locator(centerGroup).nth(1).waitFor())
               yield* Effect.promise(() => page.locator('[data-scratchpad]').nth(1).waitFor())
               const restored = yield* Effect.promise(() =>
                 page.locator('[data-scratchpad]').evaluateAll(nodes => nodes.map(node => (node instanceof HTMLTextAreaElement ? node.value : ''))),
@@ -158,10 +172,9 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
             }
 
             // A built-in plugin's settings section (members ships a sandboxed page): its own tab in Settings.
-            if (isPhone(viewport)) yield* click(page, 'button', 'Threads')
-            yield* click(page, 'button', 'Settings')
+            yield* openSettings(page, viewport)
             yield* seeAttached(page, '#config')
-            yield* click(page, 'tab', 'Members')
+            yield* settingsTab(page, 'Members')
             yield* seeAttached(page, '[data-settings-section="members.settings"] iframe[data-wb-frame]')
             yield* Effect.promise(() =>
               page.frameLocator('[data-settings-section="members.settings"] iframe').locator('body *').first().waitFor({ state: 'attached' }),

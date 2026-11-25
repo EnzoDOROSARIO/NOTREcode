@@ -1113,7 +1113,7 @@ const settingsSections = (model: Model, h: HtmlBuilder<Message>): Html => {
           label: item.title ?? item.id,
           panel: h.div(
             [h.Class(settingsPanel), h.DataAttribute('settings-section', item.id)],
-            [settingsSlot(model, h, { slot: { name: shellSlots.settings, input: {}, key: 'settings', item: item.id } })],
+            [slotIn(`settings-sections-slot:${item.id}`)(model, h, { slot: { name: shellSlots.settings, input: {}, key: 'settings', item: item.id } })],
           ),
         })),
       ],
@@ -1231,7 +1231,6 @@ const panelView = (model: Model, h: HtmlBuilder<Message>, panel: Panel): Html =>
 // one placement crashed the page with a duplicate `h.submodel` slotId, test/usage-settings.system.test.ts).
 const usagePanel = children.usage.viewIn('usage-panel')
 const tracesPanel = children.traces.viewIn('traces-panel')
-const settingsSlot = children.panels.viewIn('settings-sections-slot')
 const sidebarSlot = children.panels.viewIn('sidebar-sections-slot')
 const statusSlot = children.panels.viewIn('statusbar-items-slot')
 const paletteSlot = children.panels.viewIn('palette-actions-slot')
