@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./settings-contracts": "./src/settings-contracts.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -14,6 +15,13 @@
     "@maocode/memory": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "smol-toml": "1.9.1"
+  },
+  "devDependencies": {
+    "@maocode/config": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/policies": "workspace:*",
+    "@maocode/runtime": "workspace:*"
   }
 }

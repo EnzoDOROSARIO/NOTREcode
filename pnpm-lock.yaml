@@ -3240,6 +3240,22 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+      smol-toml:
+        specifier: 1.9.1
+        version: 1.9.1
+    devDependencies:
+      '@maocode/config':
+        specifier: workspace:*
+        version: link:../config
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/policies':
+        specifier: workspace:*
+        version: link:../policies
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
 
   plugins/skills:
     dependencies:

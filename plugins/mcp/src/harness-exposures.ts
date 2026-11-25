@@ -757,6 +757,34 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: ['imported {@input.id} as thread {id}: {title}', { status: 'continue it with `mao repl --resume {id}`' }],
     },
   },
+  {
+    _tag: 'Tool',
+    operation: 'sessions.settings.preview',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{source} settings: {items|count} item(s); `sessions.settings.apply` imports the new ones.',
+        { each: 'items', lines: ['{status}\t{kind}\t{name}\t{summary}[[\tsecrets: {secrets|join:, }]]', { status: '{reason}' }] },
+        { each: 'files', lines: [{ status: '{path}: {status}[[ — {reason}]]' }] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'sessions.settings.apply',
+    destructive: true,
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'applied',
+          lines: ['{ok|yes:applied}{ok|no:failed}\t{id}[[\t{error}]]'],
+          empty: 'nothing was applied.',
+        },
+        { each: 'skipped', lines: [{ status: 'skipped {id}: {reason}' }] },
+      ],
+    },
+  },
 
   // Skills (the skills plugin marks them; this adds the rendering).
   {

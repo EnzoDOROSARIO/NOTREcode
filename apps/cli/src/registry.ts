@@ -24,6 +24,7 @@ import { promptsList, promptsRemove, promptsSave } from '@maocode/prompt-stash/c
 import { operations as relayOperations } from '@maocode/relay/contracts'
 import { operations as skillsOperations } from '@maocode/skills/contracts'
 import { operations as sessionsOperations } from '@maocode/sessions/contracts'
+import { operations as sessionsSettingsOperations } from '@maocode/sessions/settings-contracts'
 import { operationsContracts, operationsExplain, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '@maocode/runtime'
 import {
   runsApprove,
@@ -121,6 +122,7 @@ const cliContracts = [
   ...watchtowerOperations,
   ...webmcpOperations,
   ...sessionsOperations,
+  ...sessionsSettingsOperations,
   ...triggersOperations,
   ...delegationOperations,
   ...handoffOperations,

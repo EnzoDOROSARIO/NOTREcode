@@ -98,3 +98,43 @@ The FTS5 table `sessions_fts` is created at setup when the SQLite build has FTS5
 5. A session file over 64 MiB is reported in `failed` instead of being read whole.
 6. Appending only what a session gained since its import is not done: `again: true` makes a full copy and a re-import
    without it returns the thread the first import made.
+
+## Settings import
+
+`sessions.settings.preview` and `sessions.settings.apply` (`@maocode/sessions/settings-contracts`, `settings-*.ts`) read
+another harness's own settings and import what maocode has an operation for. They live under `sessions.` so the existing
+`sessions` capability loads them; they are a second plugin (`sessions-settings`) with no dependency on the other plugins,
+and every call goes through `kernel.invokeEncoded`, so a plugin that is not loaded degrades to an `unavailable` item
+instead of failing the preview.
+
+| Source     | Files (under `home`, and the project when one is named)                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `claude`   | `~/.claude.json` (`mcpServers`, `projects[<project>].mcpServers`), `~/.claude/settings.json`, `<project>/.mcp.json`, `<project>/.claude/settings.json` |
+| `codex`    | `~/.codex/config.toml` (`model`, `approval_policy`, `sandbox_mode`, `mcp_servers`)                                                                     |
+| `opencode` | `<configHome>/opencode/opencode.json` then `opencode.jsonc`, `<project>/opencode.json` (JSONC)                                                         |
+| `pi`       | `~/.pi/agent/settings.json` (`defaultProvider`, `defaultModel`)                                                                                        |
+
+`CODEX_HOME` and `XDG_CONFIG_HOME` are honoured only when the plugin has no explicit `home`, as for the session files.
+Later files win per MCP server name; a file that does not decode is reported `invalid` with the decoder's message, never
+its content.
+
+| Item kind       | Becomes                                                                                                                                                                                                                                                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mcp-server`    | `mcp.servers.add` `{ server, replace? }`. Every environment or header value is a `secret:<NAME>_<KEY>` reference and is listed in `secrets`; a codex `bearer_token_env_var` adds `Authorization: secret:<NAME>_AUTHORIZATION` and the item says to store `Bearer <token>`. A URL with a query string is `unsupported`.                                        |
+| `deny-rule`     | `policies.save` `{ name, tool, match, reason }`. `Bash(p:*)`/`Bash(p)` → `shell.run`; `Read(glob)` → `fs.read`; `Edit`/`Write(glob)` → `fs.write` and `fs.edit`; `WebFetch(domain:d)` → `web.fetch`; `mcp__srv__tool` → `mcp.<srv>.<tool>`; opencode `edit`/`bash`/`webfetch` deny entries. Everything else, and every `allow`/`ask` entry, is `unsupported`. |
+| `approval-mode` | `config.set approvals.mode`: claude `default`/`acceptEdits`/`bypassPermissions`, codex `approval_policy` (with `sandbox_mode: danger-full-access` for `full-access`), opencode's edit/bash matrix. Looser than the current mode → `loosens`.                                                                                                                  |
+| `default-model` | `config.set agent-loop.defaultModel`: a bare claude id gains `anthropic/`, a bare codex id `openai/`; a model `models.list` does not offer is `unsupported`.                                                                                                                                                                                                  |
+
+Statuses: `new` (nothing like it yet), `same`, `differs` (an existing server or rule with a different shape), `loosens`
+(a looser approval mode), `unsupported` (no maocode equivalent) and `unavailable` (the plugin that would carry it is not
+loaded). Names are `<source>: <native rule> → <operation>` for a rule that maps to several operations, clipped to 120.
+
+`sessions.settings.apply` recomputes the preview first — a client's items are never trusted — then runs one operation per
+selected item and reports `{ ok, error: "<_tag>: <hint>" }` per failure, so one refused write never aborts the batch.
+By default only `new` items apply; `differs` and `loosens` items apply only when named in `items`, and `confirm: true` is
+required. Each item's `secrets` list is what to set first (`mao secrets set <ALIAS>`), and the preview prints it.
+
+CLI: `mao sessions settings preview --source claude` and `mao sessions settings apply --source claude --yes`
+(generated from the exposures, with the preview shown before `--yes`). Tests: `plugins/sessions/test/settings.test.ts`
+(fake home and project, `test/settings-fixtures.ts`, invented values such as `secret-value-123` that must never appear in
+a preview, a log or a stored item).

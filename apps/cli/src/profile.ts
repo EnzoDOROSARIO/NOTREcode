@@ -329,8 +329,11 @@ const sessionsEntry = (options: EntryOptions): BuiltinPlugin =>
       ],
     },
     load: async config => {
-      const { sessionsPlugin } = await import('@maocode/sessions')
-      return [withSetupServices<SqlClient.SqlClient, PlatformServices>(sessionsPlugin(config), options.platform)]
+      const { sessionsPlugin, settingsImportPlugin } = await import('@maocode/sessions')
+      return [
+        withSetupServices<SqlClient.SqlClient, PlatformServices>(sessionsPlugin(config), options.platform),
+        withSetupServices<never, PlatformServices>(settingsImportPlugin({}), options.platform),
+      ]
     },
   })
 

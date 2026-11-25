@@ -1,0 +1,218 @@
+import { contribute, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
+import type { WireError } from '@maocode/kernel'
+import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import type { HarnessSource, ImportItem, SettingsFile } from './settings-contracts.ts'
+import { sessionsSettingsApply, sessionsSettingsPreview } from './settings-contracts.ts'
+import { HarnessSettingsReaders, type HarnessFileRole, type HarnessSourceFile } from './settings-readers.ts'
+import { type CurrentRule, type CurrentSettings, planItems } from './settings-plan.ts'
+
+export interface SettingsImportOptions {
+  /** The user home the other harnesses' files are under. Default `HOME`; tests pass a fake one. */
+  readonly home?: string
+}
+
+/** One file of another harness: where it lives (under the home or the project) and which reader takes it. */
+interface SourceFileSpec {
+  readonly role: HarnessFileRole
+  readonly path: string
+}
+
+const decodeServers = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ server: Schema.Struct({ name: Schema.String, transport: Schema.Json }) })))
+
+const ListedRules = Schema.Struct({
+  rules: Schema.Array(Schema.Struct({ name: Schema.String, tool: Schema.String, match: Schema.optionalKey(Schema.String) })),
+})
+const decodeRules = Schema.decodeUnknownEffect(ListedRules)
+
+const SettingValues = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })) })
+const decodeSettings = Schema.decodeUnknownEffect(SettingValues)
+
+const decodeModels = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
+
+const valueOf = (settings: ReadonlyArray<{ readonly key: string; readonly value: Schema.Json }>, key: string): string | null => {
+  const found = settings.find(setting => setting.key === key)
+  return found === undefined || typeof found.value !== 'string' ? null : found.value
+}
+
+/** One failed item's line: the wire error's tag and its recovery path. */
+const reasonOf = (error: WireError) => `${error._tag}: ${error.hint ?? 'the operation refused it'}`
+
+/**
+ * Settings import: reads the configuration of another harness (Claude Code, Codex, opencode, pi) and turns what it can
+ * into maocode operations. A preview changes nothing and shows every environment or header value as a `secret:ALIAS`
+ * reference; an apply recomputes that preview and runs one operation per item, so a missing plugin, a conflict or a
+ * refused write fails that item alone.
+ */
+export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
+  definePlugin({
+    id: 'sessions-settings',
+    version: '0.1.0',
+    operations: [sessionsSettingsPreview, sessionsSettingsApply],
+    setup: Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = options.home ?? Option.getOrUndefined(yield* Config.option(Config.String('HOME')))
+      // An explicit home is a whole user home: the environment's Codex and XDG directories belong to the real one.
+      const codexDir =
+        options.home === undefined
+          ? (Option.getOrUndefined(yield* Config.option(Config.String('CODEX_HOME'))) ?? (home === undefined ? undefined : path.join(home, '.codex')))
+          : home === undefined
+            ? undefined
+            : path.join(home, '.codex')
+      const configHome =
+        options.home === undefined
+          ? (Option.getOrUndefined(yield* Config.option(Config.String('XDG_CONFIG_HOME'))) ?? (home === undefined ? undefined : path.join(home, '.config')))
+          : home === undefined
+            ? undefined
+            : path.join(home, '.config')
+
+      const specsOf = (input: { readonly source: HarnessSource; readonly project: string | undefined }): ReadonlyArray<SourceFileSpec> => {
+        if (home === undefined) return []
+        const project = input.project
+        if (input.source === 'claude')
+          return [
+            { role: 'claude', path: path.join(home, '.claude.json') },
+            { role: 'claude-permissions', path: path.join(home, '.claude', 'settings.json') },
+            ...(project === undefined
+              ? []
+              : [
+                  { role: 'claude' as const, path: path.join(project, '.mcp.json') },
+                  { role: 'claude-permissions' as const, path: path.join(project, '.claude', 'settings.json') },
+                ]),
+          ]
+        if (input.source === 'codex') return codexDir === undefined ? [] : [{ role: 'codex', path: path.join(codexDir, 'config.toml') }]
+        if (input.source === 'opencode')
+          return [
+            ...(configHome === undefined
+              ? []
+              : [
+                  { role: 'opencode' as const, path: path.join(configHome, 'opencode', 'opencode.json') },
+                  { role: 'opencode' as const, path: path.join(configHome, 'opencode', 'opencode.jsonc') },
+                ]),
+            ...(project === undefined ? [] : [{ role: 'opencode' as const, path: path.join(project, 'opencode.json') }]),
+          ]
+        return [{ role: 'pi', path: path.join(home, '.pi', 'agent', 'settings.json') }]
+      }
+
+      /** Every file of the source, read once: a missing file is `missing`, one that does not decode becomes `invalid` later. */
+      const readFiles = (input: { readonly source: HarnessSource; readonly project: string | undefined }) =>
+        Effect.gen(function* () {
+          const read = yield* Effect.forEach(specsOf(input), spec =>
+            Effect.map(Effect.option(fs.readFileString(spec.path)), text => ({ spec, text: Option.getOrUndefined(text) })),
+          )
+          const files: ReadonlyArray<SettingsFile> = read.map(entry =>
+            entry.text === undefined ? { path: entry.spec.path, status: 'missing', reason: null } : { path: entry.spec.path, status: 'read', reason: null },
+          )
+          const present: ReadonlyArray<HarnessSourceFile> = read.flatMap(entry =>
+            entry.text === undefined ? [] : [{ path: entry.spec.path, role: entry.spec.role, text: entry.text }],
+          )
+          return { files, present }
+        })
+
+      /** What this installation already has, from whichever plugins are loaded: an absent one leaves its part null. */
+      const currentState = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const present = (id: string) => Effect.map(Effect.option(kernel.operation(id)), Option.isSome)
+
+        const servers = (yield* present('mcp.servers.config'))
+          ? yield* kernel.invokeEncoded('mcp.servers.config', {}).pipe(
+              Effect.flatMap(decodeServers),
+              Effect.map(rows => new Map(rows.map(row => [row.server.name, row.server.transport]))),
+              Effect.orElseSucceed((): ReadonlyMap<string, Schema.Json> | null => null),
+            )
+          : null
+
+        const rules = (yield* present('policies.list'))
+          ? yield* kernel.invokeEncoded('policies.list', {}).pipe(
+              Effect.flatMap(decodeRules),
+              Effect.map(rows => new Map<string, CurrentRule>(rows.rules.map(rule => [rule.name, { tool: rule.tool, match: rule.match ?? '' }]))),
+              Effect.orElseSucceed((): ReadonlyMap<string, CurrentRule> | null => null),
+            )
+          : null
+
+        const setting = (key: string) =>
+          kernel.invokeEncoded('config.get', { key }).pipe(
+            Effect.flatMap(decodeSettings),
+            Effect.map(settings => valueOf(settings.settings, key)),
+            Effect.orElseSucceed((): string | null => null),
+          )
+        const hasConfig = yield* present('config.get')
+        const mode = hasConfig ? yield* setting('approvals.mode') : null
+        const model = hasConfig ? yield* setting('agent-loop.defaultModel') : null
+
+        const models = (yield* present('models.list'))
+          ? yield* kernel.invokeEncoded('models.list', {}).pipe(
+              Effect.flatMap(decodeModels),
+              Effect.map(rows => new Set(rows.map(row => row.id))),
+              Effect.orElseSucceed((): ReadonlySet<string> | null => null),
+            )
+          : null
+
+        return { servers, rules, mode, model, models } satisfies CurrentSettings
+      })
+
+      const projectOf = (project: string | undefined) =>
+        Effect.gen(function* () {
+          if (project !== undefined) return project
+          return (yield* CurrentInvocation).scope.project
+        })
+
+      const preview = (input: typeof sessionsSettingsPreview.input.Type) =>
+        Effect.gen(function* () {
+          const project = yield* projectOf(input.project)
+          const { files, present } = yield* readFiles({ source: input.source, project })
+          const read = HarnessSettingsReaders.read({ source: input.source, project, files: present })
+          const invalid = new Map(read.invalid.map(entry => [entry.path, entry.reason]))
+          const settingsFiles: ReadonlyArray<SettingsFile> = files.map(file =>
+            invalid.has(file.path) ? { path: file.path, status: 'invalid', reason: invalid.get(file.path) ?? 'not readable' } : file,
+          )
+          const current = yield* currentState
+          const items = planItems({ source: input.source, settings: read.settings, current })
+          yield* Effect.annotateCurrentSpan({ source: input.source, items: items.length, secrets: new Set(items.flatMap(item => item.secrets)).size })
+          return { source: input.source, files: settingsFiles, items }
+        }).pipe(Effect.withSpan('sessions settings preview'))
+
+      /** The items an apply runs: `new` by default, or the named ones unless their status says there is nothing to do. */
+      const selectedFor = (planned: ReadonlyArray<ImportItem>, items: ReadonlyArray<string> | undefined) =>
+        planned.filter(item =>
+          items === undefined
+            ? item.status === 'new'
+            : items.includes(item.id) && item.status !== 'same' && item.status !== 'unsupported' && item.status !== 'unavailable',
+        )
+
+      const apply = (input: typeof sessionsSettingsApply.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const planned = yield* preview(input.project === undefined ? { source: input.source } : { source: input.source, project: input.project })
+          const selected = new Set(selectedFor(planned.items, input.items).map(item => item.id))
+          const applied: Array<{ id: string; ok: boolean; error: string | null }> = []
+          const skipped: Array<{ id: string; reason: string }> = []
+          // One call per item, in preview order: each keeps its own journal entry and a refusal never aborts the batch.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- items apply in preview order, one refusal never aborts the rest
+          for (const item of planned.items) {
+            if (!selected.has(item.id)) {
+              skipped.push({ id: item.id, reason: `status ${item.status}: ${item.reason ?? 'nothing to apply'}` })
+              continue
+            }
+            if (item.operation === null || item.input === null) {
+              skipped.push({ id: item.id, reason: item.reason ?? 'no operation to run' })
+              continue
+            }
+            const outcome = yield* Effect.result(kernel.invokeEncoded(item.operation, item.input))
+            applied.push({ id: item.id, ok: outcome._tag === 'Success', error: outcome._tag === 'Success' ? null : reasonOf(outcome.failure) })
+          }
+          yield* Effect.annotateCurrentSpan({
+            source: input.source,
+            applied: applied.filter(entry => entry.ok).length,
+            failed: applied.filter(entry => !entry.ok).length,
+            skipped: skipped.length,
+          })
+          return { applied, skipped }
+        }).pipe(Effect.withSpan('sessions settings apply'))
+
+      return [
+        contribute(sessionsSettingsPreview).impl({ name: 'files', strength: 'default', run: preview }),
+        contribute(sessionsSettingsApply).impl({ name: 'files', strength: 'default', run: apply }),
+      ]
+    }),
+  })
