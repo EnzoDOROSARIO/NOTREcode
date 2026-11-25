@@ -12,7 +12,7 @@ export interface CommandOptions {
   readonly timeoutMs?: number
 }
 
-export interface CommandResult {
+interface CommandResult {
   readonly exitCode: number
   readonly stdout: string
   readonly stderr: string

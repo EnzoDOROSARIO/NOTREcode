@@ -181,7 +181,7 @@ const styles = {
 }
 
 /** What the shell draws into a panel: its own chrome (sidebar toggle, model chip, palette, budgets) and plugin slots. */
-export interface Inputs {
+interface Inputs {
   // Functions, not drawn Html: Foldkit scopes a top-level view input function to the shell's boundary, so what it
   // draws sends the shell's Messages.
   readonly lead: () => Html

@@ -87,5 +87,3 @@ export const Profiles = placeable(
     () => import('./profiles-body.ts').then(chunk => chunk.body),
   ),
 )
-
-export type ProfilesModel = Model

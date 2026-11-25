@@ -203,7 +203,7 @@ const up = Effect.fn('scratch up')(function* (options: { readonly evidence: stri
   return state
 })
 
-export interface ProcessLine {
+interface ProcessLine {
   readonly pid: number
   readonly ppid: number
   readonly command: string
@@ -245,7 +245,7 @@ const leftovers = (dir: string) =>
     return strayProcesses({ processes: parseProcesses(listing), self: (yield* Host).pid, dir }).map(entry => `${entry.pid} ${entry.command}`)
   }).pipe(Effect.scoped, Effect.mapError(platformError('could not list processes', 'Check that `ps` is on PATH.')))
 
-export interface DownReport {
+interface DownReport {
   readonly dir: string
   readonly signalled: boolean
   readonly killed: boolean
@@ -277,7 +277,7 @@ const down = Effect.fn('scratch down')(function* (options: { readonly dir: strin
   return report
 })
 
-export interface DoctorLine {
+interface DoctorLine {
   readonly ok: boolean
   readonly what: string
   readonly fix: string

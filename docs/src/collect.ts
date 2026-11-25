@@ -211,7 +211,7 @@ export const allBuiltinsConfig = (plugins: ReadonlyArray<ListedPlugin>) =>
     plugins: { builtin: Object.fromEntries(plugins.filter(plugin => plugin.kind === 'builtin').map(plugin => [plugin.id, { enabled: true }])) },
   })
 
-export interface Installation {
+interface Installation {
   /** The reference: every contract, classification, command and setting, as the real `mao` serves them. */
   readonly registry: Registry
   /** The catalog: the built-ins a default installation runs, and the same registry with every built-in on. */

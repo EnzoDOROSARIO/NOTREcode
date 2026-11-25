@@ -20,7 +20,7 @@ export interface SitePage {
 /** What a repository path is: the rewriter links a file and a directory differently, and reports a missing one. */
 export type PathKind = 'file' | 'directory' | undefined
 
-export interface Generated {
+interface Generated {
   /** Content files under `src/content/docs/`, by relative path. */
   readonly pages: ReadonlyArray<readonly [string, string]>
   /** Repository files the pages show (screenshots), with their file name under `public/media/` (served at `/media/<name>`). */

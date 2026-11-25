@@ -6,7 +6,7 @@ import { Effect, FileSystem, Path, Runtime, Schema } from 'effect'
  * recorded evidence lives. `--check` fails when the map and the registry disagree, so a new operation cannot land
  * without someone deciding where it belongs and how a user reaches it.
  */
-export interface FeatureRow {
+interface FeatureRow {
   readonly feature: string
   readonly line: number
   readonly definedIn: ReadonlyArray<string>
@@ -16,7 +16,7 @@ export interface FeatureRow {
 }
 
 /** One disagreement, with the edit that resolves it. */
-export interface MapFinding {
+interface MapFinding {
   readonly kind: 'unmapped' | 'stale' | 'duplicate' | 'evidence' | 'format'
   readonly message: string
   readonly fix: string
@@ -39,7 +39,7 @@ const cells = (line: string) =>
     .split('|')
     .map(cell => cell.trim())
 
-export interface ParsedMap {
+interface ParsedMap {
   readonly rows: ReadonlyArray<FeatureRow>
   readonly findings: ReadonlyArray<MapFinding>
 }

@@ -43,7 +43,7 @@ export interface CheckContext {
 }
 
 /** Tests and checks open scopes (temp directories, child processes); the runner provides one scope per check. */
-export type CheckServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
+type CheckServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
 
 /** A check: one unproven claim, its requirement, and the program that proves or disproves it. */
 export interface Check {

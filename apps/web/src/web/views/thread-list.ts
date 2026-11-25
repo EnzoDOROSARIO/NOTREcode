@@ -506,4 +506,3 @@ export const ThreadList = Bundle.make('ThreadList', {
 })
 
 export { SelectedThread }
-export type ThreadListModel = Model

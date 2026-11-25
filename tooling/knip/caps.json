@@ -3,12 +3,10 @@
   ". types": 2,
   "apps/cli dependencies": 1,
   "apps/web devDependencies": 1,
-  "apps/web exports": 22,
-  "apps/web files": 2,
-  "apps/web types": 13,
+  "apps/web exports": 21,
+  "apps/web types": 10,
   "deploy dependencies": 3,
   "docs exports": 10,
-  "docs types": 2,
   "packages/conformance devDependencies": 1,
   "plugins/agent-loop dependencies": 2,
   "plugins/agent-loop exports": 10,
@@ -19,6 +17,5 @@
   "plugins/agent-runtimes dependencies": 1,
   "plugins/members devDependencies": 1,
   "plugins/skills dependencies": 1,
-  "verification exports": 3,
-  "verification types": 5
+  "verification exports": 3
 }

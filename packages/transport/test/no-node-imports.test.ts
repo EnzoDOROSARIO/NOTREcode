@@ -29,6 +29,10 @@ const processReaders = [
   'plugins/dsh-compat/src/runner.ts',
   // Astro loads its config itself, outside any Effect runtime: the site URL and output directory come from the build's environment.
   'docs/site/astro.config.mjs',
+  // Hand-run bench scripts spawn the dev server with the interpreter that runs them; no Effect runtime owns that path.
+  'bench/perf-budgets-2026-11-25/thread-switch.ts',
+  'bench/perf-budgets-2026-11-25/hmr.ts',
+  'bench/perf-budgets-2026-11-25/rss.ts',
 ]
 
 const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u

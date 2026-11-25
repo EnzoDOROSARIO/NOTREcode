@@ -15,7 +15,7 @@ export interface BuilderState {
 
 const emptyState: BuilderState = { switches: new Map(), values: new Map() }
 
-export type Change =
+type Change =
   | { readonly _tag: 'Switch'; readonly plugin: string; readonly enabled: boolean }
   | { readonly _tag: 'Setting'; readonly plugin: string; readonly key: string; readonly from: JsonValue; readonly to: JsonValue }
 
