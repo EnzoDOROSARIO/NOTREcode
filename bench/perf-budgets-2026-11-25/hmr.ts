@@ -90,7 +90,8 @@ const program = Effect.gen(function* () {
       const outcome = yield* PubSub.take(outcomes).pipe(Effect.timeoutOption('150 millis'))
       if (Option.isNone(outcome)) continue
       if (outcome.value._tag === 'Unchanged') continue
-      if (outcome.value._tag !== 'Reloaded') return yield* Effect.die(new Error(`expected Reloaded, got ${outcome.value._tag}: ${JSON.stringify(outcome.value)}`))
+      if (outcome.value._tag !== 'Reloaded')
+        return yield* Effect.die(new Error(`expected Reloaded, got ${outcome.value._tag}: ${JSON.stringify(outcome.value)}`))
       return outcome.value
     }
     return yield* Effect.die(new Error('no reload outcome after 20 takes'))
@@ -99,8 +100,7 @@ const program = Effect.gen(function* () {
   yield* waitForReload
   /** Outcomes queue on the subscription; an old one must not be mistaken for the edit just made. */
   const drain = PubSub.take(outcomes).pipe(Effect.timeoutOption('2 millis'), Effect.repeat({ until: Option.isNone }))
-  const generationVersion = (id: string) =>
-    Effect.map(kernel.generation, generation => generation.plugins.find(plugin => plugin.id === id)?.version)
+  const generationVersion = (id: string) => Effect.map(kernel.generation, generation => generation.plugins.find(plugin => plugin.id === id)?.version)
   const watched: number[] = []
   for (let round = 0; round < reloads; round++) {
     const version = `2.1.${round}`
@@ -113,7 +113,12 @@ const program = Effect.gen(function* () {
     watched.push((yield* Clock.currentTimeMillis) - started)
   }
 
-  const manualRecord = { at: new Date(yield* Clock.currentTimeMillis).toISOString(), entry: 'local plugin reload without the watcher (host.reload)', reloads, ...stats(manual) }
+  const manualRecord = {
+    at: new Date(yield* Clock.currentTimeMillis).toISOString(),
+    entry: 'local plugin reload without the watcher (host.reload)',
+    reloads,
+    ...stats(manual),
+  }
   const record = { at: manualRecord.at, entry: 'local plugin HMR (file save → new generation serves)', reloads, ...stats(watched) }
   yield* fs.makeDirectory(path.join(here, 'results'), { recursive: true })
   for (const line of [JSON.stringify(record), JSON.stringify(manualRecord)]) {

@@ -13,7 +13,7 @@
  * to `results/rss.jsonl`.
  */
 import { NodeServices } from '@effect/platform-node'
-import { Clock, Console, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
+import { Clock, Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host } from '../../packages/host/src/index.ts'
 
@@ -51,7 +51,7 @@ const program = Effect.gen(function* () {
   }
   const results = path.join(here, 'results', 'rss.jsonl')
   yield* fs.makeDirectory(path.dirname(results), { recursive: true })
-  const record = (entry: Readonly<Record<string, unknown>>) =>
+  const record = (entry: Readonly<Record<string, string | number | boolean>>) =>
     Effect.gen(function* () {
       const line = JSON.stringify({ at: new Date(yield* Clock.currentTimeMillis).toISOString(), machine, ...entry })
       yield* Console.log(line)
@@ -68,7 +68,9 @@ const program = Effect.gen(function* () {
   const peak = (command: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const report = path.join('/tmp/mao-perf-budgets-2026-11-25', 'work', 'time-report.txt')
-      yield* spawner.exitCode(ChildProcess.make('/usr/bin/time', ['-l', '-o', report, ...command, '--version'], { env, extendEnv: true, stdout: 'ignore', stderr: 'ignore' }))
+      yield* spawner.exitCode(
+        ChildProcess.make('/usr/bin/time', ['-l', '-o', report, ...command, '--version'], { env, extendEnv: true, stdout: 'ignore', stderr: 'ignore' }),
+      )
       const text = yield* fs.readFileString(report)
       return Number(/(\d+)\s+maximum resident set size/u.exec(text)?.[1] ?? Number.NaN) / 2 ** 20
     })

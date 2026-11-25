@@ -17,7 +17,8 @@ $ mao runs show <id>
       "id": "local",
       "kind": "human"
     },
-    "project": "<root>/project"
+    "project": "<root>/project",
+    "requestedModel": null
   },
   "output": {
     "steps": 3,
@@ -81,12 +82,12 @@ $ mao runs show <id>
     ]
   },
   "activities": [
+
     {
-      "name": "step:1:model",
+      "name": "approval:step:2:tool:0",
       "committedAt": <ms>
-    },
-    {
-      "name": "step:1:tool:0",
+    },    {
+      "name": "step:1:model",
       "committedAt": <ms>
     },
     {
@@ -94,15 +95,15 @@ $ mao runs show <id>
       "committedAt": <ms>
     },
     {
+      "name": "step:1:tool:0",
+      "committedAt": <ms>
+    },
+    {
       "name": "step:2:model",
       "committedAt": <ms>
     },
     {
-      "name": "step:2:tool:0",
-      "committedAt": <ms>
-    },
-    {
-      "name": "approval:step:2:tool:0",
+      "name": "step:2:results",
       "committedAt": <ms>
     },
     {
@@ -110,7 +111,11 @@ $ mao runs show <id>
       "committedAt": <ms>
     },
     {
-      "name": "step:2:results",
+      "name": "step:2:tool:0",
+      "committedAt": <ms>
+    },
+    {
+      "name": "step:3:close",
       "committedAt": <ms>
     },
     {
@@ -123,10 +128,6 @@ $ mao runs show <id>
     },
     {
       "name": "step:3:review",
-      "committedAt": <ms>
-    },
-    {
-      "name": "step:3:close",
       "committedAt": <ms>
     }
   ]

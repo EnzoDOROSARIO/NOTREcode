@@ -57,7 +57,17 @@ export const basePlugin = definePlugin({
 /** Lets a test hold a plugin's `check` export open: the check signals `started`, then waits for `open`. */
 export const gates = new Map<string, { readonly started: Deferred.Deferred<void>; readonly open: Latch.Latch }>()
 
-/** Stand-ins for mcp's `tools.exposed` and the layout's `ui.contributions`: optional targets of `whenLoaded`. */
+/**
+ * The gated check's body, called by name from the plugin source the test writes to disk (`greeter.plugin.ts`), so no
+ * module imports it and the unused-code gate cannot see the reference.
+ * @public
+ */
+export const gate = (name: string) =>
+  Effect.suspend(() => {
+    const found = gates.get(name)
+    return found ? Effect.andThen(Deferred.succeed(found.started, undefined), found.open.await) : Effect.void
+  })
+
 export const exposedTools = defineOperation({
   id: 'tools.exposed',
   kind: 'query',

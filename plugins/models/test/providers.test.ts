@@ -37,10 +37,7 @@ describe('model providers from settings', () => {
         usagePlugin,
         ...modelsPlugins(
           {
-            accounts: [
-              account('opencode-go', 'alex'),
-              account('anthropic', 'work'),
-            ],
+            accounts: [account('opencode-go', 'alex'), account('anthropic', 'work')],
           },
           FetchHttpClient.layer,
         ),

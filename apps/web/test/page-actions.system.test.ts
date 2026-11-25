@@ -38,8 +38,8 @@ describe('page actions: the palette and WebMCP share one list', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `page-actions-${viewport.name}-${name}.png`)
             const tools = pageTools(page)
-            const call = (tool: string, input: Readonly<Record<string, unknown>> = {}) => Effect.promise(() => tools.call(tool, input))
-            const ok = (tool: string, input: Readonly<Record<string, unknown>> = {}) =>
+            const call = (tool: string, input: typeof Schema.Json.Type = {}) => Effect.promise(() => tools.call(tool, input))
+            const ok = (tool: string, input: typeof Schema.Json.Type = {}) =>
               Effect.tap(call(tool, input), answer => Effect.sync(() => assert.isNotTrue(answer.isError, `${tool}: ${answer.content[0]?.text ?? ''}`)))
             yield* Effect.promise(() =>
               tools.ready(['page.composer.type', 'page.composer.send', 'page.composer.attach', 'page.review.accept', 'messages.list']),

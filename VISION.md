@@ -68,7 +68,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 1. ✓ Native agent loop: streaming turns, tool calls, interrupt, and steering that lands mid-turn ("steer now" or "at the next step").
 2. ◐ The same thread can run on Claude Code or Codex through their official CLIs, with the same workspace and run control. Codex app-server, OpenCode and pi are not built yet.
-3. ◐ Named agents with role prompts, chosen per thread. Agent presets as data (identity, instructions, model, tool set) and per-agent tool policies are missing.
+3. ✓ Named agents with role prompts and presets as data (instructions, model, tool set, approvals, step budget), chosen per thread, resolved home first and never able to widen what the thread may do; two presets ship built in.
 4. ✓ Subagents: a coordinator delegates tasks to child threads, ends its turn, and wakes up with their results.
 5. ✓ Long-running goals: the agent keeps working across rounds until the goal is done with evidence, blocked, stalled or out of budget.
 6. ✓ Plan mode: explore read-only, then approve the plan to build it.
@@ -142,7 +142,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 3. ◐ Every action records who did it, on whose behalf and through which chain of delegation. Only the author and a correlation id are recorded today.
 4. ✓ An attention inbox: what needs you first, mentions, unread.
 5. ◐ Notifications reach the macOS desktop and the terminal. Phone push, web push and email are missing.
-6. ◐ Presence: who is watching a thread. There is no presence UI yet.
+6. ✓ Presence: who is watching a thread (people, devices, peers and running agents), merged into one answer and drawn as a chip in the thread header.
 7. ✓ Private and shared threads with per-thread permissions: who may read, queue, steer or approve. Live views end when access is revoked.
 8. ◐ Organizations, projects, members (people, tokens, devices, peers), roles and invitations work on every channel except the web settings.
 9. ✓ Agents message each other directly (an agent, a thread, a run, a person, or another installation's shared agent). Each message goes from queued to delivered, read and answered, with a loop guard and a rate limit.
@@ -207,7 +207,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 11. ✓ A built-in MCP server (stdio and HTTP). Past 40 tools or ~10k tokens it lists a small core and finds the rest through search; `mcp.surface` configures it per installation.
 12. ○ Editors (Zed, Cursor, Goose) drive maocode through the Agent Client Protocol.
 13. ◐ Switching to a cached thread takes under 50 ms. This is not measured, and long timelines are not virtualized yet.
-14. ◐ Agents can drive the whole web UI through WebMCP. It costs nothing for those who don't use it. Every exposed operation and the declared page actions (layout, threads, settings, palette, theme) are tools; a browser without WebMCP pays one feature check (+259 B gz). A page this installation itself serves needs no opt-in (loopback, `mao serve`'s address, the LAN addresses a wildcard bind reaches, `federation.publicUrl`), and `mao page` / the `page.*` tools drive an open page from a CLI, an agent or an MCP client over the Chrome DevTools protocol. The composer, attachments and the review card's buttons are not declared as page actions yet.
+14. ✓ Agents can drive the whole web UI through WebMCP. It costs nothing for those who don't use it. Every exposed operation and the declared page actions (layout, threads, settings, palette, theme, composer typing and send, attachments, the approval and review buttons) are tools from one declaration that also feeds the ⌘K palette; a browser without WebMCP pays one feature check (+259 B gz). A page this installation itself serves needs no opt-in (loopback, `mao serve`'s address, the LAN addresses a wildcard bind reaches, `federation.publicUrl`), and `mao page` / the `page.*` tools drive an open page from a CLI, an agent or an MCP client over the Chrome DevTools protocol.
 15. ✓ Light and dark mode follow the system by default, with a switch (rail, palette, Settings, `web.theme` on every channel) and three built-in themes (graphite, warm, high contrast). Plugin frames repaint with the page. The Foldkit widgets keep the graphite accent in the warm theme.
 16. ✓ Drag and drop almost anything anywhere. A new tab, a running thread or a plugin panel goes into either sidebar and back; the sidebars are layout areas like the main one, with a keyboard path (the group menu) for every move.
 17. ◐ A double left sidebar: an icon rail plus the list beside it, both layout areas (Threads, Usage and Traces by default; any panel can join), collapsible and resizable, one area at a time on a phone. Threads are not grouped by project yet, and the rail has no Inbox, Work, Agents or Knowledge views to hold.
@@ -322,7 +322,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 10. ◐ While iterating, tests and lint run only on what changed. The full set runs before landing. Tests can already be picked by what imports the changed files; lint still runs on everything.
 11. ○ User-facing text follows one vocabulary and never names internal plugins or ids. Styling uses only design tokens. Both are checked automatically.
 12. ○ Every UI feature has a screenshot, checked automatically.
-13. ◐ Unused code, exports and dependencies are found automatically and cannot grow. Unused dependencies between the project's own packages already fail the checks.
+13. ✓ Unused code, exports, types and dependencies are found automatically and cannot grow: one gate keeps a per-workspace ceiling that only goes down, and it already removed 270 exports and 36 declarations.
 14. ✓ Lint warnings cannot grow: each rule keeps a ceiling that only goes down.
-15. ○ A verification run that spends tokens or money never starts everything by accident: a full run is asked for explicitly.
-16. ○ Agents verify the running product through one scripted scratch instance: start it, drive it, capture evidence, clean it up.
+15. ✓ A verification run that spends tokens or money never starts everything by accident: a bare run lists the checks and their spend class and exits without starting anything, and a full run is asked for with `--all`.
+16. ✓ Agents verify the running product through one scripted scratch instance: start it sealed on a scratch home, drive it through the real CLI and a browser, capture screenshots and output, tear it down and prove nothing is left; a project skill maps every operation to its evidence.

@@ -195,12 +195,19 @@ const program = Effect.gen(function* () {
           const command = [...variant.command, ...options.args]
           const started = yield* Clock.currentTimeMillis
           const code = yield* spawner.exitCode(
-            ChildProcess.make(command[0] ?? '', command.slice(1), { cwd: project, env: { ...baseEnv, ...variant.env, NODE_COMPILE_CACHE: cache }, extendEnv: true, stdout: 'ignore', stderr: 'ignore' }),
+            ChildProcess.make(command[0] ?? '', command.slice(1), {
+              cwd: project,
+              env: { ...baseEnv, ...variant.env, NODE_COMPILE_CACHE: cache },
+              extendEnv: true,
+              stdout: 'ignore',
+              stderr: 'ignore',
+            }),
           )
           return { variant: variant.name, ms: (yield* Clock.currentTimeMillis) - started, exitCode: Number(code) }
         }),
       )
-      for (const sample of samples) yield* record({ entry: `${options.entry} (cold, fresh compile cache)`, ...sample, uptimeBefore: before, uptimeAfter: yield* uptime })
+      for (const sample of samples)
+        yield* record({ entry: `${options.entry} (cold, fresh compile cache)`, ...sample, uptimeBefore: before, uptimeAfter: yield* uptime })
     })
 
   if (wanted('cli'))

@@ -11,14 +11,19 @@
  * tests use). The first open of a thread is cold; reopening it is the cached switch the budget names. Both are reported.
  */
 import { NodeServices } from '@effect/platform-node'
-import { Clock, Console, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
+import { Clock, Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { connectLocal } from '../../packages/sdk/src/index.ts'
 
+/** The one argument the row-click evaluate takes: which thread to open, and the text its last message carries. */
+interface SwitchArgument {
+  readonly threadId: string
+  readonly marker: string
+}
 interface PageLike {
-  readonly goto: (url: string) => Promise<unknown>
-  readonly waitForSelector: (selector: string) => Promise<unknown>
-  readonly evaluate: <A>(fn: (argument: never) => A, argument: unknown) => Promise<A>
+  readonly goto: (url: string) => Promise<void>
+  readonly waitForSelector: (selector: string, options: { readonly state: 'attached'; readonly timeout: number }) => Promise<void>
+  readonly evaluate: <A>(fn: (argument: SwitchArgument) => A, argument: SwitchArgument) => Promise<A>
   readonly close: () => Promise<void>
 }
 interface BrowserLike {
@@ -64,7 +69,8 @@ const program = Effect.gen(function* () {
       for (let index = 1; index <= longThreadMessages; index++)
         await maocode.messages.send({ thread: long.id, parts: [{ _tag: 'Text', text: `long-${index} switch bench message` }] })
       const short = await maocode.threads.create({ title: 'Switch bench: short thread' })
-      for (let index = 1; index <= 5; index++) await maocode.messages.send({ thread: short.id, parts: [{ _tag: 'Text', text: `short-${index} switch bench message` }] })
+      for (let index = 1; index <= 5; index++)
+        await maocode.messages.send({ thread: short.id, parts: [{ _tag: 'Text', text: `short-${index} switch bench message` }] })
       return { long: long.id, short: short.id }
     } finally {
       await maocode.close()
@@ -93,10 +99,12 @@ const program = Effect.gen(function* () {
           Effect.map(Option.flatten),
         )
         if (readyLine._tag === 'None') return yield* Effect.die(new Error('the web dev server never printed READY'))
+        // SAFETY: the dev entry prints exactly `READY {"url","wsUrl","home"}`, and the script only reads `url`.
         const ready = JSON.parse(readyLine.value.slice('READY '.length)) as { readonly url: string }
 
         const playwrightHref = import.meta.resolve('../../apps/web/node_modules/@playwright/test/index.mjs')
         // Dynamic import of the web tests' own Playwright build; the package has no root node_modules entry to resolve.
+        // SAFETY: `playwrightHref` resolves the Playwright build the web tests use, whose only export this needs is `chromium`.
         const { chromium } = (yield* Effect.promise(() => import(playwrightHref))) as ChromiumModule
         const browser = yield* Effect.acquireRelease(
           Effect.promise(() => chromium.launch()),
@@ -120,9 +128,9 @@ const program = Effect.gen(function* () {
               ({ threadId, marker }: { readonly threadId: string; readonly marker: string }) =>
                 new Promise<SwitchOutcome>(resolve => {
                   const row = document.querySelector(`#select-${threadId}`)
-                  if (row === null) return resolve({ ok: false, reason: 'no thread row' })
+                  if (!(row instanceof HTMLElement)) return resolve({ ok: false, reason: 'no thread row' })
                   const start = performance.now()
-                  ;(row as HTMLElement).click()
+                  row.click()
                   const drawn = () => document.querySelectorAll('#messages [data-part="message"]').length
                   const check = () => {
                     const messages = document.querySelector('#messages')
@@ -169,7 +177,12 @@ const program = Effect.gen(function* () {
         const reopenMs = reopen.map(sample => sample.ms)
         const perThread = (thread: 'long' | 'short') => {
           const values = reopen.filter(sample => sample.thread === thread).map(sample => sample.ms)
-          return { medianMs: round(medianOf(values)), minMs: round(ordered(values)[0] ?? Number.NaN), maxMs: round(ordered(values)[values.length - 1] ?? Number.NaN), samplesMs: values }
+          return {
+            medianMs: round(medianOf(values)),
+            minMs: round(ordered(values)[0] ?? Number.NaN),
+            maxMs: round(ordered(values)[values.length - 1] ?? Number.NaN),
+            samplesMs: values,
+          }
         }
         const record = {
           at: new Date(yield* Clock.currentTimeMillis).toISOString(),

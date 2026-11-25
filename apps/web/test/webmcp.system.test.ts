@@ -43,7 +43,7 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `webmcp-${viewport.name}-${name}.png`)
             const tools = pageTools(page)
-            const call = (tool: string, input: Readonly<Record<string, unknown>> = {}) => Effect.promise(() => tools.call(tool, input))
+            const call = (tool: string, input: typeof Schema.Json.Type = {}) => Effect.promise(() => tools.call(tool, input))
             yield* Effect.promise(() => tools.ready(['page.state', 'page.layout.open', 'page.layout.command', 'threads.create', 'messages.send']))
 
             const names = yield* Effect.promise(() => tools.names())

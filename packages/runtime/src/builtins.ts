@@ -29,6 +29,7 @@ import { prStewardBuiltin } from './pr-steward-builtin.ts'
 import { poolsBuiltin } from './pools-builtin.ts'
 import { discoveryBuiltin } from './discovery-builtin.ts'
 import { membersBuiltin } from './members-builtin.ts'
+import { PresenceOptions } from '@maocode/presence/settings'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { compositionsBuiltin } from './compositions-builtin.ts'
 import { externalHooksBuiltin } from './external-hooks-builtin.ts'
@@ -40,6 +41,7 @@ import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
 import { DshPortsRuntime } from './dsh-ports-builtins.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
 import { selfImproveBuiltin } from './self-improve-builtin.ts'
+import { agentPresetsBuiltin } from '@maocode/agent-presets/builtin'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
 export type RuntimeServices =
@@ -321,6 +323,15 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   draftsBuiltin(),
   // After threads and runs: admit guards and stream wrappers on their operations, applied only when this entry is on.
   membersBuiltin(),
+  // On by default: setup does no I/O and starts no fiber; the leases table appears with the first heartbeat (plugins/presence/README.md).
+  builtin({
+    id: 'presence',
+    description: 'Who is watching a thread: heartbeat leases, an "N watching" chip in the thread header, live join and leave.',
+    enabledByDefault: true,
+    config: PresenceOptions,
+    manifest: { name: 'Presence', capabilities: { operations: ['presence.watch', 'presence.list', 'presence.leave', 'presence.changed'] } },
+    load: async config => [(await import('@maocode/presence')).makePresencePlugin(config)],
+  }),
   layoutBuiltin(),
   // After the layout: the web UI's WebMCP tools (the page half loads only in a browser that has WebMCP).
   webmcpBuiltin(),
@@ -334,6 +345,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   ...DshPortsRuntime.builtins(),
   // After runs and threads: its collectors wrap runs.reject, runs.retry and messages.send when those load.
   selfImproveBuiltin(),
+  // Agent presets: the agent loop asks agentPresets.resolve at turn start; a thread without a preset runs unchanged.
+  agentPresetsBuiltin(builtin),
 ]
 
 /**

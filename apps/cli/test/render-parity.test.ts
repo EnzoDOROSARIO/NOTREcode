@@ -96,13 +96,26 @@ const recordedIds = [
   /\bn:[0-9a-z-]{6,}/gu,
 ]
 
+/**
+ * A run's activity journal follows commit time, and a review decision that lands late commits after the turn's close,
+ * so the same turn can record `step:3:review` before or after `step:3:close`. Sort the entries by name: the baseline
+ * checks what the command prints, not how the scheduler interleaved two independent activities.
+ */
+const sortActivities = (text: string) =>
+  text.replace(/("activities": \[\n)([\s\S]*?)(\n(\s*)\])/u, (_whole, head: string, body: string, tail: string) => {
+    const entries = body.split(/,(?=\n\s*\{)/u)
+    return `${head}${[...entries].sort((left, right) => left.trim().localeCompare(right.trim())).join(',')}${tail}`
+  })
+
 const normalize = (text: string, dirs: Scratch) =>
-  recordedIds
-    .reduce((current, pattern) => current.replace(pattern, match => `<${match.includes('_') ? match.split('_')[0] : 'id'}>`), text)
-    .replaceAll(dirs.root, '<root>')
-    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
-    .replace(/fingerprint [0-9a-f]{8,}/gu, 'fingerprint <hash>')
-    .replace(/\b1\d{12}\b/gu, '<ms>')
+  sortActivities(
+    recordedIds
+      .reduce((current, pattern) => current.replace(pattern, match => `<${match.includes('_') ? match.split('_')[0] : 'id'}>`), text)
+      .replaceAll(dirs.root, '<root>')
+      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
+      .replace(/fingerprint [0-9a-f]{8,}/gu, 'fingerprint <hash>')
+      .replace(/\b1\d{12}\b/gu, '<ms>'),
+  )
 
 /** Records (`MAOCODE_RENDER_BASELINE=1`) or compares one command's transcript; mismatches are collected, not thrown. */
 const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, string>> = {}) =>
