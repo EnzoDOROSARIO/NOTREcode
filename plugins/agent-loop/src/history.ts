@@ -23,6 +23,10 @@ export const CompactionMarker = Schema.Struct({
   throughSeq: Schema.NullOr(Schema.Int),
   /** Tool-call ids whose results the prompt replaces with a placeholder. */
   pruned: Schema.Array(Schema.String),
+  /** What each pruned result keeps; absent on markers written before head/tail pruning (whole result dropped). */
+  kept: Schema.optionalKey(Schema.Struct({ headChars: Schema.Int, tailChars: Schema.Int })),
+  /** Skills loaded before `throughSeq`, named under the summary. */
+  skills: Schema.optionalKey(Schema.Array(Schema.String)),
   tokensBefore: Schema.Int,
   tokensAfter: Schema.Int,
 })
@@ -41,6 +45,32 @@ const markerOf = (message: Message) => extension(message.parts, partKinds.compac
 const stepOf = (message: Message) => extension(message.parts, partKinds.step, decodeStep)
 
 export const prunedPlaceholder = { pruned: 'Output removed to save context; call the tool again if you need it.' }
+
+/** How much of a pruned result survives: characters from its start and from its end, cut to whole lines. */
+export type PruneKeep = { readonly headChars: number; readonly tailChars: number }
+
+/** Markers written before head/tail pruning kept nothing. */
+const dropAll: PruneKeep = { headChars: 0, tailChars: 0 }
+
+/**
+ * The prompt-side view of a pruned result: the size sentinel plus the lines kept from its head and tail, so the model
+ * can tell what it lost and re-read the boundaries. A keep that drops everything, or covers the whole result, stays the
+ * old placeholder.
+ */
+export const prunedResult = (output: Schema.Json, keep: PruneKeep) => {
+  const text = typeof output === 'string' ? output : JSON.stringify(output)
+  if (keep.headChars + keep.tailChars === 0 || keep.headChars + keep.tailChars >= text.length) return prunedPlaceholder
+  const rawHead = text.slice(0, keep.headChars)
+  const head = rawHead.includes('\n') ? rawHead.slice(0, rawHead.lastIndexOf('\n') + 1) : rawHead
+  const rawTail = keep.tailChars === 0 ? '' : text.slice(-keep.tailChars)
+  const tail = rawTail.includes('\n') ? rawTail.slice(rawTail.indexOf('\n') + 1) : rawTail
+  return {
+    pruned: `${text.length - head.length - tail.length} characters removed from the middle to save context; call the tool again if you need them.`,
+    head,
+    tail,
+  }
+}
+
 const missingResult = { error: 'No result: the turn stopped before this tool ran. Call it again if it is still needed.' }
 
 export type Entry =
@@ -50,8 +80,8 @@ export type Entry =
 export interface ThreadHistory {
   /** Conversation entries after the latest summary, in prompt order. */
   readonly entries: ReadonlyArray<Entry>
-  readonly summary: { readonly text: string; readonly throughSeq: number } | undefined
-  readonly pruned: ReadonlySet<string>
+  readonly summary: { readonly text: string; readonly throughSeq: number; readonly skills: ReadonlyArray<string> } | undefined
+  readonly pruned: ReadonlyMap<string, PruneKeep>
   /** Highest seq of any message considered, markers included. */
   readonly through: number
 }
@@ -90,7 +120,7 @@ const userText = (message: Message): string | undefined => {
  */
 const historyOf = (messages: ReadonlyArray<Message>, selfId: string): ThreadHistory => {
   const own = (message: Message) => message.author.kind === 'agent' && message.author.id === selfId
-  const pruned = new Set<string>()
+  const pruned = new Map<string, PruneKeep>()
   let summary: ThreadHistory['summary']
   let through = 0
   for (const message of messages) {
@@ -98,9 +128,9 @@ const historyOf = (messages: ReadonlyArray<Message>, selfId: string): ThreadHist
     if (!own(message)) continue
     const marker = markerOf(message)
     if (marker === undefined) continue
-    for (const id of marker.pruned) pruned.add(id)
+    for (const id of marker.pruned) pruned.set(id, marker.kept ?? dropAll)
     if (marker.summary !== null && marker.throughSeq !== null && (summary === undefined || marker.throughSeq >= summary.throughSeq))
-      summary = { text: marker.summary, throughSeq: marker.throughSeq }
+      summary = { text: marker.summary, throughSeq: marker.throughSeq, skills: marker.skills ?? [] }
   }
   const after = summary?.throughSeq ?? 0
   const selves: Array<{ readonly seq: number; readonly promptThrough: number | undefined }> = []
@@ -127,7 +157,11 @@ const historyOf = (messages: ReadonlyArray<Message>, selfId: string): ThreadHist
   return { entries: keyed.map(item => item.entry), summary, pruned, through }
 }
 
-const summaryPreface = (text: string) => `Summary of the earlier conversation (older messages were compacted):\n\n${text}`
+const summaryPreface = (summary: { readonly text: string; readonly skills: ReadonlyArray<string> }) => {
+  const text = `Summary of the earlier conversation (older messages were compacted):\n\n${summary.text}`
+  if (summary.skills.length === 0) return text
+  return `${text}\n\nSkills loaded before this summary (their instructions still apply; call skills.get again only to reread a detail): ${summary.skills.join(', ')}`
+}
 
 /** Converts entries to model messages, closing tool calls that never got a result so the prompt stays valid. */
 const toModelMessages = (history: Pick<ThreadHistory, 'entries' | 'summary' | 'pruned'>): Array<ModelMessage> => {
@@ -150,7 +184,7 @@ const toModelMessages = (history: Pick<ThreadHistory, 'entries' | 'summary' | 'p
     if (last?.role === 'user') out[out.length - 1] = message
     else out.push(message)
   }
-  if (history.summary) pushUser(summaryPreface(history.summary.text))
+  if (history.summary) pushUser(summaryPreface(history.summary))
   for (const entry of history.entries) {
     if (entry._tag === 'User') {
       pushUser(entry.text, entry.attachments)
@@ -169,11 +203,12 @@ const toModelMessages = (history: Pick<ThreadHistory, 'entries' | 'summary' | 'p
         const name = open.get(part.callId)
         if (name === undefined) continue
         open.delete(part.callId)
+        const keep = history.pruned.get(part.callId)
         results.push({
           _tag: 'ToolResult',
           id: part.callId,
           name,
-          result: history.pruned.has(part.callId) ? prunedPlaceholder : part.output,
+          result: keep === undefined ? part.output : prunedResult(part.output, keep),
           isError: part.isError,
         })
       }
@@ -225,6 +260,32 @@ const largeResults = (entries: ReadonlyArray<Entry>, minChars: number) =>
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)} […${text.length - max} characters omitted]` : text)
 
+const SkillLoad = Schema.Struct({ name: Schema.String })
+const decodeSkillLoad = Schema.decodeUnknownOption(SkillLoad)
+const skillTools = new Set(['skills.get', 'skills_get'])
+
+/**
+ * The skills loaded in these entries, in first-load order: a `skills.get` call whose result came back without an error.
+ * A summary carrying them keeps an agent from reloading instructions it already followed.
+ */
+const loadedSkills = (entries: ReadonlyArray<Entry>): ReadonlyArray<string> => {
+  const loaded = new Map<string, true>()
+  const succeeded = new Set<string>()
+  for (const entry of entries) {
+    if (entry._tag !== 'Self') continue
+    for (const part of entry.message.parts) if (part._tag === 'ToolResult' && !part.isError) succeeded.add(part.callId)
+  }
+  for (const entry of entries) {
+    if (entry._tag !== 'Self') continue
+    for (const part of entry.message.parts) {
+      if (part._tag !== 'ToolCall' || !skillTools.has(part.tool) || !succeeded.has(part.callId)) continue
+      const input = Option.getOrUndefined(decodeSkillLoad(part.input))
+      if (input !== undefined) loaded.set(input.name, true)
+    }
+  }
+  return [...loaded.keys()]
+}
+
 /** A plain-text transcript for the summarizer. */
 const transcriptOf = (messages: ReadonlyArray<ModelMessage>) =>
   messages
@@ -260,4 +321,5 @@ export class Conversation {
   static readonly split = splitForCompaction
   static readonly largeResults = largeResults
   static readonly transcript = transcriptOf
+  static readonly loadedSkills = loadedSkills
 }

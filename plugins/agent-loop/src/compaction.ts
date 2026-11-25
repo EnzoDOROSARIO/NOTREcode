@@ -76,9 +76,10 @@ export const compactThread = (input: CompactInput) =>
     if (!input.force && tokensBefore <= limit) return unchanged
 
     const history = prompt.history
+    const keep = { headChars: input.settings.pruneHeadChars, tailChars: input.settings.pruneTailChars }
     const { head } = Conversation.split(history.entries, input.settings.keepRecentTurns)
     const newlyPruned = Conversation.largeResults(head, input.settings.pruneMinChars).filter(id => !history.pruned.has(id))
-    const pruned = new Set([...history.pruned, ...newlyPruned])
+    const pruned = new Map([...history.pruned, ...newlyPruned.map(id => [id, keep] as const)])
     const estimate = (messagesAfter: ReadonlyArray<ModelMessage>) =>
       Math.ceil(JSON.stringify({ system: prompt.system, messages: messagesAfter, tools: prompt.tools }).length / 4)
     const afterPruning = estimate(Conversation.toModelMessages({ ...history, pruned }))
@@ -106,10 +107,11 @@ export const compactThread = (input: CompactInput) =>
 
     if (head.length === 0 || (!input.force && afterPruning <= limit)) {
       if (newlyPruned.length === 0) return unchanged
-      return yield* write({ summary: null, throughSeq: null, pruned: newlyPruned, tokensBefore, tokensAfter: afterPruning })
+      return yield* write({ summary: null, throughSeq: null, pruned: newlyPruned, kept: keep, tokensBefore, tokensAfter: afterPruning })
     }
 
     const transcript = Conversation.transcript(Conversation.toModelMessages({ entries: head, summary: history.summary, pruned }))
+    const skills = input.settings.keepLoadedSkills ? [...new Set([...(history.summary?.skills ?? []), ...Conversation.loadedSkills(head)])] : []
     const answer = yield* callModel({
       request: {
         model: input.settings.model ?? input.model,
@@ -119,12 +121,19 @@ export const compactThread = (input: CompactInput) =>
       as,
     })
     const throughSeq = head.reduce((max, entry) => Math.max(max, entry.seq), 0)
-    const summarized = { ...history, entries: history.entries.filter(entry => entry.seq > throughSeq), summary: { text: answer.text, throughSeq }, pruned }
-    return yield* write({
+    const summarized = {
+      ...history,
+      entries: history.entries.filter(entry => entry.seq > throughSeq),
+      summary: { text: answer.text, throughSeq, skills },
+      pruned,
+    }
+    const marker: CompactionMarker = {
       summary: answer.text,
       throughSeq,
       pruned: newlyPruned,
+      kept: keep,
       tokensBefore,
       tokensAfter: estimate(Conversation.toModelMessages(summarized)),
-    })
+    }
+    return yield* write(skills.length === 0 ? marker : { ...marker, skills })
   }).pipe(Effect.withSpan('context compact', { attributes: { threadId: input.threadId, agent: input.agent.id, force: input.force } }))

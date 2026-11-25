@@ -1,13 +1,32 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Deferred, Effect, type Scope } from 'effect'
+import { Deferred, Effect, Option, type Scope, Schema } from 'effect'
+import { Conversation } from '../src/history.ts'
 import { agentContext, agentRun, contextCompact } from '../src/index.ts'
 import { fixtureTools, scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
+
+const PrunedResult = Schema.Struct({ pruned: Schema.String, head: Schema.String, tail: Schema.String })
+const prunedFrom = (output: Schema.Json) => Option.getOrThrow(Schema.decodeUnknownOption(PrunedResult)(output))
+
+const skillsGet = defineOperation({
+  id: 'skills.get',
+  kind: 'query',
+  description: 'Loads a skill.',
+  input: Schema.Struct({ name: Schema.String }),
+  output: Schema.Struct({ instructions: Schema.String }),
+})
+
+const fixtureSkills = definePlugin({
+  id: 'fixture-skills',
+  version: '1.0.0',
+  operations: [skillsGet],
+  setup: Effect.succeed([contribute(skillsGet).impl({ name: 'load', run: () => Effect.succeed({ instructions: 'y'.repeat(2_400) }) })]),
+})
 
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)))
@@ -120,6 +139,51 @@ describe('context compaction', () => {
     }),
   )
 
+  live('pruning keeps the head and tail of a large old result', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      const answered: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: {
+            agents: [{ id: 'default', model, tools: ['fixture.big'] }],
+            compaction: { ...compaction, pruneHeadChars: 100, pruneTailChars: 50 },
+          },
+          plugins: [fixtureTools(gates)],
+          turns: [
+            { toolCalls: [{ id: 'big-1', name: 'fixture_big', params: { size: 3_000 } }] },
+            { text: ['got it'] },
+            request => {
+              answered.push(request)
+              return { text: ['next done'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'tools' })
+          yield* say(thread.id, 'fetch the big thing')
+          yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+          yield* say(thread.id, 'next')
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+
+          const output = JSON.stringify({ text: 'x'.repeat(3_000) })
+          const messages = answered[0]?.messages ?? []
+          const part = messages[2]?.role === 'tool' ? messages[2].content[0] : undefined
+          const pruned = prunedFrom(part?.result ?? null)
+          assert.strictEqual(pruned.pruned, `${output.length - 150} characters removed from the middle to save context; call the tool again if you need them.`)
+          assert.strictEqual(pruned.head.length, 100)
+          assert.isTrue(pruned.head.startsWith('{"text":"xxx'))
+          assert.strictEqual(pruned.tail.length, 50)
+          assert.isTrue(pruned.tail.endsWith('xxx"}'))
+        }),
+      )
+    }),
+  )
+
   live('keeps a five-kilobyte old tool result: the default pruning floor is 8 KB, so it is summarized, never pruned', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -163,6 +227,55 @@ describe('context compaction', () => {
           assert.deepStrictEqual(answered[0]?.messages, [
             { role: 'user', content: 'Summary of the earlier conversation (older messages were compacted):\n\nSUMMARY-KEEP\n\nnext' },
           ])
+        }),
+      )
+    }),
+  )
+
+  live('a summary keeps the names of the skills loaded in the summarized turns', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const answered: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: {
+            agents: [{ id: 'default', model, tools: ['skills.get'] }],
+            compaction: { ...compaction, pruneMinChars: 100_000 },
+          },
+          plugins: [fixtureSkills],
+          // The runtime's own `skills` builtin defines skills.get; the fixture supplies it here.
+          without: ['skills'],
+          turns: [
+            { toolCalls: [{ id: 's1', name: 'skills_get', params: { name: 'tdd' } }] },
+            { text: ['loaded'] },
+            { text: ['SUM'] },
+            request => {
+              answered.push(request)
+              return { text: ['next done'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'skills' })
+          yield* say(thread.id, 'use tdd')
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+          yield* say(thread.id, 'next')
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+
+          const first = answered[0]?.messages[0]
+          const content = first?.role === 'user' ? first.content : ''
+          assert.include(content, 'SUM')
+          assert.include(content, 'tdd')
+
+          const stored = yield* kernel.invoke(messagesList, { thread: thread.id })
+          const markers = stored.messages.flatMap(message => {
+            const marker = Conversation.markerOf(message)
+            return marker === undefined ? [] : [marker]
+          })
+          assert.deepStrictEqual(markers.at(-1)?.skills, ['tdd'])
         }),
       )
     }),

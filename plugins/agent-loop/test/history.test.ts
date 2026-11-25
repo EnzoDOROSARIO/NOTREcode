@@ -78,6 +78,68 @@ describe('history', () => {
     assert.strictEqual(history.through, 8)
   })
 
+  it('a marker that kept head and tail shows the first and last lines of a pruned result', () => {
+    const text = 'line-one\nline-two\nmiddle-stuff-here\nline-end\nlast\n'
+    const history = Conversation.of(
+      [
+        message(1, 'self', [step(0), call('c1')]),
+        message(2, 'self', [step(0), { _tag: 'ToolResult', callId: 'c1', output: text, isError: false }]),
+        message(5, 'self', [
+          {
+            _tag: 'Extension',
+            kind: partKinds.compaction,
+            data: { summary: null, throughSeq: null, pruned: ['c1'], kept: { headChars: 12, tailChars: 8 }, tokensBefore: 0, tokensAfter: 0 },
+          },
+        ]),
+      ],
+      self,
+    )
+    const messages = Conversation.toModelMessages(history)
+    const result = messages[1]?.role === 'tool' ? messages[1].content[0]?.result : undefined
+    assert.deepStrictEqual(result, {
+      pruned: `${text.length - 9 - 5} characters removed from the middle to save context; call the tool again if you need them.`,
+      head: 'line-one\n',
+      tail: 'last\n',
+    })
+  })
+
+  it('a summary names the skills loaded before it', () => {
+    const history = Conversation.of(
+      [
+        message(1, 'user', [text('go')]),
+        message(4, 'self', [
+          {
+            _tag: 'Extension',
+            kind: partKinds.compaction,
+            data: { summary: 'old', throughSeq: 3, pruned: [], skills: ['tdd', 'jj'], tokensBefore: 0, tokensAfter: 0 },
+          },
+        ]),
+      ],
+      self,
+    )
+    const messages = Conversation.toModelMessages(history)
+    const content = messages[0]?.role === 'user' ? messages[0].content : ''
+    assert.include(content, 'Skills loaded before this summary')
+    assert.include(content, 'tdd, jj')
+  })
+
+  it('lists the skills whose tool calls succeeded, once, in first-load order', () => {
+    const history = Conversation.of(
+      [
+        message(1, 'self', [step(0), { _tag: 'ToolCall', callId: 's1', tool: 'skills.get', input: { name: 'tdd' } }]),
+        message(2, 'self', [step(0), { _tag: 'ToolResult', callId: 's1', output: { instructions: 'a' }, isError: false }]),
+        message(3, 'self', [step(0), { _tag: 'ToolCall', callId: 's2', tool: 'skills.get', input: { name: 'tdd' } }]),
+        message(4, 'self', [step(0), { _tag: 'ToolResult', callId: 's2', output: { instructions: 'a' }, isError: false }]),
+        message(5, 'self', [step(0), { _tag: 'ToolCall', callId: 's3', tool: 'skills.get', input: { name: 'bad' } }]),
+        message(6, 'self', [step(0), { _tag: 'ToolResult', callId: 's3', output: { error: 'no' }, isError: true }]),
+        message(7, 'self', [step(0), call('c9')]),
+        message(8, 'self', [step(0), result('c9')]),
+      ],
+      self,
+    )
+    assert.deepStrictEqual(Conversation.loadedSkills(history.entries), ['tdd'])
+  })
+
   it('moves the compaction cut to an earlier turn when a kept message has a lower seq than a summarized one', () => {
     // The steer (seq 5) is ordered after the step's result (seq 6): cutting before it would summarize seq 6 but keep seq 5.
     const history = Conversation.of(

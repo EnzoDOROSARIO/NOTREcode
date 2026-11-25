@@ -4,7 +4,7 @@ import type { Message } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
 import type { Prompt } from './context.ts'
 import type { ContextPart, ContextReport, ContextSection } from './context-contracts.ts'
-import { Conversation, prunedPlaceholder } from './history.ts'
+import { Conversation, prunedResult } from './history.ts'
 import { PromptPrefix } from './prompt-prefix.ts'
 import { registered } from './registry.ts'
 import type { ResolvedCompaction } from './settings.ts'
@@ -69,13 +69,14 @@ export const contextReport = (input: {
     const { head } = Conversation.split(history.entries, compaction.keepRecentTurns)
     const prunable = Conversation.largeResults(head, compaction.pruneMinChars).filter(id => !history.pruned.has(id))
     const prunableIds = new Set(prunable)
+    const keep = { headChars: compaction.pruneHeadChars, tailChars: compaction.pruneTailChars }
     const pruneTokens = head.reduce(
       (total, entry) =>
         entry._tag === 'Self'
           ? entry.message.parts.reduce(
               (sum, part) =>
                 part._tag === 'ToolResult' && prunableIds.has(part.callId)
-                  ? sum + tokensOf(JSON.stringify(part.output)) - tokensOf(JSON.stringify(prunedPlaceholder))
+                  ? sum + tokensOf(JSON.stringify(part.output)) - tokensOf(JSON.stringify(prunedResult(part.output, keep)))
                   : sum,
               total,
             )

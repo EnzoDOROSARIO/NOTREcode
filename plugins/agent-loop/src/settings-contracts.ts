@@ -75,6 +75,12 @@ export const CompactionSettings = Schema.Struct({
   keepRecentTurns: Schema.optionalKey(PositiveCount),
   /** Older tool results longer than this (JSON characters) are pruned before anything is summarized. */
   pruneMinChars: Schema.optionalKey(PositiveCount),
+  /** Characters kept from the start of a pruned result, cut back to a line end. Default 4096; 0 with pruneTailChars 0 drops the whole result. */
+  pruneHeadChars: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** Characters kept from the end of a pruned result, cut forward to a line start. Default 1024. */
+  pruneTailChars: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** List the skills loaded before a summary under it, so the agent does not reload them. Default on: a few tokens. */
+  keepLoadedSkills: Schema.optionalKey(Schema.Boolean),
   /** Model that writes summaries; defaults to the turn's model. */
   model: Schema.optionalKey(ModelId),
 })

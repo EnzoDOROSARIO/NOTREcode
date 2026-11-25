@@ -105,6 +105,9 @@ export interface ResolvedCompaction {
   readonly threshold: number
   readonly keepRecentTurns: number
   readonly pruneMinChars: number
+  readonly pruneHeadChars: number
+  readonly pruneTailChars: number
+  readonly keepLoadedSkills: boolean
   readonly model: string | undefined
   readonly windowOf: (model: string) => number
 }
@@ -119,6 +122,9 @@ const compactionOf = (compactionSettings: CompactionSettings = {}): ResolvedComp
     threshold: compactionSettings.threshold ?? 0.8,
     keepRecentTurns: compactionSettings.keepRecentTurns ?? 2,
     pruneMinChars: compactionSettings.pruneMinChars ?? 8_192,
+    pruneHeadChars: compactionSettings.pruneHeadChars ?? 4_096,
+    pruneTailChars: compactionSettings.pruneTailChars ?? 1_024,
+    keepLoadedSkills: compactionSettings.keepLoadedSkills ?? true,
     model: compactionSettings.model,
     windowOf: model => compactionSettings.contextWindows?.[model] ?? contextWindow,
   }
