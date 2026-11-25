@@ -4,6 +4,7 @@ import type { ToolSpec } from '@maocode/models/contracts'
 import type { Message } from '@maocode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { toolsFor } from './default-tools.ts'
+import { AgentPresets } from './presets.ts'
 import { registered } from './registry.ts'
 import type { ResolvedAgent } from './settings.ts'
 import { type Toolset, toolNameOf, toolsetFor } from './tools.ts'
@@ -30,7 +31,10 @@ const catalogOf = (agent: ResolvedAgent, always: ReadonlyArray<string>) =>
     const exposed = patterns.includes(exposedMark)
     const listed = yield* kernel.invoke(toolsList, exposed ? { include, exclude } : { scope: 'all', exclude })
     const skip = new Set([...always, toolsSearch.id])
-    return listed.tools.map(tool => tool.operation).filter(id => !skip.has(id) && (exposed || include.some(pattern => matches(pattern, id))))
+    return AgentPresets.filterTools(
+      agent,
+      listed.tools.map(tool => tool.operation).filter(id => !skip.has(id) && (exposed || include.some(pattern => matches(pattern, id)))),
+    )
   })
 
 const SearchOutput = Schema.Struct({ tools: Schema.Array(Schema.Struct({ operation: Schema.String })) })
@@ -82,7 +86,7 @@ const resolveToolset = (
   extra: ReadonlyArray<string> = [],
 ) =>
   Effect.gen(function* () {
-    const always = [...new Set([...(yield* toolsFor(agent)), ...extra])]
+    const always = AgentPresets.filterTools(agent, [...new Set([...(yield* toolsFor(agent)), ...extra])])
     const catalog = yield* catalogOf(agent, always)
     const searchable = yield* registered(toolsSearch.id)
     const ids = [...new Set([...always, ...(catalog.length > 0 && searchable ? [toolsSearch.id] : []), ...catalog])]

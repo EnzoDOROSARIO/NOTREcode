@@ -39,6 +39,7 @@ import { DeferredTools } from './deferred.ts'
 import { toolNameOf } from './tools.ts'
 import { makeSteering } from './steering.ts'
 import { agentStopCheck } from './seams.ts'
+import { AgentPresets } from './presets.ts'
 import { hasPending, turnBody, TurnInput, TurnOutput } from './turn.ts'
 import { forkTurn } from './turn-fork.ts'
 import { questionOperations } from './question-contracts.ts'
@@ -186,11 +187,19 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         let runId = input.runId
         return Effect.gen(function* () {
           const kernel = yield* Kernel
+          let turn = input.turn
           while (true) {
-            const run = yield* kernel.invoke(runsStart, { kind: turnRunKind, input: input.turn, threadId: input.turn.threadId, runId })
+            const run = yield* kernel.invoke(runsStart, { kind: turnRunKind, input: turn, threadId: turn.threadId, runId })
             const next = yield* continueOrRelease(input.turn.threadId, run, input.agent)
             if (Option.isNone(next)) return
             runId = next.value
+            // A follow-up is a new turn: it runs with the preset the thread has now, and with that preset's model when the
+            // preset changed (a model the caller named stays).
+            const { preset: previous, ...rest } = turn
+            const fresh = yield* turnChoice({ threadId: turn.threadId, agent: input.agent, requested: turn.requestedModel ?? undefined })
+            const changed = fresh.preset?.id !== previous?.id || fresh.preset?.model !== previous?.model
+            const model = changed && turn.requestedModel !== undefined ? fresh.model : turn.model
+            turn = fresh.preset === undefined ? { ...rest, model } : { ...rest, model, preset: fresh.preset }
           }
         }).pipe(
           Effect.onExit(() => Effect.sync(() => releaseClaim(input.turn.threadId, runId))),
@@ -198,14 +207,27 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         )
       }
 
+      /**
+       * The preset and model a new turn of a thread runs with: the caller's model, else the thread's own, else the
+       * preset's, else the agent's.
+       */
+      const turnChoice = (input: { readonly threadId: string; readonly agent: ResolvedAgent; readonly requested: string | undefined }) =>
+        Effect.gen(function* () {
+          const overrides = yield* ThreadSettings.overrides(input.threadId)
+          const preset = yield* AgentPresets.presetFor(input.threadId)
+          const model = yield* settings.modelFor(input.agent, input.requested ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
+          return { preset, model }
+        })
+
       const startTurn = (input: typeof agentRun.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const caller = yield* CurrentInvocation
-          // A thread's own agent and model (`config.set --thread`) apply unless the caller names one.
+          // A thread's own agent and model (`config.set --thread`) apply unless the caller names one; its preset's model
+          // comes after both, before the agent's own.
           const overrides = yield* ThreadSettings.overrides(input.threadId)
           const agent = yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
-          const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model))
+          const { preset, model } = yield* turnChoice({ threadId: input.threadId, agent, requested: input.model })
           const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
           const claimed = yield* lockFor(thread.id).withPermit(
             Effect.gen(function* () {
@@ -220,13 +242,15 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             }),
           )
           if (claimed._tag === 'Joined') return { runId: claimed.runId, started: false, state: claimed.state }
-          const turn: TurnInput = {
+          const plain: TurnInput = {
             threadId: thread.id,
             agent: agent.id,
             model,
             user: { id: caller.participant.id, kind: caller.participant.kind },
             project: thread.project,
+            requestedModel: input.model ?? null,
           }
+          const turn: TurnInput = preset === undefined ? plain : { ...plain, preset }
           if (input.wait !== true) {
             yield* Effect.forkIn(follow({ runId: claimed.runId, turn, agent }), forkScope)
             return { runId: claimed.runId, started: true, state: 'queued' as const }
@@ -324,7 +348,13 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               yield* steering.queue({ runId: detail.runId, threadId: turn.threadId, messageId: message.id, seq: message.seq, mode })
               const state = (yield* kernel.invoke(runsGet, { runId: detail.runId })).state
               if (activeStates.some(candidate => candidate === state)) return { runId: detail.runId, ...sent, delivered: 'next-step' as const }
-              const started = yield* kernel.invoke(agentRun, { threadId: turn.threadId, agent: turn.agent, model: turn.model })
+              // A new turn: a model the caller named stays; otherwise the thread's current choice (its preset's model
+              // included) applies. Turns recorded before presets keep their model.
+              const model = turn.requestedModel === undefined ? turn.model : (turn.requestedModel ?? undefined)
+              const started = yield* kernel.invoke(
+                agentRun,
+                model === undefined ? { threadId: turn.threadId, agent: turn.agent } : { threadId: turn.threadId, agent: turn.agent, model },
+              )
               return {
                 runId: started.runId,
                 ...sent,
@@ -363,8 +393,12 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const kernel = yield* Kernel
               // The prompt this thread's next turn would send: its own agent, model, mode and compaction settings.
               const overrides = yield* ThreadSettings.overrides(input.threadId)
-              const agent = ThreadSettings.agentFor(yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent)), overrides)
-              const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model))
+              const preset = yield* AgentPresets.presetFor(input.threadId)
+              const agent = AgentPresets.withPreset(
+                ThreadSettings.agentFor(yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent)), overrides),
+                preset,
+              )
+              const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
               const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
               const { prompt, messages } = yield* assemblePrompt({
                 threadId: input.threadId,
@@ -408,8 +442,9 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           run: input =>
             Effect.gen(function* () {
               const overrides = yield* ThreadSettings.overrides(input.threadId)
-              const agent = yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
-              const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model))
+              const preset = yield* AgentPresets.presetFor(input.threadId)
+              const agent = AgentPresets.withPreset(yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent)), preset)
+              const model = yield* settings.modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
               return yield* compactThread({
                 threadId: input.threadId,
                 agent,

@@ -18,7 +18,8 @@ import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
 import { partKinds, type StepMeta } from './history.ts'
 import type { FrozenPrefixes } from './prompt-prefix.ts'
-import { agentStopCheck, StopCheckOutput, ToolFeedback, type ToolFeedbackNote } from './seams.ts'
+import { AgentPresets } from './presets.ts'
+import { agentStopCheck, PresetOverlay, StopCheckOutput, ToolFeedback, type ToolFeedbackNote } from './seams.ts'
 import { makeStepRecorder, replayModelStep } from './step-record.ts'
 import type { ResolvedAgent, Settings } from './settings.ts'
 import { ThreadSettings } from './thread-settings.ts'
@@ -31,6 +32,14 @@ export const TurnInput = Schema.Struct({
   /** The participant the agent acts for. */
   user: Schema.Struct({ id: Schema.String, kind: Schema.Literals(participantKinds) }),
   project: Schema.NullOr(Schema.String),
+  /** The thread's preset as `agent.run` resolved it: fixed for the turn, so a `set` mid-turn applies from the next one. */
+  preset: Schema.optionalKey(PresetOverlay),
+  /**
+   * The model the caller named (`agent.run { model }`), `null` when the thread, the preset or the agent chose it: a later
+   * turn (a follow-up, a steer after the turn ended) keeps a named model and re-resolves any other. Absent on turns
+   * recorded before presets, which keep their model.
+   */
+  requestedModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type TurnInput = typeof TurnInput.Type
 
@@ -250,7 +259,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const runId = scope.runId
     // Read once per turn: a thread setting changed mid-turn applies from the next turn.
     const overrides = yield* ThreadSettings.overrides(input.threadId)
-    const agent: ResolvedAgent = ThreadSettings.agentFor(yield* deps.settings.agent(input.agent), overrides)
+    const agent: ResolvedAgent = AgentPresets.withPreset(ThreadSettings.agentFor(yield* deps.settings.agent(input.agent), overrides), input.preset)
     const user: Participant = { id: input.user.id, kind: input.user.kind }
     const project = input.project ?? undefined
     const as = agentInvocation({ agent, user, threadId: input.threadId, project, correlationId: runId })

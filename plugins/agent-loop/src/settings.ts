@@ -1,5 +1,6 @@
 import { Effect } from 'effect'
 import { type AgentApprovalMode, type AgentMode, AgentModelMissing, AgentNotFound } from './contracts.ts'
+import type { PresetToolPolicy } from './seams.ts'
 import type { AgentLoopSettings, CompactionSettings, DeferredMode, EditFormat } from './settings-contracts.ts'
 
 export const defaultAgentId = 'default'
@@ -75,6 +76,8 @@ export interface ResolvedAgent {
   readonly deferral: ResolvedDeferral
   /** The agent's own edit format; `undefined` follows `editFormats` by model. */
   readonly editFormat: EditFormat | undefined
+  /** The thread's preset (`agentPresets.resolve`): its id and the tool policy that narrows the agent's tools. */
+  readonly preset?: { readonly id: string; readonly tools: PresetToolPolicy }
 }
 
 export interface ResolvedPromptCache {

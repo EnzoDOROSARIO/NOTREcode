@@ -29,7 +29,11 @@ export const ExposedOperation = Schema.Struct({
 export type ExposedOperation = typeof ExposedOperation.Type
 
 const Manifest = Schema.Struct({
-  format: Schema.Literal(4),
+  /**
+   * Bumped when a built-in's exposure changes shape in a dev checkout (its own source is not in the signature): every
+   * cached manifest then reads as stale once. 5: `agentPresets.set` takes `preset` as a positional string.
+   */
+  format: Schema.Literal(5),
   key: Schema.String,
   /** The kernel generation identity the list was read from. */
   generation: Schema.String,
@@ -175,7 +179,7 @@ const write = (kernel: KernelShape) =>
     const catalog = yield* kernel.invoke(toolsList, {})
     const origins = yield* originsOf({ kernel, operations: catalog.tools.map(tool => tool.operation) })
     const manifest: Manifest = {
-      format: 4,
+      format: 5,
       key,
       generation: generation.identity,
       operations: catalog.tools.map(tool => {

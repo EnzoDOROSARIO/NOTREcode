@@ -26,6 +26,67 @@ export const ToolFeedback = Context.Reference<ToolFeedbackShape>('maocode/agent-
   defaultValue: () => ({ add: () => Effect.void }),
 })
 
+/**
+ * Which tools a preset leaves the agent: `allow` (`null`: every tool the agent has) narrowed by `deny`. Patterns are
+ * operation ids or `prefix.*`. A policy only filters what the agent already has; it never adds a tool.
+ */
+export const PresetToolPolicy = Schema.Struct({
+  allow: Schema.NullOr(Schema.Array(Schema.String)),
+  deny: Schema.Array(Schema.String),
+})
+export type PresetToolPolicy = typeof PresetToolPolicy.Type
+
+/**
+ * What the agent loop takes from a thread's preset, resolved at turn start: the role prompt appended to the agent's
+ * system prompt, the model when nobody named one, the tool policy, and limits that may only tighten the agent's own
+ * (`approvals: 'ask'` asks before every change; `maxSteps` caps the agent's).
+ */
+export const PresetOverlay = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  instructions: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  tools: PresetToolPolicy,
+  approvals: Schema.Literals(['inherit', 'ask']),
+  maxSteps: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
+})
+export type PresetOverlay = typeof PresetOverlay.Type
+
+export const PresetResolution = Schema.Struct({
+  threadId: Schema.NullOr(Schema.String),
+  /** `null`: no preset applies and the thread runs exactly as without the presets plugin. */
+  preset: Schema.NullOr(PresetOverlay),
+  /**
+   * `thread`: the thread's own preset; `default`: the installation's (or project's) default; `opted-out`: the thread
+   * chose no preset, even though a default may exist; `none`: nothing is chosen anywhere.
+   */
+  selectedBy: Schema.Literals(['thread', 'default', 'opted-out', 'none']),
+  /** Where the preset was read from: `home`, `project`, `config` or `builtin`. */
+  source: Schema.NullOr(Schema.String),
+})
+export type PresetResolution = typeof PresetResolution.Type
+
+export class PresetResolveFailed extends Schema.TaggedError<PresetResolveFailed>()('PresetResolveFailed', {
+  preset: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
+ * The preset a thread's next turn runs with. Defined here, implemented by a presets plugin (`@maocode/agent-presets`):
+ * the loop asks it at `agent.run` when an implementation is loaded, and a thread bound to a preset that no longer
+ * resolves fails the turn instead of silently running without the preset's limits.
+ */
+export const agentPresetsResolve = defineOperation({
+  id: 'agentPresets.resolve',
+  kind: 'query',
+  description:
+    "The agent preset a thread's next turn runs with (its own, else the installation default), as the agent loop applies it: role prompt, model, tool policy, approvals and step cap. Read-only.",
+  input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String) }),
+  output: PresetResolution,
+  error: PresetResolveFailed,
+})
+
 export const StopCheckInput = Schema.Struct({
   runId: Schema.String,
   threadId: Schema.String,
