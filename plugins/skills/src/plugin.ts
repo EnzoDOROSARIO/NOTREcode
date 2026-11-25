@@ -8,16 +8,20 @@ import {
   SkillConflict,
   type SkillDetail,
   type SkillFiles,
+  type HarnessSkillSource,
   SkillNotFound,
   type SkillOrigin,
   skillsAdd,
   type SkillSummary,
   skillsGet,
+  skillsImport,
+  skillsImportable,
   skillsList,
   skillsRemove,
   SkillsStorageFailure,
 } from './contracts.ts'
 import { Frontmatter } from './frontmatter.ts'
+import { makeHarnessSkills, type HarnessSkill } from './harness-skills.ts'
 
 export interface SkillsOptions {
   /** Installed skills: `<home>/skills`. */
@@ -26,6 +30,8 @@ export interface SkillsOptions {
   readonly project?: ReadonlyArray<string>
   /** Mark the operations as agent and MCP tools (needs the mcp plugin in the generation). Default true. */
   readonly expose?: boolean
+  /** The other harnesses' home, for `skills.importable` and `skills.import` (tests pass a temp folder). Default `HOME`. */
+  readonly harnessHome?: string | undefined
 }
 
 /** Written next to an installed skill's files: which pack added it. */
@@ -44,6 +50,8 @@ export const makeSkills = (options: SkillsOptions) =>
       { root: options.installed, origin: 'installed' },
       ...(options.project ?? []).map(root => ({ root, origin: 'project' as const })),
     ]
+
+    const harness = yield* makeHarnessSkills({ harnessHome: options.harnessHome, installed: options.installed })
 
     const filesOf = (folder: string) =>
       Effect.gen(function* () {
@@ -64,17 +72,22 @@ export const makeSkills = (options: SkillsOptions) =>
         const skillFile = path.join(folder, 'SKILL.md')
         if (!(yield* fs.exists(skillFile))) return Option.none()
         const parsed = Frontmatter.parse(yield* fs.readFileString(skillFile))
+        // A linked skill is the other harness's folder: its `pack` says so, so a reader knows an edit lands there too.
+        const link = origin === 'installed' ? yield* Effect.option(fs.readLink(folder)) : Option.none<string>()
         const marker =
           origin === 'installed'
             ? yield* Effect.option(Effect.flatMap(fs.readFileString(path.join(folder, markerFile)), Schema.decodeUnknownEffect(Marker)))
-            : Option.none()
+            : Option.none<{ readonly pack: string | null }>()
         const summary: SkillSummary = {
           name,
           description: Frontmatter.text(parsed.fields, 'description') ?? firstLine(parsed.body),
           origin,
           path: folder,
           files: yield* filesOf(folder),
-          pack: Option.match(marker, { onNone: () => null, onSome: value => value.pack }),
+          pack: Option.match(link, {
+            onNone: () => Option.match(marker, { onNone: () => null, onSome: value => value.pack }),
+            onSome: target => `link:${target}`,
+          }),
         }
         return Option.some({ summary, instructions: parsed.body.trim() })
       })
@@ -159,15 +172,92 @@ export const makeSkills = (options: SkillsOptions) =>
         Effect.withSpan('skill add', { attributes: { files: Object.keys(input.files).length } }),
       )
 
+    /** Removes an installed folder: a linked skill's link goes, the other harness's folder stays. */
+    const removeFolder = (folder: string) =>
+      Effect.gen(function* () {
+        const link = yield* Effect.option(fs.readLink(folder))
+        return Option.isSome(link) ? yield* fs.remove(folder) : yield* fs.remove(folder, { recursive: true })
+      })
+
     const remove = (input: { readonly name: string }) =>
       Effect.gen(function* () {
         const folder = path.join(options.installed, input.name)
         if (!(yield* fs.exists(path.join(folder, 'SKILL.md')))) return yield* notFound(input.name)
-        yield* fs.remove(folder, { recursive: true })
+        yield* removeFolder(folder)
         return { name: input.name, removed: true }
       }).pipe(Effect.catchTag('PlatformError', failed(`the skill ${input.name} could not be removed`)))
 
-    return { list, get, add, remove }
+    const importable = (input: { readonly source?: HarnessSkillSource | undefined }) =>
+      Effect.map(harness.list(input.source), skills =>
+        skills.map(skill => ({
+          source: skill.source,
+          name: skill.name,
+          description: skill.description,
+          path: skill.path,
+          files: skill.files,
+          status: skill.status,
+          reason: skill.reason,
+        })),
+      )
+
+    const copyImported = (skill: HarnessSkill, replace: boolean | undefined) =>
+      Effect.gen(function* () {
+        if (skill.contents === null)
+          return yield* new SkillConflict({
+            name: skill.name,
+            message: `${skill.source}'s ${skill.name} cannot be copied: ${skill.reason ?? 'its files are not a skill folder a copy can carry'}`,
+            hint: 'Import it with mode link: it stays in the other harness and maocode reads it where it is.',
+          })
+        return yield* add({ name: skill.name, files: skill.contents, pack: `import:${skill.source}`, replace })
+      })
+
+    const linkImported = (skill: HarnessSkill, replace: boolean | undefined) =>
+      Effect.gen(function* () {
+        const folder = path.join(options.installed, skill.name)
+        const link = yield* Effect.option(fs.readLink(folder))
+        if (Option.isSome(link) || (yield* fs.exists(folder))) {
+          if (replace !== true)
+            return yield* new SkillConflict({
+              name: skill.name,
+              message: `an installed skill named ${skill.name} exists`,
+              hint: 'Pass replace: true to link it over, or remove it first with skills.remove.',
+            })
+          yield* removeFolder(folder)
+        }
+        yield* fs.makeDirectory(options.installed, { recursive: true })
+        yield* fs.symlink(skill.path, folder)
+        const linked = yield* read(options.installed, 'installed', skill.name)
+        if (Option.isNone(linked))
+          return yield* new SkillsStorageFailure({
+            message: `${skill.name} was linked but cannot be read back`,
+            hint: `Check ${folder} and the folder it points at (${skill.path}).`,
+          })
+        return linked.value.summary
+      }).pipe(Effect.catchTag('PlatformError', failed(`the skill ${skill.name} could not be linked`)))
+
+    const importSkills = (input: {
+      readonly source: HarnessSkillSource
+      readonly names: ReadonlyArray<string>
+      readonly mode: 'copy' | 'link'
+      readonly replace?: boolean | undefined
+    }) =>
+      Effect.gen(function* () {
+        const byName = new Map((yield* harness.list(input.source)).map(skill => [skill.name, skill] as const))
+        const summaries: Array<SkillSummary> = []
+        for (const name of input.names) {
+          const skill = byName.get(name)
+          if (skill === undefined)
+            return yield* new SkillNotFound({
+              name,
+              message: `${input.source} has no skill named ${name}`,
+              hint: `skills.importable with source: "${input.source}" lists the skills it has.`,
+            })
+          summaries.push(input.mode === 'link' ? yield* linkImported(skill, input.replace) : yield* copyImported(skill, input.replace))
+        }
+        return summaries
+      })
+
+    return { list, get, add, remove, importable, importSkills }
   })
 
 const firstLine = (body: string) =>
@@ -183,10 +273,13 @@ const exposures = exposeTools({
     { _tag: 'Tool', operation: skillsGet.id },
     { _tag: 'Tool', operation: skillsAdd.id },
     { _tag: 'Tool', operation: skillsRemove.id, destructive: true },
+    { _tag: 'Tool', operation: skillsImportable.id },
+    { _tag: 'Tool', operation: skillsImport.id },
   ],
 })
 
-/** `skills.list`, `skills.get`, `skills.add` and `skills.remove` over the skill folders; nothing is read until a call. */
+/** `skills.list`, `skills.get`, `skills.add`, `skills.remove` over the skill folders, plus `skills.importable` and
+ * `skills.import` over the other harnesses' folders; nothing is read until a call. */
 export const skillsPlugin = (options: SkillsOptions) =>
   definePlugin({
     id: 'skills',
@@ -199,6 +292,8 @@ export const skillsPlugin = (options: SkillsOptions) =>
         contribute(skillsGet).impl({ name: 'folders', run: skills.get }),
         contribute(skillsAdd).impl({ name: 'folders', run: skills.add }),
         contribute(skillsRemove).impl({ name: 'folders', run: skills.remove }),
+        contribute(skillsImportable).impl({ name: 'folders', run: skills.importable }),
+        contribute(skillsImport).impl({ name: 'folders', run: skills.importSkills }),
       ]
       return options.expose === false ? contributions : [...contributions, exposures]
     }),

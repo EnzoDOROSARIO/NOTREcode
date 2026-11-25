@@ -1,0 +1,199 @@
+import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { type HarnessSkillSource, type ImportableSkill, maxSkillFileBytes, maxSkillFiles, SkillFiles, SkillName, SkillsStorageFailure } from './contracts.ts'
+import { Frontmatter } from './frontmatter.ts'
+
+/**
+ * The skills other harnesses keep, read for `skills.importable` and `skills.import`: Claude Code (`~/.claude/skills` and
+ * the `synced/<uuid>/<name>` copies some tools keep beside them), Codex (`$CODEX_HOME/skills`), opencode
+ * (`$XDG_CONFIG_HOME/opencode/skills` and `skill`) and pi (`~/.pi/agent/skills`). A folder is a skill only with a
+ * `SKILL.md`, so a `.trash` folder or a backup never shows up.
+ */
+
+interface HarnessSkillsOptions {
+  /** The other harnesses' home (`~/.claude`, `~/.codex`, `~/.config/opencode`, `~/.pi`): tests pass a temp folder. Default `HOME`. */
+  readonly harnessHome?: string | undefined
+  /** Where skills are installed (`<home>/skills`), so a listing can say `new`, `installed` or `differs`. */
+  readonly installed: string
+}
+
+export interface HarnessSkill {
+  readonly source: HarnessSkillSource
+  readonly name: string
+  readonly description: string
+  /** The skill folder in the other harness. */
+  readonly path: string
+  /** Paths relative to the folder, `SKILL.md` first. */
+  readonly files: ReadonlyArray<string>
+  /** The files a copy would carry; null when `status` is `invalid`. */
+  readonly contents: SkillFiles | null
+  readonly status: ImportableSkill['status']
+  readonly reason: string | null
+}
+
+const firstLine = (body: string) =>
+  body
+    .split('\n')
+    .map(line => line.replace(/^#+\s*/, '').trim())
+    .find(line => line !== '') ?? ''
+
+/** Dot folders (`.trash`, `.system`) and the `*.hm-backup` folders a home-manager link leaves are not skills. */
+const isSkipped = (name: string) => name.startsWith('.') || name.endsWith('.hm-backup')
+
+const sameFiles = (a: SkillFiles, b: SkillFiles) => {
+  const names = Object.keys(a)
+  return names.length === Object.keys(b).length && names.every(name => b[name] === a[name])
+}
+
+export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const envOf = (name: string) =>
+      Effect.gen(function* () {
+        return Option.getOrUndefined(yield* Config.option(Config.String(name)))
+      })
+    const home = options.harnessHome ?? (yield* envOf('HOME'))
+    // An explicit harness home owns its layout: CODEX_HOME and XDG_CONFIG_HOME describe the real user's home.
+    const codexEnv = options.harnessHome === undefined ? yield* envOf('CODEX_HOME') : undefined
+    const configEnv = options.harnessHome === undefined ? yield* envOf('XDG_CONFIG_HOME') : undefined
+    const codexHome =
+      options.harnessHome !== undefined ? path.join(options.harnessHome, '.codex') : (codexEnv ?? (home === undefined ? undefined : path.join(home, '.codex')))
+    const configHome =
+      options.harnessHome !== undefined
+        ? path.join(options.harnessHome, '.config')
+        : (configEnv ?? (home === undefined ? undefined : path.join(home, '.config')))
+
+    const roots: Array<{ readonly source: HarnessSkillSource; readonly dir: string; readonly groups: boolean }> = []
+    if (home !== undefined) {
+      const claude = path.join(home, '.claude', 'skills')
+      roots.push({ source: 'claude', dir: claude, groups: false })
+      roots.push({ source: 'claude', dir: path.join(claude, 'synced'), groups: true })
+      roots.push({ source: 'pi', dir: path.join(home, '.pi', 'agent', 'skills'), groups: false })
+    }
+    if (codexHome !== undefined) roots.push({ source: 'codex', dir: path.join(codexHome, 'skills'), groups: false })
+    if (configHome !== undefined) {
+      roots.push({ source: 'opencode', dir: path.join(configHome, 'opencode', 'skills'), groups: false })
+      roots.push({ source: 'opencode', dir: path.join(configHome, 'opencode', 'skill'), groups: false })
+    }
+
+    /** One file's text, or none when a copy cannot carry it: past the size a skill holds, or not UTF-8. */
+    const readText = (folder: string, file: string) =>
+      Effect.gen(function* () {
+        const bytes = yield* fs.readFile(path.join(folder, file))
+        if (bytes.length > maxSkillFileBytes) return Option.none<string>()
+        return yield* Effect.try(() => new TextDecoder('utf-8', { fatal: true }).decode(bytes)).pipe(Effect.option)
+      })
+
+    /** The files a copy would carry (`SKILL.md` first), or why it cannot carry them. */
+    const readContents = (folder: string) =>
+      Effect.gen(function* () {
+        const entries = (yield* fs.readDirectory(folder, { recursive: true }))
+          .map(entry => entry.split(path.sep).join('/'))
+          .filter(entry => !entry.startsWith('.maocode-skill'))
+          .filter(entry => !entry.split('/').some(segment => segment === 'node_modules' || segment === '.git'))
+          .sort()
+        const kinds = yield* Effect.forEach(entries, entry => Effect.map(fs.stat(path.join(folder, entry)), info => ({ entry, file: info.type === 'File' })), {
+          concurrency: 8,
+        })
+        const found = kinds.filter(each => each.file).map(each => each.entry)
+        const files = ['SKILL.md', ...found.filter(file => file !== 'SKILL.md')]
+        if (!found.includes('SKILL.md')) return { files, contents: null, reason: 'it has no SKILL.md' }
+        if (files.length > maxSkillFiles) return { files, contents: null, reason: `it holds more than ${maxSkillFiles} files` }
+        const texts = yield* Effect.forEach(files, file => readText(folder, file), { concurrency: 8 })
+        const record: Record<string, string> = {}
+        for (const [index, file] of files.entries()) {
+          const text = texts[index]
+          if (text === undefined || Option.isNone(text))
+            return { files, contents: null, reason: `a file is larger than ${maxSkillFileBytes} bytes or not UTF-8 text` }
+          record[file] = text.value
+        }
+        const validated = Schema.decodeUnknownOption(SkillFiles)(record)
+        return Option.isSome(validated)
+          ? { files, contents: validated.value, reason: null }
+          : { files, contents: null, reason: 'its files are not a skill folder a copy can carry' }
+      })
+
+    const descriptionOf = (folder: string) =>
+      Effect.gen(function* () {
+        const text = yield* fs.readFileString(path.join(folder, 'SKILL.md')).pipe(Effect.orElseSucceed(() => ''))
+        const parsed = Frontmatter.parse(text)
+        return Frontmatter.text(parsed.fields, 'description') ?? firstLine(parsed.body)
+      })
+
+    const statusOf = (name: string, contents: SkillFiles) =>
+      Effect.gen(function* () {
+        const folder = path.join(options.installed, name)
+        if (!(yield* fs.exists(path.join(folder, 'SKILL.md')))) return 'new' as const
+        const installed = yield* readContents(folder)
+        return installed.contents !== null && sameFiles(installed.contents, contents) ? ('installed' as const) : ('differs' as const)
+      })
+
+    const readSkill = (source: HarnessSkillSource, folder: string) =>
+      Effect.gen(function* () {
+        const name = path.basename(folder)
+        if (!(yield* fs.exists(path.join(folder, 'SKILL.md')))) return Option.none<HarnessSkill>()
+        const named = { source, name, description: yield* descriptionOf(folder), path: folder }
+        const detail = yield* readContents(folder)
+        const skill = { ...named, files: detail.files }
+        if (Option.isNone(Schema.decodeUnknownOption(SkillName)(name)))
+          return Option.some<HarnessSkill>({
+            ...skill,
+            contents: null,
+            status: 'invalid',
+            reason: `"${name}" is not a valid skill name (lower-case letters, digits, ".", "_" and "-"); rename it in ${source} to import it`,
+          })
+        if (detail.contents === null)
+          return Option.some<HarnessSkill>({
+            ...skill,
+            contents: null,
+            status: 'invalid',
+            reason: `${detail.reason ?? 'a copy cannot carry it'}; import it with mode link instead`,
+          })
+        return Option.some<HarnessSkill>({ ...skill, contents: detail.contents, status: yield* statusOf(name, detail.contents), reason: null })
+      })
+
+    /** Every skill of one source (default: all four); a name found earlier wins over the same name in a later folder. */
+    const list = (source?: HarnessSkillSource) =>
+      Effect.gen(function* () {
+        const folders = yield* Effect.forEach(
+          roots.filter(root => source === undefined || root.source === source),
+          root =>
+            Effect.gen(function* () {
+              if (!(yield* fs.exists(root.dir))) return []
+              const groups = root.groups
+                ? (yield* fs.readDirectory(root.dir).pipe(Effect.orElseSucceed(() => []))).filter(name => !isSkipped(name)).sort()
+                : ['.']
+              const dirs = groups.map(group => (group === '.' ? root.dir : path.join(root.dir, group)))
+              const perDir = yield* Effect.forEach(dirs, dir =>
+                Effect.map(fs.readDirectory(dir).pipe(Effect.orElseSucceed(() => [])), names =>
+                  names
+                    .filter(name => !isSkipped(name))
+                    .sort()
+                    .map(name => ({ source: root.source, folder: path.join(dir, name) })),
+                ),
+              )
+              return perDir.flat()
+            }),
+        )
+        const skills = yield* Effect.forEach(folders.flat(), entry => readSkill(entry.source, entry.folder), { concurrency: 8 })
+        const found: Array<HarnessSkill> = []
+        const seen = new Set<string>()
+        for (const skill of skills) {
+          if (Option.isNone(skill) || seen.has(`${skill.value.source}:${skill.value.name}`)) continue
+          seen.add(`${skill.value.source}:${skill.value.name}`)
+          found.push(skill.value)
+        }
+        return found
+      }).pipe(
+        Effect.catchTag('PlatformError', error =>
+          Effect.fail(
+            new SkillsStorageFailure({
+              message: `the skill folders of the other harnesses could not be read: ${error.message}`,
+              hint: 'Check the folders under `~/.claude`, `~/.codex`, `~/.config/opencode` and `~/.pi`, then retry.',
+            }),
+          ),
+        ),
+      )
+
+    return { list }
+  })

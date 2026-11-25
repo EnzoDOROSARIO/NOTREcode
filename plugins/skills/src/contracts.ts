@@ -129,4 +129,50 @@ export const skillsRemove = defineOperation({
   error: SkillsError,
 })
 
-export const operations = [skillsList, skillsGet, skillsAdd, skillsRemove] as const
+/** The other harnesses whose skills this installation can import: Claude Code, Codex, opencode and pi. */
+export const HarnessSkillSource = Schema.Literals(['claude', 'codex', 'opencode', 'pi'])
+export type HarnessSkillSource = typeof HarnessSkillSource.Type
+
+/**
+ * One skill another harness keeps: `new` (not installed here), `installed` (the same files), `differs` (a version is
+ * installed, the files differ) or `invalid` (copy would refuse it; `reason` says why, and `link` may still work).
+ */
+export const ImportableSkill = Schema.Struct({
+  source: HarnessSkillSource,
+  name: Schema.String,
+  description: Schema.String,
+  /** The skill folder in the other harness. */
+  path: Schema.String,
+  /** Paths relative to the folder, `SKILL.md` first. */
+  files: Schema.Array(Schema.String),
+  status: Schema.Literals(['new', 'installed', 'differs', 'invalid']),
+  reason: Schema.NullOr(Schema.String),
+})
+export type ImportableSkill = typeof ImportableSkill.Type
+
+export const skillsImportable = defineOperation({
+  id: 'skills.importable',
+  kind: 'query',
+  description:
+    'Skills other harnesses keep (Claude Code, Codex, opencode, pi): name, description, folder, files and whether importing would add one (new), find the same files (installed) or differ (differs). Read-only; import one with skills.import.',
+  input: Schema.Struct({ source: Schema.optionalKey(HarnessSkillSource) }),
+  output: Schema.Array(ImportableSkill),
+  error: SkillsStorageFailure,
+})
+
+export const skillsImport = defineOperation({
+  id: 'skills.import',
+  kind: 'mutation',
+  description:
+    'Copies (or links) skills of another harness into <home>/skills, where skills.list and skills.get find them. Copy writes the files (pack `import:<source>`); link makes a symbolic link to the original folder, so edits there show here and skills.remove deletes only the link. Runs only when the user asked; skills.remove reverses it.',
+  input: Schema.Struct({
+    source: HarnessSkillSource,
+    names: Schema.Array(SkillName).check(Schema.isMinLength(1)),
+    mode: Schema.Literals(['copy', 'link']),
+    replace: Schema.optionalKey(Schema.Boolean),
+  }),
+  output: Schema.Array(SkillSummary),
+  error: SkillsError,
+})
+
+export const operations = [skillsList, skillsGet, skillsAdd, skillsRemove, skillsImportable, skillsImport] as const
