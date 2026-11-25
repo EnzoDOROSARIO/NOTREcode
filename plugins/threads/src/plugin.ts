@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation, definePlugin, type Participant } from '@maocode/kernel'
+import { contribute, CurrentInvocation, delegationChain, definePlugin, type Participant } from '@maocode/kernel'
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { migrate } from '@maocode/storage-sqlite'
 import { Clock, Effect, Semaphore, Stream } from 'effect'
@@ -221,6 +221,7 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
                   parts: message.parts,
                   author: message.author,
                   onBehalfOf: message.onBehalfOf,
+                  chain: message.chain ?? null,
                   correlationId: message.correlationId,
                   at: message.at,
                 })),
@@ -260,6 +261,7 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
                   parts: message.parts,
                   author: message.author,
                   onBehalfOf: message.onBehalfOf,
+                  chain: message.chain ?? null,
                   correlationId: message.correlationId,
                   at: message.at,
                 })),
@@ -316,6 +318,7 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
                 parts: input.parts,
                 author: toRef(invocation.participant),
                 onBehalfOf: onBehalfOf === undefined ? null : toRef(onBehalfOf),
+                chain: onBehalfOf === undefined ? null : delegationChain(onBehalfOf).map(toRef),
                 correlationId: invocation.correlationId,
                 at: yield* Clock.currentTimeMillis,
               })

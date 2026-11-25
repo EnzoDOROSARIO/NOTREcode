@@ -69,6 +69,8 @@ export const Message = Schema.Struct({
   parts: Schema.Array(MessagePart),
   author: ParticipantRef,
   onBehalfOf: Schema.NullOr(ParticipantRef),
+  /** Every hop above the author, nearest first; the last is the principal. Absent when the author acts for nobody. */
+  chain: Schema.optionalKey(Schema.Array(ParticipantRef)),
   correlationId: Schema.String,
   at: Millis,
 })

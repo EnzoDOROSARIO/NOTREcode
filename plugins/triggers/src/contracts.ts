@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation, ParticipantSchema } from '@maocode/kernel'
 import { Schema } from 'effect'
 
 /**
@@ -86,6 +86,8 @@ export const Trigger = Schema.Struct({
   /** The file a config-as-data trigger came from (`origin: 'file'`). */
   file: Schema.NullOr(Schema.String),
   createdBy: Schema.String,
+  /** Who created it, with the chain it acted for; absent on older rows and file triggers. */
+  creator: Schema.optionalKey(ParticipantSchema),
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
   /** What the source said about itself when the trigger was created (`every 30 minutes`, `PR astahmer/maocode#12`). */

@@ -3,13 +3,14 @@ import {
   type ApprovalIssuerShape,
   type Invocation,
   Kernel,
+  ParticipantSchema,
   type Participant,
   WireError,
   withApproval,
   withInvocation,
 } from '@maocode/kernel'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@maocode/runs/authoring'
-import { type MessagePart, messagesList, participantKinds } from '@maocode/threads/contracts'
+import { type MessagePart, messagesList } from '@maocode/threads/contracts'
 import { Deferred, Effect, Ref, Schema } from 'effect'
 import { toolsSearch } from '@maocode/mcp/contracts'
 import { assemblePrompt } from './context.ts'
@@ -30,7 +31,7 @@ export const TurnInput = Schema.Struct({
   agent: Schema.String,
   model: Schema.String,
   /** The participant the agent acts for. */
-  user: Schema.Struct({ id: Schema.String, kind: Schema.Literals(participantKinds) }),
+  user: ParticipantSchema,
   project: Schema.NullOr(Schema.String),
   /** The thread's preset as `agent.run` resolved it: fixed for the turn, so a `set` mid-turn applies from the next one. */
   preset: Schema.optionalKey(PresetOverlay),
@@ -260,7 +261,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     // Read once per turn: a thread setting changed mid-turn applies from the next turn.
     const overrides = yield* ThreadSettings.overrides(input.threadId)
     const agent: ResolvedAgent = AgentPresets.withPreset(ThreadSettings.agentFor(yield* deps.settings.agent(input.agent), overrides), input.preset)
-    const user: Participant = { id: input.user.id, kind: input.user.kind }
+    const user: Participant = input.user
     const project = input.project ?? undefined
     const as = agentInvocation({ agent, user, threadId: input.threadId, project, correlationId: runId })
     const compaction = ThreadSettings.compactionFor(deps.settings, overrides)

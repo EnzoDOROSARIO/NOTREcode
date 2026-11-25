@@ -1,5 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
-import { participantKinds } from '@maocode/threads/contracts'
+import { defineOperation, ParticipantSchema } from '@maocode/kernel'
 import { Option, Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -111,7 +110,7 @@ export const ExternalTurnInput = Schema.Struct({
   threadId: Schema.String,
   agent: Schema.String,
   /** The participant the CLI acts for. */
-  user: Schema.Struct({ id: Schema.String, kind: Schema.Literals(participantKinds) }),
+  user: ParticipantSchema,
   /** Highest thread seq the previous turn answered; only messages after it are the new prompt. */
   after: Count,
   /** Highest thread seq this turn reads. Messages posted while it runs are the next turn's input. */

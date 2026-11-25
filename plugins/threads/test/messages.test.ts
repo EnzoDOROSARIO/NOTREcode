@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { Effect, Fiber } from 'effect'
 import { type MessagesEvent, messagesList, messagesSend, presenceGet } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -194,6 +194,34 @@ describe('messages', () => {
       assert.deepStrictEqual(seqs(yield* watch.next), [3], 'only the message sent after the reload arrives')
       yield* send(kernel, thread.id, 'later')
       assert.deepStrictEqual(seqs(yield* watch.next), [4])
+    }).pipe(Effect.provide(database)),
+  )
+  it.live('records the whole delegation chain above the author, nearest hop first', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      const worker: Invocation = {
+        participant: {
+          id: 'agent:w',
+          kind: 'agent',
+          onBehalfOf: { id: 'delegation:t', kind: 'automation', onBehalfOf: { id: 'alice', kind: 'human' } },
+        },
+        scope: {},
+        correlationId: 'corr-chain',
+      }
+      const sent = yield* send(kernel, thread.id, 'on it', worker)
+      assert.strictEqual(sent.onBehalfOf?.id, 'delegation:t')
+      assert.deepStrictEqual(
+        sent.chain?.map(hop => hop.id),
+        ['delegation:t', 'alice'],
+      )
+      const stored = (yield* kernel.invoke(messagesList, { thread: thread.id })).messages[0]
+      assert.deepStrictEqual(
+        stored?.chain?.map(hop => hop.id),
+        ['delegation:t', 'alice'],
+      )
+      const human = yield* send(kernel, thread.id, 'me', bob)
+      assert.isFalse('chain' in human)
     }).pipe(Effect.provide(database)),
   )
 })

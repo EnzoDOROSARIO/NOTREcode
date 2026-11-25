@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, delegationChain, Kernel, type Plugin } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
@@ -23,6 +23,8 @@ const contentOf = (request: ModelRequest) =>
  */
 const router = (request: ModelRequest) => {
   const text = contentOf(request)
+  if (request.system?.includes('AUDITOR') === true)
+    return request.messages.at(-1)?.role === 'tool' ? { text: ['checked'] } : { toolCalls: [{ name: 'fixture_whoami', params: {} }] }
   if (request.system?.includes('WORKER') === true) {
     if (text.includes('count apples')) return { text: ['apples: 3'] }
     if (text.includes('count pears')) return { text: ['pears: 5'] }
@@ -70,6 +72,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
           agents: [
             { id: 'coordinator', systemPrompt: 'COORDINATOR: split the work, delegate, summarize.', tools: ['agent.delegate', 'agent.children'] },
             { id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] },
+            { id: 'auditor', systemPrompt: 'AUDITOR: call the tool.', tools: ['fixture.whoami'] },
           ],
         }),
       ],
@@ -86,6 +89,34 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
 }
 
 const alice = { participant: { id: 'alice', kind: 'human' as const }, scope: {}, correlationId: 'test' }
+
+const whoami = defineOperation({
+  id: 'fixture.whoami',
+  kind: 'mutation',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ chain: Schema.Array(Schema.String) }),
+})
+
+/** Records the chain the kernel carried into a tool call, so the test can read it after the turn. */
+const whoamiFixture = (seen: Queue.Queue<ReadonlyArray<string>>) =>
+  definePlugin({
+    id: 'fixture.whoami',
+    version: '1.0.0',
+    operations: [whoami],
+    setup: Effect.succeed([
+      contribute(whoami).impl({
+        name: 'fixture',
+        strength: 'default',
+        run: () =>
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const chain = delegationChain(invocation.participant).map(hop => hop.id)
+            yield* Queue.offer(seen, chain)
+            return { chain }
+          }),
+      }),
+    ]),
+  })
 
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
@@ -119,6 +150,7 @@ describe('coordinator and subagents', () => {
               Effect.map(Option.getOrThrow),
             )
             assert.strictEqual(textOf(summary), 'Summary: apples: 3, pears: 5')
+            assert.strictEqual(summary.chain?.at(-1)?.id, 'alice', 'the wake turn still acts for the human who started the coordinator')
 
             const transcript = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 })).messages
             const results = transcript.find(message => textOf(message).startsWith('Subagent results'))
@@ -261,6 +293,41 @@ describe('coordinator and subagents', () => {
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+  it.live(
+    'agent → subagent → tool call keeps the human at the root of the chain',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const seen = yield* Queue.unbounded<ReadonlyArray<string>>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'audit' })
+            const delegated = yield* kernel
+              .invoke(agentDelegate, { threadId: thread.id, tasks: [{ task: 'Task: whoami', agent: 'auditor', title: 'who' }] })
+              .pipe(
+                Effect.provideService(CurrentInvocation, {
+                  participant: { id: 'agent:coordinator', kind: 'agent', onBehalfOf: alice.participant },
+                  scope: { thread: thread.id },
+                  correlationId: 'c',
+                }),
+              )
+            // The plan expected a `delegation:<parent>` hop here; `agent.run` is invoked by the coordinator itself
+            // (the delegation participant only posts the task message), so the chain is the coordinator's own.
+            assert.deepStrictEqual(yield* Queue.take(seen), ['agent:auditor', 'agent:coordinator', 'alice'])
+            const child = delegated.children[0]?.threadId ?? ''
+            const messages = (yield* kernel.invoke(messagesList, { thread: child, limit: 20 })).messages
+            const audited = messages.find(message => message.author.id === 'agent:auditor')
+            assert.strictEqual(audited?.chain?.at(-1)?.id, 'alice')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [whoamiFixture(seen)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs the subagent turn that calls the fixture tool.
     15_000,
   )
 })

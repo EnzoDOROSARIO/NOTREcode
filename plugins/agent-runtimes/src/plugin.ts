@@ -153,7 +153,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
           const turn: typeof ExternalTurnInput.Type = {
             threadId: thread.id,
             agent: definition.id,
-            user: { id: caller.participant.id, kind: caller.participant.kind },
+            user: caller.participant,
             after: claimed.after,
             through: claimed.through,
             sessionId: claimed.session?.sessionId ?? null,

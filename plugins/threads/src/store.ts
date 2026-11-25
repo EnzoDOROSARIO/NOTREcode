@@ -109,9 +109,14 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '005-messages-chain',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE messages ADD COLUMN chain TEXT`),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRefSchema)
+const ChainJson = Schema.fromJsonString(Schema.Array(ParticipantRefSchema))
 const PartsJson = Schema.fromJsonString(Schema.Array(MessagePart))
 const ForkJson = Schema.fromJsonString(ThreadFork)
 const ImportJson = Schema.fromJsonString(ThreadImport)
@@ -135,6 +140,7 @@ const MessageRow = Schema.Struct({
   parts: PartsJson,
   author: ParticipantJson,
   on_behalf_of: Schema.NullOr(ParticipantJson),
+  chain: Schema.NullOr(ChainJson),
   correlation_id: Schema.String,
   at: Schema.Number,
 })
@@ -155,6 +161,7 @@ const decodeSearchRows = Schema.decodeUnknownEffect(Schema.Array(SearchRowDb))
 const decodeLinkedRows = Schema.decodeUnknownEffect(Schema.Array(LinkedRowDb))
 const decodeCountRows = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 const encodeParticipant = (participant: ParticipantRef) => Effect.mapError(Schema.encodeEffect(ParticipantJson)(participant), storageFailure)
+const encodeChain = (chain: ReadonlyArray<ParticipantRef>) => Effect.mapError(Schema.encodeEffect(ChainJson)(chain), storageFailure)
 const encodeParts = (parts: ReadonlyArray<MessagePart>) => Effect.mapError(Schema.encodeEffect(PartsJson)(parts), storageFailure)
 const encodeFork = (fork: ThreadFork) => Effect.mapError(Schema.encodeEffect(ForkJson)(fork), storageFailure)
 const encodeImport = (imported: ThreadImport) => Effect.mapError(Schema.encodeEffect(ImportJson)(imported), storageFailure)
@@ -171,16 +178,19 @@ const toThread = (row: typeof ThreadRow.Type): Thread => ({
   importedFrom: row.imported_from,
 })
 
-const toMessage = (row: typeof MessageRow.Type): Message => ({
-  id: row.id,
-  thread: row.thread_id,
-  seq: row.seq,
-  parts: row.parts,
-  author: row.author,
-  onBehalfOf: row.on_behalf_of,
-  correlationId: row.correlation_id,
-  at: row.at,
-})
+const toMessage = (row: typeof MessageRow.Type): Message => {
+  const message: Message = {
+    id: row.id,
+    thread: row.thread_id,
+    seq: row.seq,
+    parts: row.parts,
+    author: row.author,
+    onBehalfOf: row.on_behalf_of,
+    correlationId: row.correlation_id,
+    at: row.at,
+  }
+  return row.chain === null ? message : { ...message, chain: row.chain }
+}
 
 const storageFailure = (cause: { readonly message: string }) =>
   new ThreadsStorageFailure({
@@ -198,7 +208,7 @@ const invalidCursor = (cursor: string) =>
   new ThreadsInvalidCursor({ cursor, hint: 'pass the `next` value of a previous `threads.list` page unchanged, or omit `cursor` to start over' })
 
 const threadColumns = 'id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from'
-const messageColumns = 'id, thread_id, seq, parts, author, on_behalf_of, correlation_id, at'
+const messageColumns = 'id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at'
 const qualifiedThreadColumns = threadColumns
   .split(', ')
   .map(column => `threads.${column}`)
@@ -210,6 +220,7 @@ interface NewMessage {
   readonly parts: ReadonlyArray<MessagePart>
   readonly author: ParticipantRef
   readonly onBehalfOf: ParticipantRef | null
+  readonly chain: ReadonlyArray<ParticipantRef> | null
   readonly correlationId: string
   readonly at: number
 }
@@ -312,8 +323,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       const parts = yield* encodeParts(message.parts)
       const author = yield* encodeParticipant(message.author)
       const onBehalfOf = message.onBehalfOf === null ? null : yield* encodeParticipant(message.onBehalfOf)
-      yield* sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, correlation_id, at)
-        VALUES (${message.id}, ${message.thread}, ${message.seq}, ${parts}, ${author}, ${onBehalfOf}, ${message.correlationId}, ${message.at})`
+      const chain = message.chain === null ? null : yield* encodeChain(message.chain)
+      yield* sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
+        VALUES (${message.id}, ${message.thread}, ${message.seq}, ${parts}, ${author}, ${onBehalfOf}, ${chain}, ${message.correlationId}, ${message.at})`
     })
 
   return {
@@ -422,9 +434,10 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         const parts = yield* encodeParts(draft.parts)
         const author = yield* encodeParticipant(draft.author)
         const onBehalfOf = draft.onBehalfOf === null ? null : yield* encodeParticipant(draft.onBehalfOf)
+        const chain = draft.chain === null ? null : yield* encodeChain(draft.chain)
         const [inserted] = yield* messages(
-          sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, correlation_id, at)
-            SELECT ${draft.id}, ${draft.thread}, COALESCE(MAX(seq), 0) + 1, ${parts}, ${author}, ${onBehalfOf}, ${draft.correlationId}, ${draft.at}
+          sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
+            SELECT ${draft.id}, ${draft.thread}, COALESCE(MAX(seq), 0) + 1, ${parts}, ${author}, ${onBehalfOf}, ${chain}, ${draft.correlationId}, ${draft.at}
             FROM messages WHERE thread_id = ${draft.thread}
             RETURNING ${messageFields}`,
         )

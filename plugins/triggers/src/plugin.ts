@@ -201,7 +201,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           const at = yield* Clock.currentTimeMillis
           const id = input.id ?? `trg_${crypto.randomUUID().slice(0, 8)}`
           const existing = yield* store.get(id)
-          const trigger: Trigger = {
+          const base: Trigger = {
             id,
             name: input.name,
             source: input.source,
@@ -220,6 +220,8 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             fires: Option.match(existing, { onNone: () => 0, onSome: stored => stored.trigger.fires }),
             lastFiredAt: Option.match(existing, { onNone: () => null, onSome: stored => stored.trigger.lastFiredAt }),
           }
+          const creator = Option.match(existing, { onNone: () => invocation.participant, onSome: stored => stored.trigger.creator })
+          const trigger: Trigger = creator === undefined ? base : { ...base, creator }
           yield* store.put(trigger)
           yield* watchOperations(described.operations)
           yield* notify

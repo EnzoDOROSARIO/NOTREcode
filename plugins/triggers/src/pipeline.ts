@@ -15,7 +15,7 @@ type FireMode = 'live' | 'test' | 'dryRun'
 const triggerParticipant = (trigger: Trigger): Participant => ({
   id: `trigger:${trigger.id}`,
   kind: 'automation',
-  onBehalfOf: { id: trigger.createdBy, kind: trigger.createdBy.startsWith('agent:') ? 'agent' : 'human' },
+  onBehalfOf: trigger.creator ?? { id: trigger.createdBy, kind: trigger.createdBy.startsWith('agent:') ? 'agent' : 'human' },
 })
 
 const TurnInput = Schema.Struct({ agent: Schema.optionalKey(Schema.String), model: Schema.optionalKey(Schema.String) })

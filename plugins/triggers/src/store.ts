@@ -1,3 +1,4 @@
+import { ParticipantSchema } from '@maocode/kernel'
 import type { Migration } from '@maocode/storage-sqlite'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -70,6 +71,10 @@ export const migrations: ReadonlyArray<Migration> = [
       ) WITHOUT ROWID`,
     ),
   },
+  {
+    id: '002-triggers-creator',
+    run: statements(`ALTER TABLE triggers ADD COLUMN creator TEXT`),
+  },
 ]
 
 const json = <A, I>(schema: Schema.Codec<A, I>) => Schema.fromJsonString(Schema.toCodecJson(schema))
@@ -87,6 +92,7 @@ const TriggerRow = Schema.Struct({
   origin: TriggerOrigin,
   file: Schema.NullOr(Schema.String),
   created_by: Schema.String,
+  creator: Schema.NullOr(json(ParticipantSchema)),
   created_at: Schema.Number,
   updated_at: Schema.Number,
   summary: Schema.String,
@@ -119,26 +125,30 @@ const encodeAction = Schema.encodeEffect(json(TriggerAction))
 const encodeRate = Schema.encodeEffect(json(RateLimit))
 const encodeEvent = Schema.encodeEffect(json(SourceEvent))
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
+const encodeParticipant = Schema.encodeEffect(json(ParticipantSchema))
 
-const toTrigger = (row: TriggerRow): Trigger => ({
-  id: row.id,
-  name: row.name,
-  source: row.source,
-  where: row.conditions,
-  action: row.action,
-  dedupKey: row.dedup_key,
-  rateLimit: row.rate_limit,
-  once: row.once === 1,
-  enabled: row.enabled === 1,
-  origin: row.origin,
-  file: row.file,
-  createdBy: row.created_by,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-  summary: row.summary,
-  fires: row.fires,
-  lastFiredAt: row.last_fired_at,
-})
+const toTrigger = (row: TriggerRow): Trigger => {
+  const trigger: Trigger = {
+    id: row.id,
+    name: row.name,
+    source: row.source,
+    where: row.conditions,
+    action: row.action,
+    dedupKey: row.dedup_key,
+    rateLimit: row.rate_limit,
+    once: row.once === 1,
+    enabled: row.enabled === 1,
+    origin: row.origin,
+    file: row.file,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    summary: row.summary,
+    fires: row.fires,
+    lastFiredAt: row.last_fired_at,
+  }
+  return row.creator === null ? trigger : { ...trigger, creator: row.creator }
+}
 
 const toFire = (row: typeof FireRow.Type): Fire => ({
   id: row.id,
@@ -207,13 +217,14 @@ export const makeStore = Effect.gen(function* () {
           const conditions = yield* encodeConditions(trigger.where)
           const action = yield* encodeAction(trigger.action)
           const rate = yield* encodeRate(trigger.rateLimit)
-          yield* sql`INSERT INTO triggers (id, name, source, conditions, action, dedup_key, rate_limit, once, enabled, origin, file, created_by, created_at, updated_at, summary, wake_thread)
+          const creator = trigger.creator === undefined ? null : yield* encodeParticipant(trigger.creator)
+          yield* sql`INSERT INTO triggers (id, name, source, conditions, action, dedup_key, rate_limit, once, enabled, origin, file, created_by, creator, created_at, updated_at, summary, wake_thread)
             VALUES (${trigger.id}, ${trigger.name}, ${source}, ${conditions}, ${action}, ${trigger.dedupKey}, ${rate}, ${trigger.once ? 1 : 0}, ${trigger.enabled ? 1 : 0},
-              ${trigger.origin}, ${trigger.file}, ${trigger.createdBy}, ${trigger.createdAt}, ${trigger.updatedAt}, ${trigger.summary}, ${wakeThreadOf(trigger.action)})
+              ${trigger.origin}, ${trigger.file}, ${trigger.createdBy}, ${creator}, ${trigger.createdAt}, ${trigger.updatedAt}, ${trigger.summary}, ${wakeThreadOf(trigger.action)})
             ON CONFLICT (id) DO UPDATE SET name = excluded.name,
               cursor = CASE WHEN triggers.source = excluded.source THEN triggers.cursor ELSE NULL END,
               source = excluded.source, conditions = excluded.conditions, action = excluded.action, dedup_key = excluded.dedup_key,
-              rate_limit = excluded.rate_limit, once = excluded.once, enabled = excluded.enabled, origin = excluded.origin, file = excluded.file,
+              rate_limit = excluded.rate_limit, once = excluded.once, enabled = excluded.enabled, origin = excluded.origin, file = excluded.file, creator = excluded.creator,
               updated_at = excluded.updated_at, summary = excluded.summary, wake_thread = excluded.wake_thread`
         }),
       ),

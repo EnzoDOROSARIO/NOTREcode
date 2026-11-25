@@ -246,7 +246,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             threadId: thread.id,
             agent: agent.id,
             model,
-            user: { id: caller.participant.id, kind: caller.participant.kind },
+            user: caller.participant,
             project: thread.project,
             requestedModel: input.model ?? null,
           }

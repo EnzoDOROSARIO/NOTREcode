@@ -73,7 +73,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const kernel = yield* Kernel
     const runId = (yield* RunScope).runId
     const as: Invocation = {
-      participant: { id: participantIdOf(input.agent), kind: 'agent', onBehalfOf: { id: input.user.id, kind: input.user.kind } },
+      participant: { id: participantIdOf(input.agent), kind: 'agent', onBehalfOf: input.user },
       scope: { thread: input.threadId },
       correlationId: runId,
     }
