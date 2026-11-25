@@ -96,3 +96,53 @@ X-15 records L1 as done.
 
 Open: why `pnpm run` waits 6–60 s on this machine with ~0.5 s of CPU (disabling `verify-deps-before-run` cut one run
 from 33 s to 6 s). The AGENTS.md line routes around it; the cause is not isolated.
+
+## Appendix: why `pnpm run` waits (2026-11-25, isolated)
+
+Answers the Open paragraph above. Machine: Apple Silicon, 10 cores, load average 27–44 from 12 agents; every number
+below compares runs interleaved at the same load. All runs used a scratch `agent-<name>` workspace
+(`tooling/agent-workspace`), so the shared working copy was never installed into.
+
+Root cause: pnpm 12 defaults `verifyDepsBeforeRun` to `install`. When any workspace manifest's dependencies no longer
+match `pnpm-lock.yaml`, `pnpm run` and `pnpm exec` first run a whole-workspace `pnpm install` (103 projects), which also
+rewrites `pnpm-lock.yaml`; every other `pnpm run` started meanwhile waits for that install instead of running. In a
+working copy shared by 12 agents a dependency edit is frequent: pnpm's verification log
+(`~/.cache/pnpm/lockfile-verified.jsonl`) records 61 distinct lockfile states of this working copy on 2026-11-25. The
+waiting is idle time, which is why wall time is seconds while CPU stays near 0.5 s.
+
+| Measurement (falsifiable: flip the setting and the gap must disappear)                                                   | `install` (default)         | `warn`          | `false`         |
+| ------------------------------------------------------------------------------------------------------------------------ | --------------------------- | --------------- | --------------- |
+| 8 concurrent `pnpm exec`, launch → command start, right after a dependency edit, 3 interleaved trials (median per trial) | 8.3, 7.6, 6.2 s             | 2.1, 1.7, 1.9 s | 1.5, 1.4, 1.9 s |
+| installs those 8 runs performed                                                                                          | 1 (the others waited on it) | 0               | 0               |
+| 8 concurrent `pnpm run lint:cycles` after a dependency edit (wall, all 8)                                                | 15.1–16.1 s                 | —               | 9.8–10.3 s      |
+| same, second pair                                                                                                        | 17.2–17.8 s                 | —               | 7.3–7.9 s       |
+| one `pnpm run lint:cycles` after a non-dependency manifest edit (description)                                            | no install                  | —               | —               |
+
+Ruled out or minor:
+
+1. Shell startup, hooks, `node-linker`: `pnpm run` runs scripts with `sh -c`, the repository has no pnpmfile or
+   lifecycle hook on `run`, and an idle `pnpm exec true` costs 0.55–1.5 s (10 sequential runs).
+2. Supply-chain verification: the verdict is cached per lockfile hash ("verified 43s ago"), and the cached check took
+   0.08 s between log lines. ⚠ A fresh verification and a cold metadata cache (a brand-new dependency fetches the
+   registry) were not observed; they add network time to the install that the others wait on.
+3. Version switch: `~/.local/share/pnpm/bin/pnpm` is `@pnpm/exe` 12.0.0 (a global install from mise, ahead of Nix's
+   pnpm 12.9.0 on `PATH`); it re-executes pnpm 12.23.0 because `package.json` pins `packageManager: pnpm@12.23.0`.
+   Two native boots per command: 8 concurrent `pnpm exec true` took 1.7–4.2 s through the switch against 0.4–1.4 s
+   calling 12.23.0 directly; 24 concurrent, 2.0–7.2 s against 1.1–3.4 s. Real, but second to the install wait.
+4. `verifyDepsBeforeRun` itself (the check, not the install): `warn` costs 0.2–0.5 s over `false` in the table.
+
+Before/after, `hyperfine -r 4`, a dependency edit before every run (`--prepare`), load 37: `pnpm run lint:cycles`
+9.5 ± 4.2 s → 5.6 ± 0.3 s with `warn` (`node --run` 3.7 s); `lint:repo-rules` 11.8 ± 6.0 s (max 20.1) → 5.3 ± 1.3 s;
+`audit:self-test` 6.3 ± 1.3 s → 7.7 ± 1.9 s (no gain: the script's own CPU dominates and the load swung ±10). With
+nothing edited, `pnpm run lint:cycles` took 1.8 ± 0.4 s against `node --run` 0.9 ± 0.5 s.
+
+Fix: `verifyDepsBeforeRun: warn` in the user's global pnpm config. `pnpm run` still says when `node_modules` is out of
+sync ("Your node_modules are out of sync with your lockfile"), but never installs on its own; installing stays an
+explicit `pnpm install`. The setting is user configuration, so it belongs in nixfiles (`modules/shell.nix`, the
+`.config/pnpm/config.yaml` home file); proven by pointing `XDG_CONFIG_HOME` at a copy of that file plus the line:
+`pnpm config get verifyDepsBeforeRun` → `warn`, and after a dependency edit `pnpm run lint:cycles` printed the warning
+and ran without installing, where the default printed `Done in 4s` first. Agents that change dependencies should work
+in their own workspace (`pnpm run agent:workspace <name>`), where the install touches only their checkout.
+
+Optional, for the version switch: drop the stale global `@pnpm/exe` 12.0.0 from `$PNPM_HOME` (or install 12.23.0 there)
+so the first pnpm on `PATH` matches the pin.

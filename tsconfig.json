@@ -23,6 +23,7 @@
     "tooling/workspace-cycles",
     "tooling/lint-ratchet",
     "tooling/agents-md",
+    "tooling/agent-workspace",
     "vitest.config.ts"
   ]
 }
