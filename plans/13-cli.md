@@ -93,7 +93,7 @@ Consequences, in order of importance:
 
 1. `mao ops` and `mao --help` are generated from the same table plus the registry. No command can exist without an operation, and no reachable operation can be missing from the registry listing.
 2. Flags are _bound_ to input fields (name, type, default from the schema), so a schema change updates the CLI instead of drifting. Free-form JSON remains available on every command as `--input '<json>'` / `--input -` (stdin) for fields without a flag.
-3. Completion candidates and `--help` come from the table: operation ids, enum literals from `Schema.toJsonSchemaDocument` ([Effect 4.1 `Schema.d.ts:12388`](../node_modules/effect/dist/Schema.d.ts)), and thread/run ids from a live query where cheap (BB's "filled-in hint" pattern).
+3. Completion candidates and `--help` come from the table: operation ids, enum literals from `Schema.toJsonSchemaDocument` (Effect 4.1 `node_modules/effect/dist/Schema.d.ts:12388`), and thread/run ids from a live query where cheap (BB's "filled-in hint" pattern).
 4. Commands that cannot be an operation (pure `--version`, `--help`, `completions` script text) are marked `cli-local` in the table and have no operation. Deploy/dev wrappers that touch state _do_ get operations (`deploy.plan/apply`, `dev.up/…`), marked `CANDIDATE` below.
 
 ### 3.2 Entry points and global flags

@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Option, Path } from 'effect'
+import { makeIgnoreCheck } from './gitignore.ts'
 
 /**
  * Mechanical checks on the files every agent reads first: AGENTS.md, PRINCIPLES.md, each plan under `plans/` and each
@@ -18,7 +19,8 @@ export interface DeadLink {
   readonly file: string
   /** The target as written, `#anchor` included. */
   readonly target: string
-  readonly reason: 'missing-file' | 'missing-anchor'
+  /** `ignored-file`: the target exists here but is gitignored, so it is machine-local and absent in a clean checkout. */
+  readonly reason: 'missing-file' | 'missing-anchor' | 'ignored-file'
 }
 
 export interface LinkCheck {
@@ -149,6 +151,7 @@ export const checkLinks = Effect.fn('agents-md check links')(function* (input: {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const anchorsOf = new Map<string, ReadonlyArray<string>>()
+  const ignored = yield* makeIgnoreCheck({ root: input.root })
   const dead: Array<DeadLink> = []
   let links = 0
   for (const file of input.files) {
@@ -161,6 +164,10 @@ export const checkLinks = Effect.fn('agents-md check links')(function* (input: {
       const asWritten = link.anchor === undefined ? link.path : `${link.path}#${link.anchor}`
       if (Option.isNone(info)) {
         dead.push({ file, target: asWritten, reason: 'missing-file' })
+        continue
+      }
+      if (yield* ignored({ path: target, directory: info.value.type === 'Directory' })) {
+        dead.push({ file, target: asWritten, reason: 'ignored-file' })
         continue
       }
       if (link.anchor === undefined || info.value.type === 'Directory' || !target.endsWith('.md')) continue

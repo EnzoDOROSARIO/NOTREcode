@@ -123,7 +123,7 @@ describe('AGENTS.md checks', () => {
       assert.deepStrictEqual(
         check.dead,
         [],
-        'A plan was renamed or retired, or a linked file was dropped: point the link at the file that now holds the content, or remove the sentence when the target is gone.',
+        'A plan was renamed or retired, or a linked file was dropped: point the link at the file that now holds the content, or remove the sentence when the target is gone. A link into a gitignored path (verification/results/, node_modules/) is machine-local: cite it as code text instead.',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )

@@ -3,6 +3,7 @@ import { NodeRuntime, NodeServices } from '@effect/platform-node'
 import { Host } from '@maocode/host'
 import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { makeIgnoreCheck } from '../../tooling/agents-md/gitignore.ts'
 import { Catalog, type CatalogData, type CatalogEntry, CatalogInvalid } from './catalog.ts'
 import { collectInstallation } from './collect.ts'
 import { ReferencePages } from './reference.ts'
@@ -220,18 +221,33 @@ export const runDocs = (args: ReadonlyArray<string>) =>
       },
     })
     const kinds = new Map<string, PathKind>()
+    const ignoredPaths = new Set<string>()
+    const ignored = yield* makeIgnoreCheck({ root: repo })
     yield* Effect.forEach(
       [...mentioned],
       relative =>
-        Effect.map(Effect.option(fs.stat(path.join(repo, relative))), info =>
-          kinds.set(relative, info._tag === 'None' ? undefined : info.value.type === 'Directory' ? 'directory' : 'file'),
+        Effect.flatMap(Effect.option(fs.stat(path.join(repo, relative))), info =>
+          Effect.gen(function* () {
+            if (info._tag === 'None') return kinds.set(relative, undefined)
+            const directory = info.value.type === 'Directory'
+            if (yield* ignored({ path: relative, directory })) {
+              kinds.set(relative, undefined)
+              ignoredPaths.add(relative)
+              return
+            }
+            kinds.set(relative, directory ? 'directory' : 'file')
+          }),
         ),
       { concurrency: 32, discard: true },
     )
     const generated = Starlight.generate({ pages, served, kind: relative => kinds.get(relative) })
     const catalogProblems = Catalog.validate({ catalog, entries, exists: file => kinds.get(file) !== undefined })
 
-    const linkProblems = generated.missing.map(link => `/${link.page} links to ${link.target}, which does not exist (fix the link in its source)`)
+    const linkProblems = generated.missing.map(link =>
+      ignoredPaths.has(link.target)
+        ? `/${link.page} links to ${link.target}, which is gitignored (machine-local; cite it as code text or commit it)`
+        : `/${link.page} links to ${link.target}, which does not exist (fix the link in its source)`,
+    )
     if (catalogProblems.length > 0 || linkProblems.length > 0)
       return yield* new DocsFailed({
         message: [...catalogProblems, ...linkProblems].join('\n'),
