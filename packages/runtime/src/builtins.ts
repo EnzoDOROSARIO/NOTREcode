@@ -1,5 +1,7 @@
 import type { Plugin } from '@maocode/kernel'
 import { Budget } from '@maocode/budgets/contracts'
+// Contracts only: the inbox plugin itself is imported lazily inside its built-in entry.
+import { NotificationCategory } from '@maocode/inbox/contracts'
 import { type DecisionRing, makeDecisionsPlugin, usagePlugin, type UsageStore } from '@maocode/observability'
 import { Effect, type FileSystem, type Path, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -210,6 +212,12 @@ const InboxConfig = Schema.Struct({
   ),
   /** Record the notifications programs send with terminal escapes (OSC 9/99/777). On by default; the escapes are stripped from output either way. */
   terminalNotifications: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Notification categories, in match order: which rows reach the desktop, web push and the in-app badge, and which OS
+   * sound plays (`null` = silent). A configured entry with a default id replaces that default; the remaining defaults
+   * follow. Absent = the six defaults (see `notifications.categories`).
+   */
+  categories: Schema.optionalKey(Schema.Array(NotificationCategory)),
 })
 
 /**
@@ -239,21 +247,19 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     description: 'Attention inbox: approvals, failures, finished runs, mentions and notifications per participant.',
     enabledByDefault: true,
     config: InboxConfig,
-    manifest: { requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['inbox.*', 'notifications.deliver'] } },
+    manifest: { requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['inbox.*', 'notifications.*', 'push.*'] } },
     load: async config => {
       const inbox = await import('@maocode/inbox')
       const desktop = config.desktopNotifications
+      const options = {
+        directory: config.directory,
+        terminalNotifications: config.terminalNotifications,
+        categories: config.categories,
+      }
+      const configured = config.directory !== undefined || config.terminalNotifications !== undefined || config.categories !== undefined
       // Its rows are written by detached observe taps: a closing runtime lets them finish before storage closes.
       return [
-        drainObserversOnClose(
-          config.directory === undefined && config.terminalNotifications === undefined
-            ? inbox.inboxPlugin
-            : inbox.makeInboxPlugin({
-                ...(config.directory === undefined ? {} : { directory: config.directory }),
-                ...(config.terminalNotifications === undefined ? {} : { terminalNotifications: config.terminalNotifications }),
-              }),
-          { timeout: '2 seconds' },
-        ),
+        drainObserversOnClose(configured ? inbox.makeInboxPlugin(options) : inbox.inboxPlugin, { timeout: '2 seconds' }),
         ...(desktop?.enabled === true ? [inbox.desktopNotificationsPlugin(desktop)] : []),
       ]
     },

@@ -32,6 +32,39 @@ export const NotificationSource = Schema.Struct({
 })
 export type NotificationSource = typeof NotificationSource.Type
 
+/** Where a notification can reach its recipient: the OS, a browser or phone subscription, or the in-app badge. */
+export const notificationChannels = ['desktop', 'push', 'inApp'] as const
+export const NotificationChannel = Schema.Literals(notificationChannels)
+export type NotificationChannel = typeof NotificationChannel.Type
+
+/** An OS sound name (macOS ships Glass, Basso, Ping…) or `default`; a category's `sound: null` means silent. */
+export const SoundName = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9 _-]{1,40}$/))
+export type SoundName = typeof SoundName.Type
+
+/**
+ * One notification category: an ordered rule that picks the channels and sound for the rows it matches first. Categories
+ * are data, so a user overrides the defaults from config instead of forking a plugin.
+ */
+export const NotificationCategory = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/)),
+  title: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(80)),
+  kinds: Schema.NonEmptyArray(AttentionKind),
+  /** Matches the item's source kind; absent means any source (and no source at all). */
+  sources: Schema.optionalKey(Schema.Array(NotificationSource.fields.kind)),
+  channels: Schema.Array(NotificationChannel),
+  /** `null` = silent: the desktop tap passes no sound and web push sends `silent: true`. */
+  sound: Schema.NullOr(SoundName),
+})
+export type NotificationCategory = typeof NotificationCategory.Type
+
+/** What one row gets: the category that matched first, and the channels and sound it names. */
+export const NotificationRoute = Schema.Struct({
+  category: Schema.String,
+  channels: Schema.Array(NotificationChannel),
+  sound: Schema.NullOr(Schema.String),
+})
+export type NotificationRoute = typeof NotificationRoute.Type
+
 /**
  * One inbox row for one recipient. The same event can produce one row per participant and thread; a row is deduplicated
  * by recipient + source (`run:<participant>:<runId>`, `mention:<participant>:<messageId>`, `notification:<id>`), so a
@@ -191,9 +224,28 @@ export const notificationsDeliver = defineOperation({
   kind: 'mutation',
   description:
     'Internal to the inbox plugin: delivers one recorded item to the configured channels. Contribute an observe tap; delivery must be best effort and isolated. Runs only when the user asked.',
-  input: Schema.Struct({ item: AttentionItem, notify: Schema.Boolean }),
+  input: Schema.Struct({ item: AttentionItem, notify: Schema.Boolean, route: NotificationRoute }),
   output: AttentionItem,
   error: InboxStorageFailure,
+})
+
+/** The effective category list: the configured entries first, then every default they do not replace. */
+export const notificationsCategories = defineOperation({
+  id: 'notifications.categories',
+  kind: 'query',
+  description:
+    'The effective notification categories, in match order: each says which kinds and sources it covers, and which channels and sound a matching row gets. Configure them with `inbox.categories`.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ categories: Schema.Array(NotificationCategory) }),
+})
+
+/** Which category a kind and source route to: first match wins, `other` when nothing matches. */
+export const notificationsRoute = defineOperation({
+  id: 'notifications.route',
+  kind: 'query',
+  description: 'Which channels and sound a notification category uses for one kind and source: the route a recorded row would take. First match wins.',
+  input: Schema.Struct({ kind: AttentionKind, source: Schema.optionalKey(NotificationSource) }),
+  output: NotificationRoute,
 })
 
 export const operations = [
@@ -205,4 +257,6 @@ export const operations = [
   notificationsSend,
   notificationsTerminal,
   notificationsDeliver,
+  notificationsCategories,
+  notificationsRoute,
 ] as const

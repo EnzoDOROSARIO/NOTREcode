@@ -6,6 +6,7 @@ import { type Message, messagesList, messagesSend, type ParticipantRef, presence
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { Clock, Effect, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { effectiveCategories, routeFor } from './categories.ts'
 import {
   type AttentionItem,
   type AttentionKind,
@@ -17,8 +18,12 @@ import {
   inboxWatch,
   InboxStorageFailure,
   needsYou,
+  notificationsCategories,
   notificationsDeliver,
+  notificationsRoute,
   notificationsSend,
+  type NotificationCategory,
+  type NotificationRoute,
   type NotificationSource,
   notificationsTerminal,
   operations,
@@ -31,13 +36,19 @@ export interface InboxOptions {
    * Participants `@name` mentions can resolve to even before they post in the thread. A thread's own participants
    * (creator, message authors, watchers) are always resolved; this directory adds names and agents outside it.
    */
-  readonly directory?: ReadonlyArray<MentionCandidate>
+  readonly directory?: ReadonlyArray<MentionCandidate> | undefined
   /**
    * Record what programs ask for with terminal escapes (OSC 9/99/777, through `notifications.terminal`). Default true:
    * a program only sends one when it wants attention. `false` records nothing; the escapes are still stripped from
    * displayed output.
    */
-  readonly terminalNotifications?: boolean
+  readonly terminalNotifications?: boolean | undefined
+  /**
+   * Notification categories, in match order: which rows go to the desktop, to web push and to the in-app badge, and
+   * which OS sound plays (`null` = silent). An entry whose id matches a default replaces it; the remaining defaults
+   * follow the configured entries. Absent = the defaults.
+   */
+  readonly categories?: ReadonlyArray<NotificationCategory> | undefined
 }
 
 const Published = Schema.Struct({ participant: Schema.String, cursor: Schema.Number, event: InboxEvent })
@@ -119,6 +130,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       const store = makeStore({ sql })
       const live = yield* liveFor(sql)
       const directory = options.directory ?? []
+      const categories = effectiveCategories(options.categories)
       const withWrites = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(live.writes)(effect)
 
       const logFailure = (what: string) =>
@@ -152,8 +164,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
        * Best effort by design: delivery plugins observe `notifications.deliver`, and their failures must never fail the
        * call that recorded the item. `notify: false` keeps external channels quiet while the row still lands in the inbox.
        */
-      const deliver = (item: AttentionItem, notify: boolean) =>
-        invoke(notificationsDeliver, { item, notify }).pipe(
+      const deliver = (item: AttentionItem, notify: boolean, route: NotificationRoute) =>
+        invoke(notificationsDeliver, { item, notify, route }).pipe(
           Effect.asVoid,
           Effect.catchCause(cause =>
             Effect.andThen(
@@ -182,6 +194,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       }) =>
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
+          const route = routeFor({ categories, kind: input.kind, source: input.source ?? null })
           const item: AttentionItem = {
             id: crypto.randomUUID(),
             participant: input.participant,
@@ -193,13 +206,13 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             body: clip(input.body, 2_000),
             url: input.url,
             source: input.source ?? null,
-            status: 'unread',
+            status: route.channels.includes('inApp') ? 'unread' : 'read',
             createdAt: at,
             updatedAt: at,
           }
           const change = yield* store.insert({ item, dedupeKey: input.dedupeKey })
           yield* publish(change)
-          yield* deliver(change.item, input.notify)
+          yield* deliver(change.item, input.notify, route)
           return change.item
         })
 
@@ -259,6 +272,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             const prior = existing.find(item => item.participant.id === recipient.participant.id)
             // Same ask, observed again (a redelivered approval, a repeated start): keep the row, and keep it read.
             if (prior !== undefined && prior.kind === recipient.kind && prior.title === recipient.title && prior.body === recipient.body) return Effect.void
+            const route = routeFor({ categories, kind: recipient.kind, source: null })
             const item: AttentionItem = {
               id: prior?.id ?? crypto.randomUUID(),
               participant: recipient.participant,
@@ -270,14 +284,14 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               body: clip(recipient.body, 2_000),
               url: null,
               source: null,
-              status: 'unread',
+              status: route.channels.includes('inApp') ? 'unread' : 'read',
               createdAt: prior?.createdAt ?? at,
               updatedAt: at,
             }
             const write: Effect.Effect<InboxChange | undefined, InboxStorageFailure> =
               prior === undefined ? store.insert({ item, dedupeKey: `run:${item.participant.id}:${run.runId}` }) : store.update(item)
             return Effect.flatMap(write, change =>
-              change === undefined ? Effect.void : Effect.andThen(publish(change), deliver(change.item, recipient.notify)),
+              change === undefined ? Effect.void : Effect.andThen(publish(change), deliver(change.item, recipient.notify, route)),
             )
           })
         }).pipe(withWrites, logFailure('could not update a run’s attention row'))
@@ -491,6 +505,16 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             }),
         }),
         contribute(notificationsDeliver).impl({ name: 'inbox', strength: 'default', run: input => Effect.succeed(input.item) }),
+        contribute(notificationsCategories).impl({
+          name: 'inbox',
+          strength: 'default',
+          run: () => Effect.succeed({ categories }),
+        }),
+        contribute(notificationsRoute).impl({
+          name: 'inbox',
+          strength: 'default',
+          run: input => Effect.succeed(routeFor({ categories, kind: input.kind, source: input.source ?? null })),
+        }),
 
         contribute(runsStart).observe({
           name: 'attention',

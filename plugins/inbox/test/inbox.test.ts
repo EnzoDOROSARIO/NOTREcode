@@ -4,7 +4,16 @@ import { runsCancel, runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect, Queue } from 'effect'
 import { TestClock } from 'effect/testing'
-import { type AttentionItem, type InboxEvent, inboxMarkAllRead, inboxMarkRead, inboxWatch, notificationsDeliver } from '../src/contracts.ts'
+import {
+  type AttentionItem,
+  type InboxEvent,
+  inboxMarkAllRead,
+  inboxMarkRead,
+  inboxWatch,
+  notificationsCategories,
+  notificationsDeliver,
+  notificationsRoute,
+} from '../src/contracts.ts'
 import { inboxPlugin, makeInboxPlugin } from '../src/index.ts'
 import {
   alice,
@@ -29,14 +38,19 @@ import {
 
 /** A real delivery plugin: observes the contribution point and records what it was asked to deliver. */
 const deliveryCapture = Effect.gen(function* () {
-  const delivered = yield* Queue.unbounded<{ readonly item: AttentionItem; readonly notify: boolean }>()
+  const delivered = yield* Queue.unbounded<{
+    readonly item: AttentionItem
+    readonly notify: boolean
+    readonly route: (typeof notificationsDeliver.input.Type)['route']
+  }>()
   const plugin = definePlugin({
     id: 'capture-delivery',
     version: '1.0.0',
     setup: Effect.succeed([
       contribute(notificationsDeliver).observe({
         name: 'capture',
-        tap: event => (event._tag === 'Succeeded' ? Queue.offer(delivered, { item: event.output, notify: event.input.notify }) : Effect.void),
+        tap: event =>
+          event._tag === 'Succeeded' ? Queue.offer(delivered, { item: event.output, notify: event.input.notify, route: event.input.route }) : Effect.void,
       }),
     ]),
   })
@@ -302,6 +316,61 @@ describe('attention inbox', () => {
       assert.deepInclude(quiet, { notify: false })
       const rows = yield* listInbox(kernel, {})
       assert.isTrue(rows.items.some(item => item.runId === run2.runId && item.kind === 'finished' && item.status === 'unread'))
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a category with no inApp channel records the row read: history keeps it, the badge does not', () =>
+    Effect.gen(function* () {
+      const capture = yield* deliveryCapture
+      const kernel = yield* makeKernel([
+        threadsPlugin,
+        runsPlugin(),
+        makeInboxPlugin({ categories: [{ id: 'muted', title: 'Muted', kinds: ['notification'], channels: [], sound: null }] }),
+        fixtureKinds(),
+        capture.plugin,
+      ])
+
+      const sent = yield* notify(kernel, { participant: aliceRef, title: 'Quiet', body: 'no badge' })
+      const delivered = yield* takeUntil(capture.take, entry => entry.item.id === sent.id)
+      assert.deepStrictEqual(delivered.route, { category: 'muted', channels: [], sound: null })
+
+      assert.deepStrictEqual((yield* listInbox(kernel, {})).items, [])
+      assert.deepStrictEqual(
+        (yield* listInbox(kernel, { status: 'all' })).items.map(item => [item.title, item.status]),
+        [['Quiet', 'read']],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('notifications.categories and notifications.route answer the effective list and one route', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([
+        threadsPlugin,
+        runsPlugin(),
+        makeInboxPlugin({
+          categories: [{ id: 'quiet-shell', title: 'Quiet shells', kinds: ['notification'], sources: ['shell'], channels: ['inApp'], sound: null }],
+        }),
+        fixtureKinds(),
+      ])
+
+      const { categories } = yield* kernel.invoke(notificationsCategories, {}).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        categories.map(entry => entry.id),
+        ['quiet-shell', 'approval', 'failure', 'mention', 'finished', 'terminal', 'notification'],
+      )
+      assert.deepStrictEqual(
+        yield* kernel.invoke(notificationsRoute, { kind: 'notification', source: { kind: 'shell', id: 'zsh' } }).pipe(withInvocation(alice)),
+        {
+          category: 'quiet-shell',
+          channels: ['inApp'],
+          sound: null,
+        },
+      )
+      assert.deepStrictEqual(yield* kernel.invoke(notificationsRoute, { kind: 'needsApproval' }).pipe(withInvocation(alice)), {
+        category: 'approval',
+        channels: ['desktop', 'push', 'inApp'],
+        sound: 'Glass',
+      })
     }).pipe(Effect.provide(database)),
   )
 })

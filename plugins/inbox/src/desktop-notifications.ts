@@ -19,8 +19,8 @@ export interface DesktopNotificationsOptions {
 /** One line of AppleScript: `display notification` needs its strings escaped, and a newline would split the literal. */
 const appleScriptText = (text: string): string => text.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll(/\s+/gu, ' ').trim()
 
-const desktopNotificationScript = (item: AttentionItem): string =>
-  `display notification "${appleScriptText(item.body)}" with title "${appleScriptText(item.title)}"`
+const desktopNotificationScript = (item: AttentionItem, sound: string | null): string =>
+  `display notification "${appleScriptText(item.body)}" with title "${appleScriptText(item.title)}"${sound === null ? '' : ` sound name "${appleScriptText(sound)}"`}`
 
 /**
  * Shows one notification through the platform's script runner (`osascript` on macOS). Returns whether the command
@@ -29,12 +29,16 @@ const desktopNotificationScript = (item: AttentionItem): string =>
  */
 export const deliverDesktopNotification =
   (options: { readonly command?: string } = {}) =>
-  (item: AttentionItem): Effect.Effect<boolean, PlatformError, ChildProcessSpawner.ChildProcessSpawner> =>
+  (
+    item: AttentionItem,
+    /** The OS sound name the item's category picked; `null` shows the popup silently. */
+    sound: string | null = null,
+  ): Effect.Effect<boolean, PlatformError, ChildProcessSpawner.ChildProcessSpawner> =>
     Effect.scoped(
       Effect.gen(function* () {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const handle = yield* spawner.spawn(
-          ChildProcess.make(options.command ?? 'osascript', ['-e', desktopNotificationScript(item)], {
+          ChildProcess.make(options.command ?? 'osascript', ['-e', desktopNotificationScript(item, sound)], {
             stdin: 'ignore',
             stdout: 'ignore',
             stderr: 'ignore',
@@ -65,9 +69,11 @@ export const desktopNotificationsPlugin = (options: DesktopNotificationsOptions 
           name: 'desktop',
           tap: event => {
             if (event._tag !== 'Succeeded') return Effect.void
-            const { item, notify } = event.input
+            const { item, notify, route } = event.input
             if (!notify || item.status !== 'unread' || item.participant.kind !== 'human' || !kinds.has(item.kind)) return Effect.void
-            return deliverDesktopNotification(command === undefined ? {} : { command })(item).pipe(
+            // The category decides whether the desktop tap runs at all; `kinds` stays the narrower opt-out.
+            if (!route.channels.includes('desktop')) return Effect.void
+            return deliverDesktopNotification(command === undefined ? {} : { command })(item, route.sound).pipe(
               Effect.asVoid,
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               Effect.catch(error =>

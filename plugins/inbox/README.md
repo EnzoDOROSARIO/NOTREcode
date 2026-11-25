@@ -8,25 +8,27 @@ Ported from the first milestone's gap rows M6–M8 / G19 ([plan 14](../../plans/
 
 ## What it provides
 
-| Entry                      | Exports                                                                                                                                                              |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `desktopNotificationsPlugin(options?)`, `deliverDesktopNotification`, `parseMentions`, `resolveMentions`, every contract |
-| `@maocode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`), errors, `operations`             |
-| `@maocode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                          |
+| Entry                      | Exports                                                                                                                                                                                                                                   |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@maocode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `desktopNotificationsPlugin(options?)`, `deliverDesktopNotification`, `parseMentions`, `resolveMentions`, every contract                                                                      |
+| `@maocode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`, `NotificationCategory`, `NotificationChannel`, `NotificationRoute`, `SoundName`), errors, `operations` |
+| `@maocode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                                                                                               |
 
 Other plugins import `contracts` only; they never import the implementation. Delivery plugins observe
 `notifications.deliver`; mention routing can reuse `parseMentions`/`resolveMentions`.
 
-| Operation                | Kind         | What                                                                                                                                     |
-| ------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `inbox.list`             | query        | The calling participant's rows, "needs you" first then newest; `status: "unread"` (default) or `"all"`; optional `thread`; `limit` 1–200 |
-| `inbox.watch`            | subscription | Snapshot of the current rows, then one `Upserted`/`Removed` per change; reconnect with the last `cursor`                                 |
-| `inbox.markRead`         | mutation     | Mark rows read by id; an unknown id or another participant's id fails with `InboxItemNotFound` and changes nothing                       |
-| `inbox.markAllRead`      | mutation     | Mark every unread row read, or only one thread's                                                                                         |
-| `inbox.counts`           | query        | `{ unread, needsYou, byKind }` for the calling participant                                                                               |
-| `notifications.send`     | mutation     | Record `{ participant, title, body, url?, thread?, source? }` in a participant's inbox and hand it to delivery plugins                   |
-| `notifications.terminal` | mutation     | `{ source, thread?, participant?, notifications }`: what a program asked for with OSC 9/99/777, for the human behind the call            |
-| `notifications.deliver`  | mutation     | Internal delivery point: `{ item, notify }`; delivery plugins contribute an `observe` tap on its `Succeeded` event                       |
+| Operation                  | Kind         | What                                                                                                                                     |
+| -------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `inbox.list`               | query        | The calling participant's rows, "needs you" first then newest; `status: "unread"` (default) or `"all"`; optional `thread`; `limit` 1–200 |
+| `inbox.watch`              | subscription | Snapshot of the current rows, then one `Upserted`/`Removed` per change; reconnect with the last `cursor`                                 |
+| `inbox.markRead`           | mutation     | Mark rows read by id; an unknown id or another participant's id fails with `InboxItemNotFound` and changes nothing                       |
+| `inbox.markAllRead`        | mutation     | Mark every unread row read, or only one thread's                                                                                         |
+| `inbox.counts`             | query        | `{ unread, needsYou, byKind }` for the calling participant                                                                               |
+| `notifications.send`       | mutation     | Record `{ participant, title, body, url?, thread?, source? }` in a participant's inbox and hand it to delivery plugins                   |
+| `notifications.terminal`   | mutation     | `{ source, thread?, participant?, notifications }`: what a program asked for with OSC 9/99/777, for the human behind the call            |
+| `notifications.deliver`    | mutation     | Internal delivery point: `{ item, notify, route }`; delivery plugins contribute an `observe` tap on its `Succeeded` event                |
+| `notifications.categories` | query        | The effective categories in match order: kinds, sources, channels and sound (see [Categories](#categories))                              |
+| `notifications.route`      | query        | `{ kind, source? }` → the `{ category, channels, sound }` a row of that kind and source would take                                       |
 
 ### Attention rows
 
@@ -43,6 +45,42 @@ One row is one ask for one recipient. `kind` (and its `needsYou` flag) says what
 A run keeps one row per recipient: the row follows the run's state (`needsApproval` → `finished`) instead of piling up,
 and leaving those states (cancel, pause, resume, a new start) removes it. Re-observing the same ask does not resurrect a
 read row; a different approval reason does re-open it.
+
+### Categories
+
+Categories are data: an ordered list where the first match wins, each naming the channels a matching row reaches
+(`desktop`, `push`, `inApp`) and the OS sound it plays (`null` = silent). The six defaults:
+
+| Id             | Matches                                             | Channels                   | Sound     |
+| -------------- | --------------------------------------------------- | -------------------------- | --------- |
+| `approval`     | `needsApproval`                                     | `desktop`, `push`, `inApp` | `Glass`   |
+| `failure`      | `failed`                                            | `desktop`, `push`, `inApp` | `Basso`   |
+| `mention`      | `mentioned`                                         | `desktop`, `push`, `inApp` | `Ping`    |
+| `finished`     | `finished`                                          | `desktop`, `inApp`         | (silent)  |
+| `terminal`     | `notification` from a `process`, `shell` or `agent` | `desktop`, `inApp`         | (silent)  |
+| `notification` | any other `notification`                            | `desktop`, `push`, `inApp` | `default` |
+
+Configure them with `inbox.categories` (installation, project or thread scope). Config entries come first, so a
+narrower rule wins over the default it overlaps; an entry whose `id` matches a default replaces that default rather than
+adding a second copy:
+
+```sh
+mao config set inbox.categories '[{"id":"quiet-shell","title":"Quiet shells","kinds":["notification"],"sources":["shell"],"channels":["inApp"],"sound":null}]'
+```
+
+What a route means:
+
+1. **The row is always recorded.** History is not a channel; `inbox.list { status: "all" }` keeps every row.
+2. **`inApp` absent** records the row with `status: "read"`, so it never counts in the badge or the unread list.
+3. **`desktop` absent** skips the OS popup; **`push` absent** skips Web Push (the channel a `web-push` subscription
+   tap provides).
+4. **`sound: null`** passes no `sound name` to `osascript`; a push payload sends `silent: true`. Browsers cannot pick a
+   push sound, so it honors silent vs default only.
+5. **Nothing matches** routes to `other`: in-app only, silent, so a new kind never disappears.
+
+The routes are visible without guessing: `notifications.categories` lists them (CLI/MCP render one line per category) and
+`notifications.route` answers what one kind and source would take. `makeInboxPlugin({ categories })` takes the same list
+in code; `desktopNotificationsPlugin({ kinds })` stays the narrower opt-out on top of the desktop channel.
 
 ## Use
 
@@ -117,10 +155,11 @@ makeKernel([threadsPlugin, runsPlugin(), inboxPlugin, desktopNotificationsPlugin
 ```
 
 It observes `notifications.deliver` and runs `osascript -e 'display notification "…" with title "…"'` for human
-recipients. `enabled: false` (the default) contributes nothing; `command` points at another executable (the system test
-uses a shell script), and `kinds` narrows which kinds pop up. `deliverDesktopNotification({ command })` is the delivery
-function on its own. AppleScript strings are escaped and folded to one line; the command is spawned without a shell, so
-message text cannot become shell syntax.
+recipients whose route includes the `desktop` channel. `enabled: false` (the default) contributes nothing; `command`
+points at another executable (the system test uses a shell script), and `kinds` narrows which kinds pop up. The item's
+category picks the sound: a non-null `sound` appends `sound name "Glass"`, `null` shows the popup silently.
+`deliverDesktopNotification({ command })(item, sound)` is the delivery function on its own. AppleScript strings are
+escaped and folded to one line; the command is spawned without a shell, so message text cannot become shell syntax.
 
 A failed popup only logs a warning with a recovery hint: the item is already recorded, so nothing is lost.
 
@@ -153,9 +192,10 @@ A failed popup only logs a warning with a recovery hint: the item is already rec
    (`presence.get`), the row is still recorded for the activity history but `notifications.deliver` is called with
    `notify: false`, so a desktop popup stays quiet while the person is looking at the thread.
 7. **Delivery is a contribution point, off the result path.** `notifications.send` records first, then invokes
-   `notifications.deliver`; plugins contribute `observe` taps there. Delivery is best effort and isolated (a failed
-   delivery never fails the send), and `notify: false` asks channels to stay quiet. The default implementation only echoes
-   the item.
+   `notifications.deliver` with the route its category chose; plugins contribute `observe` taps there. Delivery is best
+   effort and isolated (a failed delivery never fails the send), and `notify: false` asks channels to stay quiet. The
+   default implementation only echoes the item. A route decides whether a tap runs at all (`desktop` absent skips the
+   popup) and what sound it plays; the inbox writes the row itself, so no channel can lose one.
 8. **Mentions resolve against real participants.** A thread's creator, its recent authors, its watchers and the configured
    directory are candidates; matching is by id or display name, and the author is never notified of their own mention.
 9. **Presence and thread lookups never break the inbox.** A missing thread or an unavailable `presence.get` is logged at
@@ -174,7 +214,7 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
 
 ## Tests
 
-`pnpm exec vitest run plugins/inbox`: 13 tests.
+`pnpm exec vitest run plugins/inbox`: 30 tests.
 
 1. Mention parsing and resolution: ids and names, case, punctuation, emails, unicode, unknown tokens.
 2. Approval park → a `needsApproval` row for the thread's human creator, readable through list/counts and delivered to
@@ -189,17 +229,25 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
    subsequent deltas are new, and a kernel reload restarts the stream from the cursor with a fresh snapshot.
 8. Delivery: every recorded row reaches the contribution point; a finished row for a participant watching the thread is
    delivered with `notify: false` but still recorded.
-9. Desktop (system test): the configured command receives one `-e` program with escaped, single-line text; the plugin is
-   absent from the plan unless enabled.
-10. `test/osc.test.ts`: OSC 9/777/99 parsed and stripped; other OSC sequences, ConEmu progress and colours untouched; a
+9. Desktop (system test): the configured command receives one `-e` program with escaped, single-line text; a routed sound
+   becomes one `sound name "Glass"` and a silent category passes none; the plugin is absent from the plan unless enabled.
+10. Categories (`test/categories.test.ts`, pure functions): the default routes (kind, source-specific, catch-all), an entry
+    with a default id replacing it (six categories, override first), a configured narrower entry winning over `terminal`,
+    and nothing matching → `other`.
+11. A configured category with no `inApp` channel still records the row, read and out of the badge, and the delivery tap
+    receives the route the category names (so external channels can honor it).
+12. `notifications.categories` and `notifications.route` answer through the kernel: the configured entry is first and the
+    defaults follow, and a route the configured entry does not cover still falls to its default.
+13. `test/osc.test.ts`: OSC 9/777/99 parsed and stripped; other OSC sequences, ConEmu progress and colours untouched; a
     sequence written one byte at a time; an unterminated one held, then flushed as text; kitty chunks by id with base64;
     a runaway sequence passed through. `notifications.terminal` records rows with source and thread for the human behind
     an agent, nobody for an agent alone, and nothing when `terminalNotifications` is off.
 
 ## Open
 
-1. **Web push, mobile push and email are not implemented.** The delivery point is built for them (one tap per channel);
-   the Open item is a channel plugin plus credentials, which belong to a transport/secret plugin.
+1. **Web push, mobile push and email are not implemented.** The delivery point is built for them (one tap per channel,
+   and the `push` channel is already routed); the Open item is a channel plugin plus credentials, which belong to a
+   transport/secret plugin.
 2. **Cross-process fan-out needs `events.backend: sqlite`.** Changes go through the `inbox.changes` topic of the
    [`EventBus`](../events-bus/README.md); with the default in-process bus a watcher only receives its own process's
    changes (a reconnect snapshots the database, so nothing is lost). A watcher that lags past the bus capacity gets a
@@ -224,6 +272,8 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
     any recipient; visibility rules belong to the policy/federation layer.
 12. **The 500-character mention body and 200-character titles are clipped**; a reader needing the whole message opens the
     thread by `thread` id.
+13. **In-app sound playback is deferred.** The route carries `sound` for every channel, but playing it inside the web UI
+    needs a stream-capable UI module API (the UI plugins have no stream API today); only the desktop tap uses it so far.
 
 ## Kernel changes wanted
 

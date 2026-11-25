@@ -428,6 +428,15 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['{removed|yes:dismissed}{removed|no:no such entry}'] },
   },
   { _tag: 'Tool', operation: 'notifications.send' },
+  {
+    _tag: 'Tool',
+    operation: 'notifications.categories',
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'categories', lines: ['{id}\t{channels|join:,}\t{sound|default:(silent)}\t{title}'] }],
+    },
+  },
+  { _tag: 'Tool', operation: 'notifications.route' },
 
   // Agents, models and accounts.
   {

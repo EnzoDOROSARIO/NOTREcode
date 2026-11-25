@@ -200,6 +200,10 @@ const builtinFieldNotes: Readonly<Record<string, { readonly description: string;
   'runs.storageWarning': { description: 'Warn in the inbox once a week when the run journal passes maxRuns (10 000) or maxHeldMegabytes (512).' },
   'inbox.directory': { description: 'Participants @name mentions resolve to before they post in a thread.' },
   'inbox.desktopNotifications': { description: 'OS notifications for inbox rows. Off by default: a popup interrupts and spawns a process.' },
+  'inbox.categories': {
+    description:
+      'Notification categories: which rows go to desktop, push and the in-app badge, and which sound plays (null = silent). First match wins; an entry with a default id replaces it.',
+  },
   'mcp.connectTimeoutSeconds': { description: 'How long connecting to an MCP server may take.' },
   'mcp.retainEvents': { description: 'Events kept for events.watch.' },
   'mcp.defaultExposures': { description: "Expose the harness's own reads, threads.create, messages.send and the live lists as MCP tools and resources." },

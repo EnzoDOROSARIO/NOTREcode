@@ -49,6 +49,30 @@ describe('desktop notifications', () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
 
+  it.live('a routed sound becomes one AppleScript `sound name`, and a silent category passes none', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = yield* fs.makeTempDirectoryScoped()
+      const log = path.join(directory, 'delivered.log')
+      const script = path.join(directory, 'notify.sh')
+      yield* fs.writeFileString(script, `#!/bin/sh\nprintf '%s\\n' "$@" >> ${JSON.stringify(log)}\n`)
+      yield* fs.chmod(script, 0o755)
+
+      const deliver = deliverDesktopNotification({ command: script })
+      assert.isTrue(yield* deliver(item(), 'Glass'))
+      assert.isTrue(yield* deliver(item({ id: 'item-2' }), null))
+
+      const lines = (yield* fs.readFileString(log)).trim().split('\n')
+      const loud = lines[1] ?? ''
+      const silent = lines[3] ?? ''
+      assert.include(loud, 'with title "Approval needed: ship"')
+      assert.isTrue(loud.endsWith(' sound name "Glass"'))
+      assert.include(silent, 'with title "Approval needed: ship"')
+      assert.notInclude(silent, 'sound name')
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
   it.effect('is off by default and contributes a delivery tap only when enabled', () =>
     Effect.gen(function* () {
       const off = yield* makeKernel([threadsPlugin, runsPlugin(), inboxPlugin, desktopNotificationsPlugin()])
