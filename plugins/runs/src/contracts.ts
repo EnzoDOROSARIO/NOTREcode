@@ -116,6 +116,8 @@ export const RunSummary = Schema.Struct({
   parentRunId: Schema.optionalKey(Schema.String),
   /** The saga compensation of a failed, cancelled or explicitly compensated run; absent when none was decided. */
   compensation: Schema.optionalKey(Schema.Struct({ state: CompensationState, error: Schema.NullOr(Schema.String) })),
+  /** The run's timeout; absent without one. */
+  timeoutMillis: Schema.optionalKey(Schema.Number),
 })
 export type RunSummary = typeof RunSummary.Type
 
@@ -160,8 +162,16 @@ export const runsStart = defineOperation({
   id: 'runs.start',
   kind: 'mutation',
   description:
-    'Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. Runs only when the user asked.',
-  input: Schema.Struct({ kind: Schema.String, input: Schema.Json, threadId: Schema.optionalKey(Schema.String), runId: Schema.optionalKey(Schema.String) }),
+    'Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. `timeoutMillis` cancels the run when it runs out; its saga follows the kind’s compensateOn. Runs only when the user asked.',
+  input: Schema.Struct({
+    kind: Schema.String,
+    input: Schema.Json,
+    threadId: Schema.optionalKey(Schema.String),
+    runId: Schema.optionalKey(Schema.String),
+    timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 * 24 * 3_600_000 }))).annotate({
+      description: 'Cancels the run once this long passed since it started (default: its kind’s timeout).',
+    }),
+  }),
   output: RunSummary,
   error: RunError,
 })
@@ -298,6 +308,8 @@ export const RunKindInfo = Schema.Struct({
   description: Schema.String,
   /** Absent means the default, `['failed', 'cancelled']`. */
   compensateOn: Schema.optionalKey(CompensateOn),
+  /** The kind's default run timeout; `runs.start { timeoutMillis }` overrides it. */
+  timeoutMillis: Schema.optionalKey(Schema.Number),
 })
 
 export const runsKinds = defineOperation({

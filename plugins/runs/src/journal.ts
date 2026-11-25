@@ -97,6 +97,16 @@ export const migrations: ReadonlyArray<Migration> = [
         PRIMARY KEY (run_id, name)
       )`),
   },
+  {
+    // The run's absolute deadline (start + timeout): parked runs past it are cancelled by the timer, a running one by
+    // the drive racing it. Absolute and journaled, so it survives a restart and a later clock move still fires it.
+    id: '006-run-timeouts',
+    run: statements(
+      'ALTER TABLE runs ADD COLUMN timeout_millis INTEGER',
+      'ALTER TABLE runs ADD COLUMN deadline_at INTEGER',
+      'CREATE INDEX runs_deadline ON runs (deadline_at) WHERE deadline_at IS NOT NULL',
+    ),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -118,6 +128,8 @@ const RunRow = Schema.Struct({
   parent_run_id: Schema.NullOr(Schema.String),
   compensation: Schema.NullOr(CompensationState),
   compensation_error: Schema.NullOr(Schema.String),
+  timeout_millis: Schema.NullOr(Schema.Number),
+  deadline_at: Schema.NullOr(Schema.Number),
 })
 export type RunRow = typeof RunRow.Type
 
@@ -166,6 +178,7 @@ const decodeRecords = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ name: Schema.String, at: Schema.Number, data: Schema.fromJsonString(Schema.Json) })),
 )
 const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ due: Schema.NullOr(Schema.Number) })))
+const decodeDeadlines = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String, timeout_millis: Schema.NullOr(Schema.Number) })))
 
 export interface NewRun {
   readonly runId: string
@@ -175,6 +188,8 @@ export interface NewRun {
   readonly snapshot: string
   readonly pin: PinRef
   readonly parentRunId?: string | undefined
+  /** Defaults to the run kind's timeout; `runs.start { timeoutMillis }` wins over it. */
+  readonly timeoutMillis?: number | undefined
 }
 
 export interface Snapshot {
@@ -224,9 +239,11 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           Effect.gen(function* () {
             const at = yield* now
             const input = yield* encodeJson(run.input)
+            const timeoutMillis = run.timeoutMillis ?? null
+            const deadlineAt = run.timeoutMillis === undefined ? null : at + run.timeoutMillis
             const rows =
-              yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, parent_run_id)
-              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${run.parentRunId ?? null})
+              yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, parent_run_id, timeout_millis, deadline_at)
+              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt})
               RETURNING run_id`
             return rows.length > 0
           }),
@@ -419,17 +436,48 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
           ),
         ),
 
-      /** The earliest open deadline, so the timer fiber sleeps exactly until it. */
+      /** The earliest open deadline, so the timer fiber sleeps exactly until it: an open wait or a run's timeout. */
       nextDue: query('nextDue')(
         Effect.map(
           Effect.flatMap(
-            sql`SELECT MIN(w.due_at) AS due FROM run_waits w JOIN runs r ON r.run_id = w.run_id
-              WHERE w.settled_at IS NULL AND r.state = 'waiting' AND w.due_at IS NOT NULL`,
+            sql`SELECT MIN(due) AS due FROM (SELECT w.due_at AS due FROM run_waits w JOIN runs r ON r.run_id = w.run_id
+                WHERE w.settled_at IS NULL AND r.state = 'waiting' AND w.due_at IS NOT NULL
+              UNION ALL SELECT deadline_at AS due FROM runs WHERE deadline_at IS NOT NULL AND state IN ('queued', 'waiting', 'waitingApproval', 'paused'))`,
             decodeDue,
           ),
           rows => Option.fromNullishOr(rows[0]?.due),
         ),
       ),
+
+      /** Parked runs whose timeout deadline passed, oldest deadline first. */
+      dueDeadlines: (options: { readonly now: number; readonly limit: number }) =>
+        query('dueDeadlines')(
+          Effect.flatMap(
+            sql`SELECT run_id, timeout_millis FROM runs WHERE deadline_at IS NOT NULL AND deadline_at <= ${options.now}
+              AND state IN ('queued', 'waiting', 'waitingApproval', 'paused') ORDER BY deadline_at LIMIT ${options.limit}`,
+            decodeDeadlines,
+          ),
+        ),
+
+      /**
+       * Clears a deadline before cancelling the run: the one fire that did it, across processes. False means another
+       * enforcer (the drive's own race, another process's timer) already took it.
+       */
+      expireDeadline: (runId: string) =>
+        query('expireDeadline')(
+          Effect.map(sql`UPDATE runs SET deadline_at = NULL WHERE run_id = ${runId} AND deadline_at IS NOT NULL RETURNING run_id`, rows => rows.length > 0),
+        ),
+
+      /** `runs.retry` moves the deadline to now + the stored timeout; a kind without one keeps none. */
+      rearmDeadline: (options: { readonly runId: string; readonly epoch: number }) =>
+        query('rearmDeadline')(
+          Effect.flatMap(
+            now,
+            at =>
+              sql`UPDATE runs SET deadline_at = ${at} + timeout_millis WHERE run_id = ${options.runId} AND epoch = ${options.epoch}
+              AND timeout_millis IS NOT NULL`,
+          ),
+        ),
 
       /** Runs parked on `event`, optionally one run. */
       waitingFor: (options: { readonly event: string; readonly runId?: string | undefined }) =>

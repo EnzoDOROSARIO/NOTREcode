@@ -121,7 +121,7 @@ export const buildTimeline = (input: {
       startedAt: signal.received_at,
       endedAt: signal.consumed_at,
       attempts: 1,
-      detail: `by ${signal.payload.by}${signal.payload.key === null ? '' : ` on ${signal.payload.key}`}`,
+      detail: `by ${signal.payload.by}${signal.payload.key === null ? '' : ` on ${signal.payload.key}`}${signal.payload.reason === undefined ? '' : `: ${signal.payload.reason}`}`,
       childRunId: null,
     })
 

@@ -1,8 +1,28 @@
 import { contribute, type Contribution, type Kernel } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
-import { type JournaledStep, RunBodyFailed, runsBody, runsForkInput, runsKinds } from './contracts.ts'
+import { Duration, Effect, Schema } from 'effect'
+import { type JournaledStep, RunBodyFailed, RunKindInfo, runsBody, runsForkInput, runsKinds } from './contracts.ts'
 import { describe, isRunControl } from './run-control.ts'
 import { CurrentRunScope, RunScope } from './run-scope.ts'
+
+interface KindInfoFields {
+  kind: string
+  description: string
+  compensateOn?: ReadonlyArray<'failed' | 'cancelled'>
+  timeoutMillis?: number
+}
+
+/** The `runs.kinds` entry of a kind: only the fields it set, so an absent timeout stays absent. */
+const kindInfo = (definition: {
+  readonly kind: string
+  readonly description: string
+  readonly compensateOn?: ReadonlyArray<'failed' | 'cancelled'>
+  readonly timeout?: Duration.Input
+}): typeof RunKindInfo.Type => {
+  const info: KindInfoFields = { kind: definition.kind, description: definition.description }
+  if (definition.compensateOn !== undefined) info.compensateOn = [...definition.compensateOn]
+  if (definition.timeout !== undefined) info.timeoutMillis = Duration.toMillis(Duration.fromInputUnsafe(definition.timeout))
+  return info
+}
 
 /**
  * Registers a run kind: `runs.start { kind }` runs `run` as a durable body. Put the result in a plugin's setup. The body
@@ -18,6 +38,8 @@ export const runKind = <I, O, E>(definition: {
    * `['cancelled']` keeps a failed run retryable; `[]` leaves every saga to an explicit `runs.compensate`.
    */
   readonly compensateOn?: ReadonlyArray<'failed' | 'cancelled'>
+  /** Default run timeout; `runs.start { timeoutMillis }` overrides it. A run past it is cancelled. */
+  readonly timeout?: Duration.Input
   readonly run: (input: I) => Effect.Effect<O, E, RunScope | Kernel>
   /**
    * `runs.fork`: the input of a "what if" branch that keeps `kept` (the first steps of `journal`) and runs the rest
@@ -76,13 +98,7 @@ export const runKind = <I, O, E>(definition: {
         ]),
     contribute(runsKinds).finalize({
       name: definition.kind,
-      map: kinds =>
-        Effect.succeed([
-          ...kinds,
-          definition.compensateOn === undefined
-            ? { kind: definition.kind, description: definition.description }
-            : { kind: definition.kind, description: definition.description, compensateOn: [...definition.compensateOn] },
-        ]),
+      map: kinds => Effect.succeed([...kinds, kindInfo(definition)]),
     }),
   ]
 }

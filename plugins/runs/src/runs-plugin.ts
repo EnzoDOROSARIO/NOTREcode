@@ -79,7 +79,7 @@ const pinOf = (row: RunRow): PinRef => ({ identity: row.pin_identity, plugins: r
 
 const summary = (row: RunRow): RunSummary => {
   const view = RunLifecycle.read(row.snapshot)
-  return {
+  const base: RunSummary = {
     runId: row.run_id,
     kind: row.kind,
     threadId: row.thread_id,
@@ -92,6 +92,7 @@ const summary = (row: RunRow): RunSummary => {
     ...(row.parent_run_id === null ? {} : { parentRunId: row.parent_run_id }),
     ...(row.compensation === null ? {} : { compensation: { state: row.compensation, error: row.compensation_error } }),
   }
+  return row.timeout_millis === null ? base : { ...base, timeoutMillis: row.timeout_millis }
 }
 
 const isSettled = (state: RunSummary['state']) => state === 'completed' || state === 'failed' || state === 'cancelled'
@@ -105,6 +106,10 @@ const defaultCompensateOn: ReadonlyArray<'failed' | 'cancelled'> = ['cancelled']
 /** A saga step that undid an activity: journaled under this name, so a repeat or a restart skips it. */
 const compensationName = (name: string) => `compensate:${name}`
 const compensationResult = '{"value":null}'
+
+/** What a timed-out run says: it is cancelled (final), so the recovery is a new run with a longer timeout. */
+const timeoutReason = (millis: number | null) =>
+  `timed out: the run exceeded its ${millis === null ? '?' : `${millis} ms`} timeout; start it again with a larger timeoutMillis (runs.start) or raise its kind's timeout`
 
 const lifecycleEvent = (view: LifecycleView) => ({
   _tag: 'Lifecycle' as const,
@@ -415,7 +420,7 @@ const makeEngine = (options: {
       const cursor = makeCursor(row, input.epoch, kernel)
       if (input.mode === 'compensate') return yield* runCompensations(row, input.epoch, cursor)
       const fail = (reason: string) => Effect.as(cursor.transition({ type: 'fail', reason }), Option.none<typeof Schema.Json.Type>())
-      const result = yield* kernel.invoke(runsBody, { runId: row.run_id, kind: row.kind, input: row.input }).pipe(
+      const body = kernel.invoke(runsBody, { runId: row.run_id, kind: row.kind, input: row.input }).pipe(
         Effect.provideService(CurrentRunScope, cursor.scope()),
         Effect.map(Option.some),
         Effect.catchTags({
@@ -427,7 +432,30 @@ const makeEngine = (options: {
           ApprovalRequired: error => fail(`${error._tag}: ${error.reason}`),
           InvalidInput: error => fail(`${error._tag}: ${error.message}`),
         }),
+        Effect.map(result => ({ _tag: 'Body' as const, result })),
       )
+      // A hung activity without a timeout of its own still ends: the race interrupts the body at the deadline.
+      const deadline = row.deadline_at
+      const outcome =
+        deadline === null
+          ? yield* body
+          : yield* Effect.raceFirst(
+              body,
+              Effect.flatMap(Clock.currentTimeMillis, now =>
+                Effect.as(Effect.sleep(Duration.millis(Math.max(0, deadline - now))), { _tag: 'TimedOut' as const }),
+              ),
+            )
+      if (outcome._tag === 'TimedOut') {
+        yield* journal.recordSignal({
+          runId: row.run_id,
+          signalId: 'cancel',
+          kind: 'cancel',
+          payload: { key: null, by: timerParticipant.id, reason: timeoutReason(row.timeout_millis) },
+        })
+        yield* cursor.drain
+        return {}
+      }
+      const result = outcome.result
       if (Option.isNone(result)) return {}
       yield* cursor.drain
       if (cursor.view().state === 'running') yield* cursor.transition({ type: 'finish' }, result.value)
@@ -512,12 +540,23 @@ const makeEngine = (options: {
               kind: 'cancel',
               payload: { key: null, by: childParticipant, reason: `parent ${parentRunId} was cancelled` },
             }),
-            Effect.catchCause(kick(child.run_id), cause =>
+            Effect.catchCause(cancelChild(child.run_id), cause =>
               Effect.logWarning(`child ${child.run_id} of cancelled run ${parentRunId} was not cancelled yet; cancel it with runs.cancel`, cause),
             ),
           ),
         { discard: true },
       )
+    })
+
+  /** A child left `running` by an interrupted inline drive has no driver: take it over if no live driver holds it. */
+  const cancelChild = (runId: string): Effect.Effect<RunSummary, EngineError, Kernel> =>
+    Effect.gen(function* () {
+      const row = yield* load(runId)
+      if (RunLifecycle.read(row.snapshot).state !== 'running') return yield* kick(runId)
+      const foreign = row.owner !== null && row.owner !== owner && (row.lease_until ?? 0) > (yield* Clock.currentTimeMillis)
+      if (foreign) return summary(row)
+      const taken = yield* exclusiveIfFree(runId, advance(runId, { rePin: false, steal: true }))
+      return Option.getOrElse(taken, () => summary(row))
     })
 
   /**
@@ -531,9 +570,13 @@ const makeEngine = (options: {
     readonly input: typeof Schema.Json.Type
   }): Effect.Effect<ChildStatus, JournalError, Kernel> =>
     Effect.gen(function* () {
+      const kernel = yield* Kernel
       const existing = yield* journal.loadRun(spec.childRunId)
       if (Option.isNone(existing)) {
         const initial = RunLifecycle.initial(spec.childRunId)
+        // A child never inherits the parent's deadline: its kind's default timeout, its own timer.
+        const kinds = yield* kernel.invoke(runsKinds, {}, { pin: pinOf(spec.parent) })
+        const timeoutMillis = kinds.find(entry => entry.kind === spec.kind)?.timeoutMillis
         yield* exclusive(
           spec.childRunId,
           Effect.gen(function* () {
@@ -545,9 +588,11 @@ const makeEngine = (options: {
               snapshot: initial.persisted,
               pin: pinOf(spec.parent),
               parentRunId: spec.parent.run_id,
+              timeoutMillis,
             })
             if (created) yield* journal.appendEvent(spec.childRunId, lifecycleEvent(initial.view))
             if (created) yield* recordStart(spec.childRunId)
+            if (created && timeoutMillis !== undefined) yield* PubSub.publish(options.timers, undefined)
           }),
         )
       }
@@ -622,6 +667,11 @@ const makeEngine = (options: {
       yield* Effect.forkScoped(heartbeat(runId, epoch))
       const cursor = makeCursor(row, epoch, kernel)
       if (request.event !== undefined) yield* cursor.transition({ type: request.event })
+      // A retry restarts the clock: the deadline moves to now + the stored timeout instead of being overdue at once.
+      if (request.event === 'retry') {
+        yield* journal.rearmDeadline({ runId, epoch })
+        yield* PubSub.publish(options.timers, undefined)
+      }
       // A retried parent retries its failed children first; the body then finds them completed or parked again.
       if (request.event === 'retry') {
         const failedChildren = (yield* journal.children(runId)).filter(child => RunLifecycle.read(child.snapshot).state === 'failed')
@@ -928,6 +978,7 @@ const makeEngine = (options: {
       const runId = input.runId ?? crypto.randomUUID()
       const pin = yield* kernel.pin
       const initial = RunLifecycle.initial(runId)
+      const timeoutMillis = input.timeoutMillis ?? kinds.find(entry => entry.kind === input.kind)?.timeoutMillis
       // Created under the run's lock, so recovery never sees it `queued` and unheld.
       const started = yield* exclusive(
         runId,
@@ -939,12 +990,15 @@ const makeEngine = (options: {
             input: input.input,
             snapshot: initial.persisted,
             pin: { identity: pin.identity, plugins: pin.plugins },
+            timeoutMillis,
           })
           if (!created) return Option.none<RunSummary>()
           yield* seed
           yield* recordStart(runId)
           parkedPins.set(runId, pin)
           yield* journal.appendEvent(runId, lifecycleEvent(initial.view))
+          // The timer fiber may be asleep until a later deadline: wake it to see this one.
+          if (timeoutMillis !== undefined) yield* PubSub.publish(options.timers, undefined)
           // `advance` keeps the pin when the run parks and releases it otherwise; a failed or interrupted start releases it here.
           return Option.some(yield* advance(runId, { rePin: false, steal: true }))
         }).pipe(Effect.onError(() => releasePin(runId))),
@@ -986,6 +1040,24 @@ const makeEngine = (options: {
       const delivery: SignalDelivery = { runId: wait.runId, key: wait.key, recorded, state: run.state }
       return delivery
     })
+
+  /** A parked run past its deadline is cancelled: one fire across processes, through the usual cancel signal. */
+  const timeOutParked = (run: { readonly run_id: string; readonly timeout_millis: number | null }) =>
+    Effect.gen(function* () {
+      if (!(yield* journal.expireDeadline(run.run_id))) return
+      yield* journal.recordSignal({
+        runId: run.run_id,
+        signalId: 'cancel',
+        kind: 'cancel',
+        payload: { key: null, by: timerParticipant.id, reason: timeoutReason(run.timeout_millis) },
+      })
+      yield* kick(run.run_id)
+    }).pipe(
+      Effect.withSpan('run timeout', { attributes: { runId: run.run_id } }),
+      Effect.catchCause(cause =>
+        Effect.logWarning(`run ${run.run_id} timed out but could not be cancelled; cancel it with \`mao runs cancel ${run.run_id}\``, cause),
+      ),
+    )
 
   const signal = (input: typeof runsSignal.input.Type) =>
     Effect.gen(function* () {
@@ -1040,7 +1112,9 @@ const makeEngine = (options: {
           ),
         { concurrency: 8, discard: true },
       )
-      if (due.length === 100) continue
+      const expired = overdue ? yield* journal.dueDeadlines({ now, limit: 100 }) : []
+      yield* Effect.forEach(expired, run => timeOutParked(run), { concurrency: 8, discard: true })
+      if (due.length === 100 || expired.length === 100) continue
       // Firing settles waits, so the earliest open deadline moved: re-read it (or keep the fresh one) and sleep until it.
       const after = overdue ? yield* journal.nextDue : next
       const delay = Option.match(after, { onNone: () => ceiling, onSome: at => Math.max(0, Math.min(ceiling, at - now)) })
