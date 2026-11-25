@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { click, fill, openMenu, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -37,7 +37,7 @@ describe('web: backlog board', () => {
               yield* seeAttached(page, '#plugin-list li[data-plugin="backlog"][data-status="enabled"]')
               yield* Effect.promise(() => page.keyboard.press('Escape'))
             }
-            if (phone(viewport)) yield* click(page, 'button', 'Threads')
+            yield* openMenu(page, viewport)
             yield* click(page, 'button', 'Board')
             yield* seeAttached(page, '#backlog')
             yield* seeAttached(page, '#backlog-column-todo')

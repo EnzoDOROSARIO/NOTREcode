@@ -1,13 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { click, fill, openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { click, fill, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'phone', width: 390, height: 844 },
 ]
-
-const phone = (viewport: Viewport) => viewport.width < 768
 
 /** A plugin that asks for a secret and its data directory; it imports by the file URLs this package resolves (the dev home is outside the workspace). */
 const writeVault = (directory: string) =>
@@ -51,9 +49,8 @@ describe('Settings > Plugins > Install asks for permissions', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `plugin-grants-${viewport.name}-${name}.png`)
-            if (phone(viewport)) yield* click(page, 'button', 'Threads')
-            yield* click(page, 'button', 'Settings')
-            yield* click(page, 'tab', 'Plugins')
+            yield* openSettings(page, viewport)
+            yield* settingsTab(page, 'Plugins')
             yield* click(page, 'button', 'Install')
             yield* fill(page, '#plugin-install-source', source)
             yield* Effect.promise(() => page.locator('#plugin-install-submit').click())

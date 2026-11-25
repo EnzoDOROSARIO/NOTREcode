@@ -33,9 +33,9 @@ describe('usage and traces in a tab and in Settings', () => {
           yield* openKind(page, 'usage')
           yield* openKind(page, 'traces')
           yield* Effect.promise(() => page.locator('#open-settings').click())
-          yield* Effect.promise(() => page.getByRole('tab', { name: 'Usage', exact: true }).last().click())
+          yield* Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: 'Usage', exact: true }).click())
           yield* Effect.promise(() => page.getByRole('dialog').getByText('No model calls recorded per thread yet.').waitFor({ timeout: 0 }))
-          yield* Effect.promise(() => page.getByRole('tab', { name: 'Traces', exact: true }).last().click())
+          yield* Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: 'Traces', exact: true }).click())
           yield* paths.shoot(page, 'desktop-usage-settings-01-both.png')
           // The panel behind the dialog still draws its own Usage view.
           assert.isAtLeast(yield* Effect.promise(() => page.getByText('No model calls recorded per thread yet.').count()), 1)

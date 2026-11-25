@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { click, count, fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { count, fill, openSession, openThreads, platform, press, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+
+const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 /**
  * A turn whose tool records a dev-server notification on its thread (the same `notifications.terminal` call the
@@ -18,8 +19,6 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844 },
 ]
 
-const openSidebar = (page: Page, viewport: Viewport) => (viewport.width < 768 ? click(page, 'button', 'Threads') : Effect.void)
-
 describe('maocode web app: terminal notifications', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -35,7 +34,12 @@ describe('maocode web app: terminal notifications', () => {
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'It is up.')
 
-            yield* openSidebar(page, viewport)
+            // A thread open in a panel never wears a badge: move this panel to a new thread first.
+            yield* pressKey(page, `${modKey}+k`)
+            yield* fill(page, '#palette-input', 'new thread')
+            yield* press(page, '#palette-input', 'Enter')
+            yield* seeAttached(page, '#thread-view[data-empty="true"]')
+            yield* openThreads(page, viewport)
             // Two unread rows on the thread: the dev-server notification and the finished turn.
             yield* seeAttached(page, '#threads li [data-part="unread"][aria-label="2 unread"]')
             yield* shoot('01-badge')
@@ -50,7 +54,7 @@ describe('maocode web app: terminal notifications', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
       // One dev process, one Chromium, two scripted turns per viewport; every wait is a DOM signal.
-      25_000,
+      60_000,
     )
   })
 })

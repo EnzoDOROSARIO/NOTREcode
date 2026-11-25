@@ -155,3 +155,27 @@ export const pressKey = (page: Page, key: string) => Effect.promise(() => page.k
 export const count = (page: Page, selector: string, text: string) => Effect.promise(() => page.locator(selector, { hasText: text }).count())
 
 export const text = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).innerText())
+
+/** The layout's main-area groups: each side dock is a group too, with its own menu, body and a rail of tabs. */
+export const centerGroup = '[data-wb-center] [data-wb-group]'
+
+/** The layout's phone breakpoint (`phoneQuery` in packages/docklayout): one panel at a time behind the switcher. */
+export const isPhone = (viewport: Viewport) => viewport.width < 768
+
+/** The thread list: a phone shows it from the switcher's Threads tab; a wide screen docks it on the left already. */
+export const openThreads = (page: Page, viewport: Viewport) =>
+  isPhone(viewport) ? Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click()) : Effect.void
+
+/** The app's controls (Board, Settings, theme): a phone's Menu drawer, a wide screen's rail foot (nothing to open). */
+export const openMenu = (page: Page, viewport: Viewport) => (isPhone(viewport) ? click(page, 'button', 'Menu') : Effect.void)
+
+/** The Settings dialog, from the app's controls. */
+export const openSettings = (page: Page, viewport: Viewport) =>
+  Effect.gen(function* () {
+    yield* openMenu(page, viewport)
+    yield* click(page, 'button', 'Settings')
+    yield* Effect.promise(() => page.getByRole('dialog').waitFor())
+  })
+
+/** A Settings section, scoped to the dialog: `Usage` and `Traces` also name the rail's tabs behind it. */
+export const settingsTab = (page: Page, name: string) => Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name, exact: true }).click())

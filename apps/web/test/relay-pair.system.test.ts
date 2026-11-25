@@ -11,7 +11,7 @@ import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, FileSystem, Layer, Path, Stream } from 'effect'
-import { click, fill, openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { click, fill, openSession, openThreads, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 const owner = { participant: { id: 'owner', kind: 'human' as const }, scope: {}, correlationId: 'web-relay' }
 
@@ -71,7 +71,7 @@ describe('pairing a phone through the relay', () => {
           // The app itself: the same transport client, now over relays:// with the stored device credentials.
           yield* click(page, 'button', 'Open maocode')
           yield* seeAttached(page, '#connection[data-status="connected"]')
-          yield* click(page, 'button', 'Threads')
+          yield* openThreads(page, phone)
           yield* seeText(page, '#threads', 'Reached from the phone')
           yield* paths.shoot(page, 'relay-phone-03-threads.png')
         }).pipe(Effect.scoped),

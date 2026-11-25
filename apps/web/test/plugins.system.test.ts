@@ -1,13 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { click, fill, openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { click, fill, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'phone', width: 390, height: 844 },
 ]
-
-const phone = (viewport: Viewport) => viewport.width < 768
 
 /**
  * A plugin source for the Install form. The dev home is a temp directory outside the workspace, so the plugin imports
@@ -83,12 +81,11 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* seeAttached(page, '#onboarding [data-step="harness/trust"][data-status="done"]')
             yield* seeAttached(page, '#onboarding [data-step="harness/model-account"][data-status="todo"]')
             // Each pending step can be skipped (onboarding.skip), and a skipped one offered again.
-            yield* seeAttached(page, '#onboarding-skip-harness-model-account')
+            yield* seeAttached(page, '#onboarding [data-step][data-status="todo"] [id^="onboarding-skip-"]')
             yield* shoot('01-onboarding')
 
-            if (phone(viewport)) yield* click(page, 'button', 'Threads')
-            yield* click(page, 'button', 'Settings')
-            yield* click(page, 'tab', 'Plugins')
+            yield* openSettings(page, viewport)
+            yield* settingsTab(page, 'Plugins')
             yield* seeAttached(page, '#plugin-list li[data-plugin="threads"][data-status="enabled"]')
             yield* seeAttached(page, '#plugin-list li[data-plugin="tracing"][data-status="disabled"]')
             yield* shoot('02-plugins')

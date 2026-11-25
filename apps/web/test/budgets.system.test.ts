@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -26,9 +26,8 @@ describe('web: budgets', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `budgets-${viewport.name}-${name}.png`)
             const openBudgets = Effect.gen(function* () {
-              if (phone(viewport)) yield* click(page, 'button', 'Threads')
-              yield* click(page, 'button', 'Settings')
-              yield* click(page, 'tab', 'Budgets')
+              yield* openSettings(page, viewport)
+              yield* settingsTab(page, 'Budgets')
               yield* seeAttached(page, '#budgets')
             })
 

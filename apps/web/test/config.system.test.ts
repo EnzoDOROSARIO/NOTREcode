@@ -1,14 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { click, count, fill, openSession, platform, seeAttached, seeText, text, type Viewport } from './dev-session.ts'
+import { click, count, fill, openSession, openSettings, platform, seeAttached, seeText, text, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'phone', width: 390, height: 844 },
 ]
-
-const phone = (viewport: Viewport) => viewport.width < 768
 
 const row = (key: string) => `li[data-key="${key}"]`
 
@@ -25,8 +23,7 @@ describe('Settings > General', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `config-${viewport.name}-${name}.png`)
-            if (phone(viewport)) yield* click(page, 'button', 'Threads')
-            yield* click(page, 'button', 'Settings')
+            yield* openSettings(page, viewport)
             yield* seeText(page, '#config-count', 'settings')
             yield* seeAttached(page, `${row('runs.pollIntervalMillis')}[data-modified="false"]`)
             yield* shoot('01-general')

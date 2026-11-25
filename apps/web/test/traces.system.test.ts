@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { click, fill, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -25,9 +25,8 @@ describe('web: traces', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `traces-${viewport.name}-${name}.png`)
             const openTraces = Effect.gen(function* () {
-              if (phone(viewport)) yield* click(page, 'button', 'Threads')
-              yield* click(page, 'button', 'Settings')
-              yield* click(page, 'tab', 'Traces')
+              yield* openSettings(page, viewport)
+              yield* settingsTab(page, 'Traces')
               yield* seeAttached(page, '#traces')
             })
 

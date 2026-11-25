@@ -1,13 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path } from 'effect'
-import { click, fill, openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'phone', width: 390, height: 844 },
 ]
-
-const phone = (viewport: Viewport) => viewport.width < 768
 
 describe('Settings > Plugins > Packs', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -33,9 +31,8 @@ describe('Settings > Plugins > Packs', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `packs-${viewport.name}-${name}.png`)
-            if (phone(viewport)) yield* click(page, 'button', 'Threads')
-            yield* click(page, 'button', 'Settings')
-            yield* click(page, 'tab', 'Plugins')
+            yield* openSettings(page, viewport)
+            yield* settingsTab(page, 'Plugins')
             yield* seeText(page, '#plugin-packs li[data-pack="coding-default"]', 'plugins')
             yield* Effect.promise(() => page.locator('#plugin-packs').scrollIntoViewIfNeeded())
             yield* shoot('01-packs')
