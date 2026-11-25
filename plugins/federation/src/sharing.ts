@@ -77,6 +77,12 @@ const workerObserve = ['workers.remote.describe'] as const
 const builtinPeerOperations: ReadonlyArray<PeerOperation> = [
   ...federatedOperations.map(operation => ({ operation, resourceKind: 'thread', resourceField: 'thread' })),
   { operation: 'threads.get', resourceKind: 'thread', resourceField: 'thread', requires: 'messages.list' },
+  // Runs, approvals, steering and agent events of a shared thread: each rides the grant for the same thing on messages.*.
+  { operation: 'peers.thread.read', resourceKind: 'thread', resourceField: 'thread', requires: 'messages.list' },
+  { operation: 'peers.thread.watch', resourceKind: 'thread', resourceField: 'thread', requires: 'messages.watch' },
+  { operation: 'peers.thread.act', resourceKind: 'thread', resourceField: 'thread', requires: 'messages.send' },
+  // No `requires`: approving is granted by name, so sharing a thread never lets a peer approve its runs.
+  { operation: 'peers.thread.approve', resourceKind: 'thread', resourceField: 'thread' },
   ...agentInvoke.map(operation => ({ operation, resourceKind: 'agent', resourceField: 'agent' })),
   ...workerInvoke.map(operation => ({ operation, resourceKind: 'worker', resourceField: 'worker' })),
   { operation: 'peers.offers' },
@@ -161,9 +167,14 @@ const protocol = (target: string) => (error: { readonly message: string }) =>
     hint: 'both installations must run the same federation contract; update the lagging one',
   })
 
-/** Host-side work runs as this installation's own work: a peer's request context must not make it route as a peer. */
-const asOwnWork = <A, E>(effect: Effect.Effect<A, E, Kernel>): Effect.Effect<A, E, Kernel> =>
-  Effect.updateContext(effect, (context: Context.Context<Kernel>) => Context.omit(FederatedRequest)(context))
+/** A peer's request context must not make host-side work route back out as a peer: it runs as this installation's own work. */
+export class OwnWork {
+  static readonly of = <A, E>(effect: Effect.Effect<A, E, Kernel>): Effect.Effect<A, E, Kernel> =>
+    Effect.updateContext(effect, (context: Context.Context<Kernel>) => Context.omit(FederatedRequest)(context))
+
+  static readonly stream = <A, E>(stream: Stream.Stream<A, E, Kernel>): Stream.Stream<A, E, Kernel> =>
+    Stream.updateContext(stream, (context: Context.Context<Kernel>) => Context.omit(FederatedRequest)(context))
+}
 
 const agentParticipant = (agent: string, onBehalfOf: Participant): Participant => ({ id: `agent:${agent}`, kind: 'agent', onBehalfOf })
 
@@ -299,7 +310,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
     })
 
   const hostRunAgent = (input: typeof agentsRemoteRun.input.Type, agent: string) =>
-    asOwnWork(
+    OwnWork.of(
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const caller: Invocation = yield* callerOf
@@ -371,7 +382,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
     })
 
   const hostRunWorker = (input: typeof workersRemoteRun.input.Type, worker: string) =>
-    asOwnWork(
+    OwnWork.of(
       Effect.scoped(
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -714,7 +725,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
       run: input =>
         Effect.gen(function* () {
           const target = yield* owned(input.agent, 'agent')
-          if (target.local) return yield* asOwnWork(describeLocalAgent(input.agent, target.id))
+          if (target.local) return yield* OwnWork.of(describeLocalAgent(input.agent, target.id))
           return yield* decodeRemoteAgent(yield* remote(input.agent, agentsRemoteDescribe.id, { agent: input.agent })).pipe(
             Effect.mapError(protocol(input.agent)),
           )
@@ -799,7 +810,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
               Effect.mapError(protocol(input.worker)),
             )
           }
-          const found = yield* asOwnWork(localWorker(target.id))
+          const found = yield* OwnWork.of(localWorker(target.id))
           return { resource: input.worker, worker: found.id, platform: found.platform, slots: found.slots, tools: found.tools }
         }),
     }),

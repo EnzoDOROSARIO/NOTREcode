@@ -68,6 +68,8 @@ import { KeyIdentities } from './identity.ts'
 import { PeerClient } from './peer-client.ts'
 import { peersAsk, peersAuthorize, peersCall, peersDiscover, peersOffers, peersOperations, peersRedact, peersWatch } from './peer-contracts.ts'
 import { type RedactionSettings, makeRedactor } from './redaction.ts'
+import { peersThreadAct, peersThreadApprove, peersThreadRead, peersThreadWatch } from './remote-thread-contracts.ts'
+import { remoteThreadContributions } from './remote-thread-routes.ts'
 import { sharingContributions } from './sharing.ts'
 import {
   agentsRemoteDescribe,
@@ -167,6 +169,10 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
       workersRemoteRun,
       redactionPreview,
       federationSpread,
+      peersThreadRead,
+      peersThreadWatch,
+      peersThreadAct,
+      peersThreadApprove,
     ],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
@@ -990,6 +996,8 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           // `runs.body` / `runs.kinds` exist only when the runs plugin is loaded; without it federation.spread reports that.
           contribution.operationId.startsWith('runs.') ? whenLoaded(contribution) : contribution,
         ),
+        // Runs, approvals, steering and agent events of a shared thread: only for the operations actually loaded here.
+        ...remoteThreadContributions({ self, store, deps }).map(whenLoaded),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'federation', entries: federationExposures })].map(whenLoaded),
       ]

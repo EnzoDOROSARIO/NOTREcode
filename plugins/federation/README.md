@@ -37,26 +37,27 @@ and `@effect/platform-node`, so the plugin itself stays platform-neutral.
 Sharing agents and workers, discovery, redaction and the cross-installation run (`src/sharing-contracts.ts`,
 `src/peer-contracts.ts`, impls in `src/sharing.ts`):
 
-| Operation                                         | Kind                    | Notes                                                                                                                                                                                                                           |
-| ------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents.share`                                    | mutation                | Signs a capability over `mao://<this>/agent/<agent>` for a peer did. `invoke` = describe + run + events; `observe` = describe + events. Returns the invitation and the did the agent acts as over federation.                   |
-| `workers.share`                                   | mutation                | Same over `mao://<this>/worker/<worker>` for a worker connected to this fleet coordinator. `invoke` = describe + run.                                                                                                           |
-| `shares.list`                                     | query                   | Every grant issued here (thread, agent, worker), with grantee, operations, expiry and `revoked`.                                                                                                                                |
-| `shares.revoke`                                   | mutation                | Revokes one grant by capability id (`capabilities.revoke` underneath); the host refuses the next call. Destructive mark; share again to reverse.                                                                                |
-| `shares.audit`                                    | query                   | Newest-first trail: `granted`, `revoked`, and every peer call `allowed` / `denied` with the caller's did.                                                                                                                       |
-| `peers.discover`                                  | mutation                | Asks a peer url, signed as the caller, what it shares with **this** caller (`peers.offers` on the peer); `accept: true` accepts every offer. A stranger sees an empty list.                                                     |
-| `agents.remote.describe`                          | query                   | Description, model and participant did of a shared agent.                                                                                                                                                                       |
-| `agents.remote.run`                               | mutation                | Runs a shared agent on its owner: with `text` the owner opens a thread; with `thread` (one of the caller's `mao://` threads) the loop runs on the owner, the thread stays with the caller (VT1). Reply redacted.                |
-| `agents.remote.events`                            | subscription            | Streams the owner's agent events for a shared run, redacted: `Subscribed`, agent events, then `RunEnded` from the run journal.                                                                                                  |
-| `workers.remote.describe`                         | query                   | Platform, slots and tools of a shared worker, as its coordinator sees it now.                                                                                                                                                   |
-| `workers.remote.run`                              | mutation                | Ships files with the call; the owner materializes them in a temp dir and runs the command through its own `fleet.run` on that worker. stdout/stderr redacted.                                                                   |
-| `federation.spread`                               | mutation                | One durable run (`runs` kind `federation.spread`): edits a workspace here, then ships it to every named shared worker and runs the command there in parallel; results join in the run output (VT2). Capped at 32 workers.       |
-| `redaction.preview`                               | query                   | What the redaction rules would remove from a text, and which rules fired.                                                                                                                                                       |
-| `peers.call` / `peers.watch`                      | mutation / subscription | Generic signed call to an allowlisted operation of a peer resource (for plugins that add peer operations with `allowPeerOperations`).                                                                                           |
-| `peers.ask`                                       | mutation                | A resource-free signed call to an allowlisted peer operation at a url (no capability), signed as this installation. Discovery searches and the pre-move settings probe use it.                                                  |
-| `hosting.probe`                                   | query                   | Tells a peer which of the thread-setting keys it names this installation knows, from its settings registry. Resource-free and internal: peers call it before a move, people see the result as `unknownSettings` in the preview. |
-| `peers.operations`                                | query                   | The peer allowlist: operation, resource kind and field. Grants are checked against it, so a thread grant cannot name `hosting.export` and an agent grant cannot name `messages.send`.                                           |
-| `peers.offers`, `peers.authorize`, `peers.redact` | internal                | Served to peers / called by the peer app: the offers for the calling did, the capability gate (audited), the answer redaction.                                                                                                  |
+| Operation                                                                             | Kind                    | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agents.share`                                                                        | mutation                | Signs a capability over `mao://<this>/agent/<agent>` for a peer did. `invoke` = describe + run + events; `observe` = describe + events. Returns the invitation and the did the agent acts as over federation.                                                                                                                                                                                                                                                                |
+| `workers.share`                                                                       | mutation                | Same over `mao://<this>/worker/<worker>` for a worker connected to this fleet coordinator. `invoke` = describe + run.                                                                                                                                                                                                                                                                                                                                                        |
+| `shares.list`                                                                         | query                   | Every grant issued here (thread, agent, worker), with grantee, operations, expiry and `revoked`.                                                                                                                                                                                                                                                                                                                                                                             |
+| `shares.revoke`                                                                       | mutation                | Revokes one grant by capability id (`capabilities.revoke` underneath); the host refuses the next call. Destructive mark; share again to reverse.                                                                                                                                                                                                                                                                                                                             |
+| `shares.audit`                                                                        | query                   | Newest-first trail: `granted`, `revoked`, and every peer call `allowed` / `denied` with the caller's did.                                                                                                                                                                                                                                                                                                                                                                    |
+| `peers.discover`                                                                      | mutation                | Asks a peer url, signed as the caller, what it shares with **this** caller (`peers.offers` on the peer); `accept: true` accepts every offer. A stranger sees an empty list.                                                                                                                                                                                                                                                                                                  |
+| `agents.remote.describe`                                                              | query                   | Description, model and participant did of a shared agent.                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `agents.remote.run`                                                                   | mutation                | Runs a shared agent on its owner: with `text` the owner opens a thread; with `thread` (one of the caller's `mao://` threads) the loop runs on the owner, the thread stays with the caller (VT1). Reply redacted.                                                                                                                                                                                                                                                             |
+| `agents.remote.events`                                                                | subscription            | Streams the owner's agent events for a shared run, redacted: `Subscribed`, agent events, then `RunEnded` from the run journal.                                                                                                                                                                                                                                                                                                                                               |
+| `workers.remote.describe`                                                             | query                   | Platform, slots and tools of a shared worker, as its coordinator sees it now.                                                                                                                                                                                                                                                                                                                                                                                                |
+| `workers.remote.run`                                                                  | mutation                | Ships files with the call; the owner materializes them in a temp dir and runs the command through its own `fleet.run` on that worker. stdout/stderr redacted.                                                                                                                                                                                                                                                                                                                |
+| `federation.spread`                                                                   | mutation                | One durable run (`runs` kind `federation.spread`): edits a workspace here, then ships it to every named shared worker and runs the command there in parallel; results join in the run output (VT2). Capped at 32 workers.                                                                                                                                                                                                                                                    |
+| `redaction.preview`                                                                   | query                   | What the redaction rules would remove from a text, and which rules fired.                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `peers.call` / `peers.watch`                                                          | mutation / subscription | Generic signed call to an allowlisted operation of a peer resource (for plugins that add peer operations with `allowPeerOperations`).                                                                                                                                                                                                                                                                                                                                        |
+| `peers.ask`                                                                           | mutation                | A resource-free signed call to an allowlisted peer operation at a url (no capability), signed as this installation. Discovery searches and the pre-move settings probe use it.                                                                                                                                                                                                                                                                                               |
+| `hosting.probe`                                                                       | query                   | Tells a peer which of the thread-setting keys it names this installation knows, from its settings registry. Resource-free and internal: peers call it before a move, people see the result as `unknownSettings` in the preview.                                                                                                                                                                                                                                              |
+| `peers.operations`                                                                    | query                   | The peer allowlist: operation, resource kind and field. Grants are checked against it, so a thread grant cannot name `hosting.export` and an agent grant cannot name `messages.send`.                                                                                                                                                                                                                                                                                        |
+| `peers.offers`, `peers.authorize`, `peers.redact`                                     | internal                | Served to peers / called by the peer app: the offers for the calling did, the capability gate (audited), the answer redaction.                                                                                                                                                                                                                                                                                                                                               |
+| `peers.thread.read`, `peers.thread.watch`, `peers.thread.act`, `peers.thread.approve` | internal                | The host side of a shared thread's runs: `runs.list` and `runs.get` for `peers.thread.read`, `runs.watch` and `agent.events` for `peers.thread.watch`, `agent.steer` and `agent.interrupt` for `peers.thread.act`, `runs.approve` and `runs.reject` for `peers.thread.approve`. Each needs the grant for the same thing on the thread (`messages.list`, `messages.watch`, `messages.send`); approving needs `peers.thread.approve`, which sharing a thread does not include. |
 
 Every `Tool` entry is marked with `exposeTools` (`src/exposures.ts`) only when the generation has `tools.exposed` (the
 mcp plugin), so it is an agent tool, an MCP tool, a generated `mao` command with a text render (`mao agents share`,
@@ -67,6 +68,15 @@ mcp plugin), so it is an agent tool, an MCP tool, a generated `mao` command with
 guard and a routing `impl` (strength `normal`, over `@maocode/threads`' `sqlite` impl) to those existing operations, so
 callers keep using `@maocode/threads/contracts` and location stays transparent. A plain thread id stays local; an
 owner-keyed id resolves through `resources.resolve`, forwards when remote, and maps outputs back to the resource id.
+
+The runs of a shared thread follow the thread: `runs.list`, `runs.get`, `runs.watch`, `runs.approve`, `runs.reject`,
+`agent.steer`, `agent.interrupt` and `agent.events` contribute an `around` (`band: 'outermost'`, so ahead of every other
+decorator) that forwards a remote id to the owner's `peers.thread.*` operation and answers in resource terms. The run,
+its journal, its budget and its approvals stay on the owner, and the caller's installation stores no run row for it. A
+remote run id is `mao://<owner>/thread/<thread>/run/<runId>`: the thread it names is the grant that authorizes the call.
+The owner checks that the run it is asked about belongs to that thread, runs the real operation as the peer participant
+(so its own membership, budget and approval guards decide) and refuses a run of another thread with `OperationDenied`.
+`threads.watch` is not routed yet: a shared thread's list of runs comes from `runs.list` on it.
 
 ## Use
 
@@ -182,6 +192,29 @@ Then, with `mao serve` running on both installations:
 6. `mao shares list`, `mao shares audit`, `mao shares revoke <id>` on the owner. Revocation is checked on every call; an
    in-flight run finishes.
 
+### Runs, approvals and steering of a shared thread
+
+A thread shared with `mao share` also carries its runs: nothing is copied, the owner keeps running and journaling them.
+
+1. On B, `runs.list { threadId: mao://<A>/thread/<id> }` answers A's runs of that thread; each `runId` is
+   `mao://<A>/thread/<id>/run/<runId>` and each `threadId` is the resource id.
+2. Follow one with `runs.get` and `runs.watch` on that run id; a parked turn reports `waitingApproval` with its
+   `pendingApproval`, exactly as it does on A.
+3. `runs.approve` / `runs.reject` need `peers.thread.approve` in the grant (ask A for it: sharing a thread does not
+   include approving, so a peer reads and steers by default and approves only when the owner said so). Without it the
+   owner answers `OperationDenied` from `federation/capability` before anything runs.
+4. `agent.steer { runId, text }` posts to the thread as bob on A, and `agent.interrupt { runId }` cancels the run there;
+   `agent.events { threadId }` streams A's live progress of that thread.
+5. A's own guards still decide: a run of another thread is refused (`the run belongs to another thread`), and with the
+   members plugin loaded a peer that is no member of the thread's organization is refused as any other caller would be.
+
+The grant a plain `mao share` issues already carries the first three: `peers.thread.read` rides `messages.list`,
+`peers.thread.watch` rides `messages.watch` and `peers.thread.act` rides `messages.send`, so reading, watching and
+steering a shared thread needs nothing extra. Only `peers.thread.approve` is a name of its own: grant it explicitly with
+`capabilities.grant` (`operations: ['messages.send', 'messages.list', 'messages.watch', 'peers.thread.approve']`) when
+the peer should also approve. A run's list is the union of the runs the host holds and the runs this installation holds
+for that thread (a loop can run here over a thread hosted elsewhere); a host that cannot answer leaves the local ones.
+
 ### Redaction
 
 Everything leaving the installation over federation passes the redaction rules: the input of every outgoing signed
@@ -268,7 +301,7 @@ above, but nothing here imports it today.
 
 ## Tests
 
-`pnpm exec vitest run plugins/federation`: 41 in-process tests across eight files, each test starting two or three real
+`pnpm exec vitest run plugins/federation`: 52 in-process tests across nine files, each test starting two or three real
 installations with separate temp sqlite files and loopback ports (no mocks).
 
 - `test/federation.test.ts` — B's participant posts to A's thread and both read the same messages, only A writes, the
@@ -290,6 +323,12 @@ installations with separate temp sqlite files and loopback ports (no mocks).
 - `test/agents.test.ts` — alice on A discovers and runs B's agent (run lives on B, reply redacted, observe scope denied,
   audit shows both); B's approval guard parks the shared agent's write and A follows the events until B approves; VT1:
   the loop runs on B for A's thread, B's tool writes in B's workspace, every message is in A's database and none in B's.
+- `test/remote-ops.test.ts` — the runs of a shared thread, routed to its host: `runs.list` answers the host's run with
+  resource-keyed ids (and keeps the runs this installation holds for that thread), `runs.get`/`runs.watch` reach it, an
+  approval without `peers.thread.approve` is refused by capability while a granted one completes the run on the host,
+  `agent.steer` posts as the peer and `agent.interrupt` cancels there, a run of another thread is refused, and the host's
+  members plugin refuses a peer that is no member; `agent.events` on the resource id is answered by the host rather than
+  served locally.
 - `acceptance/test/10-two-installations-share-thread.test.ts` — two `mao serve` processes share a thread, an agent and a
   worker through the real CLI (`mao agents share`, `mao workers share`, `mao peers discover --accept`,
   `mao agents remote run`, `workers.remote.run`), planted key redacted, revocation holds; records the CLI samples with
@@ -343,6 +382,12 @@ installations with separate temp sqlite files and loopback ports (no mocks).
     chain that reaches into the host (B's agent acting for a human on A, the VT1 loop) arrives truncated at the
     installation boundary. Multi-installation chains need a signed hop attestation per installation (UCAN-style
     delegation beside the request signature); until then provenance over federation stops at the peer that signed.
+17. Runs follow a shared thread (`runs.list/get/watch/approve/reject`, `agent.steer/interrupt/events`), but
+    `threads.watch` does not: a remote thread's runs are listed with `runs.list`, and a live thread feed over federation
+    is still a `messages.watch`. A routed answer keeps its `input`/`output`/`pin` payloads as the host wrote them (the
+    host's own ids inside them); only the fields that name a run or its thread become resource ids. `agent.events` with
+    a remote `threadId` follows the **host's** progress of that thread: a loop running here for a thread hosted elsewhere
+    publishes its deltas on this installation's bus, so follow that run by its local run id (`runs.watch`) instead.
 
 ## Kernel changes wanted
 

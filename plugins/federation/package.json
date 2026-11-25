@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/agent-loop": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runs": "workspace:*",

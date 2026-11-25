@@ -81,6 +81,26 @@ export const federationExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'peers.authorize', reason: 'the peer app’s gate after the envelope checks' },
   { _tag: 'Internal', operation: 'peers.redact', reason: 'the peer app applies the redaction rules to answers; redaction.preview is the exposed read' },
   {
+    _tag: 'Internal',
+    operation: 'peers.thread.read',
+    reason: 'the host side of a shared thread’s runs; people call runs.list and runs.get on the remote run ids instead',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'peers.thread.watch',
+    reason: 'the host side of a shared thread’s live runs; people watch runs.watch and agent.events on the remote ids instead',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'peers.thread.act',
+    reason: 'the host side of a shared thread’s steer and interrupt; people call agent.steer and agent.interrupt on the remote run id instead',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'peers.thread.approve',
+    reason: 'the host side of a shared thread’s approvals; people call runs.approve and runs.reject on the remote run id instead, under their own grant',
+  },
+  {
     _tag: 'Tool',
     operation: 'agents.remote.describe',
     cli: { positional: ['agent'] },

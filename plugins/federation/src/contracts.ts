@@ -288,4 +288,5 @@ export class FederatedRequest extends Context.Service<FederatedRequest, { readon
 ) {}
 
 export * from './peer-contracts.ts'
+export * from './remote-thread-contracts.ts'
 export * from './sharing-contracts.ts'

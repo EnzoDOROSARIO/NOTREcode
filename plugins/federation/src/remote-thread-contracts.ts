@@ -1,0 +1,72 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+import { PeerError } from './peer-contracts.ts'
+import type { Json } from './redaction.ts'
+import { ResourceId } from './resources.ts'
+
+/**
+ * What a caller forwards to the installation hosting a thread: the real operation to run and its input as JSON. The
+ * operation is a literal, so a grant names the family once instead of growing a peer id for every run operation.
+ */
+const forward = <const Ops extends readonly [string, ...string[]]>(ops: Ops) =>
+  Schema.Struct({
+    thread: ResourceId,
+    operation: Schema.Literals(ops),
+    input: Schema.Json,
+  })
+
+/** One call a peer routes to the thread's host: the resource it is about, the operation to run there and its input. */
+export interface ForwardedThreadCall {
+  readonly thread: string
+  readonly operation: string
+  readonly input: Json
+}
+
+/**
+ * Runs, approvals, steering and agent events of a shared thread run on the installation that hosts the thread: the run
+ * and its journal stay there, and the caller reads them through these four internal operations instead of a copy. Each
+ * rides the grant that already authorizes the same thing on the thread (`messages.list`, `messages.watch`,
+ * `messages.send`); approving has its own name, so sharing a thread never lets a peer approve its runs.
+ */
+export const peersThreadRead = defineOperation({
+  id: 'peers.thread.read',
+  kind: 'query',
+  description:
+    'Reads the runs of a shared thread from the installation hosting it (runs.list, runs.get), answered with owner-keyed run ids and the thread as its resource id. Internal: a peer calls it, and its grant needs messages.list on the thread.',
+  input: forward(['runs.list', 'runs.get']),
+  output: Schema.Json,
+  error: PeerError,
+})
+
+export const peersThreadWatch = defineOperation({
+  id: 'peers.thread.watch',
+  kind: 'subscription',
+  description:
+    'Streams a shared thread from the installation hosting it: the lifecycle and activity events of runs.watch and the live progress of agent.events, as JSON elements. Internal: a peer calls it, and its grant needs messages.watch on the thread.',
+  input: forward(['runs.watch', 'agent.events']),
+  output: Schema.Json,
+  error: PeerError,
+})
+
+export const peersThreadAct = defineOperation({
+  id: 'peers.thread.act',
+  kind: 'mutation',
+  description:
+    'Steers or interrupts a run of a shared thread on the installation hosting it (agent.steer, agent.interrupt), as the peer participant, so the host’s own membership, budget and approval guards decide. The run must belong to the named thread. Internal: a peer calls it, and its grant needs messages.send on the thread. Runs only when a peer participant asked.',
+  input: forward(['agent.steer', 'agent.interrupt']),
+  output: Schema.Json,
+  error: PeerError,
+})
+
+export const peersThreadApprove = defineOperation({
+  id: 'peers.thread.approve',
+  kind: 'mutation',
+  description:
+    'Approves or rejects the approval a run of a shared thread waits for, on the installation hosting it (runs.approve, runs.reject), recording the peer participant as the approver. Internal: a peer calls it, and it needs its own grant (peers.thread.approve), which sharing a thread does not include. Runs only when a peer participant asked.',
+  input: forward(['runs.approve', 'runs.reject']),
+  output: Schema.Json,
+  error: PeerError,
+})
+
+/** The four routed thread operations, in the order the plugin registers them. */
+export const remoteThreadPeerOperations = [peersThreadRead, peersThreadWatch, peersThreadAct, peersThreadApprove] as const

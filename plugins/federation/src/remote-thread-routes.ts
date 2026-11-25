@@ -1,0 +1,467 @@
+import { AgentLoopFailure, agentEvents, agentInterrupt, agentSteer } from '@maocode/agent-loop/contracts'
+import { type Contribution, CurrentInvocation, type Invocation, type InvokeError, Kernel, OperationDenied, type WireError, contribute } from '@maocode/kernel'
+import { JournalError, type RunSummary, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs'
+import { Effect, Option, Result, Schema, Stream } from 'effect'
+import { FederatedRequest } from './contracts.ts'
+import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
+import type { KeyIdentity } from './identity.ts'
+import { PeerClient } from './peer-client.ts'
+import type { PeerError } from './peer-contracts.ts'
+import type { Json } from './redaction.ts'
+import type { FederationDeps } from './remote.ts'
+import { RemoteRunIds } from './remote-run-ids.ts'
+import { type ForwardedThreadCall, peersThreadAct, peersThreadApprove, peersThreadRead, peersThreadWatch } from './remote-thread-contracts.ts'
+import { ResourceIds } from './resources.ts'
+import { OwnWork } from './sharing.ts'
+import type { FederationStore } from './store.ts'
+
+/** Operations whose input names the thread itself; every other routed operation names a run of it. */
+const threadKeyedOperations = new Set([runsList.id, agentEvents.id])
+
+/** The runs journal's own page size when a caller names none (`runs.list`). */
+const defaultRunsPageSize = 100
+
+/** `updated_at DESC, run_id`: the order the runs journal answers in, kept when two installations' rows join. */
+const newestFirst = (left: RunSummary, right: RunSummary): number =>
+  right.updatedAt - left.updatedAt || (left.runId < right.runId ? -1 : left.runId > right.runId ? 1 : 0)
+
+/**
+ * The runs of one shared thread, wherever they live: a loop can run here over a thread hosted elsewhere, and its run
+ * rows are this installation's. The host's rows of the same thread join them by run id, newest first.
+ */
+export const mergeRunPages = (options: {
+  readonly local: ReadonlyArray<RunSummary>
+  readonly remote: ReadonlyArray<RunSummary>
+  readonly limit: number
+}): ReadonlyArray<RunSummary> => {
+  const byId = new Map(options.local.map(run => [run.runId, run]))
+  for (const run of options.remote) if (!byId.has(run.runId)) byId.set(run.runId, run)
+  return [...byId.values()].sort(newestFirst).slice(0, options.limit)
+}
+
+const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
+const decodeRunThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.NullOr(Schema.String) }))
+
+/** The thread id a resource id names inside its owner's installation. */
+const localThreadOf = (resource: string): string => ResourceIds.parse(resource)?.thread ?? resource
+
+const encodeInput = <I>(codec: Schema.Codec<I, unknown>, input: I): Json => Schema.encodeSync(Schema.toCodecJson(codec))(input)
+
+const decodeAnswer = <A>(codec: Schema.Codec<A, unknown>, json: Json): Effect.Effect<A, string> =>
+  Schema.decodeUnknownEffect(Schema.toCodecJson(codec))(json).pipe(Effect.mapError(error => error.message))
+
+const decodeOptional = <A>(codec: Schema.Codec<A, unknown>, json: Json): A | undefined =>
+  Option.getOrUndefined(Schema.decodeUnknownOption(Schema.toCodecJson(codec))(json))
+
+/** An inner answer as the JSON a peer operation returns; kernel answers are already the operation's encoded output. */
+const asJson = (value: unknown): Effect.Effect<Json, InvalidRecord> =>
+  Schema.decodeUnknownEffect(Schema.Json)(value).pipe(
+    Effect.mapError(
+      error => new InvalidRecord({ reason: `an inner answer is not JSON: ${error.message}`, hint: 'report this: a routed operation must answer with JSON' }),
+    ),
+  )
+
+/** What a peer failure is, in words a caller of this installation can act on. */
+const describePeerError = (error: PeerError): string => {
+  switch (error._tag) {
+    case 'HostUnreachable':
+      return `the host ${error.url} could not be reached (${error.reason})`
+    case 'PeerCallFailed':
+      return `${error.operation} failed on ${error.host}`
+    case 'FederationStorageFailure':
+      return `${error._tag}: ${error.message}`
+    default:
+      return `${error._tag}: ${error.reason}`
+  }
+}
+
+/** The operation's own error when the peer sent one this installation knows. */
+const decodedFailure = <E>(codec: Schema.Codec<E, unknown> | undefined, failure: PeerCallFailed): E | undefined =>
+  codec === undefined ? undefined : decodeOptional(codec, failure.error)
+
+/**
+ * A failed routed call as the run operations see it: their own error when the peer sent one, a journal failure naming
+ * the host otherwise. A refusal passes through: it is already the caller's own kernel error.
+ */
+const asRunFailure =
+  <E>(options: { readonly operation: string; readonly error?: Schema.Codec<E, unknown> | undefined }) =>
+  (error: PeerError | OperationDenied): E | OperationDenied | JournalError =>
+    error._tag === 'OperationDenied'
+      ? error
+      : ((error._tag === 'PeerCallFailed' ? decodedFailure(options.error, error) : undefined) ??
+        new JournalError({
+          operation: options.operation,
+          message: `${options.operation} could not be answered by the installation hosting the thread: ${describePeerError(error)}`,
+          hint: 'check that the owner installation is running and shares this thread with you (`mao threads remote list`), then retry',
+        }))
+
+/** The same, for the agent operations: their error channel names agent failures, not run journal ones. */
+const asAgentFailure =
+  <E>(options: { readonly operation: string; readonly error?: Schema.Codec<E, unknown> | undefined }) =>
+  (error: PeerError | OperationDenied): E | OperationDenied | AgentLoopFailure =>
+    error._tag === 'OperationDenied'
+      ? error
+      : ((error._tag === 'PeerCallFailed' ? decodedFailure(options.error, error) : undefined) ??
+        new AgentLoopFailure({
+          message: `${options.operation} could not be answered by the installation hosting the thread: ${describePeerError(error)}`,
+          hint: 'check that the owner installation runs with the agent loop loaded and shares this thread with you, then retry',
+        }))
+
+/**
+ * Runs, approvals, steering and agent events of a shared thread, answered by the installation that hosts it: the caller
+ * forwards each call to the owner's internal `peers.thread.*` operations and reads the answer in resource terms. The run
+ * and its journal stay on the owner, so its membership, budget and approval guards decide.
+ */
+export const remoteThreadContributions = (options: {
+  readonly self: KeyIdentity
+  readonly store: FederationStore
+  readonly deps: FederationDeps
+}): ReadonlyArray<Contribution> => {
+  const { self, store, deps } = options
+
+  /** An inner failure keeps its kernel shape (a denial stays a denial); a domain one travels as the peer's typed error. */
+  const failedWire =
+    (operation: string) =>
+    (error: WireError): PeerError | InvokeError =>
+      error._tag === 'OperationFailed'
+        ? new PeerCallFailed({
+            operation,
+            host: self.did,
+            error: error.error,
+            hint: `${operation} failed on the installation hosting the thread; the error names the reason`,
+          })
+        : error
+
+  /** The host's own operation and input, after the checks only it can make: it hosts the thread and owns the run. */
+  const prepared = (
+    call: ForwardedThreadCall,
+  ): Effect.Effect<{ readonly operation: string; readonly input: Record<string, Json> }, PeerError | InvokeError, Kernel> =>
+    Effect.gen(function* () {
+      const parsed = ResourceIds.parse(call.thread)
+      if (parsed === undefined) {
+        return yield* new InvalidRecord({
+          reason: `the routed call names ${call.thread}, which is not an owner-keyed thread id`,
+          hint: 'route thread operations with a mao://<owner>/thread/<id> id from an accepted invitation',
+        })
+      }
+      const known = yield* store.hostRecord(call.thread).pipe(Effect.orElseSucceed(() => undefined))
+      const hostedHere = known === undefined ? parsed.owner === self.did : known.record.installation === self.did
+      if (!hostedHere) {
+        return yield* new UnknownResource({
+          resource: call.thread,
+          reason: 'the thread is hosted elsewhere',
+          hint: 'retry so the peer follows the redirect',
+        })
+      }
+      const fields = decodeFields(call.input)
+      if (Option.isNone(fields)) {
+        return yield* new InvalidRecord({
+          reason: `the input of ${call.operation} is not a JSON object`,
+          hint: `call ${call.operation} with an object input; the peer app sends the caller's encoded input`,
+        })
+      }
+      if (threadKeyedOperations.has(call.operation)) return { operation: call.operation, input: { ...fields.value, threadId: parsed.thread } }
+      const runId = fields.value.runId
+      if (typeof runId !== 'string' || runId.length === 0) {
+        return yield* new InvalidRecord({
+          reason: `${call.operation} names no run`,
+          hint: `call it with the runId of a run of this thread (${runsList.id} on ${call.thread} lists them)`,
+        })
+      }
+      const kernel = yield* Kernel
+      const detail = yield* OwnWork.of(kernel.invokeEncoded(runsGet.id, { runId })).pipe(Effect.mapError(failedWire(runsGet.id)))
+      const thread = decodeRunThread(detail)
+      if (Option.isNone(thread)) {
+        return yield* new InvalidRecord({
+          reason: `the answer of ${runsGet.id} for ${runId} does not name its thread`,
+          hint: 'both installations must run the same @maocode/runs contract; update the lagging one',
+        })
+      }
+      if (thread.value.threadId !== parsed.thread) {
+        return yield* new OperationDenied({
+          operationId: call.operation,
+          reason: 'the run belongs to another thread',
+          by: 'federation',
+          hint: `use a run of the shared thread (${runsList.id} on ${call.thread})`,
+        })
+      }
+      return { operation: call.operation, input: fields.value }
+    })
+
+  const hostUnary = (call: ForwardedThreadCall) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const ready = yield* prepared(call)
+      // As this installation's own work: the peer participant stays (its membership applies), the peer envelope does not.
+      const answer = yield* OwnWork.of(kernel.invokeEncoded(ready.operation, ready.input)).pipe(Effect.mapError(failedWire(ready.operation)))
+      return yield* asJson(answer)
+    })
+
+  const hostWatch = (call: ForwardedThreadCall) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const ready = yield* prepared(call)
+        return OwnWork.stream(kernel.streamEncoded(ready.operation, ready.input)).pipe(Stream.mapError(failedWire(ready.operation)), Stream.mapEffect(asJson))
+      }),
+    )
+
+  /** `remote` when the thread is owner-keyed, no peer request is in flight and its host record names another installation. */
+  const routeOf = (resource: string): Effect.Effect<'local' | 'remote'> =>
+    Effect.gen(function* () {
+      if (ResourceIds.parse(resource) === undefined) return 'local' as const
+      // A peer's own request is answered here: routing it back out would loop.
+      if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return 'local' as const
+      // A storage failure falls back to the owner check, like thread routing does: the call fails at the host either way.
+      const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+      if (known !== undefined) return known.record.installation === self.did ? ('local' as const) : ('remote' as const)
+      return ResourceIds.ownerOf(resource) === self.did ? ('local' as const) : ('remote' as const)
+    })
+
+  const peerOperationOf = (operation: string): string => {
+    switch (operation) {
+      case runsApprove.id:
+      case runsReject.id:
+        return peersThreadApprove.id
+      case agentSteer.id:
+      case agentInterrupt.id:
+        return peersThreadAct.id
+      case runsWatch.id:
+      case agentEvents.id:
+        return peersThreadWatch.id
+      default:
+        return peersThreadRead.id
+    }
+  }
+
+  const forwarded = (call: ForwardedThreadCall) => ({
+    resource: call.thread,
+    operation: peerOperationOf(call.operation),
+    input: { thread: call.thread, operation: call.operation, input: call.input },
+  })
+
+  const callPeer = (call: ForwardedThreadCall): Effect.Effect<Json, PeerError | OperationDenied, Kernel> =>
+    Effect.gen(function* () {
+      const invocation: Invocation = yield* CurrentInvocation
+      return yield* PeerClient.call(deps, { ...forwarded(call), participant: invocation.participant, correlationId: invocation.correlationId })
+    })
+
+  const watchPeer = (call: ForwardedThreadCall): Effect.Effect<Stream.Stream<Json, PeerError | OperationDenied, Kernel>, never, Kernel> =>
+    Effect.map(CurrentInvocation, invocation =>
+      PeerClient.watch(deps, { ...forwarded(call), participant: invocation.participant, correlationId: invocation.correlationId }),
+    )
+
+  /** A host answer with its run ids and thread id in resource terms. */
+  const qualified = (json: Json, resource: string): Json => RemoteRunIds.qualify(json, { resource, localThread: localThreadOf(resource) })
+
+  const unreadableRun = (operation: string) => (message: string) =>
+    new JournalError({
+      operation,
+      message: `the installation hosting the thread answered with a value this installation cannot read: ${message}`,
+      hint: 'both installations must run the same contracts; update the lagging one and retry',
+    })
+
+  const unreadableAgent = (operation: string) => (message: string) =>
+    new AgentLoopFailure({
+      message: `the installation hosting the thread answered ${operation} with a value this installation cannot read: ${message}`,
+      hint: 'both installations must run the same agent contracts; update the lagging one and retry',
+    })
+
+  /** One routed unary call: the peer's answer as this operation's own output type. */
+  const routed =
+    <I, O, E>(operation: {
+      readonly id: string
+      readonly input: Schema.Codec<I, unknown>
+      readonly output: Schema.Codec<O, unknown>
+      readonly error?: Schema.Codec<E, unknown> | undefined
+    }) =>
+    (args: { readonly resource: string; readonly input: I }): Effect.Effect<O, E | OperationDenied | JournalError, Kernel> =>
+      Effect.gen(function* () {
+        const answer = yield* callPeer({ thread: args.resource, operation: operation.id, input: encodeInput(operation.input, args.input) }).pipe(
+          Effect.mapError(asRunFailure({ operation: operation.id, error: operation.error })),
+        )
+        return yield* decodeAnswer(operation.output, qualified(answer, args.resource)).pipe(Effect.mapError(unreadableRun(operation.id)))
+      })
+
+  const runsGetRemote = routed(runsGet)
+  const runsListRemote = routed(runsList)
+  const runsApproveRemote = routed(runsApprove)
+  const runsRejectRemote = routed(runsReject)
+
+  const runsWatchRemote = (args: { readonly resource: string; readonly input: typeof runsWatch.input.Type }) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const stream = yield* watchPeer({ thread: args.resource, operation: runsWatch.id, input: encodeInput(runsWatch.input, args.input) })
+        return stream.pipe(
+          Stream.mapError(asRunFailure({ operation: runsWatch.id, error: runsWatch.error })),
+          Stream.map(json => qualified(json, args.resource)),
+          Stream.mapEffect(json => decodeAnswer(runsWatch.output, json).pipe(Effect.mapError(unreadableRun(runsWatch.id)))),
+        )
+      }),
+    )
+
+  const agentSteerRemote = (args: { readonly resource: string; readonly input: typeof agentSteer.input.Type }) =>
+    Effect.gen(function* () {
+      const answer = yield* callPeer({ thread: args.resource, operation: agentSteer.id, input: encodeInput(agentSteer.input, args.input) }).pipe(
+        Effect.mapError(asAgentFailure({ operation: agentSteer.id, error: agentSteer.error })),
+      )
+      const json = qualified(answer, args.resource)
+      return yield* decodeAnswer(agentSteer.output, json).pipe(Effect.mapError(unreadableAgent(agentSteer.id)))
+    })
+
+  const agentInterruptRemote = (args: { readonly resource: string; readonly input: typeof agentInterrupt.input.Type }) =>
+    Effect.gen(function* () {
+      const answer = yield* callPeer({ thread: args.resource, operation: agentInterrupt.id, input: encodeInput(agentInterrupt.input, args.input) }).pipe(
+        Effect.mapError(asAgentFailure({ operation: agentInterrupt.id, error: agentInterrupt.error })),
+      )
+      const json = qualified(answer, args.resource)
+      return yield* decodeAnswer(agentInterrupt.output, json).pipe(Effect.mapError(unreadableAgent(agentInterrupt.id)))
+    })
+
+  /** The resource `agent.events` should be routed to: the run's thread when the run id is remote, else the named thread. */
+  const eventsResourceOf = (input: typeof agentEvents.input.Type): Effect.Effect<string | undefined> =>
+    Effect.gen(function* () {
+      const fromRun = input.runId === undefined ? undefined : RemoteRunIds.parse(input.runId)
+      if (fromRun !== undefined && (yield* routeOf(fromRun.resource)) === 'remote') return fromRun.resource
+      const threadId = input.threadId
+      if (threadId === undefined || (yield* routeOf(threadId)) !== 'remote') return undefined
+      return threadId
+    })
+
+  const agentEventsRemote = (
+    input: typeof agentEvents.input.Type,
+    resource: string,
+  ): Stream.Stream<typeof agentEvents.output.Type, OperationDenied | InvokeError, Kernel> => {
+    // The host rewrites the thread to its own id, so the resource only says which grant the caller acts under.
+    const hostRunId = input.runId === undefined ? undefined : (RemoteRunIds.parse(input.runId)?.runId ?? input.runId)
+    const forwardedInput: typeof agentEvents.input.Type = hostRunId === undefined ? { threadId: resource } : { runId: hostRunId, threadId: resource }
+    return Stream.unwrap(
+      Effect.gen(function* () {
+        const stream = yield* watchPeer({ thread: resource, operation: agentEvents.id, input: encodeInput(agentEvents.input, forwardedInput) })
+        const decoded: Stream.Stream<typeof agentEvents.output.Type, PeerError | OperationDenied, Kernel> = stream.pipe(
+          Stream.map(json => qualified(json, resource)),
+          Stream.map(json => decodeOptional(agentEvents.output, json)),
+          Stream.filter((each): each is typeof agentEvents.output.Type => each !== undefined),
+        )
+        // agent.events has no error channel: a refusal is the only failure a caller here can be told about.
+        return decoded.pipe(
+          Stream.catchIf(
+            (error): error is PeerError => error._tag !== 'OperationDenied',
+            error =>
+              Stream.fromEffect(Effect.logWarning('a remote agent.events stream stopped; runs.watch still follows the run', { error })).pipe(Stream.drain),
+          ),
+        )
+      }),
+    )
+  }
+
+  return [
+    contribute(peersThreadRead).impl({ name: 'route', strength: 'default', run: hostUnary }),
+    contribute(peersThreadWatch).impl({ name: 'route', strength: 'default', run: hostWatch }),
+    contribute(peersThreadAct).impl({ name: 'route', strength: 'default', run: hostUnary }),
+    contribute(peersThreadApprove).impl({ name: 'route', strength: 'default', run: hostUnary }),
+
+    contribute(runsList).around({
+      name: 'remote-runs.list',
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          const threadId = input.threadId
+          if (threadId === undefined || (yield* routeOf(threadId)) !== 'remote') return yield* next(input)
+          // The runs this installation holds for that thread stay readable: a loop running here over a thread hosted
+          // elsewhere stores its rows here. The host's runs of the same thread join them.
+          const local: ReadonlyArray<RunSummary> = yield* next(input)
+          const remote = yield* Effect.result(runsListRemote({ resource: threadId, input }))
+          if (Result.isSuccess(remote)) return mergeRunPages({ local, remote: remote.success, limit: input.limit ?? defaultRunsPageSize })
+          // A refusal is the caller's business: it says the grant is missing or revoked. A host that cannot answer
+          // (no runs plugin, or down) contributes nothing and the rows this installation holds are the answer.
+          if (remote.failure._tag === 'OperationDenied') return yield* Effect.fail(remote.failure)
+          yield* Effect.logWarning('a shared thread was listed from this installation only; its host did not answer', {
+            cause: remote.failure,
+          })
+          return local
+        }),
+    }),
+
+    contribute(runsGet).around({
+      name: 'remote-runs.get',
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          const remote = RemoteRunIds.parse(input.runId)
+          if (remote === undefined || (yield* routeOf(remote.resource)) !== 'remote') return yield* next(input)
+          return yield* runsGetRemote({ resource: remote.resource, input: { runId: remote.runId } })
+        }),
+    }),
+
+    contribute(runsWatch).around({
+      name: 'remote-runs.watch',
+      band: 'outermost',
+      wrap: next => input =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const remote = input.runId === undefined ? undefined : RemoteRunIds.parse(input.runId)
+            if (remote === undefined || (yield* routeOf(remote.resource)) !== 'remote') return next(input)
+            return runsWatchRemote({ resource: remote.resource, input: { ...input, runId: remote.runId } })
+          }),
+        ),
+    }),
+
+    contribute(runsApprove).around({
+      name: 'remote-runs.approve',
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          const remote = RemoteRunIds.parse(input.runId)
+          if (remote === undefined || (yield* routeOf(remote.resource)) !== 'remote') return yield* next(input)
+          return yield* runsApproveRemote({ resource: remote.resource, input: { ...input, runId: remote.runId } })
+        }),
+    }),
+
+    contribute(runsReject).around({
+      name: 'remote-runs.reject',
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          const remote = RemoteRunIds.parse(input.runId)
+          if (remote === undefined || (yield* routeOf(remote.resource)) !== 'remote') return yield* next(input)
+          return yield* runsRejectRemote({ resource: remote.resource, input: { ...input, runId: remote.runId } })
+        }),
+    }),
+
+    contribute(agentSteer).around({
+      name: 'remote-agent.steer',
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          const remote = RemoteRunIds.parse(input.runId)
+          if (remote === undefined || (yield* routeOf(remote.resource)) !== 'remote') return yield* next(input)
+          return yield* agentSteerRemote({ resource: remote.resource, input: { ...input, runId: remote.runId } })
+        }),
+    }),
+
+    contribute(agentInterrupt).around({
+      name: 'remote-agent.interrupt',
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          const remote = RemoteRunIds.parse(input.runId)
+          if (remote === undefined || (yield* routeOf(remote.resource)) !== 'remote') return yield* next(input)
+          return yield* agentInterruptRemote({ resource: remote.resource, input: { ...input, runId: remote.runId } })
+        }),
+    }),
+
+    contribute(agentEvents).around({
+      name: 'remote-agent.events',
+      band: 'outermost',
+      wrap: next => input =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const resource = yield* eventsResourceOf(input)
+            if (resource === undefined) return next(input)
+            return agentEventsRemote(input, resource)
+          }),
+        ),
+    }),
+  ]
+}
