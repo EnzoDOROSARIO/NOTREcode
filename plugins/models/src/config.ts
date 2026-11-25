@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option, Schema } from 'effect'
-import { Account, ModelId, Price } from './contracts.ts'
+import { Account, ModelId, Price, ReasoningEffort } from './contracts.ts'
 
 export { Account }
 
@@ -9,6 +9,9 @@ export const ModelsSettings = Schema.Struct({
   fallbacks: Schema.optionalKey(Schema.Array(Schema.NonEmptyArray(ModelId))),
   /** Overrides a provider's default price for a model id. */
   prices: Schema.optionalKey(Schema.Record(Schema.String, Price)),
+  reasoningEfforts: Schema.optionalKey(Schema.Record(Schema.String, ReasoningEffort)).annotate({
+    description: 'Default reasoning effort per model id (or provider prefix) when a request names none; the exact id wins.',
+  }),
   /** Tries per model before falling back; 1 means fall back on the first retryable failure. */
   attemptsPerModel: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 })

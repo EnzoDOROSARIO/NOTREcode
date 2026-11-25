@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { usageReport } from '@maocode/observability'
 import { Effect, Stream, Tracer } from 'effect'
 import type { ModelsSettings } from '../src/config.ts'
-import { modelsAccount, modelsInvoke, modelsList, modelsRecommend } from '../src/contracts.ts'
+import { modelsAccount, modelsInvoke, modelsList, modelsRecommend, type ModelRequest } from '../src/contracts.ts'
 import { offlineModels, offlineReply, scriptedModels } from '../src/scripted.ts'
 import { anthropicProvider } from '../src/anthropic.ts'
 import { deepseekProvider } from '../src/deepseek.ts'
@@ -258,6 +258,57 @@ describe('fallback chains', () => {
         plan.steps.map(step => step.contribution),
         ['models/usage', 'models-scripted/call'],
       )
+    }),
+  )
+})
+
+describe('default reasoning effort', () => {
+  it.effect('models.reasoningEfforts fills the effort per exact model id or provider; a request wins over both', () =>
+    Effect.gen(function* () {
+      const seen: Array<string | undefined> = []
+      const turns = [
+        (request: ModelRequest) => {
+          seen.push(request.reasoningEffort)
+          return { text: ['ok'] }
+        },
+      ]
+      const kernel = yield* modelsKernel(
+        [
+          scriptedModels({ provider: 'primary', models: ['m'], turns, repeat: true }),
+          scriptedModels({ provider: 'backup', models: ['m'], turns, repeat: true }),
+          scriptedModels({ provider: 'other', models: ['m'], turns, repeat: true }),
+        ],
+        { reasoningEfforts: { 'primary/m': 'high', backup: 'low' } },
+      )
+      yield* collect(kernel, ask('primary/m', 'hi'))
+      yield* collect(kernel, ask('backup/m', 'hi'))
+      yield* collect(kernel, { ...ask('primary/m', 'hi'), reasoningEffort: 'medium' })
+      yield* collect(kernel, ask('other/m', 'hi'))
+      assert.deepStrictEqual(seen, ['high', 'low', 'medium', undefined])
+    }),
+  )
+
+  it.effect('each model in a fallback chain gets its own default', () =>
+    Effect.gen(function* () {
+      const seen: Array<{ readonly model: string; readonly effort: string | undefined }> = []
+      const kernel = yield* modelsKernel(
+        [
+          scriptedModels({ provider: 'primary', models: ['m'], turns: [{ fail: 'rate-limited' }] }),
+          scriptedModels({
+            provider: 'backup',
+            models: ['m'],
+            turns: [
+              (request: ModelRequest) => {
+                seen.push({ model: request.model, effort: request.reasoningEffort })
+                return { text: ['from backup'] }
+              },
+            ],
+          }),
+        ],
+        { reasoningEfforts: { 'primary/m': 'high', backup: 'low' }, fallbacks: [['primary/m', 'backup/m']] },
+      )
+      assert.strictEqual(textOf(yield* collect(kernel, ask('primary/m', 'hi'))), 'from backup')
+      assert.deepStrictEqual(seen, [{ model: 'backup/m', effort: 'low' }])
     }),
   )
 })

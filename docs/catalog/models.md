@@ -19,3 +19,4 @@ Language-model access on Effect AI: providers are plugins (Anthropic, OpenAI, De
 2. `models.fallbacks`: fallback chains, each starting with the model callers ask for; a retryable failure moves to the next entry.
 3. `models.attemptsPerModel`: tries per model before falling back (1 falls back on the first retryable failure).
 4. `models.prices`: override a provider's default price for a model id, so usage reports keep matching the bill.
+5. `models.reasoningEfforts`: a default `reasoningEffort` per model id or provider, used when a request names none (the exact model id wins over the provider, and a request's own effort wins over both).

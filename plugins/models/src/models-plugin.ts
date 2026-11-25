@@ -14,6 +14,7 @@ import {
   modelsInvoke,
   modelsList,
   modelsRecommend,
+  providerOf,
 } from './contracts.ts'
 
 /** Set on the nested calls a fallback chain makes, so a later model's own chain does not expand again. */
@@ -79,7 +80,8 @@ const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
  * contribute the `models.invoke` impl for their prefix and their catalog to `models.list`.
  *
  * Contributions: `usage` records each Finish through `usage.record` (on by default, `usage: false` turns it off);
- * `fallback` runs the configured chains, contributed only when `models.fallbacks` has one.
+ * `fallback` runs the configured chains, contributed only when `models.fallbacks` has one; `reasoning-default` fills the
+ * reasoning effort a request leaves out from `models.reasoningEfforts`, only when that setting lists one.
  */
 export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
   definePlugin({
@@ -90,6 +92,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
       const settings = yield* currentSettings
       const chains = new Map((settings.fallbacks ?? []).map(chain => [chain[0], chain]))
       const attempts = settings.attemptsPerModel ?? 1
+      const efforts = settings.reasoningEfforts ?? {}
 
       const fallback = contribute(modelsInvoke).around({
         name: 'fallback',
@@ -141,6 +144,16 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         wrap: next => request => next(request).pipe(Stream.tap(record)),
       })
 
+      const reasoningDefault = contribute(modelsInvoke).around({
+        name: 'reasoning-default',
+        band: 'innermost',
+        wrap: next => request => {
+          if (request.reasoningEffort !== undefined) return next(request)
+          const effort = efforts[request.model] ?? efforts[providerOf(request.model)]
+          return next(effort === undefined ? request : { ...request, reasoningEffort: effort })
+        },
+      })
+
       return [
         contribute(modelsList).impl({ name: 'catalog', strength: 'default', run: () => Effect.succeed([]) }),
         contribute(modelsRecommend).impl({
@@ -164,6 +177,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         }),
         ...(options.usage === false ? [] : [usage]),
         ...(chains.size > 0 ? [fallback] : []),
+        ...(Object.keys(efforts).length > 0 ? [reasoningDefault] : []),
       ]
     }),
   })
