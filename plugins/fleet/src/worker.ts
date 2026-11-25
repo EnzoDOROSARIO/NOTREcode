@@ -1,7 +1,7 @@
 import { Host } from '@maocode/host'
-import { Effect, Exit, FileSystem, Path, Queue, Schedule, Schema } from 'effect'
+import { Duration, Effect, Exit, FileSystem, Fiber, Option, Path, Queue, Schedule, Schema, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
-import { ChildProcessSpawner } from 'effect/process'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
 import type { CommandResult } from './contracts.ts'
 import { type CoordinatorMessage, CoordinatorMessageJson, type FileEntry, type WorkerMessage, WorkerMessageJson } from './protocol.ts'
@@ -95,6 +95,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       slots: options.slots ?? 1,
       tools: [...(options.tools ?? ['node'])],
       platform: (yield* Host).platform,
+      streams: true,
       ...(options.labels === undefined || options.labels.length === 0 ? {} : { labels: [...options.labels] }),
     },
     cachedBlobs: [...cached],
@@ -193,8 +194,63 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
           }
           yield* send({ _tag: 'CommandDone', requestId: message.requestId, result })
         })
+      case 'RunStream':
+        return Effect.scoped(
+          Effect.gen(function* () {
+            const requestId = message.requestId
+            const directory = commandDirectory(message.snapshotId, message.cwd)
+            if (directory === undefined)
+              return yield* send({
+                _tag: 'Failed',
+                requestId,
+                message: `cwd ${message.cwd} is outside the workspace snapshot; use a relative path inside it`,
+              })
+            const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+            const spawned = yield* Effect.result(
+              spawner.spawn(
+                ChildProcess.make(message.binary, message.args, {
+                  cwd: directory,
+                  env: Object.fromEntries(Object.entries(message.env).map(([name, value]) => [name, value ?? undefined])),
+                  extendEnv: true,
+                  stdin: message.stdin === null ? 'ignore' : 'pipe',
+                  stdout: 'pipe',
+                  stderr: 'pipe',
+                  forceKillAfter: '1 second',
+                }),
+              ),
+            )
+            if (spawned._tag === 'Failure')
+              return yield* send({ _tag: 'Failed', requestId, message: `could not start ${message.binary}: ${spawned.failure.message}` })
+            const handle = spawned.success
+            const forward = (stream: Stream.Stream<Uint8Array, unknown>, name: 'stdout' | 'stderr') =>
+              stream.pipe(
+                Stream.decodeText(),
+                Stream.runForEach(text => send({ _tag: 'Output', requestId, stream: name, text })),
+                Effect.ignore,
+              )
+            // Writing stdin and draining both pipes concurrently: a program that writes before it reads must not fill a pipe.
+            const finished = Effect.all(
+              [
+                Effect.result(handle.exitCode),
+                forward(handle.stdout, 'stdout'),
+                forward(handle.stderr, 'stderr'),
+                message.stdin === null ? Effect.void : Stream.run(Stream.make(new TextEncoder().encode(message.stdin)), handle.stdin).pipe(Effect.ignore),
+              ],
+              { concurrency: 'unbounded' },
+            )
+            const completed =
+              message.timeoutMs === undefined ? Option.some(yield* finished) : yield* Effect.timeoutOption(finished, Duration.millis(message.timeoutMs))
+            const exit = Option.match(completed, {
+              onNone: () => ({ exitCode: null, timedOut: true }),
+              onSome: ([exited]) => ({ exitCode: exited._tag === 'Success' ? Number(exited.success) : null, timedOut: false }),
+            })
+            // `signal` stays null: Effect's process handle reports a killed child as a failed exit code, not a signal name.
+            yield* send({ _tag: 'StreamDone', requestId, exitCode: exit.exitCode, signal: null, timedOut: exit.timedOut })
+          }),
+        )
       case 'Welcome':
       case 'Denied':
+      case 'Cancel':
         return Effect.void
     }
   }
@@ -209,8 +265,34 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const replyFailure = (message: CoordinatorMessage) => (error: WorkerError) =>
     'requestId' in message ? send({ _tag: 'Failed', requestId: message.requestId, message: error.message }) : Effect.void
 
+  /** Programs a `RunStream` request started, so a `Cancel` can interrupt one: closing its scope kills the process group. */
+  const running = new Map<string, Fiber.Fiber<void, unknown>>()
+
   const serve = Queue.take(inbox).pipe(
-    Effect.flatMap(message => Effect.forkScoped(handle(message).pipe(Effect.catch(replyFailure(message))))),
+    Effect.flatMap(message =>
+      message._tag === 'Cancel'
+        ? Effect.gen(function* () {
+            // The observer sees every frame the coordinator sends, a cancel included (a test's signal, a progress line).
+            if (options.onMessage !== undefined) yield* options.onMessage(message)
+            const fiber = running.get(message.requestId)
+            if (fiber === undefined) return
+            running.delete(message.requestId)
+            yield* Fiber.interrupt(fiber)
+          })
+        : Effect.gen(function* () {
+            const requestId = 'requestId' in message ? message.requestId : undefined
+            const fiber = yield* Effect.forkScoped(
+              handle(message).pipe(
+                Effect.catch(replyFailure(message)),
+                Effect.ensuring(requestId === undefined ? Effect.void : Effect.sync(() => running.delete(requestId))),
+              ),
+            )
+            if (message._tag !== 'RunStream') return
+            running.set(message.requestId, fiber)
+            // A request that already failed (an escaping cwd) needs no cancel: do not keep its finished fiber around.
+            if (fiber.pollUnsafe() !== undefined) running.delete(message.requestId)
+          }),
+    ),
     Effect.forever,
   )
   yield* Effect.raceFirst(serve, receive)

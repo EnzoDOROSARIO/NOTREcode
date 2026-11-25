@@ -1,5 +1,5 @@
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
-import { Deferred, Effect, Exit, Option, PubSub, Schedule, Schema, type Scope } from 'effect'
+import { Cause, Deferred, Effect, Exit, Fiber, Option, PubSub, Queue, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { Socket, SocketServer } from 'effect/socket'
 import { type CoordinatorMessage, CoordinatorMessageJson, type WorkerCapabilities, type WorkerMessage, WorkerMessageJson } from './protocol.ts'
@@ -49,12 +49,17 @@ interface Connection {
   readonly close: (code: number, reason: string) => Effect.Effect<void>
 }
 
+/** Frames a streamed request produces: live output, then its end, or a failure. A worker sends nothing else for its id. */
+export type StreamFrame = Extract<WorkerMessage, { _tag: 'Output' | 'StreamDone' | 'Failed' }>
+
 interface WorkerSession {
   readonly id: string
   readonly capabilities: WorkerCapabilities
   readonly connection: Connection
   readonly cachedBlobs: Set<string>
   readonly pending: Map<string, Deferred.Deferred<WorkerMessage, WorkerUnavailable>>
+  /** In-flight `RunStream` requests, by request id: their frame queues until the program exits or the stream is cancelled. */
+  readonly streams: Map<string, Queue.Queue<StreamFrame, WorkerUnavailable | LeaseExpired | Cause.Done>>
   lastHeardAt: number
   status: 'live' | 'lost'
   /** A draining worker finishes what it holds but is never picked for new work. */
@@ -111,6 +116,19 @@ const infoOf = (session: WorkerSession): WorkerInfo => ({
 
 const toHex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 
+/**
+ * Refuses a worker built before streamed commands (`streams: true` in its `Hello`): those frames would be dropped silently
+ * and the request would hang instead of failing. Shared by the coordinator and `fleet.exec`, so both give one message.
+ */
+export const streamsUnsupported = (workerId: string, capabilities: WorkerCapabilities): WorkerUnavailable | undefined =>
+  capabilities.streams === true
+    ? undefined
+    : new WorkerUnavailable({
+        workerId,
+        message: `worker ${workerId} runs a maocode without streamed commands`,
+        hint: 'Upgrade maocode on that machine (mao upgrade), then rejoin it with mao worker join.',
+      })
+
 const nodeListen = (input: ListenInput) => NodeSocketServer.makeWebSocket({ port: input.port, host: input.host, maxPayload: input.maxPayloadBytes })
 
 const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
@@ -136,6 +154,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       for (const pending of session.pending.values())
         Deferred.doneUnsafe(pending, Effect.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
       session.pending.clear()
+      for (const stream of session.streams.values()) Queue.failCauseUnsafe(stream, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
+      session.streams.clear()
       publish({ _tag: 'WorkerLost', workerId: session.id, reason })
       return session.connection.close(1001, 'lease lost')
     })
@@ -163,6 +183,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         connection,
         cachedBlobs: new Set(message.cachedBlobs),
         pending: new Map(),
+        streams: new Map(),
         lastHeardAt: Date.now(),
         status: 'live',
         draining: false,
@@ -187,6 +208,16 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       if (session.status === 'lost') return stop
       session.lastHeardAt = Date.now()
       if (message._tag === 'Heartbeat' || message._tag === 'Hello') return Effect.succeed(session)
+      const stream = session.streams.get(message.requestId)
+      if (stream !== undefined && (message._tag === 'Output' || message._tag === 'StreamDone' || message._tag === 'Failed')) {
+        Queue.offerUnsafe(stream, message)
+        if (message._tag !== 'Output') {
+          Queue.endUnsafe(stream)
+          session.streams.delete(message.requestId)
+          publish({ _tag: 'RequestSettled', workerId: session.id, requestId: message.requestId })
+        }
+        return Effect.succeed(session)
+      }
       const pending = session.pending.get(message.requestId)
       if (pending === undefined) {
         publish({ _tag: 'StaleReplyRejected', workerId: session.id, requestId: message.requestId })
@@ -315,6 +346,56 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     return done.result
   })
 
+  /**
+   * Streams one program's frames from a live worker. The stream ends when the worker sends `StreamDone`/`Failed`; an
+   * interrupted consumer sends `Cancel` (the worker closes the request's scope, which kills the process group), and a
+   * silent worker's lease fails the stream instead of hanging it.
+   */
+  const runStream = (input: {
+    readonly workerId: string
+    readonly snapshotId: string
+    readonly binary: string
+    readonly args: ReadonlyArray<string>
+    readonly env: Readonly<Record<string, string | null>>
+    readonly stdin: string | null
+    readonly cwd: string
+    readonly timeoutMs: number | undefined
+  }) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const session = yield* liveSession(input.workerId)
+        const unsupported = streamsUnsupported(input.workerId, session.capabilities)
+        if (unsupported !== undefined) return yield* unsupported
+        const requestId = yield* random.uuidV4()
+        const queue = yield* Queue.unbounded<StreamFrame, WorkerUnavailable | LeaseExpired | Cause.Done>()
+        session.streams.set(requestId, queue)
+        yield* session.connection.send({
+          _tag: 'RunStream',
+          requestId,
+          snapshotId: input.snapshotId,
+          binary: input.binary,
+          args: [...input.args],
+          env: input.env,
+          stdin: input.stdin,
+          cwd: input.cwd,
+          timeoutMs: input.timeoutMs,
+        })
+        const finished = yield* Ref.make(false)
+        const watcher = yield* Effect.forkDetach(watchLease(session).pipe(Effect.catch(error => Queue.failCause(queue, Cause.fail(error)))))
+        return Stream.fromQueue(queue).pipe(
+          Stream.tap(frame => (frame._tag === 'StreamDone' || frame._tag === 'Failed' ? Ref.set(finished, true) : Effect.void)),
+          Stream.ensuring(
+            Effect.gen(function* () {
+              yield* Fiber.interrupt(watcher)
+              if (yield* Ref.get(finished)) return
+              yield* session.connection.send({ _tag: 'Cancel', requestId })
+              session.streams.delete(requestId)
+            }),
+          ),
+        )
+      }),
+    )
+
   const address = server.address
   const liveSessions = () => [...sessions.values()].filter(session => session.status === 'live')
   const liveCount = () => liveSessions().length
@@ -408,6 +489,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     syncSnapshot,
     runShard,
     runCommand,
+    runStream,
   }
 })
 

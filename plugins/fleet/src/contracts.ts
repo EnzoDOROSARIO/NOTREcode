@@ -274,3 +274,48 @@ export const fleetRun = defineOperation({
   output: Schema.Struct({ placement: CommandPlacement, result: CommandResult }),
   error: FleetError,
 })
+
+/** One frame of `fleet.exec`: the program's live output, then exactly one `Exited` with the worker it ran on. */
+export const FleetExecEvent = Schema.Union([
+  Schema.TaggedStruct('Stdout', { text: Schema.String }),
+  Schema.TaggedStruct('Stderr', { text: Schema.String }),
+  Schema.TaggedStruct('Exited', {
+    /** Null when a signal killed the program (an interrupt or the timeout killing its process group). */
+    exitCode: Schema.NullOr(Schema.Number),
+    signal: Schema.NullOr(Schema.String),
+    timedOut: Schema.Boolean,
+    ranOn: Schema.String,
+  }),
+])
+export type FleetExecEvent = typeof FleetExecEvent.Type
+
+export const FleetExecInput = Schema.Struct({
+  workerId: Schema.String.annotate({ description: 'The connected worker to run on. Unknown or disconnected ids fail instead of falling back here.' }),
+  binary: Schema.String.annotate({ description: 'The program to run, resolved by the worker (no shell).' }),
+  args: Schema.Array(Schema.String).annotate({ description: 'Arguments passed verbatim; the program sees them without shell interpretation.' }),
+  env: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.NullOr(Schema.String)).annotate({
+      description: 'Environment to add or override, on top of the worker process environment; `null` removes an inherited name.',
+    }),
+  ),
+  stdin: Schema.optionalKey(Schema.String.annotate({ description: 'Text written to the program stdin. Omit for no input at all (stdin is closed).' })),
+  cwd: Schema.optionalKey(Schema.String.annotate({ description: 'Working directory inside the workspace snapshot; `.` by default.' })),
+  workspace: Schema.optionalKey(Schema.String.annotate({ description: "Workspace root to snapshot. Default: the calling thread's `workspace.root`." })),
+  timeoutMs: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+      description:
+        'Kill the process group after this long; the stream then ends with `Exited { timedOut: true }`. Default: the plugin option `commandTimeoutMs`.',
+    }),
+  ),
+})
+export type FleetExecInput = typeof FleetExecInput.Type
+
+export const fleetExec = defineOperation({
+  id: 'fleet.exec',
+  kind: 'subscription',
+  description:
+    'Streams one program (no shell) on a named worker inside the synced workspace snapshot, with extra environment and stdin: stdout and stderr as they are produced, then the exit. Interrupting the stream sends a cancel that kills its process group. Runs only when the user asked or an agent runtime runs a turn on that worker.',
+  input: FleetExecInput,
+  output: FleetExecEvent,
+  error: FleetError,
+})

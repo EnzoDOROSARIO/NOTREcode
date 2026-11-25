@@ -1,10 +1,10 @@
-import { contribute, definePlugin, invoke, Kernel, whenLoaded } from '@maocode/kernel'
+import { contribute, definePlugin, invoke, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
 import { type Exposure, exposeTools } from '@maocode/mcp/contracts'
 import { activity, type RunScope, runKind } from '@maocode/runs/authoring'
 import { runsGet, runsStart } from '@maocode/runs/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
-import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import type { Digest } from 'effect/crypto'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
@@ -15,6 +15,9 @@ import {
   fleetAwaitWorker,
   fleetDrain,
   fleetEnroll,
+  fleetExec,
+  type FleetExecEvent,
+  type FleetExecInput,
   FleetFailure,
   fleetRun,
   type FleetRunInput,
@@ -29,7 +32,7 @@ import {
   testsRun,
 } from './contracts.ts'
 import { defaultCostModel } from './contracts.ts'
-import { type Coordinator, hasLabels, type LeaseExpired, makeCoordinator, type WorkerInfo, type WorkerUnavailable } from './coordinator.ts'
+import { type Coordinator, hasLabels, type LeaseExpired, makeCoordinator, streamsUnsupported, type WorkerInfo, type WorkerUnavailable } from './coordinator.ts'
 import { PlacementPlanner } from './planner.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { runSharded, type ShardStep } from './run-sharded.ts'
@@ -78,7 +81,9 @@ const workerFailure = (error: LeaseExpired | WorkerUnavailable | SnapshotFailed)
     hint:
       error._tag === 'SnapshotFailed'
         ? error.hint
-        : 'Check `fleet.workers`; the worker may have left. Enroll a new one with `fleet.enroll`, or pass `placement: "local"` to run here.',
+        : error._tag === 'WorkerUnavailable'
+          ? error.hint
+          : 'Check `fleet.workers`; the worker may have left. Enroll a new one with `fleet.enroll`, or pass `placement: "local"` to run here.',
   })
 
 const summaryOf = (worker: WorkerInfo) => ({
@@ -135,6 +140,7 @@ const fleetExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: fleetAwaitWorker.id, reason: 'seam for plugins that start workers (compute waits for its machine to join)' },
   { _tag: 'Internal', operation: fleetDrain.id, reason: 'seam for plugins that stop workers; compute.release is the user-facing path' },
   { _tag: 'Internal', operation: fleetAcquire.id, reason: 'on-demand seam fleet.run calls; compute.provision is the user-facing path' },
+  { _tag: 'Internal', operation: fleetExec.id, reason: 'agent-runtimes streams a remote turn through it; arbitrary programs are not exposed to clients' },
 ]
 
 /** A relative command working directory; `undefined` when it could escape the workspace. */
@@ -146,9 +152,9 @@ const normalizeCwd = (cwd: string) => {
 }
 
 /** The operations this plugin provides; a runtime exposes these ids when it hosts the coordinator. */
-export const fleetOperations = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun, fleetAwaitWorker, fleetDrain, fleetAcquire] as const
+export const fleetOperations = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun, fleetAwaitWorker, fleetDrain, fleetAcquire, fleetExec] as const
 
-/** What a runtime serves to clients: the await/drain/acquire seams stay in-process (they start, stop and pay for workers). */
+/** What a runtime serves to clients: the await/drain/acquire seams stay in-process (they start, stop and pay for workers), and `fleet.exec` is the in-process seam `agent-runtimes` streams a remote turn through. */
 export const fleetOperationIds: ReadonlyArray<string> = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun].map(operation => operation.id)
 
 /**
@@ -402,6 +408,67 @@ export const fleetPlugin = (options: FleetOptions) =>
         return { placement, result }
       })
 
+      /** One program on a named worker, streamed: the same snapshot and cwd rules as `fleet.run`, no shell. */
+      const runExec = (input: FleetExecInput): Stream.Stream<FleetExecEvent, FleetFailure | NoSuchWorker | PlacementFailed | InvokeError, Kernel> =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const cwd = normalizeCwd(input.cwd ?? '.')
+            if (cwd === undefined)
+              return yield* new FleetFailure({
+                message: `cwd ${String(input.cwd)} must be a relative path inside the workspace`,
+                hint: 'Pass a path like `packages/app`, or omit `cwd` to run at the workspace root.',
+              })
+            const live = yield* coordinator.liveWorkers
+            const worker = live.find(candidate => candidate.id === input.workerId)
+            if (worker === undefined)
+              return yield* new NoSuchWorker({
+                workerId: input.workerId,
+                live: live.map(candidate => candidate.id),
+                hint: 'List connected workers with fleet.workers, then pass a connected id: a turn runs only on the worker that holds its account.',
+              })
+            // Before the sync: an old worker would drop `Prepare`/`RunStream` silently and the stream would hang.
+            const unsupported = streamsUnsupported(input.workerId, worker.capabilities)
+            if (unsupported !== undefined) return yield* workerFailure(unsupported)
+            const root = yield* rootOf(input)
+            const snapshot = yield* snapshotOf(root)
+            yield* coordinator.syncSnapshot(input.workerId, snapshot).pipe(Effect.mapError(workerFailure))
+            return coordinator
+              .runStream({
+                workerId: input.workerId,
+                snapshotId: snapshot.id,
+                binary: input.binary,
+                args: input.args,
+                env: input.env ?? {},
+                stdin: input.stdin ?? null,
+                cwd,
+                timeoutMs: input.timeoutMs ?? commandTimeoutMs,
+              })
+              .pipe(
+                Stream.mapEffect((frame): Effect.Effect<FleetExecEvent, FleetFailure> => {
+                  if (frame._tag === 'Output')
+                    return Effect.succeed<FleetExecEvent>(
+                      frame.stream === 'stdout' ? { _tag: 'Stdout', text: frame.text } : { _tag: 'Stderr', text: frame.text },
+                    )
+                  if (frame._tag === 'Failed')
+                    return Effect.fail(
+                      new FleetFailure({
+                        message: `${input.workerId}: ${frame.message}`,
+                        hint: 'Fix what the program needs on the worker (its cwd, binary, arguments); `fleet.workers` shows who is connected.',
+                      }),
+                    )
+                  return Effect.succeed<FleetExecEvent>({
+                    _tag: 'Exited',
+                    exitCode: frame.exitCode,
+                    signal: frame.signal,
+                    timedOut: frame.timedOut,
+                    ranOn: input.workerId,
+                  })
+                }),
+                Stream.mapError((error): FleetFailure => (error._tag === 'FleetFailure' ? error : workerFailure(error))),
+              )
+          }),
+        )
+
       return [
         contribute(fleetEnroll).impl({
           name: 'coordinator',
@@ -453,6 +520,7 @@ export const fleetPlugin = (options: FleetOptions) =>
         contribute(testsPlan).impl({ name: 'cost-model', strength: 'default', run: plan }),
         contribute(testsRun).impl({ name: 'placement', strength: 'default', run }),
         contribute(fleetRun).impl({ name: 'placement', strength: 'default', run: runCommand }),
+        contribute(fleetExec).impl({ name: 'coordinator', strength: 'default', run: runExec }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded; the run kind only with the runs plugin.
         ...[
           exposeTools({ name: 'fleet', entries: fleetExposures }),

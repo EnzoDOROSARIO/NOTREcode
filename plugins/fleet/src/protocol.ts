@@ -11,6 +11,11 @@ export const WorkerCapabilities = Schema.Struct({
   platform: Schema.String,
   /** Free-form `key` or `key=value` tags (`gpu`, `region=eu`); `fleet.run { labels }` places only on a worker carrying all of them. Absent on older workers. */
   labels: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * This worker understands `RunStream`/`Cancel` and streams `Output` frames (`fleet.exec`). Absent on a worker running a
+   * maocode from before streamed commands; the coordinator refuses it with an upgrade hint instead of leaving it stuck.
+   */
+  streams: Schema.optionalKey(Schema.Boolean),
 })
 export type WorkerCapabilities = typeof WorkerCapabilities.Type
 
@@ -29,6 +34,15 @@ export const WorkerMessage = Schema.Union([
   Schema.TaggedStruct('Ready', { requestId: Schema.String }),
   Schema.TaggedStruct('ShardDone', { requestId: Schema.String, results: Schema.Array(TestResult) }),
   Schema.TaggedStruct('CommandDone', { requestId: Schema.String, result: CommandResult }),
+  /** One decoded text chunk of a `RunStream` program: stdout and stderr arrive interleaved as they are produced. */
+  Schema.TaggedStruct('Output', { requestId: Schema.String, stream: Schema.Literals(['stdout', 'stderr']), text: Schema.String }),
+  /** The program ended. `exitCode` is null when a signal killed it or the timeout fired (`timedOut`). */
+  Schema.TaggedStruct('StreamDone', {
+    requestId: Schema.String,
+    exitCode: Schema.NullOr(Schema.Number),
+    signal: Schema.NullOr(Schema.String),
+    timedOut: Schema.Boolean,
+  }),
   Schema.TaggedStruct('Failed', { requestId: Schema.String, message: Schema.String }),
 ])
 export type WorkerMessage = typeof WorkerMessage.Type
@@ -47,6 +61,20 @@ export const CoordinatorMessage = Schema.Union([
     cwd: Schema.String,
     timeoutMs: Schema.optional(Schema.Number),
   }),
+  /** One program, no shell, inside a synced snapshot; its output comes back as `Output`/`StreamDone` frames. */
+  Schema.TaggedStruct('RunStream', {
+    requestId: Schema.String,
+    snapshotId: Schema.String,
+    binary: Schema.String,
+    args: Schema.Array(Schema.String),
+    /** `null` removes an inherited name; a value overrides it. The rest of the environment is inherited. */
+    env: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+    stdin: Schema.NullOr(Schema.String),
+    cwd: Schema.String,
+    timeoutMs: Schema.optional(Schema.Number),
+  }),
+  /** Interrupts a `RunStream` request; closing its scope kills the process group. */
+  Schema.TaggedStruct('Cancel', { requestId: Schema.String }),
 ])
 export type CoordinatorMessage = typeof CoordinatorMessage.Type
 

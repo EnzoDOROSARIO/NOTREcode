@@ -1,0 +1,231 @@
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel } from '@maocode/kernel'
+import { Deferred, Effect, Fiber, FileSystem, Option, Queue, Schema, Stream } from 'effect'
+import { Socket } from 'effect/socket'
+import { type FleetExecEvent, fleetExec, FleetFailure } from '../src/contracts.ts'
+import { makeCoordinator } from '../src/coordinator.ts'
+import { fleetEnroll, fleetOperationIds, fleetPlugin } from '../src/index.ts'
+import { type CoordinatorMessage, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
+import { runWorker } from '../src/worker.ts'
+import { live, makeWorkspace, startCluster } from './cluster.ts'
+
+/**
+ * Every test here boots a worker over a real loopback WebSocket and spawns real `node` processes, so a loaded machine can
+ * spend over a second just starting one. The deadline bounds a hung run; it asserts nothing about speed.
+ */
+const deadline = 15_000
+
+/** One program, no shell: `node -e` prints, reads stdin once, then exits. */
+const echoScript = [
+  "console.log('out-1')",
+  "console.log('out-2')",
+  "console.log('out-3')",
+  "console.error('err-1')",
+  'process.stdin.setEncoding("utf8")',
+  'process.stdin.on("data", chunk => {',
+  '  console.log("stdin:" + chunk.trim())',
+  '  console.log("given:" + process.env.MAO_GIVEN)',
+  '  console.log("path:" + (process.env.PATH === undefined ? "unset" : "set"))',
+  '  process.exit(0)',
+  '})',
+].join('\n')
+
+const hangScript = 'console.log("pid:" + process.pid); setInterval(() => {}, 1_000)'
+
+/** Polls an OS fact that sends no signal: a bounded wait, then the assertion decides. */
+const waitUntilGone = (pid: number) =>
+  Effect.gen(function* () {
+    while (yield* isAlive(pid)) yield* Effect.sleep('25 millis')
+  }).pipe(Effect.timeout('5 seconds'))
+
+/** A worker whose `onMessage` is observable, so a test can prove the coordinator sent `Cancel`. */
+const startObservedWorker = Effect.fn('exec test worker')(function* (input: { readonly workerId: string }) {
+  const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
+  const enrollment = yield* kernel.invoke(fleetEnroll, {})
+  const fs = yield* FileSystem.FileSystem
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-exec-worker-' })
+  const joined = yield* Deferred.make<void>()
+  const cancelled = yield* Deferred.make<void>()
+  const seen: Array<CoordinatorMessage['_tag']> = []
+  yield* Effect.forkScoped(
+    Effect.scoped(
+      runWorker({
+        url: enrollment.url,
+        token: enrollment.token,
+        workerId: input.workerId,
+        homeDirectory: home,
+        onJoined: Deferred.succeed(joined, undefined),
+        onMessage: message =>
+          Effect.gen(function* () {
+            seen.push(message._tag)
+            if (message._tag === 'Cancel') yield* Deferred.succeed(cancelled, undefined)
+          }),
+      }),
+    ),
+  )
+  yield* Deferred.await(joined)
+  return { coordinator, kernel, cancelled, seen }
+})
+
+const isAlive = (pid: number) =>
+  Effect.sync(() => {
+    try {
+      // Signal 0 probes for the process without sending anything.
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  })
+
+describe('fleet.exec', () => {
+  // 15 s: a real worker over a loopback WebSocket plus real `node` processes.
+  it.live(
+    'streams one program stdout and stderr on a worker, feeds stdin, applies env (a null removes an inherited name), and ends with the exit',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const workspace = yield* makeWorkspace([])
+          // Arbitrary programs stay an in-process seam: a client must not be able to run them through the transport.
+          assert.notInclude(fleetOperationIds, 'fleet.exec')
+          const collected = Array.from(
+            yield* Stream.runCollect(
+              cluster.kernel.stream(fleetExec, {
+                workerId: 'worker-1',
+                binary: process.execPath,
+                args: ['-e', echoScript],
+                stdin: 'hello stdin\n',
+                env: { MAO_GIVEN: 'from-coordinator', PATH: null },
+                workspace: workspace.root,
+                timeoutMs: 10_000,
+              }),
+            ),
+          )
+          // Chunk boundaries are the OS pipe's, not the program's: only the concatenation is guaranteed to keep order.
+          const stdout = collected.flatMap(event => (event._tag === 'Stdout' ? [event.text] : [])).join('')
+          const stderr = collected.flatMap(event => (event._tag === 'Stderr' ? [event.text] : [])).join('')
+          assert.strictEqual(stdout, ['out-1', 'out-2', 'out-3', 'stdin:hello stdin', 'given:from-coordinator', 'path:unset', ''].join('\n'))
+          assert.include(stderr, 'err-1')
+          const exited = collected.filter(event => event._tag === 'Exited')
+          assert.deepStrictEqual(exited, [{ _tag: 'Exited', exitCode: 0, signal: null, timedOut: false, ranOn: 'worker-1' }])
+          assert.strictEqual(collected.at(-1)?._tag, 'Exited')
+        }),
+      ),
+    deadline,
+  )
+
+  // 15 s: a real worker over a loopback WebSocket plus a real `node` process group to kill.
+  it.live(
+    'interrupting the stream sends a Cancel that kills the process group, and the exited child is gone',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const worker = yield* startObservedWorker({ workerId: 'exec-1' })
+          const workspace = yield* makeWorkspace([])
+          const events = yield* Queue.unbounded<FleetExecEvent>()
+          const consuming = yield* Effect.forkScoped(
+            Stream.runForEach(
+              worker.kernel.stream(fleetExec, {
+                workerId: 'exec-1',
+                binary: process.execPath,
+                args: ['-e', hangScript],
+                workspace: workspace.root,
+                timeoutMs: 60_000,
+              }),
+              event => Queue.offer(events, event),
+            ),
+          )
+          const first = yield* Queue.take(events).pipe(Effect.timeoutOption('10 seconds'))
+          assert.isTrue(Option.isSome(first), 'the worker streamed the program output')
+          const event = Option.getOrThrow(first)
+          assert.strictEqual(event._tag, 'Stdout')
+          const match = /pid:(\d+)/.exec(event._tag === 'Stdout' ? event.text : '')
+          assert.isNotNull(match, 'the program printed its pid')
+          const pid = Number(match?.[1])
+
+          yield* Fiber.interrupt(consuming)
+          const cancelSeen = yield* Deferred.await(worker.cancelled).pipe(Effect.timeoutOption('5 seconds'))
+          assert.isTrue(Option.isSome(cancelSeen), 'the worker handled a Cancel frame')
+          assert.include(worker.seen, 'Cancel')
+
+          // Wait for the OS to reap the child group; the kill is asynchronous by nature.
+          yield* waitUntilGone(pid)
+          assert.isFalse(yield* isAlive(pid), 'the child process is gone')
+        }),
+      ),
+    deadline,
+  )
+
+  // 15 s: a real worker over a loopback WebSocket plus a real `node` process to time out.
+  it.live(
+    'a program past its timeout ends with Exited timedOut and its process group is killed',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const workspace = yield* makeWorkspace([])
+          const collected = Array.from(
+            yield* Stream.runCollect(
+              cluster.kernel.stream(fleetExec, {
+                workerId: 'worker-1',
+                binary: process.execPath,
+                args: ['-e', hangScript],
+                workspace: workspace.root,
+                timeoutMs: 250,
+              }),
+            ),
+          )
+          const pid = Number(/pid:(\d+)/.exec(collected.flatMap(event => (event._tag === 'Stdout' ? [event.text] : [])).join(''))?.[1])
+          assert.isTrue(pid > 0, 'the program printed its pid before the timeout')
+          assert.deepStrictEqual(collected.at(-1), { _tag: 'Exited', exitCode: null, signal: null, timedOut: true, ranOn: 'worker-1' })
+          yield* waitUntilGone(pid)
+          assert.isFalse(yield* isAlive(pid), 'the timed-out process group is gone')
+        }),
+      ),
+    deadline,
+  )
+
+  // 15 s: a real coordinator and a hand-written WebSocket client speaking the worker protocol.
+  it.live(
+    'a worker whose Hello lacks `streams` is refused before any sync, with a recovery hint instead of a hang',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
+          const enrollment = yield* kernel.invoke(fleetEnroll, {})
+          // An older worker: the same Hello a pre-streaming maocode sends, without the `streams` capability.
+          const old: WorkerMessage = {
+            _tag: 'Hello',
+            token: enrollment.token,
+            workerId: 'old-1',
+            capabilities: { cpus: 1, slots: 1, tools: ['node'], platform: 'legacy' },
+            cachedBlobs: [],
+          }
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const socket = yield* Socket.makeWebSocket(enrollment.url)
+              const writer = yield* socket.writer
+              // A WebSocket only flushes to a peer whose frames are read; this client ignores what it receives.
+              const pull = yield* Socket.readerString(socket)
+              yield* Effect.forkScoped(pull.pipe(Effect.forever, Effect.ignore))
+              yield* writer.write(Schema.encodeSync(WorkerMessageJson)(old))
+              yield* coordinator.awaitWorker('old-1')
+              const workspace = yield* makeWorkspace([])
+              const run = yield* Effect.flip(
+                Stream.runCollect(kernel.stream(fleetExec, { workerId: 'old-1', binary: process.execPath, args: ['-e', '0'], workspace: workspace.root })),
+              )
+              assert.strictEqual(run._tag, 'FleetFailure')
+              const failure = run._tag === 'FleetFailure' ? run : new FleetFailure({ message: '', hint: '' })
+              assert.include(failure.message, 'old-1')
+              assert.include(failure.message, 'without streamed commands')
+              assert.include(failure.hint, 'mao upgrade')
+            }),
+          )
+        }),
+      ),
+    deadline,
+  )
+})
