@@ -125,6 +125,8 @@ export interface DevOptions {
   readonly defaultModel?: string | undefined
   /** Load the read-only file tools so a real model can inspect the project. */
   readonly coreTools: boolean
+  /** `MAOCODE_PROFILE`: the profile this session composes with (a home or trusted-project profile name). */
+  readonly profile?: string | undefined
 }
 
 /**
@@ -157,8 +159,15 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
     configFile,
     `${JSON.stringify(devConfig({ serverPort: options.serverPort, reviewMode: options.reviewMode, enable, modelsAccounts: options.modelsAccounts, defaultModel: options.defaultModel }), null, 2)}\n`,
   )
-  // `loadConfig` and `layerEnvSecrets` read the Effect ConfigProvider: these two values take precedence over the environment.
-  const devEnvironment = ConfigProvider.layerAdd(ConfigProvider.fromEnvRecord({ MAOCODE_HOME: home, MAOCODE_SECRET_WEB_DEV_TOKEN: token }), { asPrimary: true })
+  // `loadConfig` and `layerEnvSecrets` read the Effect ConfigProvider: these values take precedence over the environment.
+  const devEnvironment = ConfigProvider.layerAdd(
+    ConfigProvider.fromEnvRecord({
+      MAOCODE_HOME: home,
+      MAOCODE_SECRET_WEB_DEV_TOKEN: token,
+      ...(options.profile === undefined ? {} : { MAOCODE_PROFILE: options.profile }),
+    }),
+    { asPrimary: true },
+  )
   const scriptedTurns = yield* loadScriptedTurns
   const extraPlugins = yield* devPlugins
 
@@ -228,6 +237,7 @@ const dev = Command.make(
     'review-mode': Flag.String('review-mode').pipe(Flag.optional),
     'models-accounts': Flag.String('models-accounts').pipe(Flag.optional),
     'default-model': Flag.String('default-model').pipe(Flag.optional),
+    profile: Flag.String('profile').pipe(Flag.optional),
     'core-tools': Flag.Boolean('core-tools').pipe(Flag.withDefault(false)),
   },
   flags =>
@@ -244,6 +254,7 @@ const dev = Command.make(
         reviewMode: Option.getOrUndefined(flags['review-mode']),
         modelsAccounts,
         defaultModel: Option.getOrUndefined(flags['default-model']),
+        profile: Option.getOrUndefined(flags.profile),
         coreTools: flags['core-tools'],
       })
       yield* Console.log(`READY ${JSON.stringify({ url: started.url, wsUrl: started.wsUrl, home: started.home })}`)

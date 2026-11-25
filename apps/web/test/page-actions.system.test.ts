@@ -1,0 +1,181 @@
+import { assert, describe, it } from '@effect/vitest'
+import { pageTools } from '@maocode/webmcp/driver'
+import { Effect, Schema } from 'effect'
+import { openSession, platform, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
+
+/**
+ * One list for the palette and WebMCP (plans/14 X-9, X-10, X-11): every action row the ⌘K palette lists is a WebMCP
+ * page tool of the same name, and the controls the user touches most (the message box, attachments, the approval and
+ * the review card's buttons) are page actions an agent drives through `executeTool` only: the shell's own update runs,
+ * the kernel calls carry `webmcp:page.<name>:<n>`. Two New thread panels side by side draw without a page error.
+ * Settings › WebMCP's switch turns the MCP-B polyfill on in a browser without WebMCP, and disabling the plugin removes
+ * the switch and the bridge. `MAOCODE_SCREENSHOTS=1` writes `artifacts/page-actions-{desktop,phone}-0N-*.png`.
+ */
+const variants: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+/** Per viewport: the sent message's turn writes a file, held for approval, then for review. */
+const script = JSON.stringify(
+  variants.flatMap(viewport => [{ toolCalls: [{ name: 'demo_write', params: { text: `Notes for ${viewport.name}` } }] }, { text: ['Wrote the notes.'] }]),
+)
+
+const Shown = Schema.Struct({ thread: Schema.Struct({ panel: Schema.String, threadId: Schema.String }) })
+const Messages = Schema.Struct({ messages: Schema.Array(Schema.Struct({ correlationId: Schema.String })) })
+const Layout = Schema.Struct({
+  layout: Schema.Struct({ groups: Schema.Array(Schema.Struct({ panels: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })) })) }),
+})
+
+describe('page actions: the palette and WebMCP share one list', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'palette rows are page tools; an agent types, attaches, sends, approves, requests changes and accepts through them',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(script, { browserArgs: webmcpBrowser, devArgs: ['--review-mode', 'human'] })
+          for (const viewport of variants) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `page-actions-${viewport.name}-${name}.png`)
+            const tools = pageTools(page)
+            const call = (tool: string, input: Readonly<Record<string, unknown>> = {}) => Effect.promise(() => tools.call(tool, input))
+            const ok = (tool: string, input: Readonly<Record<string, unknown>> = {}) =>
+              Effect.tap(call(tool, input), answer => Effect.sync(() => assert.isNotTrue(answer.isError, `${tool}: ${answer.content[0]?.text ?? ''}`)))
+            yield* Effect.promise(() =>
+              tools.ready(['page.composer.type', 'page.composer.send', 'page.composer.attach', 'page.review.accept', 'messages.list']),
+            )
+            const names = yield* Effect.promise(() => tools.names())
+
+            // Every action row of the palette, at rest and for a query, is the page tool of the same name.
+            const rowNames = (query: string) =>
+              Effect.gen(function* () {
+                yield* ok('page.palette.open', { query })
+                yield* seeAttached(page, '#palette-list [data-value="action:settings.open"]')
+                const values = yield* Effect.promise(() =>
+                  page.locator('#palette-list [data-value^="action:"]').evaluateAll(rows => rows.map(row => row.getAttribute('data-value') ?? '')),
+                )
+                return values.map(value => value.split(':')[1] ?? '')
+              })
+            const resting = yield* rowNames('')
+            yield* shoot('01-palette')
+            const listed = [...resting, ...(yield* rowNames('sett'))]
+            assert.includeMembers(resting, ['thread.new', 'picker.open', 'settings.open'])
+            for (const name of listed) assert.include(names, `page.${name}`, `the palette's ${name} row is a WebMCP tool`)
+            yield* ok('page.overlays.dismiss')
+
+            // The message box, as the user would: type, attach, send.
+            yield* ok('page.thread.new')
+            yield* ok('page.composer.type', { text: `Write the notes (${viewport.name})` })
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').first().inputValue()), `Write the notes (${viewport.name})`)
+            yield* ok('page.composer.attach', { files: [{ name: 'outline.txt', text: 'one line' }] })
+            yield* seeText(page, '[data-part="pending-file"]', 'outline.txt')
+            yield* shoot('02-composer-by-agent')
+            assert.isTrue((yield* call('page.review.accept')).isError, 'no review yet: refused')
+            yield* ok('page.composer.send')
+
+            // The turn waits on its approval, then on the review: both through their buttons' page actions.
+            yield* seeAttached(page, '#approve')
+            yield* ok('page.approval.approve')
+            yield* seeAttached(page, '#review-card[data-status="pending"]')
+            yield* shoot('03-review-by-agent')
+            yield* seeText(page, '#review-summary', 'Wrote the notes.')
+            const vague = yield* call('page.review.requestChanges', {})
+            assert.isTrue(vague.isError, 'a request for changes needs text or a comment')
+            assert.include(vague.content[0]?.text ?? '', 'Say what to change')
+            assert.isTrue((yield* call('page.review.reject', {})).isError, 'a destructive action needs confirm')
+            yield* ok('page.review.accept')
+            yield* seeText(page, '#review-decided', 'accepted by web-dev')
+            yield* shoot('04-accepted-by-agent')
+
+            // The send ran through the kernel as the page, marked with the page action's correlation id.
+            const shown = Schema.decodeUnknownSync(Shown)((yield* call('page.state')).structuredContent)
+            const thread = Schema.decodeUnknownSync(Messages)((yield* call('messages.list', { thread: shown.thread.threadId })).structuredContent)
+            assert.isTrue(
+              thread.messages.some(message => /^webmcp:page\.composer\.send:\d+$/u.test(message.correlationId)),
+              'the sent message carries webmcp:page.composer.send:<n>',
+            )
+
+            // Two New thread panels side by side: one draws the checklist, the other a line; no duplicate slot crash.
+            if (viewport.width >= 768) {
+              const threadPanels = Effect.map(call('page.state'), answer =>
+                Schema.decodeUnknownSync(Layout)(answer.structuredContent)
+                  .layout.groups.flatMap(group => group.panels)
+                  .flatMap(panel => (panel.kind === 'thread' ? [panel.id] : [])),
+              )
+              const [original] = yield* threadPanels
+              yield* ok('page.layout.open', { kind: 'thread', params: { threadId: '' } })
+              const fresh = (yield* threadPanels).find(id => id !== original)
+              yield* ok('page.layout.command', { command: 'splitRight', panel: fresh ?? '' })
+              yield* ok('page.layout.activate', { panel: original ?? '' })
+              yield* ok('page.thread.new')
+              yield* Effect.promise(() => page.locator('textarea[placeholder="Start a new thread"]').nth(1).waitFor())
+              assert.strictEqual(yield* Effect.promise(() => page.locator('#onboarding:not([hidden])').count()), 1, 'one checklist, in the focused one')
+              yield* shoot('05-two-new-threads')
+            }
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, one Chromium, two viewports each with a gated turn, an approval and a review; the
+      // shared machine runs 12 agents (load ~50), where the review-card test alone takes ~80 s.
+      240_000,
+    )
+
+    it.effect(
+      'Settings › WebMCP turns the MCP-B polyfill on in a browser without WebMCP; disabling the plugin removes the switch and the bridge',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession('[]')
+          for (const viewport of variants) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `page-actions-${viewport.name}-${name}.png`)
+            const chunks: Array<string> = []
+            page.on('request', request => chunks.push(request.url()))
+            const openSettingsTab = (name: string) =>
+              Effect.promise(async () => {
+                if (viewport.width < 768) await page.getByRole('button', { name: 'Menu', exact: true }).click()
+                await page.getByRole('button', { name: 'Settings', exact: true }).first().click()
+                await page.getByRole('tab', { name, exact: true }).click()
+              })
+            assert.isFalse(yield* Effect.promise(() => page.evaluate(() => 'modelContext' in document)), 'this Chromium has no WebMCP')
+            yield* openSettingsTab('WebMCP')
+            yield* seeAttached(page, '#webmcp-polyfill:not([disabled])')
+            yield* Effect.promise(() => page.locator('#webmcp-polyfill').check())
+            assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => localStorage.getItem('maocode.webmcp.polyfill'))), 'mcp-b')
+            yield* shoot('06-polyfill-switch')
+            // The opt-in loads the bridge with the polyfill: the page registers its tools on the polyfilled API.
+            yield* Effect.promise(() => page.reload())
+            yield* Effect.promise(() => page.waitForFunction(() => 'modelContext' in document, undefined, { timeout: 0 }))
+            yield* Effect.promise(() => pageTools(page).ready(['page.state', 'page.composer.send']))
+
+            // Disabled, the plugin takes its Settings section and the feature check with it: no bridge, no polyfill.
+            yield* openSettingsTab('Plugins')
+            yield* Effect.promise(() => page.fill('#plugin-search', 'webmcp'))
+            yield* Effect.promise(() => page.locator('#plugin-toggle-webmcp').click())
+            yield* seeAttached(page, '#plugin-list li[data-plugin="webmcp"][data-status="disabled"]')
+            yield* Effect.promise(() => page.getByRole('tab', { name: 'WebMCP', exact: true }).waitFor({ state: 'detached' }))
+            chunks.length = 0
+            yield* Effect.promise(() => page.reload())
+            yield* seeAttached(page, '#connection[data-status="connected"]')
+            yield* seeAttached(page, '#thread-view')
+            assert.isFalse(yield* Effect.promise(() => page.evaluate(() => 'modelContext' in document)), 'the polyfill is not installed')
+            assert.deepStrictEqual(
+              chunks.filter(url => /\/(page-agent|polyfill)[^/]*\.(js|ts)/u.test(url)),
+              [],
+              'the bridge and the polyfill are not fetched',
+            )
+            // The next viewport starts with the plugin on again.
+            yield* openSettingsTab('Plugins')
+            yield* Effect.promise(() => page.fill('#plugin-search', 'webmcp'))
+            yield* Effect.promise(() => page.locator('#plugin-toggle-webmcp').click())
+            yield* seeAttached(page, '#plugin-list li[data-plugin="webmcp"][data-status="enabled"]')
+            yield* Effect.promise(() => page.evaluate(() => localStorage.removeItem('maocode.webmcp.polyfill')))
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, one Chromium, two viewports each reloading twice and toggling a plugin live.
+      180_000,
+    )
+  })
+})

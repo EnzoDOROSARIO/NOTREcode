@@ -21,7 +21,7 @@ export interface ServedOriginsInput {
 }
 
 /** The bind addresses that mean "every interface": a page may reach this installation at any of them. */
-export const wildcardHosts: ReadonlyArray<string> = ['', '0.0.0.0', '::', '[::]', '0:0:0:0:0:0:0:0']
+const wildcardHosts: ReadonlyArray<string> = ['', '0.0.0.0', '::', '[::]', '0:0:0:0:0:0:0:0']
 
 export const isWildcardHost = (host: string) => wildcardHosts.includes(host)
 

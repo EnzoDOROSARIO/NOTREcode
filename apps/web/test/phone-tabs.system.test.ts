@@ -49,9 +49,10 @@ describe('phone tabs', () => {
           yield* paths.shoot(page, 'phone-tabs-02-drawer.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* Effect.promise(() => page.locator('[data-sidebar="closed"]').waitFor())
-          // Close Usage from its switcher item: the thread is the only panel left and the switcher goes away.
-          yield* Effect.promise(() => page.locator('[data-wb-switch-close]').last().click())
-          yield* Effect.promise(() => page.locator('[data-wb-switcher]').waitFor({ state: 'detached' }))
+          // Close Usage from its switcher item: its item goes away (the docks' Threads and Traces panels stay listed).
+          yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Usage' }).locator('xpath=..').locator('[data-wb-switch-close]').click())
+          yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Usage' }).waitFor({ state: 'detached' }))
+          yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'New thread' }).click())
           yield* Effect.promise(() => page.locator('#message-draft').waitFor())
           yield* paths.shoot(page, 'phone-tabs-03-closed.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

@@ -47,7 +47,8 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
             yield* Effect.promise(() => tools.ready(['page.state', 'page.layout.open', 'page.layout.command', 'threads.create', 'messages.send']))
 
             const names = yield* Effect.promise(() => tools.names())
-            for (const expected of ['page.thread.open', 'page.settings.open', 'page.palette.open', 'page.layout.close', 'tools.list', 'docklayout.get'])
+            // Past the tool budget (plans/26) the operations are a core plus tools.search / tools.call; page actions are all there.
+            for (const expected of ['page.thread.open', 'page.settings.open', 'page.palette.open', 'page.layout.close', 'page.composer.send', 'tools.call'])
               assert.include(names, expected, `${expected} is a tool`)
             assert.notInclude(names, 'demo.write', 'an operation the server does not expose is not a tool')
 
@@ -65,8 +66,7 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
             assert.isDefined(usage, 'the usage panel is in the layout')
             yield* seeAttached(page, `[data-wb-body="${usage?.id ?? ''}"]`)
             if (viewport.width >= 768) {
-              // A second thread's tab in the thread group (a side dock is a group too), then split it off. Not a second
-              // New thread tab: two new-thread pages side by side crash on the onboarding slot (reported to the shell).
+              // A second thread's tab in the thread group (a side dock is a group too), then split it off.
               const main = opened.layout.groups.find(group => group.panels.some(panel => panel.kind === 'thread'))
               const threadTabs = (state: typeof opened) =>
                 state.layout.groups.flatMap(group => group.panels).flatMap(panel => (panel.kind === 'thread' ? [panel.id] : []))

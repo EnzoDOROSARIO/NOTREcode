@@ -1,0 +1,414 @@
+import { Message as LayoutMessage } from '@maocode/docklayout'
+import { Result, Schema } from 'effect'
+import { shellKinds } from './layout.ts'
+import type { ShellMessage, ShellMessages, ShellModel } from './main.ts'
+import { themeModes, themeNames } from './theme.ts'
+import { ThreadPanelMessage, type ThreadPanelModel } from './thread-panel.ts'
+import type { PaletteContext } from './views/palette.ts'
+import { Message as ReviewMessage } from './views/review-card.ts'
+import { Message as ThemeMessage } from './views/theme.ts'
+import { ThreadViewMessage } from './views/thread-view.ts'
+import { openWakeMenu } from './views/wake-menu.ts'
+
+/**
+ * The shell's UI actions, declared once: the command palette lists them (its resting rows, the theme and profile rows
+ * for a query, the approval, review and composer rows when they apply) and the WebMCP bridge registers each as the
+ * tool `page.<name>` (`page-actions.ts` adds the layout's own). Each sends the Messages the matching click or key
+ * sends, so the palette, an agent and a test drive the same update. A lazy chunk: the palette fetches it right after
+ * boot, the WebMCP glue with its own chunk, so the page's entry pays for neither these Schemas nor these texts.
+ */
+
+/** Who runs an action: the palette (the user's own click) or an agent, whose kernel calls carry `correlationId`. */
+export interface ActionCall {
+  readonly m: ShellMessages
+  readonly model: ShellModel
+  /** `webmcp:page.<name>:<n>` for a WebMCP call: the decisions log and traces show the channel; `''` for a click. */
+  readonly correlationId: string
+}
+
+/** What the palette lists for one action now: a row per entry, labelled, ranked by its keywords, run with `input`. */
+export interface PaletteEntry<Input> {
+  /** Distinguishes several rows of one action (`action:theme.choose:dark`). */
+  readonly key?: string
+  readonly label: string
+  readonly description?: string
+  readonly keywords: string
+  readonly input: Input
+  /** Listed only while every word of the query starts one of the row's, so the resting list stays short. */
+  readonly onQuery?: boolean
+}
+
+/** The palette's view of the page when it lists actions: its context and the query typed. */
+export interface PaletteQuery extends PaletteContext {
+  readonly query: string
+}
+
+export interface ShellAction {
+  /** The stable id: the tool is `page.<name>`, the palette row `action:<name>`. */
+  readonly name: string
+  readonly title: string
+  readonly description: string
+  readonly input: Schema.Top
+  readonly readOnly: boolean
+  readonly destructive: boolean
+  /** Decodes `input`, then returns the Messages to dispatch, or why the input or the page refuses the action. */
+  readonly run: (call: ActionCall & { readonly input: unknown }) => ReadonlyArray<ShellMessage> | string
+  readonly palette: (query: PaletteQuery) => ReadonlyArray<PaletteEntry<Schema.Json>>
+}
+
+const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(options: {
+  readonly name: string
+  readonly title: string
+  readonly description: string
+  readonly input: S
+  readonly readOnly?: boolean
+  readonly destructive?: boolean
+  readonly run: (call: ActionCall & { readonly input: S['Type'] }) => ReadonlyArray<ShellMessage> | string
+  readonly palette?: (query: PaletteQuery) => ReadonlyArray<PaletteEntry<S['Type'] & Schema.Json>>
+}): ShellAction => {
+  const decode = Schema.decodeUnknownResult(options.input)
+  return {
+    name: options.name,
+    title: options.title,
+    description: options.description,
+    input: options.input,
+    readOnly: options.readOnly ?? false,
+    destructive: options.destructive ?? false,
+    run: call => Result.match(decode(call.input), { onFailure: error => error.message, onSuccess: input => options.run({ ...call, input }) }),
+    palette: options.palette ?? (() => []),
+  }
+}
+
+const noInput = Schema.Struct({})
+const empty = {}
+
+/** The thread tab the chrome acts on, or why there is none. */
+const currentThread = (model: ShellModel): ThreadPanelModel | string =>
+  model.threads[model.currentPanel] ?? 'No thread tab is open: run page.thread.new or page.thread.open first.'
+
+const toThreadView = (call: ActionCall, messages: ReadonlyArray<typeof ThreadViewMessage.Type>): ReadonlyArray<ShellMessage> =>
+  messages.map(message => call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.GotThreadViewMessage({ message }) }))
+
+const correlation = (call: ActionCall) => (call.correlationId === '' ? {} : { correlationId: call.correlationId })
+
+const decide = (call: ActionCall, decision: 'accept' | 'changes' | 'reject', text: string | undefined): ReadonlyArray<ShellMessage> | string => {
+  const thread = currentThread(call.model)
+  if (typeof thread === 'string') return thread
+  const review = thread.reviewCard.review
+  if (review === null || (review.status !== 'pending' && review.status !== 'reviewing'))
+    return 'The focused thread has no review waiting for a decision (page.state names the thread; reviews.list lists reviews).'
+  if (decision === 'changes' && (text ?? '').trim() === '' && thread.reviewCard.changes.trim() === '' && review.comments.every(comment => comment.delivered))
+    return 'Say what to change: pass `text`, or write it in the review card first.'
+  const messages = [...(text === undefined ? [] : [ReviewMessage.TypedChanges({ text })]), ReviewMessage.Decided({ decision, ...correlation(call) })]
+  return messages.map(message => call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.GotReviewCardMessage({ message }) }))
+}
+
+const AttachedFile = Schema.Struct({
+  name: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(256)),
+  mediaType: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+  text: Schema.optionalKey(Schema.String),
+  base64: Schema.optionalKey(Schema.String),
+})
+
+const bytesOf = (base64: string) => Uint8Array.from(atob(base64), character => character.charCodeAt(0))
+
+const themeRows: ReadonlyArray<PaletteEntry<{ readonly mode?: (typeof themeModes)[number]; readonly name?: (typeof themeNames)[number] }>> = [
+  { key: 'light', label: 'Theme: light', keywords: 'appearance color scheme day', input: { mode: 'light' }, onQuery: true },
+  { key: 'dark', label: 'Theme: dark', keywords: 'appearance color scheme night', input: { mode: 'dark' }, onQuery: true },
+  { key: 'system', label: 'Theme: follow the system', keywords: 'appearance color scheme auto os', input: { mode: 'system' }, onQuery: true },
+  { key: 'default', label: 'Theme: graphite', keywords: 'appearance default palette', input: { name: 'default' }, onQuery: true },
+  { key: 'warm', label: 'Theme: warm', keywords: 'appearance palette stone', input: { name: 'warm' }, onQuery: true },
+  { key: 'contrast', label: 'Theme: high contrast', keywords: 'appearance accessibility palette', input: { name: 'contrast' }, onQuery: true },
+]
+
+export const shellActions: ReadonlyArray<ShellAction> = [
+  action({
+    name: 'thread.new',
+    title: 'New thread',
+    description: 'Shows the new-thread page in the focused thread tab; the next message sent there creates the thread.',
+    input: noInput,
+    run: call => [call.m.PaletteRan({ action: { _tag: 'NewThread' } })],
+    palette: () => [{ label: 'New thread', keywords: 'create compose conversation', input: empty }],
+  }),
+  action({
+    name: 'picker.open',
+    title: 'Open the agent and model picker',
+    description: "Opens the picker of the focused thread's agent and model; the choice itself is the user's.",
+    input: noInput,
+    run: call => [call.m.PaletteRan({ action: { _tag: 'ChangeModel' } })],
+    palette: () => [{ label: 'Change agent or model', keywords: 'model agent picker switch', input: empty }],
+  }),
+  action({
+    name: 'settings.open',
+    title: 'Open settings',
+    description: 'Opens the Settings dialog on its current tab and reads its sections again.',
+    input: noInput,
+    run: call => [call.m.OpenedSettings()],
+    palette: () => [{ label: 'Open settings', keywords: 'plugins usage preferences', input: empty }],
+  }),
+  action({
+    name: 'approval.approve',
+    title: 'Approve the pending tool call',
+    description: "Approves the tool call the focused thread's run waits on, as its Approve button does. Run only when the user asked.",
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const pending = thread.runControl.pendingApproval
+      if (pending === null || thread.runControl.runId === '') return "The focused thread's run waits on no approval."
+      return [call.m.PaletteRan({ action: { _tag: 'Approve', runId: thread.runControl.runId, approval: pending.key, ...correlation(call) } })]
+    },
+    palette: query => (query.pendingApproval === null ? [] : [{ label: 'Approve pending tool call', keywords: 'allow accept', input: empty }]),
+  }),
+  action({
+    name: 'approval.reject',
+    title: 'Reject the pending tool call',
+    description:
+      "Rejects the tool call the focused thread's run waits on, as its Reject button does; the run goes on without it. Run only when the user asked.",
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const pending = thread.runControl.pendingApproval
+      if (pending === null || thread.runControl.runId === '') return "The focused thread's run waits on no approval."
+      return [call.m.PaletteRan({ action: { _tag: 'Reject', runId: thread.runControl.runId, approval: pending.key, ...correlation(call) } })]
+    },
+    palette: query => (query.pendingApproval === null ? [] : [{ label: 'Reject pending tool call', keywords: 'deny decline', input: empty }]),
+  }),
+  action({
+    name: 'review.accept',
+    title: 'Accept the review',
+    description: "Accepts the focused thread's open review, as the review card's Accept button does (its changes land). Run only when the user asked.",
+    input: noInput,
+    run: call => decide(call, 'accept', undefined),
+    palette: query => (query.pendingReview === null ? [] : [{ label: 'Accept review', keywords: 'approve merge land', input: empty }]),
+  }),
+  action({
+    name: 'review.requestChanges',
+    title: 'Request changes on the review',
+    description:
+      "Sends the focused thread's open review back with `text` (and its undelivered line comments), as the review card's Request changes button does. Run only when the user asked.",
+    input: Schema.Struct({ text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(8000))) }),
+    run: call => decide(call, 'changes', call.input.text),
+    palette: query => (query.pendingReview === null ? [] : [{ label: 'Request changes', keywords: 'review revise fix', input: empty }]),
+  }),
+  action({
+    name: 'review.reject',
+    title: 'Reject the review',
+    description:
+      "Rejects the focused thread's open review, as the review card's Reject button does: its changes do not land. Destructive: pass `confirm: true`. Run only when the user asked.",
+    input: Schema.Struct({ confirm: Schema.Literal(true), reason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2000))) }),
+    destructive: true,
+    run: call => decide(call, 'reject', call.input.reason),
+    palette: query => (query.pendingReview === null ? [] : [{ label: 'Reject review', keywords: 'deny decline discard', input: { confirm: true } }]),
+  }),
+  action({
+    name: 'composer.type',
+    title: 'Type into the message box',
+    description: "Writes `text` into the focused thread's message box (after what is there with `append: true`), as typing does; nothing is sent.",
+    input: Schema.Struct({ text: Schema.String.check(Schema.isMaxLength(100_000)), append: Schema.optionalKey(Schema.Boolean) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const value = call.input.append === true ? `${thread.threadView.draft}${call.input.text}` : call.input.text
+      return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value })])
+    },
+  }),
+  action({
+    name: 'composer.send',
+    title: 'Send the message',
+    description:
+      "Sends the focused thread's message box (set to `text` first when given) with its attached files, as Send or Enter does: on the new-thread page it creates the thread, during a turn it steers that turn. Run only when the user asked.",
+    input: Schema.Struct({ text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100_000))) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const draft = call.input.text ?? thread.threadView.draft
+      if (draft.trim() === '' && thread.threadView.pending.length === 0) return 'The message box is empty: pass `text`, or run page.composer.type first.'
+      return toThreadView(call, [
+        ...(call.input.text === undefined ? [] : [ThreadViewMessage.UpdatedDraft({ value: call.input.text })]),
+        ThreadViewMessage.Submitted(correlation(call)),
+      ])
+    },
+    palette: query => (query.canSend ? [{ label: 'Send the message', keywords: 'submit post reply', input: empty }] : []),
+  }),
+  action({
+    name: 'composer.pickFiles',
+    title: 'Attach files',
+    description: "Opens the browser's file chooser for the focused thread's message box, as Attach files does; the files are the user's choice.",
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.PickFiles()])
+    },
+    palette: query => (query.canAttach ? [{ label: 'Attach files', keywords: 'upload image file picture', input: empty, onQuery: true }] : []),
+  }),
+  action({
+    name: 'composer.attach',
+    title: 'Attach files with their content',
+    description:
+      "Attaches files to the focused thread's message box, as dropping them does: each has a `name` and either `text` or `base64` content, and a `mediaType` (default text/plain, or application/octet-stream for base64). The same limits apply (16 files, 20 MB each). Nothing is sent.",
+    input: Schema.Struct({ files: Schema.Array(AttachedFile).check(Schema.isMinLength(1), Schema.isMaxLength(16)) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.busy) return 'A turn is running: attach once it finishes, or interrupt it (page.run.interrupt).'
+      const files: Array<File> = []
+      for (const file of call.input.files) {
+        if ((file.text === undefined) === (file.base64 === undefined)) return `${file.name}: give either text or base64 content.`
+        const content = file.text ?? bytesOf(file.base64 ?? '')
+        files.push(new File([content], file.name, { type: file.mediaType ?? (file.text === undefined ? 'application/octet-stream' : 'text/plain') }))
+      }
+      return toThreadView(call, [ThreadViewMessage.GotFiles({ files })])
+    },
+  }),
+  action({
+    name: 'composer.removeAttachment',
+    title: 'Remove an attached file',
+    description: "Removes the attached file at `index` (0 is the first in the tray) from the focused thread's message box, as its × button does.",
+    input: Schema.Struct({ index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (call.input.index >= thread.threadView.pending.length)
+        return `No attached file at index ${call.input.index}: ${thread.threadView.pending.length} attached.`
+      return toThreadView(call, [ThreadViewMessage.RemovedFile({ index: call.input.index })])
+    },
+  }),
+  action({
+    name: 'budget.resume',
+    title: 'Resume the runs a budget holds',
+    description: 'Resumes the runs the budget `budgetId` paused or refused (budgets.status lists them). Run only when the user asked.',
+    input: Schema.Struct({ budgetId: Schema.String.check(Schema.isNonEmpty()) }),
+    run: call => [call.m.PaletteRan({ action: { _tag: 'ResumeBudget', budgetId: call.input.budgetId, ...correlation(call) } })],
+    palette: query =>
+      query.heldBudgets.map(held => ({
+        key: held.budgetId,
+        label: `Resume runs held by ${held.budgetId}`,
+        description: `${held.runs} run${held.runs === 1 ? '' : 's'} held`,
+        keywords: 'budget continue unpause spend',
+        input: { budgetId: held.budgetId },
+      })),
+  }),
+  action({
+    name: 'wake.open',
+    title: 'Open the wake menu',
+    description: 'Opens the focused thread’s “Wake me when…” menu (CI, a pull request, a timer); the trigger itself is the user’s choice.',
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId === '') return 'The new-thread page has no thread to wake yet: send a message first.'
+      return [
+        call.m.GotThreadsMessage({
+          key: call.model.currentPanel,
+          message: ThreadPanelMessage.GotWakeMenuMessage({ message: openWakeMenu(thread.threadView.threadId) }),
+        }),
+      ]
+    },
+    palette: query => (query.threadId === '' ? [] : [{ label: 'Wake me when…', keywords: 'notify trigger ci pr timer', input: empty }]),
+  }),
+  action({
+    name: 'run.interrupt',
+    title: 'Interrupt the turn',
+    description: "Stops the focused thread's running turn, as Stop does. Run only when the user asked.",
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (!thread.threadView.busy || thread.runControl.runId === '') return 'The focused thread runs no turn.'
+      return [call.m.PaletteRan({ action: { _tag: 'Interrupt', runId: thread.runControl.runId, ...correlation(call) } })]
+    },
+    palette: query => (query.busy && query.runId !== '' ? [{ label: 'Interrupt turn', keywords: 'stop cancel', input: empty }] : []),
+  }),
+  action({
+    name: 'theme.choose',
+    title: 'Choose the theme',
+    description:
+      "Paints the page light, dark or following the system, and/or with a built-in theme (default, warm, contrast); saved as the installation's web.theme. Run only when the user asked.",
+    input: Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(themeModes)), name: Schema.optionalKey(Schema.Literals(themeNames)) }),
+    run: call => [call.m.GotThemeMessage({ message: ThemeMessage.Chose(call.input) })],
+    palette: () => themeRows,
+  }),
+  action({
+    name: 'settings.profiles',
+    title: 'Switch profile',
+    description: 'Opens Settings on its Profile tab: the active profile, where it came from, and the others to switch to.',
+    input: noInput,
+    run: call => [call.m.PaletteRan({ action: { _tag: 'OpenProfiles' } })],
+    palette: () => [{ label: 'Switch profile', keywords: 'user person minimal full', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'settings.tab',
+    title: 'Open settings as a tab',
+    description: 'Moves Settings from its dialog into the layout as a Settings panel (it splits, moves and docks like any tab).',
+    input: noInput,
+    run: call => [call.m.OpenedSettingsTab()],
+    palette: () => [{ label: 'Open settings as a tab', keywords: 'settings panel tab dock', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'thread.open',
+    title: 'Open a thread',
+    description:
+      'Shows a thread (`threads.list` / `threads.search` give ids) in the focused thread tab, or in a new tab beside it with `newTab: true`. The thread is not changed.',
+    input: Schema.Struct({ threadId: Schema.String, title: Schema.optionalKey(Schema.String), newTab: Schema.optionalKey(Schema.Boolean) }),
+    run: call =>
+      call.input.newTab === true
+        ? [
+            call.m.GotPanelsMessage({
+              message: LayoutMessage.OpenedPanel({
+                kind: shellKinds.thread,
+                params: { threadId: call.input.threadId },
+                ...(call.input.title === undefined ? {} : { title: call.input.title }),
+              }),
+            }),
+          ]
+        : [call.m.PaletteRan({ action: { _tag: 'SwitchThread', threadId: call.input.threadId, title: call.input.title ?? '' } })],
+    // The palette's thread rows are `threads.search` hits (views/palette.ts): each runs this action.
+  }),
+  action({
+    name: 'palette.open',
+    title: 'Open the command palette',
+    description: 'Opens the command palette (⌘K), with `query` typed into it when given.',
+    input: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
+    run: call => [call.m.OpenedPalette(), ...(call.input.query === undefined ? [] : [call.m.PaletteTyped({ value: call.input.query })])],
+  }),
+  action({
+    name: 'palette.tool',
+    title: "Open an operation's form in the palette",
+    description:
+      'Opens the palette on the generated form of one exposed operation, for the user to fill in and run. To run an operation yourself, call its own tool instead.',
+    input: Schema.Struct({ operation: Schema.String }),
+    run: call => [call.m.OpenedPalette(), call.m.PaletteRan({ action: { _tag: 'OpenTool', operation: call.input.operation } })],
+  }),
+  action({
+    name: 'overlays.dismiss',
+    title: 'Close the palette or picker',
+    description: 'Closes the open command palette or picker, as Escape does.',
+    input: noInput,
+    run: call => [call.m.DismissedOverlays()],
+  }),
+  action({
+    name: 'menu.toggle',
+    title: 'Show or hide the app menu',
+    description:
+      'Opens or closes the app menu (Settings, theme, connection) on a phone-sized page; a wide page shows them at the foot of the left rail. The sidebars themselves are layout areas (layout actions toggleLeft / toggleRight).',
+    input: noInput,
+    run: call => [call.m.ToggledSidebar()],
+  }),
+]
+
+/**
+ * The actions the palette does not list, and why: each is the palette itself, the drop or × the user does in place, or
+ * the thread rows' own action. `test/shell-actions.test.ts` fails when an action is neither listed nor named here.
+ */
+export const paletteless: Readonly<Record<string, string>> = {
+  'thread.open': 'the palette lists threads.search hits, each running page.thread.open',
+  'palette.open': 'the palette is open already',
+  'palette.tool': 'the palette lists each exposed operation as its own row',
+  'overlays.dismiss': 'Escape closes the palette',
+  'menu.toggle': 'the app menu is a phone drawer the palette sits over',
+  'composer.type': 'the palette has no text of its own; the message box is where typing happens',
+  'composer.attach': 'the palette has no file contents; it lists Attach files (page.composer.pickFiles)',
+  'composer.removeAttachment': 'each attached file has its own × button in the tray',
+}

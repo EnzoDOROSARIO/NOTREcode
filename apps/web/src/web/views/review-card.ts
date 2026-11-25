@@ -38,7 +38,8 @@ export const Message = defineMessageUnion({
   SubmittedComment: {},
   Commented: { review: Review },
   TypedChanges: { text: Schema.String },
-  Decided: { decision: Decision },
+  /** `correlationId`: the WebMCP call that pressed the button (`webmcp:page.review.<verb>:<n>`), carried by the kernel call. */
+  Decided: { decision: Decision, correlationId: Schema.optionalKey(Schema.String) },
   Answered: { review: Review },
   Failed: { message: Schema.String },
 })

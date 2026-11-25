@@ -14,14 +14,12 @@
     "./devtools": "./src/devtools.ts"
   },
   "dependencies": {
+    "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@mcp-b/global": "6.2.0",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@maocode/docklayout": "workspace:*"
   }
 }

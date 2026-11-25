@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import { measureWeb, webBudgets } from '../src/bundle-size.ts'
 
 /** The settings panels whose update and view load with their own chunk (`Bundle.lazy`), not with the page. */
-const lazyBodies = ['plugin-manager-body', 'config-body', 'plugins-body', 'usage-body', 'budgets-body']
+const lazyBodies = ['plugin-manager-body', 'config-body', 'plugins-body', 'usage-body', 'budgets-body', 'onboarding-body']
 
 describe('web bundle budget', () => {
   it.effect(
@@ -24,11 +24,12 @@ describe('web bundle budget', () => {
           [],
           'the pairing page, the relay client and XState load only when used',
         )
-        // WebMCP: the page pays only the feature check; the bridge and the MCP-B polyfill (with its MCP SDK) are lazy.
+        // WebMCP: the page pays only the feature check; the bridge and the MCP-B polyfill (with its MCP SDK) are lazy. The
+        // shell actions the palette and WebMCP share (`shell-actions.ts`) are a chunk fetched after boot.
         assert.deepStrictEqual(
           initialModules.filter(
             id =>
-              /\/web\/page-(agent|actions)\.ts$/u.test(id) ||
+              /\/web\/(page-agent|page-actions|shell-actions)\.ts$/u.test(id) ||
               id.includes('/plugins/webmcp/src/bridge.ts') ||
               /\/node_modules\/(@mcp-b|@modelcontextprotocol|zod)\//u.test(id),
           ),

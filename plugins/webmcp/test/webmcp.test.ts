@@ -1,20 +1,25 @@
 import { assert, describe, it } from '@effect/vitest'
 import { layoutActions } from '@maocode/docklayout/actions'
+import { uiContributions } from '@maocode/docklayout/contracts'
 import { Host } from '@maocode/host'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin, makeKernel as makeBareKernel } from '@maocode/kernel'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { ToolSurfaces } from '@maocode/mcp'
 import { configResolve } from '@maocode/runtime-contracts/config-resolve'
-import { Effect, Schema } from 'effect'
+import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { WebMcpBridge } from '../src/bridge.ts'
 import { defaultOrigins, pageAction, pageCallOp, pageToolsOp, webmcpPage, WebMcpOptions } from '../src/contracts.ts'
 import { originAllowed } from '../src/origins.ts'
-import { makeWebMcpPlugin } from '../src/plugin.ts'
+import { makeWebMcpPlugin, settingsSection } from '../src/plugin.ts'
 import { Devtools } from '../src/devtools.ts'
 import { servedOriginPatterns } from '../src/served.ts'
 
 const { describeFailure, operationTool, pageTool } = WebMcpBridge
+
+/** The plugin serves its `ui/` folder: its setup takes the platform's Path and FileSystem. */
+const makeKernel = (plugins: Parameters<typeof makeBareKernel>[0]) =>
+  makeBareKernel(plugins).pipe(Effect.provide(Layer.mergeAll(Path.layer, FileSystem.layerNoop({}))))
 
 const loopback = ['http://localhost:*', 'http://127.0.0.1:*', 'http://[::1]:*']
 
@@ -409,4 +414,25 @@ describe('failures', () => {
     assert.strictEqual(describeFailure({ _tag: 'Unauthorized', message: 'not exposed' }), 'Unauthorized: not exposed')
     assert.strictEqual(describeFailure('boom'), 'boom')
   })
+})
+
+/** The layout's `ui.contributions` seam, empty: only what plugins finalize into it matters here. */
+const contributionsFixture = definePlugin({
+  id: 'ui-contributions',
+  version: '0.0.0',
+  operations: [uiContributions],
+  setup: Effect.succeed([contribute(uiContributions).impl({ name: 'fixture', run: () => Effect.succeed([]) })]),
+})
+
+describe('Settings › WebMCP', () => {
+  it.effect('the plugin contributes its polyfill switch as a page module in settings.sections, and nothing once it is gone', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeWebMcpPlugin(), contributionsFixture])
+      const sections = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
+      assert.deepStrictEqual(sections, [settingsSection])
+      assert.deepStrictEqual(settingsSection.source, { _tag: 'Module', path: 'ui/settings.js' }, 'a Frame has no page localStorage')
+      const without = yield* makeKernel([contributionsFixture])
+      assert.deepStrictEqual(yield* without.invoke(uiContributions, { slot: 'settings.sections' }), [])
+    }).pipe(Effect.scoped),
+  )
 })

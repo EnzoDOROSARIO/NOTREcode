@@ -1,8 +1,10 @@
+import { contributeUi } from '@maocode/docklayout/contracts'
+import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { Host } from '@maocode/host'
 import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
-import { Effect, Layer, Option, Schema } from 'effect'
+import { Effect, Layer, Option, Path, Schema } from 'effect'
 import { Devtools } from './devtools.ts'
 import { defaultDevtools, defaultOrigins, operations, pageCallOp, pageToolsOp, webmcpPage, WebMcpOptions } from './contracts.ts'
 import { originAllowed } from './origins.ts'
@@ -47,6 +49,26 @@ const exposures = exposeTools({
     },
   ],
 })
+
+/** The `ui/` folder next to `src/`, served to the page through `ui.module`. */
+const uiRoot = Effect.gen(function* () {
+  const path = yield* Path.Path
+  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
+})
+
+/**
+ * Settings › WebMCP: the switch for the MCP-B polyfill. The opt-in is this browser's own (`localStorage`), so the
+ * section is a page module, not a sandboxed frame (a frame has no page storage). Disabling the plugin removes it with
+ * the feature check.
+ */
+export const settingsSection = {
+  _tag: 'SlotItem',
+  plugin: 'webmcp',
+  slot: 'settings.sections',
+  id: 'webmcp.settings',
+  title: 'WebMCP',
+  source: { _tag: 'Module', path: 'ui/settings.js' },
+} as const
 
 /**
  * The server half of WebMCP: which origins may register tools (loopback and the origins this installation serves, or
@@ -100,6 +122,8 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
         contribute(pageToolsOp).impl({ name: 'devtools', run: input => runPageTools({ input, channel }) }),
         contribute(pageCallOp).impl({ name: 'devtools', run: input => runPageCall({ input, channel }) }),
         whenLoaded(exposures),
+        yield* serveUiFolder({ plugin: 'webmcp', root: yield* uiRoot }),
+        contributeUi({ plugin: 'webmcp', entries: [settingsSection] }),
       ]
     }),
   })

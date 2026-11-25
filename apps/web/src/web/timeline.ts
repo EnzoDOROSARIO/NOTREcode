@@ -151,11 +151,19 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   }
 
   // The last turn is finished unless it is the one still running.
-  if (!(input.busy && turn !== '' && turn === input.live.runId)) endTurn()
+  const running = input.busy ? input.live.runId : ''
+  if (turn !== running) endTurn()
+  // A human message inside a run (a steer, a request for changes) splits it into segments: its footer follows the last
+  // one only, never a run still going, so the run's footer slot is drawn once per timeline.
+  const lastEnd = new Map<string, number>()
+  items.forEach((item, index) => {
+    if (item._tag === 'TurnEnd') lastEnd.set(item.runId, index)
+  })
+  const shown = items.filter((item, index) => item._tag !== 'TurnEnd' || (item.runId !== running && lastEnd.get(item.runId) === index))
   if (input.live.runId !== '' && !livePosted(input.messages, input.live)) {
-    if (input.live.text !== '') items.push({ _tag: 'Prose', key: 'live', messageId: '', author: undefined, text: input.live.text, live: true })
+    if (input.live.text !== '') shown.push({ _tag: 'Prose', key: 'live', messageId: '', author: undefined, text: input.live.text, live: true })
     for (const call of input.live.calls)
-      items.push({
+      shown.push({
         _tag: 'Tool',
         key: `live:${call.callId}`,
         callId: call.callId,
@@ -165,5 +173,5 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         status: statusOf(call.callId),
       })
   }
-  return items
+  return shown
 }

@@ -75,10 +75,11 @@ type Model = typeof Model.Type
 
 const Message = defineMessageUnion({
   UpdatedDraft: { value: Schema.String },
-  Submitted: {},
+  /** `correlationId`: the WebMCP call that sent it (`webmcp:page.composer.send:<n>`), carried by the kernel calls. */
+  Submitted: { correlationId: Schema.optionalKey(Schema.String) },
   /** ⌘/Ctrl+Enter or the lightning button while a turn runs: interrupt it and send at once. */
   SubmittedNow: {},
-  CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String },
+  CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String, correlationId: Schema.String },
   StartedRun: { runId: Schema.String },
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
   ReceivedMessages: { event: MessagesEvent },
@@ -170,18 +171,28 @@ const withThumbs = (model: Model, messages: ReadonlyArray<ThreadMessage>) => {
 }
 
 /** The first message of a new thread names it; the thread is created before the message is sent. */
+/** Request options for a kernel call a WebMCP call asked for; none for the user's own. */
+const correlated = (correlationId: string) => (correlationId === '' ? undefined : { correlationId })
+
 const CreateThread = Command.define('CreateThread', {
-  args: { text: Schema.String, title: Schema.String },
+  args: { text: Schema.String, title: Schema.String, correlationId: Schema.String },
   messages: [Message.CreatedThread, Message.Failed],
-  execute: ({ text, title }: { readonly text: string; readonly title: string }) =>
-    KernelClient.use(client => client.invoke(threadsCreate, { title: Format.titleFrom(title) })).pipe(
-      Effect.map(thread => Message.CreatedThread({ threadId: thread.id, title: thread.title, text })),
+  execute: ({ text, title, correlationId }: { readonly text: string; readonly title: string; readonly correlationId: string }) =>
+    KernelClient.use(client => client.invoke(threadsCreate, { title: Format.titleFrom(title) }, correlated(correlationId))).pipe(
+      Effect.map(thread => Message.CreatedThread({ threadId: thread.id, title: thread.title, text, correlationId })),
       Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
     ),
 })
 
 const SendMessage = Command.define('SendMessage', {
-  args: { threadId: Schema.String, text: Schema.String, agentId: Schema.String, model: Schema.String, files: Schema.Array(Pending) },
+  args: {
+    threadId: Schema.String,
+    text: Schema.String,
+    agentId: Schema.String,
+    model: Schema.String,
+    files: Schema.Array(Pending),
+    correlationId: Schema.String,
+  },
   messages: [Message.StartedRun, Message.Failed],
   execute: ({
     threadId,
@@ -189,34 +200,50 @@ const SendMessage = Command.define('SendMessage', {
     agentId,
     model,
     files,
+    correlationId,
   }: {
     readonly threadId: string
     readonly text: string
     readonly agentId: string
     readonly model: string
     readonly files: ReadonlyArray<Pending>
+    readonly correlationId: string
   }) =>
     Effect.gen(function* () {
       const client = yield* KernelClient
       const attachments = files.map(file => ({ base64: file.dataUrl, name: file.name }))
-      yield* client.invoke(messagesSend, {
-        thread: threadId,
-        parts: text === '' ? [] : [{ _tag: 'Text', text }],
-        ...(attachments.length === 0 ? {} : { attachments }),
-      })
+      yield* client.invoke(
+        messagesSend,
+        {
+          thread: threadId,
+          parts: text === '' ? [] : [{ _tag: 'Text', text }],
+          ...(attachments.length === 0 ? {} : { attachments }),
+        },
+        correlated(correlationId),
+      )
       const input =
         agentId === '' ? (model === '' ? { threadId } : { threadId, model }) : model === '' ? { threadId, agent: agentId } : { threadId, agent: agentId, model }
-      const run = yield* client.invoke(agentRun, input)
+      const run = yield* client.invoke(agentRun, input, correlated(correlationId))
       return Message.StartedRun({ runId: run.runId })
     }).pipe(Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) })))),
 })
 
 /** A message sent while a turn runs joins that turn at its next model call; it never starts a second run. */
 const SteerTurn = Command.define('SteerTurn', {
-  args: { runId: Schema.String, text: Schema.String, mode: SteerMode },
+  args: { runId: Schema.String, text: Schema.String, mode: SteerMode, correlationId: Schema.String },
   messages: [Message.Steered, Message.SteerFailed],
-  execute: ({ runId, text, mode }: { readonly runId: string; readonly text: string; readonly mode: 'next-step' | 'now' }) =>
-    KernelClient.use(client => client.invoke(agentSteer, { runId, text, mode })).pipe(
+  execute: ({
+    runId,
+    text,
+    mode,
+    correlationId,
+  }: {
+    readonly runId: string
+    readonly text: string
+    readonly mode: 'next-step' | 'now'
+    readonly correlationId: string
+  }) =>
+    KernelClient.use(client => client.invoke(agentSteer, { runId, text, mode }, correlated(correlationId))).pipe(
       Effect.map(result => Message.Steered({ runId: result.runId, delivered: result.delivered, messageId: result.messageId ?? '', mode: result.mode ?? mode })),
       Effect.catch(error => Effect.succeed(Message.SteerFailed({ message: describeError(error) }))),
     ),
@@ -312,26 +339,28 @@ const update = (model: Model, message: Message) =>
     SubmittedNow: () => {
       const text = model.draft.trim()
       if (text === '' || !model.busy || model.runId === '') return { model }
-      return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text, mode: 'now' })] }
+      return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text, mode: 'now', correlationId: '' })] }
     },
-    Submitted: () => {
+    Submitted: ({ correlationId: asked }) => {
+      const correlationId = asked ?? ''
       const text = model.draft.trim()
       if ((text === '' && (model.busy || model.pending.length === 0)) || (model.busy && model.runId === '')) return { model }
-      if (model.busy) return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text, mode: 'next-step' })] }
+      if (model.busy)
+        return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn({ runId: model.runId, text, mode: 'next-step', correlationId })] }
       // A new thread keeps its files pending until it exists; `CreatedThread` sends them.
       if (model.threadId === '')
         return {
           model: { ...model, draft: '', busy: true, error: '' },
-          commands: [CreateThread({ text, title: text === '' ? (model.pending[0]?.name ?? 'Files') : text })],
+          commands: [CreateThread({ text, title: text === '' ? (model.pending[0]?.name ?? 'Files') : text, correlationId })],
         }
       return {
         model: { ...model, draft: '', busy: true, error: '', pending: [] },
-        commands: [SendMessage({ threadId: model.threadId, text, agentId: model.agent.id, model: model.agent.model, files: model.pending })],
+        commands: [SendMessage({ threadId: model.threadId, text, agentId: model.agent.id, model: model.agent.model, files: model.pending, correlationId })],
       }
     },
-    CreatedThread: ({ threadId, title, text }) => ({
+    CreatedThread: ({ threadId, title, text, correlationId }) => ({
       model: { ...model, threadId, title, pending: [] },
-      commands: [SendMessage({ threadId, text, agentId: model.agent.id, model: model.agent.model, files: model.pending })],
+      commands: [SendMessage({ threadId, text, agentId: model.agent.id, model: model.agent.model, files: model.pending, correlationId })],
       outMessage: ThreadCreated.make({ threadId }),
     }),
     PickFiles: () => ({ model, commands: [PickFiles()] }),
@@ -772,7 +801,7 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
           h.Id(scopedId('composer')),
           h.DataAttribute('part', 'composer'),
           h.Class(styles.composer),
-          h.OnSubmit(Message.Submitted()),
+          h.OnSubmit(Message.Submitted({})),
           h.AllowDrop(),
           h.OnDropFiles(files => Message.GotFiles({ files })),
         ],
@@ -799,7 +828,7 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
             h.OnInput(value => Message.UpdatedDraft({ value })),
             h.OnKeyDownPreventDefault((key, modifiers) => {
               if (key !== 'Enter' || modifiers.shiftKey || modifiers.altKey) return Option.none()
-              return Option.some(model.busy && (modifiers.metaKey || modifiers.ctrlKey) ? Message.SubmittedNow() : Message.Submitted())
+              return Option.some(model.busy && (modifiers.metaKey || modifiers.ctrlKey) ? Message.SubmittedNow() : Message.Submitted({}))
             }),
           ]),
           h.div(
@@ -921,5 +950,5 @@ export const openThread = (current: Model, threadId: string, title: string, choi
   title,
 })
 
-export { StartedRun, ThreadCreated }
+export { Message as ThreadViewMessage, StartedRun, ThreadCreated }
 export type ThreadViewModel = Model

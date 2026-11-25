@@ -32,7 +32,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * 24 kB gz, kept out of `vendor` in `vite-config.ts`): 316 928 initial / 64 575 entry. The budgets are that plus about
  * 1 %; the next view that needs more is a lazy Bundle or a body loaded on first open, not a raised number.
  */
-export const webBudgets = { entryGzipBytes: 66_000, initialGzipBytes: 320_000 } as const
+/*
+ * Lowered 66 000 → 65 000 entry on 2026-11-25 (h-webmcp-3, plans/14 X-9), `node apps/web/src/bundle-size.ts`, same Mac:
+ * the palette's rows and WebMCP's page actions became one list (`shell-actions.ts`, a chunk fetched after boot, 4.7 kB
+ * gz shared), the review and composer page actions joined it, and the onboarding checklist's update and view went lazy
+ * (`views/onboarding-body.ts`, 2.7 kB gz, fetched with the first status read). Before 65 978 entry / 318 422 initial;
+ * after 64 101 / 316 545.
+ */
+export const webBudgets = { entryGzipBytes: 65_000, initialGzipBytes: 320_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 export const gzipBytes = (text: string) =>

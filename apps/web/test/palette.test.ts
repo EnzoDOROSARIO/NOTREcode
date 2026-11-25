@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { ThreadSearchHit } from '@maocode/threads/contracts'
+import { shellActions } from '../src/web/shell-actions.ts'
 import { Palette } from '../src/web/views/palette.ts'
 import { type PaletteTool, toolFormFor } from '../src/web/views/palette-tools.ts'
 import { PaletteTools } from '../src/web/views/palette-tools-body.ts'
@@ -27,19 +28,53 @@ const context = {
   pendingApproval: { runId: 'run-1', approval: 'approval-1' },
   pendingReview: null,
   heldBudgets: [],
+  composerOpen: true,
+  canSend: false,
+  canAttach: false,
 }
+
+/** The palette's rows with the shell actions loaded, as the page has them from right after boot. */
+const rowsOf = (input: Omit<Parameters<typeof Palette.rows>[0], 'actions'>) => Palette.rows({ ...input, actions: shellActions })
 
 describe('command palette rows', () => {
   it('lists the page actions at rest, adding the pending and running ones', () => {
-    const rows = Palette.rows({ query: '', hits: [hit('t2', 'Other thread')], context })
+    const rows = rowsOf({ query: '', hits: [hit('t2', 'Other thread')], context })
     assert.deepStrictEqual(
       rows.map(row => row.key),
-      ['action:new-thread', 'action:change-model', 'action:open-settings', 'action:approve', 'action:reject', 'action:wake-me', 'action:interrupt'],
+      [
+        'action:thread.new',
+        'action:picker.open',
+        'action:settings.open',
+        'action:approval.approve',
+        'action:approval.reject',
+        'action:wake.open',
+        'action:run.interrupt',
+      ],
     )
+    assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.new', input: {} })
+  })
+
+  it('lists nothing before the shell actions arrive, and every row runs a declared page action', () => {
+    assert.deepStrictEqual(Palette.rows({ query: '', hits: [], context }), [])
+    const names = new Set(shellActions.map(action => action.name))
+    for (const row of rowsOf({ query: 'theme', hits: [], context })) {
+      assert.strictEqual(row.action._tag, 'Page')
+      if (row.action._tag === 'Page') assert.isTrue(names.has(row.action.name), row.action.name)
+    }
+  })
+
+  it('offers sending and attaching only while the message box can take them', () => {
+    const keys = (over: Partial<typeof context>, query = '') =>
+      rowsOf({ query, hits: [], context: { ...context, busy: false, pendingApproval: null, ...over } }).map(row => row.key)
+    assert.notInclude(keys({}), 'action:composer.send')
+    assert.include(keys({ canSend: true }), 'action:composer.send')
+    assert.notInclude(keys({ canAttach: true }), 'action:composer.pickFiles', 'attaching is listed for a query only')
+    assert.include(keys({ canAttach: true }, 'attach'), 'action:composer.pickFiles')
+    assert.notInclude(keys({ canAttach: false }, 'attach'), 'action:composer.pickFiles')
   })
 
   it('offers the pending review decision, the resume of each budget holding runs, and nothing on a new thread', () => {
-    const rows = Palette.rows({
+    const rows = rowsOf({
       query: '',
       hits: [],
       context: { ...context, busy: false, pendingApproval: null, pendingReview: { reviewId: 'review-1' }, heldBudgets: [{ budgetId: 'daily', runs: 2 }] },
@@ -47,50 +82,53 @@ describe('command palette rows', () => {
     assert.deepStrictEqual(
       rows.slice(3).map(row => [row.key, row.label, row.action]),
       [
-        ['action:accept-review', 'Accept review', { _tag: 'AcceptReview', reviewId: 'review-1' }],
-        ['action:reject-review', 'Reject review', { _tag: 'RejectReview', reviewId: 'review-1' }],
-        ['action:resume-budget:daily', 'Resume runs held by daily', { _tag: 'ResumeBudget', budgetId: 'daily' }],
-        ['action:wake-me', 'Wake me when…', { _tag: 'WakeMe', threadId: 't1' }],
+        ['action:review.accept', 'Accept review', { _tag: 'Page', name: 'review.accept', input: {} }],
+        ['action:review.requestChanges', 'Request changes', { _tag: 'Page', name: 'review.requestChanges', input: {} }],
+        ['action:review.reject', 'Reject review', { _tag: 'Page', name: 'review.reject', input: { confirm: true } }],
+        ['action:budget.resume:daily', 'Resume runs held by daily', { _tag: 'Page', name: 'budget.resume', input: { budgetId: 'daily' } }],
+        ['action:wake.open', 'Wake me when…', { _tag: 'Page', name: 'wake.open', input: {} }],
       ],
     )
     assert.deepStrictEqual(
-      Palette.rows({ query: 'wake', hits: [], context: { ...context, threadId: '' } }).map(row => row.key),
+      rowsOf({ query: 'wake', hits: [], context: { ...context, threadId: '' } }).map(row => row.key),
       [],
       'no thread, nothing to wake on',
     )
   })
 
   it('leaves out approval and interrupt when no run waits on them', () => {
-    const rows = Palette.rows({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null } })
+    const rows = rowsOf({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null } })
     assert.notInclude(
       rows.map(row => row.key),
-      'action:approve',
+      'action:approval.approve',
     )
     assert.notInclude(
       rows.map(row => row.key),
-      'action:interrupt',
+      'action:run.interrupt',
     )
   })
 
   it('fuzzy-filters actions by label or keyword', () => {
-    const rows = Palette.rows({ query: 'stop', hits: [], context })
+    const rows = rowsOf({ query: 'stop', hits: [], context })
     assert.deepStrictEqual(
       rows.map(row => row.key),
-      ['action:interrupt'],
+      ['action:run.interrupt'],
     )
-    const settings = Palette.rows({ query: 'sett', hits: [], context })
+    const settings = rowsOf({ query: 'sett', hits: [], context })
     assert.deepStrictEqual(
       settings.map(row => row.key),
-      ['action:open-settings'],
+      ['action:settings.open', 'action:settings.tab'],
     )
+    assert.deepStrictEqual(rowsOf({ query: 'dark', hits: [], context }).map(row => row.key)[0], 'action:theme.choose:dark')
   })
 
   it('lists threads from threads.search only while there is a query', () => {
-    const rows = Palette.rows({ query: 'other', hits: [hit('t2', 'Other thread')], context })
+    const rows = rowsOf({ query: 'other', hits: [hit('t2', 'Other thread')], context: { ...context, composerOpen: false } })
     assert.deepStrictEqual(
       rows.map(row => row.key),
       ['thread:t2'],
     )
+    assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.open', input: { threadId: 't2', title: 'Other thread' } })
     assert.deepStrictEqual(
       Palette.rows({ query: '', hits: [hit('t2', 'Other thread')], context }).filter(row => row.key.startsWith('thread:')),
       [],
@@ -98,11 +136,11 @@ describe('command palette rows', () => {
   })
 
   it('wraps the highlight through every row', () => {
-    const rows = Palette.rows({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null } })
-    assert.strictEqual(Palette.nextKey(rows, '', 1), 'action:new-thread')
-    assert.strictEqual(Palette.nextKey(rows, 'action:new-thread', 1), 'action:change-model')
-    assert.strictEqual(Palette.nextKey(rows, 'action:wake-me', 1), 'action:new-thread')
-    assert.strictEqual(Palette.nextKey(rows, 'action:new-thread', -1), 'action:wake-me')
+    const rows = rowsOf({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null } })
+    assert.strictEqual(Palette.nextKey(rows, '', 1), 'action:thread.new')
+    assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
+    assert.strictEqual(Palette.nextKey(rows, 'action:wake.open', 1), 'action:thread.new')
+    assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:wake.open')
   })
 })
 
@@ -135,12 +173,12 @@ describe('generated palette actions', () => {
   ]
 
   it('every exposed operation is a row once there is a query, after the curated actions and before the threads', () => {
-    const rows = Palette.rows({ query: 'new', hits: [hit('t9', 'new ideas')], context, tools })
+    const rows = rowsOf({ query: 'new', hits: [hit('t9', 'new ideas')], context, tools })
     assert.deepStrictEqual(
       rows.filter(row => !row.key.startsWith('action:')).map(row => row.key),
       ['thread:t9'],
     )
-    const notes = Palette.rows({ query: 'notes', hits: [hit('t9', 'notes')], context, tools })
+    const notes = rowsOf({ query: 'notes', hits: [hit('t9', 'notes')], context, tools })
     // Curated actions the query happens to match stay first.
     const firstTool = notes.findIndex(row => row.key.startsWith('tool:'))
     assert.isTrue(notes.slice(0, firstTool).every(row => row.key.startsWith('action:')))
@@ -150,7 +188,7 @@ describe('generated palette actions', () => {
     )
     assert.deepStrictEqual(notes[firstTool]?.action, { _tag: 'OpenTool', operation: 'notes.add' })
     assert.notInclude(
-      Palette.rows({ query: '', hits: [], context, tools }).map(row => row.key),
+      rowsOf({ query: '', hits: [], context, tools }).map(row => row.key),
       'tool:notes.add',
     )
   })

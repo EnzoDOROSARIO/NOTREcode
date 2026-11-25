@@ -1,7 +1,6 @@
 import { AgentInfo, agentInterrupt, agentsList } from '@maocode/agent-loop/contracts'
 import { ModelInfo, modelsList } from '@maocode/models/contracts'
 import { budgetsResume } from '@maocode/budgets/contracts'
-import { reviewsAccept, reviewsReject } from '@maocode/reviews/contracts'
 import { runsApprove, runsReject } from '@maocode/runs/contracts'
 import { ThreadSearchHit, threadsSearch } from '@maocode/threads/contracts'
 import * as UiDialog from '@foldkit/ui/dialog'
@@ -17,14 +16,14 @@ import { css } from './design/css.ts'
 import { describeError } from './errors.ts'
 import { icon } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
-import { PaletteAction, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
+import { loadShellActions, PaletteAction, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, toolFormFor, ToolResult } from './views/palette-tools.ts'
 import { Picker, pickerInitial, PickerState, pickerView } from './views/picker.ts'
 import { ConfigView, Message as ConfigMessage } from './views/config.ts'
 import { Onboarding } from './views/onboarding.ts'
 import { PluginManager, Message as PluginManagerMessage } from './views/plugin-manager.ts'
 import { Plugins } from './views/plugins.ts'
-import { openWakeMenu } from './views/wake-menu.ts'
+import { maxPending } from './views/attachments.ts'
 import { ThreadList } from './views/thread-list.ts'
 import { Usage } from './views/usage.ts'
 import { Traces } from './views/traces.ts'
@@ -33,7 +32,7 @@ import { Backlog, boardLauncher, Message as BacklogMessage } from './views/backl
 import { ButtonStyles } from './ui/button.ts'
 import { scopedId, withIdScope } from './id-scope.ts'
 import { installEvents, promptInstall } from './install.ts'
-import { showThread, ThreadPanel, ThreadPanelMessage, type ThreadPanelModel } from './thread-panel.ts'
+import { showThread, ThreadPanel, type ThreadPanelModel } from './thread-panel.ts'
 import { type Layout, LayoutStore, Message as LayoutMessage, orderContributions } from '@maocode/docklayout'
 import type { Panel } from '@maocode/docklayout'
 import { placeable } from './views/lazy-bundle.ts'
@@ -63,6 +62,8 @@ const Shell = Bundle.compose({
   palette: PaletteState,
   /** The kernel write a palette row asked for; a subscription runs it once and reports back. */
   paletteRequest: Schema.NullOr(PaletteAction),
+  /** The shell action a palette row ran (`shell-actions.ts`); a subscription dispatches its Messages once. */
+  pageRun: Schema.NullOr(Schema.Struct({ name: Schema.String, input: Schema.Json })),
   picker: PickerState,
   /**
    * The thread the panels should show, asked for by the update (a sidebar pick, a new or forked thread); a
@@ -117,6 +118,8 @@ const Shell = Bundle.compose({
       PaletteToolSubmitted: {},
       PaletteToolBack: {},
       PaletteToolAnswered: { result: ToolResult },
+      LoadedShellActions: {},
+      FinishedPageRun: { error: Schema.String },
       MovedFocus: {},
       RequestedThreadPanel: { request: ThreadPanelRequest },
       RequestedDraftPanel: { request: DraftPanelRequest },
@@ -207,6 +210,7 @@ const ShellSurface = App.surface('Shell', {
     agentChoices: model.agentChoices,
     palette: model.palette,
     paletteRequest: model.paletteRequest,
+    pageRun: model.pageRun,
     picker: model.picker,
     installable: model.installable,
     enabledPlugins: model.enabledPlugins,
@@ -245,6 +249,8 @@ const ShellSurface = App.surface('Shell', {
     Shell.Message.PaletteToolSubmitted,
     Shell.Message.PaletteToolBack,
     Shell.Message.PaletteToolAnswered,
+    Shell.Message.LoadedShellActions,
+    Shell.Message.FinishedPageRun,
     Shell.Message.MovedFocus,
   ],
 })
@@ -403,14 +409,6 @@ const PromptInstall = Command.define('PromptInstall', {
   execute: Effect.map(promptInstall, outcome => Shell.Message.AnsweredInstall({ outcome })),
 })
 
-/** The wake menu of a thread panel, opened from the palette. */
-const OpenWakeMenu = Command.define('OpenWakeMenu', {
-  args: { panel: Schema.String, threadId: Schema.String },
-  messages: [Shell.Message.GotThreadsMessage],
-  execute: ({ panel, threadId }: { readonly panel: string; readonly threadId: string }) =>
-    Effect.succeed(Shell.Message.GotThreadsMessage({ key: panel, message: ThreadPanelMessage.GotWakeMenuMessage({ message: openWakeMenu(threadId) }) })),
-})
-
 /** Hands the layout an open request as its own Message (the helper's command would need the layout's store). */
 /** Opens a shared draft's panel (the `draft` kind the drafts plugin's UI registers), or focuses it when open. */
 const OpenDraftPanel = Command.define('OpenDraftPanel', {
@@ -474,12 +472,6 @@ const OpenSettingsPanel = Command.define('OpenSettingsPanel', {
   execute: Effect.succeed(Shell.Message.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: shellKinds.settings, params: {} }) })),
 })
 
-const ChooseTheme = Command.define('ChooseTheme', {
-  args: { mode: Schema.optionalKey(Schema.Literals(['system', 'light', 'dark'])), name: Schema.optionalKey(Schema.Literals(['default', 'warm', 'contrast'])) },
-  messages: [Shell.Message.GotThemeMessage],
-  execute: choice => Effect.succeed(Shell.Message.GotThemeMessage({ message: ThemeMessage.Chose(choice) })),
-})
-
 /**
  * Opens Settings and reads its sections: the dialog, or the Settings tab when it is one already (VS Code's settings
  * editor: a dialog first, "Open as tab" from there).
@@ -501,6 +493,13 @@ const MoveFocus = Command.define('MoveFocus', {
     ),
 })
 
+const sameRun = (left: Model['pageRun'], right: Model['pageRun']) =>
+  left === right || (left !== null && right !== null && left.name === right.name && JSON.stringify(left.input) === JSON.stringify(right.input))
+
+/** The WebMCP call a palette action came from, for its kernel call; none for the user's own click. */
+const correlated = (request: { readonly correlationId?: string }) =>
+  request.correlationId === undefined ? undefined : { correlationId: request.correlationId }
+
 const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry => ({
   status: Subscription.persistentEntry(
     Stream.unwrap(KernelClient.use(client => Effect.succeed(client.status))).pipe(
@@ -508,16 +507,22 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
       Stream.catch(() => Stream.make(Shell.Message.ReceivedStatus({ status: 'closed' }))),
     ),
   ),
-  // ⌘K / Ctrl-K anywhere, and Escape while an overlay is open: the two keys the page answers outside a field's own.
+  // ⌘K / Ctrl-K anywhere, and Escape while an overlay or the phone drawer is open: the two keys the page answers outside
+  // a field's own. The drawer's Escape is here, not only on the drawer: the focus may still be on the button that opened it.
   keys: entry(
-    { paletteOpen: Schema.Boolean, pickerOpen: Schema.Boolean },
+    { paletteOpen: Schema.Boolean, pickerOpen: Schema.Boolean, sidebarOpen: Schema.Boolean },
     {
-      modelToDependencies: model => ({ paletteOpen: model.palette.open, pickerOpen: model.picker.open }),
-      dependenciesToStream: ({ paletteOpen, pickerOpen }) =>
+      modelToDependencies: model => ({ paletteOpen: model.palette.open, pickerOpen: model.picker.open, sidebarOpen: model.sidebarOpen }),
+      dependenciesToStream: ({ paletteOpen, pickerOpen, sidebarOpen }) =>
         Dom.streamFromKeyBindings<Message>({
           bindings: [
             { keys: 'Mod+K', whileTyping: 'Allow', mapEvent: () => Shell.Message.PressedShortcut() },
-            { keys: 'Escape', whileTyping: 'Allow', isEnabled: paletteOpen || pickerOpen, mapEvent: () => Shell.Message.DismissedOverlays() },
+            {
+              keys: 'Escape',
+              whileTyping: 'Allow',
+              isEnabled: paletteOpen || pickerOpen || sidebarOpen,
+              mapEvent: () => (paletteOpen || pickerOpen ? Shell.Message.DismissedOverlays() : Shell.Message.ClosedSidebar()),
+            },
           ],
         }),
     },
@@ -579,31 +584,27 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
                 const client = yield* KernelClient
                 switch (request._tag) {
                   case 'Approve': {
-                    const result = yield* client.invoke(runsApprove, { runId: request.runId, approval: request.approval })
+                    const result = yield* client.invoke(runsApprove, { runId: request.runId, approval: request.approval }, correlated(request))
                     return Shell.Message.PaletteAnswered({ state: result.run.state })
                   }
                   case 'Reject': {
-                    const result = yield* client.invoke(runsReject, {
-                      runId: request.runId,
-                      approval: request.approval,
-                      reason: 'rejected in the command palette',
-                    })
+                    const result = yield* client.invoke(
+                      runsReject,
+                      {
+                        runId: request.runId,
+                        approval: request.approval,
+                        reason: 'rejected in the command palette',
+                      },
+                      correlated(request),
+                    )
                     return Shell.Message.PaletteAnswered({ state: result.run.state })
                   }
                   case 'Interrupt': {
-                    const result = yield* client.invoke(agentInterrupt, { runId: request.runId })
+                    const result = yield* client.invoke(agentInterrupt, { runId: request.runId }, correlated(request))
                     return Shell.Message.PaletteAnswered({ state: result.state })
                   }
-                  case 'AcceptReview': {
-                    const review = yield* client.invoke(reviewsAccept, { reviewId: request.reviewId })
-                    return Shell.Message.PaletteAnswered({ state: review.status })
-                  }
-                  case 'RejectReview': {
-                    const review = yield* client.invoke(reviewsReject, { reviewId: request.reviewId, reason: 'rejected in the command palette' })
-                    return Shell.Message.PaletteAnswered({ state: review.status })
-                  }
                   case 'ResumeBudget': {
-                    const outcome = yield* client.invoke(budgetsResume, { id: request.budgetId })
+                    const outcome = yield* client.invoke(budgetsResume, { id: request.budgetId }, correlated(request))
                     return Shell.Message.PaletteAnswered({ state: `${outcome.resumed.length} resumed` })
                   }
                   case 'RunTool': {
@@ -618,6 +619,31 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
               }).pipe(
                 Effect.catch(error => Effect.succeed(Shell.Message.PaletteFailed({ message: describeError(error) }))),
                 Effect.map((answer): ReadonlyArray<Message> => (Array.isArray(answer) ? answer : [answer])),
+              ),
+            ).pipe(Stream.flatMap(Stream.fromIterable)),
+    },
+  ),
+  // The shell actions' chunk, fetched once right after boot: the palette lists them from the first ⌘K.
+  shellActions: Subscription.persistentEntry(Stream.fromEffect(loadShellActions.pipe(Effect.as(Shell.Message.LoadedShellActions())))),
+  // A palette row's shell action: its Messages go through this update as if clicked, then the run is cleared.
+  pageRun: entry(
+    { run: Schema.NullOr(Schema.Struct({ name: Schema.String, input: Schema.Json })), model: Shell.Model },
+    {
+      modelToDependencies: model => ({ run: model.pageRun, model }),
+      keepAliveEquivalence: (left, right) => sameRun(left.run, right.run),
+      dependenciesToStream: ({ run }, latest) =>
+        run === null
+          ? Stream.empty
+          : Stream.fromEffect(
+              loadShellActions.pipe(
+                Effect.map((actions): ReadonlyArray<Message> => {
+                  const action = actions.find(each => each.name === run.name)
+                  const ran =
+                    action === undefined
+                      ? `${run.name} is not an action of this page; reload it`
+                      : action.run({ m: Shell.Message, model: latest().model, correlationId: '', input: run.input })
+                  return typeof ran === 'string' ? [Shell.Message.FinishedPageRun({ error: ran })] : [...ran, Shell.Message.FinishedPageRun({ error: '' })]
+                }),
               ),
             ).pipe(Stream.flatMap(Stream.fromIterable)),
     },
@@ -981,9 +1007,11 @@ const drawerButton = (model: Model, h: HtmlBuilder<Message>, id: string): Html =
  * What the shell draws into one thread panel: the drawer button (phone), the model chip, budgets, plugin slots, the
  * palette button, the first-run checklist and plugin cards. The rest of the panel is its own (`thread-panel.ts`).
  */
-const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelModel) => {
+const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelModel, panel: string) => {
   const { threadView } = item
   const threadId = threadView.threadId
+  // Slot ids name the panel too: two tabs on one thread draw its header, cards and footers once each.
+  const at = (slot: string, key: string) => slotIn(`${slot}:${panel}:${key}`)
   const chipLabel = threadView.agent.model !== '' ? threadView.agent.model : threadView.agent.id !== '' ? threadView.agent.id : 'Choose model'
   return {
     lead: () => drawerButton(model, h, scopedId('open-sidebar')),
@@ -1005,9 +1033,7 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
     budget: () => budgetIndicator(Surface.read(BudgetsSurface, model).budgets, threadId, h),
     // Plugin header actions (`thread.header.actions`), ordered by their before/after.
     headerSlot: () =>
-      threadId === ''
-        ? null
-        : slotIn(`thread-header-slot:${item.threadView.threadId}`)(model, h, { slot: { name: threadHeaderSlot, input: { threadId }, key: threadId } }),
+      threadId === '' ? null : at('thread-header-slot', threadId)(model, h, { slot: { name: threadHeaderSlot, input: { threadId }, key: threadId } }),
     commands: () =>
       Button.view(
         {
@@ -1030,27 +1056,27 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
           : h.p([h.Class(settingsNote)], ['Type below to start this thread.']),
     toolCard: (row: { readonly tool: string; readonly callId: string }) =>
       filled(shellSlots.toolCard(row.tool))
-        ? slotIn(`timeline-card-slot:${row.callId}`)(model, h, {
+        ? at('timeline-card-slot', row.callId)(model, h, {
             slot: { name: shellSlots.toolCard(row.tool), input: { threadId, callId: row.callId }, key: row.callId },
           })
         : h.span([], []),
     // Plugin details beside a tool row's head and after a finished turn (`timeline.tool.meta`, `timeline.turn.footer`).
     toolMeta: (row: { readonly tool: string; readonly callId: string }) =>
       filled(shellSlots.toolMeta)
-        ? slotIn(`timeline-tool-meta-slot:${row.callId}`)(model, h, {
+        ? at('timeline-tool-meta-slot', row.callId)(model, h, {
             slot: { name: shellSlots.toolMeta, input: { threadId, callId: row.callId }, key: row.callId },
           })
         : null,
     turnFooter: (turn: { readonly runId: string }) =>
       filled(shellSlots.turnFooter)
-        ? slotIn(`timeline-turn-footer-slot:${turn.runId}`)(model, h, {
+        ? at('timeline-turn-footer-slot', turn.runId)(model, h, {
             slot: { name: shellSlots.turnFooter, input: { threadId, runId: turn.runId }, key: turn.runId },
           })
         : null,
     shareDraft: model.enabledPlugins.includes('drafts'),
     accessories: () =>
       filled(shellSlots.composer)
-        ? slotIn(`composer-accessories-slot:${threadId}`)(model, h, { slot: { name: shellSlots.composer, input: { threadId }, key: threadId } })
+        ? at('composer-accessories-slot', threadId)(model, h, { slot: { name: shellSlots.composer, input: { threadId }, key: threadId } })
         : null,
   }
 }
@@ -1189,7 +1215,7 @@ const panelView = (model: Model, h: HtmlBuilder<Message>, panel: Panel): Html =>
     // The moment between a tab opening and its live panel joining (one update): an empty panel, not a flash of another.
     if (item === undefined) return h.div([h.Class(panelPadding), h.AriaBusy(true)], [])
     const plain = model.currentPanel === '' ? panel.id : model.currentPanel
-    return withIdScope(panel.id === plain ? '' : panel.id, () => children.threads.view(model, h, panel.id, threadInputs(model, h, item)))
+    return withIdScope(panel.id === plain ? '' : panel.id, () => children.threads.view(model, h, panel.id, threadInputs(model, h, item, panel.id)))
   }
   const titles = Object.fromEntries(model.threadList.threads.map(thread => [thread.id, thread.title]))
   if (panel.kind === shellKinds.usage) return h.div([h.Class(panelPadding)], [usagePanel(model, h, { titles })])
@@ -1251,6 +1277,9 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
     heldBudgets: Surface.read(BudgetsSurface, model).budgets.statuses.flatMap(status =>
       status.held.length === 0 ? [] : [{ budgetId: status.id, runs: status.held.length }],
     ),
+    composerOpen: item !== undefined,
+    canSend: item !== undefined && (item.threadView.draft.trim() !== '' || (!item.threadView.busy && item.threadView.pending.length > 0)),
+    canAttach: item !== undefined && !item.threadView.busy && item.threadView.pending.length < maxPending,
   }
   return {
     title: empty ? 'maocode' : `${item.threadView.title} · maocode`,
@@ -1348,6 +1377,7 @@ export const threadsApplication = placements.runtime({
     agentChoices: {},
     palette: paletteInitial,
     paletteRequest: null,
+    pageRun: null,
     picker: pickerInitial,
     threadPanelRequest: null,
     draftPanelRequest: null,
@@ -1363,7 +1393,8 @@ export const threadsApplication = placements.runtime({
       ReceivedStatus: ({ status }) => ({ model: { ...model, status } }),
       ToggledSidebar: () => ({
         model: { ...model, sidebarOpen: !model.sidebarOpen },
-        commands: [MoveFocus({ selector: model.sidebarOpen ? '#open-sidebar' : '#new-thread' })],
+        // The phone drawer has no New thread button: its first control takes the focus there.
+        commands: [MoveFocus({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' })],
       }),
       ClosedSidebar: () => (model.sidebarOpen ? { model: { ...model, sidebarOpen: false }, commands: [MoveFocus({ selector: '#open-sidebar' })] } : { model }),
       MovedFocus: () => ({ model }),
@@ -1470,6 +1501,12 @@ export const threadsApplication = placements.runtime({
       }),
       // The form stays open with its result: the same action can run again with other values.
       PaletteToolAnswered: ({ result }) => ({ model: { ...model, paletteRequest: null, palette: { ...model.palette, answering: false, result, error: '' } } }),
+      // A palette open before the chunk arrived lists the actions now.
+      LoadedShellActions: () => ({ model: { ...model, palette: { ...model.palette } } }),
+      // A refused action reopens the palette with the reason.
+      FinishedPageRun: ({ error }) => ({
+        model: { ...model, pageRun: null, ...(error === '' ? {} : { palette: { ...paletteInitial, open: true, error } }) },
+      }),
       PaletteRan: ({ action }) => {
         switch (action._tag) {
           case 'OpenTool':
@@ -1479,16 +1516,14 @@ export const threadsApplication = placements.runtime({
             }
           case 'RunTool':
             return { model: { ...model, paletteRequest: action, palette: { ...model.palette, answering: true, error: '' } } }
-          case 'WakeMe':
+          case 'Page':
             return {
-              model: { ...model, palette: paletteInitial },
-              commands: [OpenWakeMenu({ panel: model.currentPanel, threadId: action.threadId })],
+              model: { ...model, palette: paletteInitial, pageRun: { name: action.name, input: action.input } },
+              commands: [MoveFocus({ selector: inCurrent(model, '#message-draft') })],
             }
           case 'Approve':
           case 'Reject':
           case 'Interrupt':
-          case 'AcceptReview':
-          case 'RejectReview':
           case 'ResumeBudget':
             return {
               model: { ...model, paletteRequest: action, palette: { ...model.palette, answering: true, error: '' } },
@@ -1497,20 +1532,10 @@ export const threadsApplication = placements.runtime({
             return { model: openThreadFrom(model, '', ''), commands: [MoveFocus({ selector: inCurrent(model, '#message-draft') })] }
           case 'SwitchThread':
             return { model: openThreadFrom(model, action.threadId, action.title), commands: [MoveFocus({ selector: inCurrent(model, '#message-draft') })] }
-          case 'OpenSettings':
-            return openSettings({ ...model, sidebarOpen: false, palette: paletteInitial })
           case 'OpenProfiles': {
             const opened = openSettings({ ...model, sidebarOpen: false, palette: paletteInitial, settingsTab: 'profile' })
             return { model: opened.model, commands: [...opened.commands, LoadProfiles()] }
           }
-          case 'SetTheme':
-            return {
-              model: { ...model, palette: paletteInitial },
-              commands: [
-                ChooseTheme({ ...(action.mode === undefined ? {} : { mode: action.mode }), ...(action.name === undefined ? {} : { name: action.name }) }),
-                MoveFocus({ selector: inCurrent(model, '#message-draft') }),
-              ],
-            }
           case 'ChangeModel':
             return {
               model: { ...model, palette: paletteInitial, picker: { ...pickerInitial, open: true, loading: true } },

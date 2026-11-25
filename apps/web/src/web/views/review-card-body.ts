@@ -56,13 +56,24 @@ const AddComment = Command.define('AddReviewComment', {
 })
 
 const Decide = Command.define('DecideReview', {
-  args: { reviewId: Schema.String, decision: Decision, text: Schema.String },
+  args: { reviewId: Schema.String, decision: Decision, text: Schema.String, correlationId: Schema.String },
   messages: [Message.Answered, Message.Failed],
-  execute: ({ reviewId, decision, text }: { readonly reviewId: string; readonly decision: typeof Decision.Type; readonly text: string }) =>
+  execute: ({
+    reviewId,
+    decision,
+    text,
+    correlationId,
+  }: {
+    readonly reviewId: string
+    readonly decision: typeof Decision.Type
+    readonly text: string
+    readonly correlationId: string
+  }) =>
     KernelClient.use(client => {
-      if (decision === 'accept') return client.invoke(reviewsAccept, { reviewId })
-      if (decision === 'reject') return client.invoke(reviewsReject, { reviewId, ...(text.trim() === '' ? {} : { reason: text.trim() }) })
-      return client.invoke(reviewsRequestChanges, { reviewId, ...(text.trim() === '' ? {} : { text: text.trim() }) })
+      const options = correlationId === '' ? undefined : { correlationId }
+      if (decision === 'accept') return client.invoke(reviewsAccept, { reviewId }, options)
+      if (decision === 'reject') return client.invoke(reviewsReject, { reviewId, ...(text.trim() === '' ? {} : { reason: text.trim() }) }, options)
+      return client.invoke(reviewsRequestChanges, { reviewId, ...(text.trim() === '' ? {} : { text: text.trim() }) }, options)
     }).pipe(
       Effect.map(review => Message.Answered({ review })),
       Effect.catch(failed),
@@ -84,10 +95,13 @@ const update = (model: Model, message: Message) =>
         : { model: { ...model, busy: true }, commands: [AddComment({ reviewId: model.review.id, draft: model.draft })] },
     Commented: ({ review }) => ({ model: { ...model, review, draft: null, busy: false, error: '' } }),
     TypedChanges: ({ text }) => ({ model: { ...model, changes: text } }),
-    Decided: ({ decision }) =>
+    Decided: ({ decision, correlationId }) =>
       model.review === null || model.busy
         ? { model }
-        : { model: { ...model, busy: true }, commands: [Decide({ reviewId: model.review.id, decision, text: model.changes })] },
+        : {
+            model: { ...model, busy: true },
+            commands: [Decide({ reviewId: model.review.id, decision, text: model.changes, correlationId: correlationId ?? '' })],
+          },
     Answered: ({ review }) => ({ model: { ...model, review, busy: false, changes: '', draft: null, error: '' } }),
     Failed: ({ message: error }) => ({ model: { ...model, busy: false, error } }),
   })

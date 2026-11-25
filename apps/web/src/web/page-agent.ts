@@ -91,7 +91,7 @@ export const pageAgent = (options: { readonly messages: ShellMessages; readonly 
         state: () => stateOf(options.model()),
       }
       const pageTools = access.pageActions
-        ? [WebMcpBridge.stateTool(page.state), ...shellPageActions(options.messages).map(action => WebMcpBridge.pageTool({ action, page }))]
+        ? [WebMcpBridge.stateTool(page.state), ...shellPageActions(options.messages, options.model).map(action => WebMcpBridge.pageTool({ action, page }))]
         : []
       const kernel = {
         invoke: (call: { readonly operation: string; readonly input: Parameters<typeof client.invokeById>[1]; readonly correlationId: string }) =>
