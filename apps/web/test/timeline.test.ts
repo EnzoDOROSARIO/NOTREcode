@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagePart } from '@maocode/threads/contracts'
 import { Format } from '../src/web/format.ts'
 import { parseBlocks } from '../src/web/markdown.ts'
-import { timelineItems, type TimelineInput } from '../src/web/timeline.ts'
+import { timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/web/timeline.ts'
 
 const message = (seq: number, author: ThreadMessage['author'], parts: ReadonlyArray<MessagePart>): ThreadMessage => ({
   id: `m${seq}`,
@@ -113,6 +113,18 @@ describe('timeline', () => {
       input({ messages: [message(1, agent, [{ _tag: 'ToolCall', callId: 'c1', tool: 'demo.write', input: {} }])], toolStatus: { c1: 'approval' }, busy: true }),
     )
     assert.strictEqual(items[0]?._tag === 'Tool' ? items[0].status : undefined, 'approval')
+  })
+
+  it('draws the last page of rows and counts the earlier ones it hides', () => {
+    const many = Array.from({ length: 200 }, (_, index) => message(index + 1, me, [{ _tag: 'Text', text: `#${index + 1}` }]))
+    const windowed = windowItems({ items: timelineItems(input({ messages: many })), shown: timelinePage })
+    assert.strictEqual(windowed.items.length, 80)
+    assert.strictEqual(windowed.earlier, 120)
+    assert.strictEqual(windowed.items.at(-1)?.key, 'm200', 'the newest row is the last one drawn')
+
+    const short = windowItems({ items: timelineItems(input({ messages: many.slice(0, 10) })), shown: timelinePage })
+    assert.strictEqual(short.items.length, 10)
+    assert.strictEqual(short.earlier, 0)
   })
 })
 

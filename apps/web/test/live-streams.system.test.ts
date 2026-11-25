@@ -14,6 +14,15 @@ const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, col
 
 const script = JSON.stringify([{ text: ['First ', 'answer.'] }])
 
+const twoTurns = JSON.stringify([{ text: ['First ', 'answer.'] }, { text: ['Second ', 'answer.'] }])
+// The bug left the timeline empty for good: a bounded wait turns that hang into a failure.
+const shows = (page: Page, text: string) => Effect.promise(() => page.locator('#messages', { hasText: text }).waitFor({ timeout: 5_000 }))
+const send = (page: Page, text: string) =>
+  Effect.promise(async () => {
+    await page.locator('#message-draft').fill(text)
+    await page.locator('#message-draft').press('Enter')
+  })
+
 /** Every request frame the page sends, as text, from the moment it is called (the page reloads to open a new socket). */
 const recordFrames = (page: Page) =>
   Effect.promise(async () => {
@@ -63,6 +72,42 @@ describe('live streams across tabs', () => {
           yield* Effect.promise(() => page.close())
         }),
       // Justified: one dev process, Chromium and one scripted turn.
+      60_000,
+    )
+
+    it.effect(
+      'switching back to a thread within the kept-stream grace draws its messages again',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* openSession(twoTurns)
+          const page = yield* open(desktop)
+
+          yield* send(page, 'Alpha')
+          yield* shows(page, 'First answer.')
+          const first = yield* Effect.promise(async () => (await page.locator('[data-thread-panel]').first().getAttribute('data-thread-panel')) ?? '')
+          assert.notStrictEqual(first, '')
+
+          yield* Effect.promise(() => page.locator('#new-thread').click())
+          yield* send(page, 'Beta')
+          yield* shows(page, 'Second answer.')
+          const second = yield* Effect.promise(async () => {
+            const ids = await page.locator('[id^="select-"]').evaluateAll(nodes => nodes.map(node => node.id.slice('select-'.length)))
+            return ids.find(id => id !== first) ?? ''
+          })
+          assert.notStrictEqual(second, '')
+
+          // Back within the 5 s grace: the kept `messages:<id>` queue already spent its snapshot.
+          yield* Effect.promise(() => page.locator(`#select-${first}`).click())
+          yield* shows(page, 'First answer.')
+          yield* Effect.promise(() => page.locator(`#select-${second}`).click())
+          yield* shows(page, 'Second answer.')
+          yield* Effect.promise(() => page.locator(`#select-${first}`).click())
+          yield* shows(page, 'First answer.')
+
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          yield* Effect.promise(() => page.close())
+        }),
+      // Justified: one dev process, Chromium and two scripted turns.
       60_000,
     )
   })

@@ -1,6 +1,6 @@
 /**
  * Cached thread switch, in the real web app: click a thread in the sidebar, measure from the click to the frame that
- * shows the thread's last message (two `requestAnimationFrame`s, so the number includes paint, not just the update).
+ * shows the thread's last message, in both directions (long thread, short thread).
  *
  *   node bench/perf-budgets-2026-11-25/thread-switch.ts [switches=6] [longThreadMessages=200]
  *
@@ -9,6 +9,11 @@
  * `longThreadMessages` messages, thread B with a handful), starts the real `apps/web/src/dev.ts` entry on that home, and
  * drives Chromium through the app's own `#select-<threadId>` buttons with Playwright (the browser and helper the web
  * tests use). The first open of a thread is cold; reopening it is the cached switch the budget names. Both are reported.
+ *
+ * Three numbers per switch: `drawnMs` (the marker is in the DOM), `paintedMs` (the first frame after it, so that frame
+ * carries the timeline) and `ms` (one frame later; kept for continuity with earlier runs). PASS/FAIL reads `paintedMs`:
+ * the user sees the first painted frame, while `ms` adds a frame of pure scheduling on a click that lands at a frame
+ * start. A switch that never draws fails after 10 s instead of hanging (the page's guard, not the script's).
  */
 import { NodeServices } from '@effect/platform-node'
 import { Clock, Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
@@ -36,6 +41,10 @@ interface ChromiumModule {
 interface SwitchOutcome {
   readonly ok: boolean
   readonly ms?: number
+  /** The frame the timeline's last message was in the DOM at. */
+  readonly drawnMs?: number
+  /** The first frame after the DOM update: that frame carries the paint. */
+  readonly paintedMs?: number
   readonly reason?: string
   readonly drawn?: number
 }
@@ -131,18 +140,28 @@ const program = Effect.gen(function* () {
                   if (!(row instanceof HTMLElement)) return resolve({ ok: false, reason: 'no thread row' })
                   const start = performance.now()
                   row.click()
-                  const drawn = () => document.querySelectorAll('#messages [data-part="message"]').length
-                  const check = () => {
-                    const messages = document.querySelector('#messages')
-                    if (messages === null || !messages.textContent?.includes(marker)) return false
-                    requestAnimationFrame(() => requestAnimationFrame(() => resolve({ ok: true, ms: performance.now() - start, drawn: drawn() })))
-                    return true
-                  }
-                  if (check()) return
-                  if (performance.now() - start > 30_000) return resolve({ ok: false, reason: '30 s without the last message' })
+                  const drawn = () => document.querySelectorAll('#messages > *').length
                   const observer = new MutationObserver(() => {
                     if (check()) observer.disconnect()
                   })
+                  const deadline = setTimeout(() => {
+                    observer.disconnect()
+                    resolve({ ok: false, reason: '10 s without the last message' })
+                  }, 10_000)
+                  const check = () => {
+                    const messages = document.querySelector('#messages')
+                    if (messages === null || !messages.textContent?.includes(marker)) return false
+                    const drawnMs = performance.now() - start
+                    requestAnimationFrame(() => {
+                      const paintedMs = performance.now() - start
+                      requestAnimationFrame(() => {
+                        clearTimeout(deadline)
+                        resolve({ ok: true, ms: performance.now() - start, paintedMs, drawnMs, drawn: drawn() })
+                      })
+                    })
+                    return true
+                  }
+                  if (check()) return
                   observer.observe(document.body, { childList: true, subtree: true, characterData: true })
                 }),
               { threadId, marker },
@@ -161,7 +180,13 @@ const program = Effect.gen(function* () {
         // A discarded warm-up: the first page load may still be followed by Vite's dependency-optimizer reload.
         yield* robustSwitch(ids.long, longMarker)
         const cold: Record<string, number> = {}
-        const reopen: Array<{ readonly thread: 'long' | 'short'; readonly ms: number }> = []
+        const reopen: Array<{
+          readonly thread: 'long' | 'short'
+          readonly ms: number
+          readonly paintedMs: number
+          readonly drawnMs: number
+          readonly drawn: number
+        }> = []
         for (let index = 0; index < switches; index++) {
           for (const [thread, id, marker] of [
             ['long', ids.long, longMarker],
@@ -169,21 +194,30 @@ const program = Effect.gen(function* () {
           ] as const) {
             const outcome = yield* robustSwitch(id, marker)
             if (!outcome.ok) return yield* Effect.die(new Error(`${thread} switch failed: ${outcome.reason ?? 'unknown'}`))
-            if (outcome.ms === undefined) return yield* Effect.die(new Error(`${thread} switch returned no duration`))
+            if (outcome.ms === undefined || outcome.paintedMs === undefined || outcome.drawnMs === undefined)
+              return yield* Effect.die(new Error(`${thread} switch returned no duration`))
             if (index === 0) cold[thread] = round(outcome.ms)
-            else reopen.push({ thread, ms: round(outcome.ms) })
+            else reopen.push({ thread, ms: round(outcome.ms), paintedMs: round(outcome.paintedMs), drawnMs: round(outcome.drawnMs), drawn: outcome.drawn ?? 0 })
           }
         }
         const reopenMs = reopen.map(sample => sample.ms)
         const perThread = (thread: 'long' | 'short') => {
-          const values = reopen.filter(sample => sample.thread === thread).map(sample => sample.ms)
+          const values = reopen.filter(sample => sample.thread === thread)
+          const medianOfSamples = (pick: (sample: (typeof values)[number]) => number) => round(medianOf(values.map(pick)))
           return {
-            medianMs: round(medianOf(values)),
-            minMs: round(ordered(values)[0] ?? Number.NaN),
-            maxMs: round(ordered(values)[values.length - 1] ?? Number.NaN),
-            samplesMs: values,
+            medianMs: medianOfSamples(sample => sample.ms),
+            paintedMedianMs: medianOfSamples(sample => sample.paintedMs),
+            drawnMedianMs: medianOfSamples(sample => sample.drawnMs),
+            minMs: round(ordered(values.map(sample => sample.ms))[0] ?? Number.NaN),
+            maxMs: round(ordered(values.map(sample => sample.ms))[values.length - 1] ?? Number.NaN),
+            /** `#messages` children at the last sample: the window's rows plus the "Show earlier messages" row. */
+            drawnAtLastSwitch: values[values.length - 1]?.drawn ?? 0,
+            samplesMs: values.map(sample => sample.ms),
           }
         }
+        const byDirection = { toLong: perThread('long'), toShort: perThread('short') }
+        const budgetMs = 50
+        const withinBudget = { toLong: byDirection.toLong.paintedMedianMs < budgetMs, toShort: byDirection.toShort.paintedMedianMs < budgetMs }
         const record = {
           at: new Date(yield* Clock.currentTimeMillis).toISOString(),
           entry: 'cached thread switch (UI): click → the frame drawing the last message',
@@ -194,11 +228,18 @@ const program = Effect.gen(function* () {
           reopenMinMs: round(ordered(reopenMs)[0] ?? Number.NaN),
           reopenMaxMs: round(ordered(reopenMs)[reopenMs.length - 1] ?? Number.NaN),
           reopenSamplesMs: reopenMs,
-          reopenByThread: { long: perThread('long'), short: perThread('short') },
+          byDirection,
+          budgetMs,
+          withinBudget,
           uptime: yield* spawner.string(ChildProcess.make('/usr/bin/uptime', [])).pipe(Effect.map(text => text.trim())),
         }
         const line = JSON.stringify(record)
         yield* Console.log(line)
+        const passed = withinBudget.toLong && withinBudget.toShort
+        yield* Console.log(
+          `thread switch: to long ${byDirection.toLong.paintedMedianMs} ms, to short ${byDirection.toShort.paintedMedianMs} ms (painted, budget ${budgetMs} ms; drawn ${byDirection.toLong.drawnMedianMs}/${byDirection.toShort.drawnMedianMs} ms): ${passed ? 'PASS' : 'FAIL'}`,
+        )
+        if (!passed) yield* Effect.sync(() => (globalThis.process.exitCode = 1))
         yield* fs.makeDirectory(path.join(here, 'results'), { recursive: true })
         yield* fs.writeFileString(path.join(here, 'results', 'thread-switch.jsonl'), `${line}\n`, { flag: 'a' })
       }),

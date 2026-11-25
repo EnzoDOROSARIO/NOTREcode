@@ -23,8 +23,9 @@ import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { makeKeptStreams } from '../kept-streams.ts'
 import { markdownView, prose } from '../markdown.ts'
-import { type Item, type SteerStatus, timelineItems, type ToolRow } from '../timeline.ts'
+import { type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from './attachments.ts'
+import { RecentThread, remember } from './recent-threads.ts'
 import { ButtonStyles } from '../ui/button.ts'
 import { scopedId } from '../id-scope.ts'
 
@@ -70,11 +71,19 @@ const Model = Schema.Struct({
   pending: Schema.Array(Pending),
   /** Image thumbnails of sent attachments by `artifact:` URI; `''` while loading or when unavailable. */
   thumbs: Schema.Record(Schema.String, Schema.String),
+  /** Threads this panel showed, newest first: a reopened one draws them at once (`recent-threads.ts`). */
+  recent: Schema.Array(RecentThread),
+  /** Bumped by every open: each open reads a fresh `messages.watch` (a kept one already spent its snapshot). */
+  opened: Schema.Number,
+  /** Rows the timeline draws: the last `shown` (`timeline.ts` `windowItems`), "Show earlier messages" raises it. */
+  shown: Schema.Number,
 })
 type Model = typeof Model.Type
 
 const Message = defineMessageUnion({
   UpdatedDraft: { value: Schema.String },
+  /** "Show earlier messages" under a long thread: draw `timelinePage` more rows. */
+  ShowedEarlier: {},
   /** `correlationId`: the WebMCP call that sent it (`webmcp:page.composer.send:<n>`), carried by the kernel calls. */
   Submitted: { correlationId: Schema.optionalKey(Schema.String) },
   /** ⌘/Ctrl+Enter or the lightning button while a turn runs: interrupt it and send at once. */
@@ -336,6 +345,7 @@ const onAgentEvent = (model: Model, event: AgentEvent): Model => {
 const update = (model: Model, message: Message) =>
   Message.match<Update.ReturnWithOutMessage<Model, Message, ThreadViewOut, KernelClient>>(message, {
     UpdatedDraft: ({ value }) => ({ model: { ...model, draft: value } }),
+    ShowedEarlier: () => ({ model: { ...model, shown: model.shown + timelinePage } }),
     SubmittedNow: () => {
       const text = model.draft.trim()
       if (text === '' || !model.busy || model.runId === '') return { model }
@@ -420,14 +430,14 @@ const liveStreams = makeKeptStreams<Message>({ grace: '5 seconds' })
 const subscriptions = () =>
   Subscription.make<Model, Message, KernelClient>()(entry => ({
     messages: entry(
-      { threadId: Schema.String },
+      { threadId: Schema.String, opened: Schema.Number },
       {
-        modelToDependencies: model => ({ threadId: model.threadId }),
-        dependenciesToStream: ({ threadId }) =>
+        modelToDependencies: model => ({ threadId: model.threadId, opened: model.opened }),
+        dependenciesToStream: ({ threadId, opened }) =>
           threadId === ''
             ? Stream.empty
             : liveStreams.stream(
-                `messages:${threadId}`,
+                `messages:${threadId}:${opened}`,
                 Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId })))).pipe(
                   Stream.map(event => Message.ReceivedMessages({ event })),
                   Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
@@ -668,6 +678,7 @@ const styles = {
   }),
   interrupt: css.class({ borderRadius: 'full', borderColor: 'border-strong' }),
   steerStatus: css.class({ margin: 0, marginTop: 0.25, color: 'fg-subtle', fontSize: 'xs', '&[data-state="applied"]': { color: 'success-ink' } }),
+  earlier: css.class({ display: 'flex', justifyContent: 'center' }),
 }
 
 const steerWords = {
@@ -779,11 +790,33 @@ const itemView = (model: Model, item: Item, inputs: Inputs, h: HtmlBuilder<Messa
   }
 }
 
-const timelineView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =>
-  h.div(
+const timelineView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html => {
+  const visible = windowItems({ items: itemsOf(model), shown: model.shown })
+  const earlier =
+    visible.earlier === 0
+      ? []
+      : [
+          h.keyed('div')(
+            'earlier',
+            [h.Class(classes(styles.earlier, phoneTargets))],
+            [
+              Button.view(
+                {
+                  label: 'Show earlier messages',
+                  style: ButtonStyles.secondarySm,
+                  onClick: Message.ShowedEarlier(),
+                  attributes: { button: [h.Id(scopedId('timeline-earlier'))] },
+                },
+                h,
+              ),
+            ],
+          ),
+        ]
+  return h.div(
     [h.Id(scopedId('messages')), h.Class(styles.timeline), h.Role('log'), h.AriaLabel('Conversation')],
-    itemsOf(model).map(item => itemView(model, item, inputs, h)),
+    [...earlier, ...visible.items.map(item => itemView(model, item, inputs, h))],
   )
+}
 
 const SendStyle = ButtonStyles.iconSquare
 const StopStyle = ButtonStyles.iconSquare
@@ -925,6 +958,9 @@ const emptyModel: Model = {
   steers: {},
   pending: [],
   thumbs: {},
+  recent: [],
+  opened: 0,
+  shown: timelinePage,
 }
 
 /** The thread view as a UI contribution: `messages.watch` (resumed by the transport) plus live `agent.events`. */
@@ -941,14 +977,22 @@ export const ThreadView = Bundle.make('ThreadView', {
 })
 
 /** The slice the shell writes when the user picks a thread (or starts one: an empty id): a fresh view, same identity. */
-export const openThread = (current: Model, threadId: string, title: string, choice: { readonly id: string; readonly model: string } | undefined): Model => ({
-  ...emptyModel,
-  me: current.me,
-  defaultAgent: current.defaultAgent,
-  agent: choice ?? current.defaultAgent,
-  threadId,
-  title,
-})
+export const openThread = (current: Model, threadId: string, title: string, choice: { readonly id: string; readonly model: string } | undefined): Model => {
+  const recent = remember({ recent: current.recent, left: { threadId: current.threadId, messages: current.messages, thumbs: current.thumbs } })
+  const shown = recent.find(entry => entry.threadId === threadId)
+  return {
+    ...emptyModel,
+    messages: shown?.messages ?? [],
+    thumbs: shown?.thumbs ?? {},
+    recent,
+    opened: current.opened + 1,
+    me: current.me,
+    defaultAgent: current.defaultAgent,
+    agent: choice ?? current.defaultAgent,
+    threadId,
+    title,
+  }
+}
 
 export { Message as ThreadViewMessage, StartedRun, ThreadCreated }
 export type ThreadViewModel = Model

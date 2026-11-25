@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagesEvent } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
 import { openThread, ThreadView, type ThreadViewModel } from '../src/web/views/thread-view.ts'
+import { timelinePage } from '../src/web/timeline.ts'
 
 const threadViewInitial = (threadId: string, title: string) => openThread(ThreadView.init().model, threadId, title, undefined)
 
@@ -154,5 +155,39 @@ describe('thread view attachments', () => {
     const other = { ...dot, name: 'b.txt', mediaType: 'text/plain' }
     const next = send({ ...threadViewInitial('t1', 'x'), pending: [dot, other] }, { _tag: 'RemovedFile', index: 0 })
     assert.deepStrictEqual(next.model.pending, [other])
+  })
+})
+
+const withMessages = (threadId: string, seqs: ReadonlyArray<number>) => ({ ...threadViewInitial(threadId, threadId), messages: seqs.map(message) })
+
+describe('thread switch', () => {
+  it('reopening a thread draws the messages it showed before the watch answers', () => {
+    const away = openThread(withMessages('t1', [1, 2]), 't2', 't2', undefined)
+    const back = openThread(away, 't1', 't1', undefined)
+    assert.deepStrictEqual(
+      back.messages.map(item => item.seq),
+      [1, 2],
+    )
+  })
+
+  it('keeps the eight most recent threads', () => {
+    const ids = ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10']
+    const last = ids.reduce((model, id) => openThread({ ...model, messages: [message(1)] }, id, id, undefined), threadViewInitial('t0', 't0'))
+    assert.deepStrictEqual(openThread(last, 't1', 't1', undefined).messages, [])
+    assert.strictEqual(openThread(last, 't3', 't3', undefined).messages.length, 1)
+  })
+
+  it('every open asks for a fresh messages watch, even of a thread shown before', () => {
+    const first = threadViewInitial('t1', 't1')
+    assert.notStrictEqual(openThread(openThread(first, 't2', 't2', undefined), 't1', 't1', undefined).opened, first.opened)
+  })
+
+  it('"Show earlier messages" draws another page of rows, and reopening the thread starts over', () => {
+    const model = threadViewInitial('t1', 't1')
+    assert.strictEqual(model.shown, timelinePage)
+    const wider = send(model, { _tag: 'ShowedEarlier' }).model
+    assert.strictEqual(wider.shown, timelinePage * 2)
+    assert.strictEqual(openThread(wider, 't2', 't2', undefined).shown, timelinePage)
+    assert.strictEqual(send(wider, { _tag: 'ShowedEarlier' }).commands ?? undefined, undefined, 'no command: the model alone changes')
   })
 })

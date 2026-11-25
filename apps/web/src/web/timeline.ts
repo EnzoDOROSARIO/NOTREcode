@@ -175,3 +175,11 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   }
   return shown
 }
+
+/** Rows a thread draws at first; "Show earlier messages" adds as many again. */
+export const timelinePage = 80
+/** The last `shown` rows (the live step included, it is last) and how many earlier ones are hidden. */
+export const windowItems = (options: { readonly items: ReadonlyArray<Item>; readonly shown: number }) => ({
+  items: options.items.slice(Math.max(0, options.items.length - options.shown)),
+  earlier: Math.max(0, options.items.length - options.shown),
+})
