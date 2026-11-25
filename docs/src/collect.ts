@@ -13,6 +13,9 @@ export const Operation = Schema.Struct({
 })
 export type Operation = typeof Operation.Type
 
+/** `operations.contracts`: every operation in a booted generation, streams and subscriptions of loaded plugins included. */
+const ContractManifest = Schema.Struct({ operations: Schema.Array(Operation) })
+
 export const Tool = Schema.Struct({
   operation: Schema.String,
   kind: Schema.Literals(['query', 'mutation']),
@@ -183,7 +186,7 @@ export interface CatalogRegistry {
   readonly defaults: ReadonlyArray<ListedPlugin>
   /** The built-ins with every switch on, so an off-by-default plugin still lists its operations. */
   readonly enabled: ReadonlyArray<ListedPlugin>
-  /** `mao ops --json` merged with the operations a boot with every built-in on serves: the kind of each operation, streams included. */
+  /** `mao ops --json` merged with `operations.contracts` and `tools.list { scope: 'all' }` on a boot with every built-in on: the kind of each operation, streams and subscriptions included. */
   readonly operations: ReadonlyArray<Operation>
   /** `tools.list { scope: 'all' }` with every built-in on: descriptions and flags of their operations. */
   readonly tools: ToolsList
@@ -195,12 +198,18 @@ export interface CatalogRegistry {
 
 /**
  * Every operation the CLI publishes: the static contract registry (`mao ops --json`, which lists no contract of a
- * plugin that was not loaded) plus the operations a boot with every built-in on serves (`tools.list { scope: 'all' }`),
- * so an off-by-default plugin's operations are documented too.
+ * plugin that was not loaded) plus every contract a boot with every built-in on registers (`operations.contracts`,
+ * streams and subscriptions of lazily loaded plugins included) plus `tools.list { scope: 'all' }` (the unary
+ * operations with their schemas), so an off-by-default plugin's operations are documented too.
  */
-const publishedOperations = (staticOperations: ReadonlyArray<Operation>, all: ToolsList): ReadonlyArray<Operation> => {
-  const operations = new Map(staticOperations.map(operation => [operation.id, operation] as const))
-  for (const tool of all.tools)
+const publishedOperations = (sources: {
+  readonly staticOperations: ReadonlyArray<Operation>
+  readonly contracts: ReadonlyArray<Operation>
+  readonly all: ToolsList
+}): ReadonlyArray<Operation> => {
+  const operations = new Map(sources.staticOperations.map(operation => [operation.id, operation] as const))
+  for (const operation of sources.contracts) if (!operations.has(operation.id)) operations.set(operation.id, operation)
+  for (const tool of sources.all.tools)
     if (!operations.has(tool.operation)) operations.set(tool.operation, { id: tool.operation, kind: tool.kind, description: tool.description })
   return [...operations.values()]
 }
@@ -230,6 +239,7 @@ export const collectInstallation = (repo: string) =>
     const on = yield* Effect.all(
       {
         operations: mao({ repo, args: ['ops', '--json'], schema: Schema.Array(Operation), config: boot }),
+        contracts: mao({ repo, args: ['ops', 'run', 'operations.contracts', '{}', '--json'], schema: ContractManifest, config: boot }),
         exposures: mao({ repo, args: ['ops', 'run', 'tools.exposed', '{}', '--json'], schema: Schema.Array(ExposureEntry), config: boot }),
         all: mao({ repo, args: ['ops', 'run', 'tools.list', '{"scope":"all"}', '--json'], schema: ToolsList, config: boot }),
         exposed: mao({ repo, args: ['ops', 'run', 'tools.list', '{}', '--json'], schema: ToolsList, config: boot }),
@@ -242,7 +252,7 @@ export const collectInstallation = (repo: string) =>
       { concurrency: 'unbounded' },
     )
     const registry: Registry = {
-      operations: publishedOperations(on.operations, on.all),
+      operations: publishedOperations({ staticOperations: on.operations, contracts: on.contracts.operations, all: on.all }),
       exposures: on.exposures,
       all: on.all,
       exposed: on.exposed,
@@ -252,7 +262,7 @@ export const collectInstallation = (repo: string) =>
     const catalog: CatalogRegistry = {
       defaults: defaults.filter(plugin => plugin.kind === 'builtin'),
       enabled: on.plugins.filter(plugin => plugin.kind === 'builtin'),
-      operations: on.operations,
+      operations: registry.operations,
       tools: on.all,
       commands: on.commands,
       profiles: on.profiles.profiles.filter(profile => profile.source === 'builtin'),

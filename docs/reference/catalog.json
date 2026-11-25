@@ -563,8 +563,8 @@
         },
         {
           "id": "agents.mail.watch",
-          "kind": "stream",
-          "description": "",
+          "kind": "subscription",
+          "description": "Follows messages between agents: first the current state of `id` (when given), then every change (sent, delivered, read, answered, refused) made in this process, filtered by `id` or `thread`. Read-only.",
           "destructive": false,
           "readOnly": false,
           "commands": []
@@ -2074,8 +2074,8 @@
         },
         {
           "id": "backlog.watch",
-          "kind": "stream",
-          "description": "",
+          "kind": "subscription",
+          "description": "Item changes from now on, for live boards. Read-only.",
           "destructive": false,
           "readOnly": false,
           "commands": []
@@ -4607,8 +4607,8 @@
         },
         {
           "id": "goals.watch",
-          "kind": "stream",
-          "description": "",
+          "kind": "subscription",
+          "description": "The current goal of a thread, then the goal again each time it changes (rounds, phase, evidence). Read-only.",
           "destructive": false,
           "readOnly": false,
           "commands": []
@@ -6937,8 +6937,8 @@
       "operations": [
         {
           "id": "presence.changed",
-          "kind": "stream",
-          "description": "",
+          "kind": "subscription",
+          "description": "Follow who watches a thread: the current view first, then a new view each time a watcher joins, leaves or expires (a renewed heartbeat sends nothing). Ends with PresenceDenied when the caller loses read access. Readers of the thread only.",
           "destructive": false,
           "readOnly": false,
           "commands": []
