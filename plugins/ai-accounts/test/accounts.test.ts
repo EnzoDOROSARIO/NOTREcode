@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits } from '@maocode/agent-runtimes'
-import type { KernelShape } from '@maocode/kernel'
-import { Effect, FileSystem, Tracer } from 'effect'
+import { contribute, defineOperation, definePlugin, type KernelShape } from '@maocode/kernel'
+import { Effect, FileSystem, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { NodeServices } from '@effect/platform-node'
 import {
@@ -404,6 +404,96 @@ describe('API-key accounts never expose the key', () => {
         spans.map(span => ({ name: span.name, attributes: [...span.attributes.entries()], events: span.events })),
       ])
       assert.notInclude(everything, sentinel)
+    }),
+  )
+})
+
+/** The shape of fleet's `fleet.run`, which ai-accounts calls by id to create a remote profile. */
+const fleetRun = defineOperation({
+  id: 'fleet.run',
+  kind: 'mutation',
+  input: Schema.Struct({
+    command: Schema.String,
+    workerId: Schema.optionalKey(Schema.String),
+    placement: Schema.optionalKey(Schema.String),
+    timeoutMs: Schema.optionalKey(Schema.Number),
+  }),
+  output: Schema.Struct({
+    placement: Schema.Struct({ workerId: Schema.String }),
+    result: Schema.Struct({ exitCode: Schema.NullOr(Schema.Number), stdout: Schema.String, stderr: Schema.String }),
+  }),
+})
+
+/**
+ * A stand-in for the worker holding a profile: `mkdir` there succeeds without spawning anything here. The claim in this
+ * file is which account is leased, not the remote command; `cli.system.test.ts` runs the real commands through it.
+ */
+const standInWorker = definePlugin({
+  id: 'fake-fleet',
+  version: '1.0.0',
+  operations: [fleetRun],
+  setup: Effect.succeed([
+    contribute(fleetRun).impl({
+      name: 'stand-in',
+      run: input => Effect.succeed({ placement: { workerId: input.workerId ?? 'here' }, result: { exitCode: 0, stdout: '', stderr: '' } }),
+    }),
+  ]),
+})
+
+describe('turns on the worker that holds the account', () => {
+  const remoteOnly = (kernel: KernelShape, id: string) =>
+    kernel.invoke(accountsAdd, { id, kind: 'claude', host: 'w1', profileDir: `/srv/maocode/profiles/claude/${id}` })
+
+  it.effect('remoteTurns is off by default: a remote account is not leased and the CLI keeps its own login', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ plugins: [standInWorker] })
+      yield* remoteOnly(kernel, 'claude-r')
+      const lease = yield* kernel.invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: [] })
+      assert.deepStrictEqual(lease, { account: null, environment: {} })
+    }),
+  )
+
+  it.effect('remoteTurns leases the remote account and names its worker, with the profile environment it runs as there', () =>
+    Effect.gen(function* () {
+      const { kernel, profilesRoot } = yield* accountsKernel({ accounts: { remoteTurns: true, probeOnSelect: false }, plugins: [standInWorker] })
+      yield* remoteOnly(kernel, 'claude-r')
+      const lease = yield* kernel.invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: [] })
+      assert.deepStrictEqual(lease, {
+        account: 'claude-r',
+        environment: {
+          CLAUDE_CONFIG_DIR: '/srv/maocode/profiles/claude/claude-r',
+          ANTHROPIC_API_KEY: null,
+          ANTHROPIC_AUTH_TOKEN: null,
+          CLAUDE_CODE_OAUTH_TOKEN: null,
+        },
+        host: 'w1',
+      })
+      // The local kind still wins when it has a usable account: remote is a fallback, not a preference.
+      yield* kernel.invoke(accountsAdd, { id: 'claude-local', kind: 'claude' })
+      const local = yield* kernel.invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: [] })
+      assert.deepStrictEqual(local, {
+        account: 'claude-local',
+        environment: {
+          CLAUDE_CONFIG_DIR: `${profilesRoot}/claude/claude-local`,
+          ANTHROPIC_API_KEY: null,
+          ANTHROPIC_AUTH_TOKEN: null,
+          CLAUDE_CODE_OAUTH_TOKEN: null,
+        },
+      })
+    }),
+  )
+
+  it.effect('a refusal names every skipped account, from this machine and the workers', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ accounts: { remoteTurns: true, probeOnSelect: false }, plugins: [standInWorker] })
+      yield* remoteOnly(kernel, 'claude-r1')
+      yield* remoteOnly(kernel, 'claude-r2')
+      yield* kernel.invoke(accountsDisable, { account: 'claude-r1' })
+      yield* kernel.invoke(accountsDisable, { account: 'claude-r2' })
+      const failure = yield* Effect.flip(kernel.invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: [] }))
+      assert(failure._tag === 'ExternalAccountUnavailable')
+      assert.match(failure.message, /claude-r1 \(disabled/)
+      assert.match(failure.message, /claude-r2 \(disabled/)
     }),
   )
 })

@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@maocode/agent-runtimes": "workspace:*",
+    "@maocode/fleet": "workspace:*",
     "@maocode/runtime": "workspace:*"
   }
 }

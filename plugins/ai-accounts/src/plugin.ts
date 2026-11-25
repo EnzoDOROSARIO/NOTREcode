@@ -1,4 +1,10 @@
-import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits, ExternalAccountUnavailable } from '@maocode/agent-runtimes'
+import {
+  agentExternalAccount,
+  agentExternalAccountFailed,
+  agentExternalRateLimits,
+  type ExternalAccountLease,
+  ExternalAccountUnavailable,
+} from '@maocode/agent-runtimes'
 import { contribute, definePlugin, KernelHandle } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
 import { migrate } from '@maocode/storage-sqlite'
@@ -25,6 +31,8 @@ import {
   accountsSelect,
   accountsStatus,
   localHost,
+  NoAccountAvailable,
+  type Skipped,
 } from './contracts.ts'
 import { Logins } from './detect.ts'
 import { rankBy } from './strategies.ts'
@@ -94,6 +102,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep(every), sweep)))
       }
       const agents = decoded.agents ?? defaultAgents
+      const remoteTurns = decoded.remoteTurns ?? false
 
       const strategies = [
         contribute(accountsRank).impl({ name: 'priority', match: { keys: ['priority'] }, run: input => Effect.succeed(rankBy.priority(input.candidates)) }),
@@ -124,10 +133,43 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const configured = yield* store.list({ kind, host: localHost })
-              // No account of that kind: the CLI keeps its own default login, as without this plugin.
-              if (configured.length === 0) return { account: null, environment: {} }
-              const selection = yield* accounts.select({ kind, thread: input.threadId, exclude: input.exclude })
-              return { account: selection.account.id, environment: accounts.environmentOf(selection.account) }
+              // No local account of that kind: the CLI keeps its own default login, as without this plugin (a remote one
+              // only when the installation opted in, since the turn then runs on that worker).
+              if (configured.length === 0 && remoteTurns !== true) return { account: null, environment: {} }
+              /** The lease for `host`, which is `local` here or the worker whose CLI profile the account uses. */
+              const leaseAt = (host: string) =>
+                accounts.select({ kind, host, thread: input.threadId, exclude: input.exclude }).pipe(
+                  Effect.map((selection): ExternalAccountLease =>
+                    host === localHost
+                      ? { account: selection.account.id, environment: accounts.environmentOf(selection.account) }
+                      : { account: selection.account.id, environment: accounts.environmentOf(selection.account), host },
+                  ),
+                  Effect.result,
+                )
+              const local = yield* leaseAt(localHost)
+              if (local._tag === 'Success') return local.success
+              if (remoteTurns !== true || local.failure._tag !== 'NoAccountAvailable') return yield* local.failure
+              // The local profiles are spent or signed out: try the workers holding one, in account order, and keep the
+              // first answer. Their refusals are collected too, so the failure names every account that was skipped.
+              const hosts = [...new Set((yield* store.list({ kind })).map(stored => stored.account.host))].filter(host => host !== localHost)
+              const skipped: Array<Skipped> = [...local.failure.skipped]
+              // Sequential and early-exit on purpose: the first worker with a usable account answers, and no later host's
+              // rounds are recorded for a turn it does not run.
+              // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+              for (const host of hosts) {
+                const attempt = yield* leaseAt(host)
+                if (attempt._tag === 'Success') return attempt.success
+                if (attempt.failure._tag === 'NoAccountAvailable') skipped.push(...attempt.failure.skipped)
+              }
+              return yield* new NoAccountAvailable({
+                kind,
+                skipped,
+                // Nothing to sign in or enable: the way out is adding an account, the local hint already says where.
+                hint:
+                  skipped.length === 0
+                    ? local.failure.hint
+                    : 'Sign the skipped accounts in (accounts.login), enable one (accounts.enable), wait for a reset, or add another account.',
+              })
             }).pipe(
               Effect.catchTags({
                 NoAccountAvailable: error =>

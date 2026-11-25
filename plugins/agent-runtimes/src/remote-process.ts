@@ -1,0 +1,177 @@
+import { Kernel, type WireError } from '@maocode/kernel'
+import { makeOscScanner } from '@maocode/inbox/osc'
+import { Cause, Effect, Exit, Fiber, Ref, Schema, Stream } from 'effect'
+import { ExternalAgentFailure } from './contracts.ts'
+import type { ProcessRequest } from './process.ts'
+
+/** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
+const stderrLines = 20
+
+/**
+ * A local copy of fleet's `fleet.exec` output, frame for frame: this package streams a turn through that operation by id
+ * (like ai-accounts calls `fleet.run`), so the fleet plugin stays optional and no import order binds the two.
+ */
+const FleetExecEvent = Schema.Union([
+  Schema.TaggedStruct('Stdout', { text: Schema.String }),
+  Schema.TaggedStruct('Stderr', { text: Schema.String }),
+  Schema.TaggedStruct('Exited', {
+    exitCode: Schema.NullOr(Schema.Number),
+    signal: Schema.NullOr(Schema.String),
+    timedOut: Schema.Boolean,
+    ranOn: Schema.String,
+  }),
+])
+type FleetExecEvent = typeof FleetExecEvent.Type
+
+export interface RemoteProcessRequest<E> extends ProcessRequest<E> {
+  /** The connected fleet worker whose profile holds the leased account. */
+  readonly workerId: string
+  /** The workspace root to snapshot and run the CLI in, on the worker. */
+  readonly workspace: string
+}
+
+const tail = (lines: ReadonlyArray<string>) => lines.slice(-stderrLines).join('\n')
+
+/** An operation's own error, as far as its recovery path needs to be readable: its tag, message and hint. */
+const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
+const decodeInner = Schema.decodeUnknownOption(InnerFailure)
+
+/**
+ * A by-id call fails with `OperationFailed` wrapping the operation's own error (`FleetFailure`, …): its message and hint
+ * are the ones a user can act on, so the run's reason carries them instead of the wire wrapper.
+ */
+const failureOf = (wire: WireError): ExternalAgentFailure => {
+  if (wire._tag === 'ResolutionError')
+    return new ExternalAgentFailure({
+      message: 'fleet.exec is not registered in this installation',
+      hint: 'Load the fleet plugin (fleet.enabled) so turns can run on the worker that holds the account, or move the account to this machine.',
+    })
+  if (wire._tag === 'OperationFailed') {
+    const inner = decodeInner(wire.error)
+    if (inner._tag === 'Some')
+      return new ExternalAgentFailure({
+        message: `the worker running this turn failed: ${inner.value.message ?? inner.value._tag}`,
+        hint: inner.value.hint ?? 'Check that the worker is connected (fleet.workers) and has the CLI installed, then retry the turn.',
+      })
+  }
+  return new ExternalAgentFailure({
+    message: `the worker running this turn failed: ${wire._tag}`,
+    hint: 'Check that the worker is connected (fleet.workers) and has the CLI installed, then retry the turn.',
+  })
+}
+
+const frameUnderstood = new ExternalAgentFailure({
+  message: 'the worker streamed a frame this runtime does not understand',
+  hint: 'Upgrade maocode on this machine and on the worker (`mao upgrade`) so both speak the same fleet protocol, then retry agent.run.',
+})
+
+const decodeEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(FleetExecEvent))
+
+/**
+ * Runs one CLI turn on the fleet worker that holds the leased account: `fleet.exec` streams the worker's stdout and
+ * stderr here, so event parsing, messages, usage and the OSC escapes are the same code as a local turn. Interrupting the
+ * fiber sends the op's cancel, which kills the CLI's process group on the worker.
+ */
+export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const stdin = request.protocol.stdin(request.prompt)
+      const args = [...request.extraArgs, ...request.protocol.args({ prompt: request.prompt, sessionId: request.sessionId })]
+      const scanner = makeOscScanner()
+      const stderr = yield* Ref.make<ReadonlyArray<string>>([])
+      const stderrPending = yield* Ref.make('')
+      const unhandled = yield* Ref.make(0)
+      const seen = yield* Ref.make(0)
+      const stopped = yield* Ref.make<{ readonly exitCode: number | null; readonly signal: string | null } | null>(null)
+      const remainder = yield* Ref.make('')
+
+      /** Text without notification escapes; a sequence split across chunks is held until it completes. */
+      const scan = (text: string) =>
+        Effect.gen(function* () {
+          const scanned = scanner.push(text)
+          const notify = request.onNotifications
+          if (scanned.notifications.length > 0 && notify !== undefined) yield* notify(scanned.notifications)
+          return scanned.text
+        })
+
+      const handleLine = (line: string) =>
+        Effect.gen(function* () {
+          const parsed = request.protocol.parseLine(line)
+          if (parsed._tag === 'None') {
+            yield* Ref.update(unhandled, count => count + 1)
+            return
+          }
+          yield* Ref.update(seen, count => count + 1)
+          yield* request.onEvents(parsed.value)
+        })
+
+      /** Complete lines only, holding the cut last line for the next chunk; `end` reads it as the final line. */
+      const feed = (text: string, end: boolean) =>
+        Effect.gen(function* () {
+          const combined = (yield* Ref.get(remainder)) + text
+          const lines = combined.split('\n')
+          const cut = lines.pop() ?? ''
+          yield* Ref.set(remainder, end ? '' : cut)
+          if (end && cut !== '') lines.push(cut)
+          // In order: the CLI's lines are applied as produced (a session marker before the parts on the same line).
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+          for (const line of lines) yield* handleLine(line)
+        })
+
+      const handle = (frame: FleetExecEvent): Effect.Effect<void, E> =>
+        Effect.gen(function* () {
+          if (frame._tag === 'Exited') {
+            yield* Ref.set(stopped, { exitCode: frame.exitCode, signal: frame.signal })
+            return
+          }
+          const text = yield* scan(frame.text)
+          if (frame._tag === 'Stderr') {
+            const combined = (yield* Ref.get(stderrPending)) + text
+            const lines = combined.split('\n')
+            const cut = lines.pop() ?? ''
+            yield* Ref.set(stderrPending, cut)
+            yield* Ref.update(stderr, kept => [...kept, ...lines.filter(line => line !== '')].slice(-stderrLines))
+            return
+          }
+          yield* feed(text, false)
+        })
+
+      const exec = {
+        workerId: request.workerId,
+        binary: request.binary,
+        args,
+        env: request.environment,
+        workspace: request.workspace,
+      }
+      // Absent, not null: no stdin at all, as for a local spawn with stdin: 'ignore'.
+      const collect = kernel.streamEncoded('fleet.exec', stdin === null ? exec : { ...exec, stdin }).pipe(
+        Stream.mapError(failureOf),
+        Stream.mapEffect(frame => decodeEvent(frame).pipe(Effect.mapError(() => frameUnderstood))),
+        Stream.runForEach(handle),
+        // A sequence or line cut by the stream's end is still text the CLI produced.
+        Effect.andThen(Effect.suspend(() => feed(scanner.flush(), true))),
+      )
+
+      const fiber = yield* Effect.forkScoped(collect)
+      request.register(Effect.ignore(Fiber.interrupt(fiber)))
+      yield* Effect.addFinalizer(() => Effect.sync(request.unregister))
+      const exit = yield* Effect.exit(Fiber.join(fiber))
+      const outcome = yield* Ref.get(stopped)
+      const pendingStderr = yield* Ref.get(stderrPending)
+      const collected = {
+        // A last stderr line without its newline is still the CLI's error.
+        stderr: tail([...(yield* Ref.get(stderr)), ...(pendingStderr === '' ? [] : [pendingStderr])]),
+        unhandledLines: yield* Ref.get(unhandled),
+        events: yield* Ref.get(seen),
+        ranOn: request.workerId,
+      }
+      if (!Exit.isSuccess(exit)) {
+        // The interrupt path: interrupting the fiber closed the stream, which sent `fleet.exec`'s cancel and killed the
+        // worker's process group. That is an outcome, not a crash: the run decides what it means.
+        if (Cause.hasInterrupts(exit.cause)) return { exitCode: null, signal: 'interrupted', ...collected }
+        return yield* Effect.failCause(exit.cause)
+      }
+      return { exitCode: outcome?.exitCode ?? null, signal: outcome?.signal ?? null, ...collected }
+    }),
+  ).pipe(Effect.withSpan('agent remote turn', { attributes: { binary: request.binary, worker: request.workerId } }))

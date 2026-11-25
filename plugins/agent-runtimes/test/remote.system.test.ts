@@ -1,0 +1,162 @@
+import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
+import { NodeServices } from '@effect/platform-node'
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { assert, describe, it } from '@effect/vitest'
+import { agentInterrupt, agentRun } from '@maocode/agent-loop'
+import { fleetEnroll, hostedFleetPlugin, runWorker } from '@maocode/fleet'
+import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import type { Runtime } from '@maocode/runtime'
+import { runsGet, runsWatch } from '@maocode/runs'
+import { messagesList, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
+import { Deferred, Effect, Fiber, FileSystem, Layer, Path, type Scope, Stream } from 'effect'
+import { agentExternalAccount } from '../src/index.ts'
+import { scratch, session, type RuntimeMode } from './harness.ts'
+
+/**
+ * A worker runs the fake CLI on this machine through a real loopback WebSocket and a real snapshot, so a loaded machine
+ * can spend seconds starting the worker and the child. The deadline bounds a hung run; it asserts nothing about speed.
+ */
+const deadline = 20_000
+
+/** The CLI profile the leased account names: a path on the worker, which the fake CLI only prints. */
+const workerProfile = '/srv/maocode/w1/claude'
+
+/** A stand-in ai-accounts: every turn leases an account whose CLI profile lives on worker `w1`. */
+const accountOnWorker = definePlugin({
+  id: 'test-account-on-worker',
+  version: '1.0.0',
+  operations: [agentExternalAccount],
+  setup: Effect.succeed([
+    contribute(agentExternalAccount).impl({
+      name: 'account-on-worker',
+      strength: 'normal',
+      run: () => Effect.succeed({ account: 'claude-w1', environment: { CLAUDE_CONFIG_DIR: workerProfile }, host: 'w1' }),
+    }),
+  ]),
+})
+
+/** Provides a plugin's setup services from the test entry point, as the real CLI does at boot. */
+const withSpawner = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plugin<never> =>
+  definePlugin({
+    id: plugin.id,
+    version: plugin.version,
+    operations: plugin.operations ?? [],
+    setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
+  })
+
+const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom, NodeSocket.layerWebSocketConstructor)
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, Scope.Scope | NodeServices.NodeServices>, timeout: number) =>
+  it.live(name, () => Effect.scoped(test()).pipe(Effect.provide(platformLayer)), timeout)
+
+type Scratch = Awaited<Effect.Success<typeof scratch>>
+type SessionUse = (dirs: Scratch) => Effect.Effect<void, unknown, Kernel | Runtime | NodeServices.NodeServices>
+
+/** A runtime that hosts the fleet coordinator, a leased account on `w1`, and a real worker joined to that coordinator. */
+const withWorker = (mode: RuntimeMode, use: SessionUse) =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    yield* session(
+      {
+        ...dirs,
+        mode,
+        plugins: [withSpawner(hostedFleetPlugin({ listen: { host: '127.0.0.1', port: 0 } }), NodeServices.layer), accountOnWorker],
+      },
+      use(dirs),
+    )
+  })
+
+const joinWorker = (home: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const path = yield* Path.Path
+    const enrollment = yield* kernel.invoke(fleetEnroll, {})
+    const joined = yield* Deferred.make<void>()
+    const workerHome = path.join(home, 'worker')
+    // Detached on purpose: the worker outlives this helper's scope and the test interrupts it once it is done.
+    const fiber = yield* Effect.forkDetach(
+      Effect.scoped(
+        runWorker({
+          url: enrollment.url,
+          token: enrollment.token,
+          workerId: 'w1',
+          homeDirectory: workerHome,
+          onJoined: Deferred.succeed(joined, undefined),
+        }),
+      ).pipe(Effect.provide(platformLayer)),
+    )
+    yield* Deferred.await(joined).pipe(Effect.timeout('10 seconds'))
+    return { workerHome, fiber }
+  })
+
+describe.concurrent('turns on the worker that holds the account', () => {
+  live(
+    'the CLI runs in the worker snapshot with the leased profile, and the run records where it ran',
+    () =>
+      withWorker('claude', dirs =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const fs = yield* FileSystem.FileSystem
+          const worker = yield* joinWorker(dirs.home)
+          const workerHome = worker.workerHome
+          // A workspace always has files; the fake CLI's snapshot must carry the thread's content to the worker.
+          yield* fs.writeFileString(`${dirs.workspace}/README.md`, '# fixture\n')
+          yield* Effect.gen(function* () {
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'remote turn' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'read the readme' }] })
+            const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+            const detail = yield* kernel.invoke(runsGet, { runId: started.runId })
+            assert.strictEqual(started.state, 'completed', detail.reason ?? '')
+            const page = yield* kernel.invoke(messagesList, { thread: thread.id, limit: 200 })
+            const text = page.messages
+              .flatMap(message => message.parts)
+              .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
+              .join('\n')
+            // The CLI's cwd is the worker's materialized snapshot, not the coordinator's thread workspace.
+            const realWorkerHome = yield* fs.realPath(workerHome)
+            assert.include(text, `cwd:${realWorkerHome}/runs/`)
+            assert.notInclude(text, `cwd:${dirs.workspace}`)
+            // The lease named a profile the CLI on the worker reads; the environment carried it there.
+            assert.include(text, `profile:${workerProfile}`)
+            assert.deepInclude((yield* kernel.invoke(runsGet, { runId: started.runId })).output, { ranOn: 'w1' })
+          }).pipe(Effect.ensuring(Fiber.interrupt(worker.fiber)))
+        }),
+      ),
+    deadline,
+  )
+
+  live(
+    'agent.interrupt on a remote turn records the cancel and kills the worker process group',
+    () =>
+      withWorker('hang', dirs =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const path = yield* Path.Path
+          const worker = yield* joinWorker(dirs.home)
+          yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.writeFileString(`${dirs.workspace}/README.md`, '# fixture\n')))
+          yield* Effect.gen(function* () {
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'remote hang' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'work forever' }] })
+            const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+            const working = yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.filter(event => event._tag === 'Delta' && event.message.parts.some(part => part._tag === 'Text' && part.text.includes('working'))),
+              Stream.runHead,
+              Effect.timeout('10 seconds'),
+            )
+            assert.isTrue(working._tag === 'Some', 'the worker streamed the CLI output before the interrupt')
+            // The worker materialized the snapshot it ran the CLI in: a local turn would leave its runs directory empty.
+            const runs = yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.readDirectory(path.join(worker.workerHome, 'runs'))))
+            assert.isAbove(runs.length, 0, 'the worker ran the turn in its own snapshot')
+            yield* kernel.invoke(agentInterrupt, { runId: started.runId })
+            const cancelled = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+              Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'cancelled'),
+              Stream.runHead,
+              Effect.timeout('10 seconds'),
+            )
+            assert.isTrue(cancelled._tag === 'Some', 'the run ends cancelled')
+          }).pipe(Effect.ensuring(Fiber.interrupt(worker.fiber)))
+        }),
+      ),
+    deadline,
+  )
+})

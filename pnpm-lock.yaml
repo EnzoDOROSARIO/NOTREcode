@@ -1638,6 +1638,9 @@ importers:
       '@maocode/agent-runtimes':
         specifier: workspace:*
         version: link:..
+      '@maocode/fleet':
+        specifier: workspace:*
+        version: link:../../fleet
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime

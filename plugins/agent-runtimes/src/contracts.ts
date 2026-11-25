@@ -102,6 +102,8 @@ export const ExternalProcessResult = Schema.Struct({
   /** The account the final attempt ran as, and the accounts that failed before it (quota or sign-in). */
   account: Schema.optionalKey(Schema.NullOr(Schema.String)),
   failedAccounts: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** `local`, or the worker the CLI ran on when the lease named one (`ExternalAccountLease.host`). */
+  ranOn: Schema.optionalKey(Schema.String),
 })
 export type ExternalProcessResult = typeof ExternalProcessResult.Type
 
@@ -128,6 +130,8 @@ export const ExternalTurnOutput = Schema.Struct({
   account: Schema.optionalKey(Schema.NullOr(Schema.String)),
   exitCode: Schema.NullOr(Schema.Int),
   toolCalls: Count,
+  /** `local`, or the idle worker that ran the CLI when the account's profile lives there. */
+  ranOn: Schema.optionalKey(Schema.String),
 })
 export type ExternalTurnOutput = typeof ExternalTurnOutput.Type
 
@@ -161,6 +165,11 @@ export class ExternalAccountUnavailable extends Schema.TaggedError<ExternalAccou
 export const ExternalAccountLease = Schema.Struct({
   account: Schema.NullOr(Schema.String),
   environment: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+  /**
+   * `local` or absent: the CLI runs in this process, on the thread's workspace. A fleet worker id: the CLI runs on that
+   * worker, inside its synced copy of the workspace, with `environment` selecting the profile that lives there.
+   */
+  host: Schema.optionalKey(Schema.String),
 })
 export type ExternalAccountLease = typeof ExternalAccountLease.Type
 

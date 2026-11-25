@@ -100,7 +100,7 @@ same CLI session.
 ## Accounts
 
 The runtime does not know accounts; it defines the seam. `agent.external.account` (match key: the agent id) returns
-`{ account, environment }`: the CLI is spawned with that environment (a string sets a variable, `null` removes an
+`{ account, environment, host }`: the CLI is spawned with that environment (a string sets a variable, `null` removes an
 inherited one such as `ANTHROPIC_API_KEY`). `@maocode/ai-accounts` registers it and leases a Claude or Codex profile
 (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). When the CLI fails before posting any content and its failure text reads as a
 quota (`usage limit`, `rate limit`, `quota`, …) or sign-in refusal, the turn reports `agent.external.accountFailed` and
@@ -109,6 +109,21 @@ session marker records the account, and a turn leased to another account starts 
 in the other profile). Without an account plugin nothing changes: the CLI uses its own login. The rate-limit windows a
 leased turn reports go to `agent.external.rateLimits`, so the account plugin keeps its quota current without a probe
 process; a failed report is logged and never fails the turn.
+
+## Remote turns
+
+A lease may name a fleet worker (`host`, `ExternalAccountLease`): `{ account, environment, host: 'w1' }`. When it does, the
+CLI does not run here. The runtime streams `fleet.exec` by id on that worker, inside a synced snapshot of the thread's
+workspace, with the same arguments, stdin and profile environment, and decodes the worker's stdout with the same
+protocol: messages, usage, rate limits, session markers and terminal notifications behave exactly as on this machine.
+`fleet.exec` is called by id (`ResolutionError` → `ExternalAgentFailure` with the way out), so this package stays
+independent of fleet, and `fleet.exec` is absent the run fails with a hint to load the fleet plugin or move the account.
+`agent.interrupt` interrupts the stream, which sends `fleet.exec`'s cancel and kills the CLI's process group on the
+worker. The turn's output records where it ran (`ranOn`: `local`, or the worker id), and so does its `ExternalProcessResult`.
+
+What does not come back: **edits the CLI makes stay in the worker's snapshot**. The worker materializes a content-addressed
+copy of the workspace that is pruned with its cache; nothing copies changes home. A turn whose value is the files it
+wrote needs those files fetched from the worker (see the Open item below).
 
 ## Design decisions
 
@@ -151,6 +166,10 @@ on an ended Claude run starts a follow-up turn that resumes `sess-1`, and `now` 
    message fails `NothingToRun`; a second turn resumes with `--resume` and only the new prompt; `resume: false` starts a
    fresh session each turn; a Codex turn maps a command to a shell call/result, records usage and resumes its thread;
    `agent.interrupt` kills the hanging fake CLI and the run reaches `cancelled`.
+3. `test/remote.system.test.ts` (system, real worker and processes): a hosted fleet coordinator with a real worker joined
+   over loopback, and a stand-in account plugin leasing a profile on that worker. One turn runs the fake CLI in the
+   worker's materialized snapshot (its `cwd` is under the worker's `runs/`, its `profile:` is the leased directory) and the
+   run's output says `ranOn: 'w1'`; `agent.interrupt` cancels a hanging remote turn.
 
 Opt-in smoke test, never run by vitest:
 
@@ -178,16 +197,24 @@ state and the thread's text.
    before a crash is lost (streamed stdout lines could be forwarded to a live feed).
 4. **Resume failure is manual.** If the stored CLI session was deleted/expired, the turn fails with the CLI's stderr;
    there is no automatic fresh-session retry (which could duplicate work). Reload the runtime with `{ resume: false }`.
-5. **Crash window.** A crash after posting messages/usage and before the activity commit repeats them on retry.
-6. **No images, attachments or structured output.** Only `Text` parts become the prompt; attachments are ignored.
-7. **Codex defaults.** `codex exec --skip-git-repo-check --sandbox workspace-write`, resuming with `exec resume`; a
+5. **Remote edits stay on the worker.** A turn leased to a worker runs in that worker's snapshot, and the snapshot is not
+   carried back: the thread gets the transcript, not the files. Closing the loop needs a snapshot diff (or a per-run
+   artifact upload) and a conflict story for two turns editing the same path;
+   [plans/17-verification-debt.md](../../plans/17-verification-debt.md) tracks it. Use a remote turn for what its transcript
+   proves (reads, queries, a deploy that runs where it runs), not for editing this checkout.
+6. **A remote turn's quota reads are still local.** `accounts.quota` reads through the CLI with its stdin open, which
+   `fleet.run` cannot do; a remote account keeps reporting `unknown` until the quota exchange itself runs through
+   `fleet.exec`.
+7. **Crash window.** A crash after posting messages/usage and before the activity commit repeats them on retry.
+8. **No images, attachments or structured output.** Only `Text` parts become the prompt; attachments are ignored.
+9. **Codex defaults.** `codex exec --skip-git-repo-check --sandbox workspace-write`, resuming with `exec resume`; a
    different sandbox/trust profile is passed through `args`. Project trust is whatever `codex` has on this machine.
-8. **Claude permissions.** No `--allowedTools` or `--permission-mode` is added; under a non-interactive run, calls that
-   need approval are denied by Claude Code. Pass those flags through `args` (for example
-   `args: ['--permission-mode', 'acceptEdits']`).
-9. **One CLI process per turn.** No streaming input for follow-ups inside a running turn, no parallel external turns on
-   the same thread, and the per-thread lock is process-local.
-10. **Cost precision.** Claude's cost is the conversation total the CLI reports (not just this turn) and Codex's is 0;
+10. **Claude permissions.** No `--allowedTools` or `--permission-mode` is added; under a non-interactive run, calls that
+    need approval are denied by Claude Code. Pass those flags through `args` (for example
+    `args: ['--permission-mode', 'acceptEdits']`).
+11. **One CLI process per turn.** No streaming input for follow-ups inside a running turn, no parallel external turns on
+    the same thread, and the per-thread lock is process-local.
+12. **Cost precision.** Claude's cost is the conversation total the CLI reports (not just this turn) and Codex's is 0;
     a CLI that reports no usage produces no `usage.record` and no estimate.
-11. **Account refusals are recognized by text.** A CLI wording a quota or sign-in refusal differently fails the turn
+13. **Account refusals are recognized by text.** A CLI wording a quota or sign-in refusal differently fails the turn
     instead of moving to the next account; a refusal after the CLI already posted output is never retried.

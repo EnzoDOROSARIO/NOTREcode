@@ -12,13 +12,13 @@ reference, resolved server-side.
 
 ## What it provides
 
-| Export                                                                     | What                                                                                                                                                                                                                                                                                                           |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `aiAccountsPlugin(options?)`                                               | The accounts plugin: SQLite tables, the `accounts.*` operations, the built-in strategies, and the `agent.external.account` seam that agent-runtimes calls. Setup needs `SqlClient`, `FileSystem`, `Path`, `ChildProcessSpawner`; `Secrets` (models) is optional.                                               |
-| `aiAccountsModelsPlugin()`                                                 | Routes `models.invoke` through API-key accounts: `models.account` selects among them, a quota/credential refusal falls back to the next key, `models.list` marks those providers available. Loaded by the `ai-accounts` built-in next to `aiAccountsPlugin`; without the models plugin it contributes nothing. |
-| `AiAccountsOptions` (also `@maocode/ai-accounts/options`, Schema only)     | Plugin options (Schema): `profilesRoot`, `strategy`, `probeOnSelect`, `probeDeadlineMs`, `statusTtlMs`, `quotaTtlMs`, `refreshIntervalMs`, `exhaustedCooldownMs`, `cliTimeoutMs`, `loginTimeoutMs`, `cli` (binary override per kind), `agents` (agent id → kind).                                              |
-| `accounts*` operations, `Account`, `AuthStatus`, `Quota`, `QuotaWindow`, … | Contracts (also at `@maocode/ai-accounts/contracts`).                                                                                                                                                                                                                                                          |
-| `profileEnvironment(kind, dir)`                                            | The variables that select a CLI profile (paths only; `null` removes an inherited credential variable).                                                                                                                                                                                                         |
+| Export                                                                     | What                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aiAccountsPlugin(options?)`                                               | The accounts plugin: SQLite tables, the `accounts.*` operations, the built-in strategies, and the `agent.external.account` seam that agent-runtimes calls. Setup needs `SqlClient`, `FileSystem`, `Path`, `ChildProcessSpawner`; `Secrets` (models) is optional.                                                                             |
+| `aiAccountsModelsPlugin()`                                                 | Routes `models.invoke` through API-key accounts: `models.account` selects among them, a quota/credential refusal falls back to the next key, `models.list` marks those providers available. Loaded by the `ai-accounts` built-in next to `aiAccountsPlugin`; without the models plugin it contributes nothing.                               |
+| `AiAccountsOptions` (also `@maocode/ai-accounts/options`, Schema only)     | Plugin options (Schema): `profilesRoot`, `strategy`, `probeOnSelect`, `probeDeadlineMs`, `statusTtlMs`, `quotaTtlMs`, `refreshIntervalMs`, `exhaustedCooldownMs`, `cliTimeoutMs`, `loginTimeoutMs`, `cli` (binary override per kind), `agents` (agent id → kind), `remoteTurns` (lease accounts whose profile lives on a fleet worker; off). |
+| `accounts*` operations, `Account`, `AuthStatus`, `Quota`, `QuotaWindow`, … | Contracts (also at `@maocode/ai-accounts/contracts`).                                                                                                                                                                                                                                                                                        |
+| `profileEnvironment(kind, dir)`                                            | The variables that select a CLI profile (paths only; `null` removes an inherited credential variable).                                                                                                                                                                                                                                       |
 
 ### Operations
 
@@ -71,8 +71,9 @@ A subscription is not a model route: its turns run through the official CLI as a
 3. An account is exhausted when a plan window (session, weekly, monthly; never a model-scoped one) is at 100% and the
    user did not allow billed extra usage (`allowExtraUsage`, default false), until that window's reset; or when a runtime
    reported a quota refusal, until the fullest window's reset, else `exhaustedCooldownMs` (15 minutes). It lifts by itself.
-4. External turns: agent-runtimes asks `agent.external.account` for a lease (`{ account, environment }`), spawns the CLI
-   with that environment, and on a quota or sign-in refusal _before any output_ reports `agent.external.accountFailed`
+4. External turns: agent-runtimes asks `agent.external.account` for a lease (`{ account, environment, host }`), spawns
+   the CLI with that environment (or streams it on `host` when the account's profile lives on a fleet worker, see
+   [Turns on a remote worker](#turns-on-a-remote-worker)), and on a quota or sign-in refusal _before any output_ reports `agent.external.accountFailed`
    and retries with the next account (`accountAttempts`, default 3). A CLI session lives in the profile that created it:
    the session marker records the account, and a turn on another account starts a fresh session. With no account of the
    kind configured the CLI keeps its own default login, as before; so does an external agent the `agents` option does
@@ -82,6 +83,18 @@ A subscription is not a model route: its turns run through the official CLI as a
 5. Model calls: `aiAccountsModelsPlugin` pins `request.account`; a `quota`/`auth` `ModelError` before the first part
    records the refusal and tries the next key, inside the models fallback chain (every key of a model before another
    model).
+
+## Turns on a remote worker
+
+An account whose CLI profile lives on a fleet worker (`accounts.add { host: 'w1', profileDir }`) can run the turn there:
+set `remoteTurns: true`. `agent.external.account` then leases the local accounts first and, when none is usable, asks each
+worker host that holds a `kind` account for one; the lease carries `host`, and agent-runtimes streams the CLI on that
+worker through `fleet.exec` (by id, so neither plugin imports the other). Nothing changes for an installation that leaves
+the option off: a remote account is not leased, and with no local account the CLI keeps its own login.
+
+The worker must be connected (`fleet.workers`) and run a maocode with `fleet.exec`; without the fleet plugin, or with a
+worker disconnected, the turn fails with the way out. **The account's quota reading stays local:** `accounts.quota` runs
+the CLI with its stdin open, which `fleet.run` cannot do, so a remote account still reports `unknown` (Open items).
 
 ## Keeping quota fresh
 
@@ -167,6 +180,10 @@ it receives through the environment, so a correct answer proves the isolation.
    later and a concurrent `accounts.refresh` joins it); login instructions and interactive login; a missing binary; a
    remote account through a stand-in `fleet.run`.
 
+`test/accounts.test.ts` also covers remote turns: `remoteTurns` off (a remote-only account is not leased) and on (the
+lease names the account, its profile environment and `host: 'w1'`; a local account still wins), and a refusal that names
+every skipped account from every host.
+
 The other half of the seam is covered in `plugins/agent-runtimes/test/accounts.system.test.ts` (a real turn falls back
 from an exhausted profile to the next, resumes only within the same account, and each attempt's `rate_limit_event`
 reaches `agent.external.rateLimits` for its account), `plugins/agent-runtimes/test/protocols.test.ts` (the recorded
@@ -181,10 +198,10 @@ MAOCODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts
 
 ## Open
 
-1. **Remote quota and remote turns.** Remote accounts get status and login instructions through `fleet.run`; quota
-   reads keep the CLI's stdin open, which `fleet.run` cannot, so they report `unknown`. External turns run locally, so
-   `agent.external.account` only leases `local` accounts. Running a CLI turn on the worker that holds the profile needs
-   a fleet "run with stdin/stream" operation.
+1. **Remote quota reads.** Remote accounts get status and login instructions through `fleet.run`; quota reads keep the
+   CLI's stdin open, which `fleet.run` cannot, so they report `unknown`. External turns do run on the worker that holds
+   the profile (opt-in `remoteTurns`, through `fleet.exec`, which does stream and feed stdin); the quota exchange itself
+   still goes through `fleet.run` and stays `unknown` until the CLI runner moves onto `fleet.exec` too.
 2. **Copilot status and quota.** The Copilot CLI has no non-interactive status or usage command; both stay `unknown`.
    Copilot stores its token in the system keychain, possibly shared across `COPILOT_HOME`s: two Copilot accounts on one
    machine may not be isolated (unverified).

@@ -22,6 +22,7 @@ import {
 } from './contracts.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { runExternalProcess } from './process.ts'
+import { runRemoteExternalProcess } from './remote-process.ts'
 
 const participantIdOf = (agent: string) => `agent:${agent}`
 
@@ -211,7 +212,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         yield* Ref.set(sessionId, resumable)
         yield* Ref.set(failure, null)
         const producedBefore = yield* Ref.get(produced)
-        const result = yield* runExternalProcess(deps.spawner, {
+        const request = {
           binary: deps.binary,
           extraArgs: deps.args,
           cwd: root.root,
@@ -219,11 +220,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           protocol: deps.protocol,
           prompt,
           sessionId: resumable,
-          register: kill => deps.register(runId, kill),
+          register: (kill: Effect.Effect<void>) => deps.register(runId, kill),
           unregister: () => deps.unregister(runId),
           onEvents,
           onNotifications,
-        })
+        }
+        // A lease naming a worker means the profile (and its quota) lives there: the CLI runs in that worker's snapshot.
+        const host = leased.host
+        const result = yield* host === undefined || host === 'local'
+          ? Effect.map(runExternalProcess(deps.spawner, request), outcome => ({ ...outcome, ranOn: 'local' }))
+          : runRemoteExternalProcess({ ...request, workerId: host, workspace: root.root })
         const reported = yield* Ref.get(failure)
         const silent = (yield* Ref.get(produced)) === producedBefore
         const refusal =
@@ -260,5 +266,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
         hint: failureHint(deps.binary),
       })
-    return { sessionId: storedSession, exitCode: outcome.exitCode, toolCalls: yield* Ref.get(toolCalls), account: outcome.account ?? null }
+    return {
+      sessionId: storedSession,
+      exitCode: outcome.exitCode,
+      toolCalls: yield* Ref.get(toolCalls),
+      account: outcome.account ?? null,
+      ranOn: outcome.ranOn ?? 'local',
+    }
   })

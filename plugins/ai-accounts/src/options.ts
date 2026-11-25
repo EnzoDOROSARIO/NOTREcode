@@ -42,5 +42,10 @@ export const AiAccountsOptions = Schema.Struct({
   ),
   /** External agent id → account kind it runs as. Default `{ 'claude-code': 'claude', codex: 'codex' }`; `{}` turns the integration off. */
   agents: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(['claude', 'codex', 'opencode', 'copilot']))),
+  /**
+   * Also lease accounts whose CLI profile lives on a fleet worker (`accounts.add { host }`); the turn then runs on that
+   * worker, through `fleet.exec`. Off by default: it needs a connected worker, and it spends that machine's time.
+   */
+  remoteTurns: Schema.optionalKey(Schema.Boolean),
 })
 export type AiAccountsOptions = typeof AiAccountsOptions.Type
