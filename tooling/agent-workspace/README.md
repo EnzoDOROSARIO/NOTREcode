@@ -3,15 +3,22 @@
 One jj workspace per agent, so parallel agents stop editing, snapshotting and installing into the same working copy.
 
 ```sh
-pnpm run agent:workspace <name> [--revision <rev>] [--no-install]   # create <repo-parent>/agent-<name>
-pnpm run agent:workspace --list                                    # agent workspaces and the changes each holds
-pnpm run agent:workspace --remove <name>                           # forget + delete, refused while it holds work
-node --run agent:workspace -- <name>                               # same, without pnpm's startup (see plans/25)
+pnpm run agent:workspace <name> [--base <revset>] [--no-install]  # create <repo-parent>/agent-<name>
+pnpm run agent:workspace --list                                   # agent workspaces and the changes each holds
+pnpm run agent:workspace --remove <name>                          # forget + delete, refused while it holds work
+node --run agent:workspace -- <name>                              # same, without pnpm's startup (see plans/25)
 ```
 
 `<name>` creates the jj workspace `agent-<name>` at `<parent of the current workspace root>/agent-<name>`, prints its
-absolute path and the base revision (`agent-<name>@-`, by default the parent of the caller's `@`; `--revision` picks
-another), then runs `pnpm install --frozen-lockfile --prefer-offline` in it when it has a `pnpm-lock.yaml`.
+absolute path and the base it starts from (`<revset> <change id> <commit id> <description>`), then runs
+`pnpm install --frozen-lockfile --prefer-offline` in it when it has a `pnpm-lock.yaml`.
+
+## Base revision
+
+The base is `main@origin` when that bookmark exists, else jj's `trunk()`; `--base <revset>` overrides both. It used to
+be `agent-<name>@-`, the parent of the caller's `@`, so an agent launched from a local integration commit started several
+commits behind `main@origin` and failed on bugs already fixed there. `--base` replaces the former `--revision` flag: that
+one picked a revision instead of the trunk, so it could not fix the default.
 
 `--list` shows every workspace whose name starts with `agent-`, its `@` and the changes it **holds**: non-empty commits
 reachable from its `@` and from no bookmark, remote bookmark or other workspace's `@`. That is exactly the work that
@@ -75,14 +82,19 @@ install costs 33 MB and under 10 s, so the symlink saves nothing worth that risk
 `test/agent-workspace.system.test.ts` (system project: it spawns jj and the compiler) builds scratch jj repositories
 with their own `JJ_CONFIG`:
 
-1. a created workspace is in `jj workspace list`, sits beside the repository, is based on `base`, and typechecks with
-   `tsrs`; the same check fails after a type error is written into it;
+1. a created workspace is in `jj workspace list`, sits beside the repository, starts from `main@origin` (a fake
+   remote: a second jj repository fetched into it), and typechecks with `tsrs`; the same check fails after a type error
+   is written into it;
 2. two workspaces are isolated: an edit in one is held by it, the other's files, `@` and diff stay untouched;
 3. `--remove` refuses an uncommitted change and names it; the folder and workspace remain;
 4. `--remove` refuses a committed change no bookmark keeps, then succeeds once a bookmark holds it;
-5. a name that is not a slug (`../escape`) is rejected before jj runs.
+5. with the caller's `@` on a side commit, a workspace still starts from `main@origin` (the trunk's files, not the side
+   commit's), and `--base` starts one from another revision;
+6. without a `main@origin` bookmark the base falls back to `trunk()`, the root commit of a repository with no remote;
+7. a name that is not a slug (`../escape`) is rejected before jj runs.
 
-Mutations checked: disabling the refusal fails tests 3 and 4; counting only `@` (not committed work) fails test 4.
+Mutations checked: dropping the `main@origin` default fails test 5; always using `main@origin` (no existence probe) fails
+test 6; disabling the refusal fails tests 3 and 4; counting only `@` (not committed work) fails test 4.
 
 ## Progress
 

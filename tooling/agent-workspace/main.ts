@@ -3,14 +3,14 @@ import { Console, Effect, Path, Schema, Stdio } from 'effect'
 import { AgentWorkspaces } from './agent-workspace.ts'
 
 /**
- * `pnpm run agent:workspace <name> [--revision <rev>] [--no-install]` creates `<repo-parent>/agent-<name>` as a jj
+ * `pnpm run agent:workspace <name> [--base <revset>] [--no-install]` creates `<repo-parent>/agent-<name>` as a jj
  * workspace and installs its dependencies; `--list` shows the agent workspaces and the changes each one holds;
  * `--remove <name>` forgets one and deletes its folder, refusing while it holds a change nothing else keeps.
  */
 
 class AgentWorkspaceUsage extends Schema.TaggedError<AgentWorkspaceUsage>()('AgentWorkspaceUsage', { message: Schema.String, hint: Schema.String }) {}
 
-const usage = 'Usage: agent:workspace <name> [--revision <rev>] [--no-install] | --list | --remove <name>'
+const usage = 'Usage: agent:workspace <name> [--base <revset>] [--no-install] | --list | --remove <name>'
 
 const seconds = (millis: number) => `${(millis / 1000).toFixed(1)} s`
 
@@ -41,12 +41,13 @@ const program = Effect.gen(function* () {
         : `Forgot ${removed.name}; left ${removed.root} on disk (not created by this tool).`,
     )
   }
-  const revision = valueOf('--revision')
-  const name = args.find((argument, index) => !argument.startsWith('--') && args[index - 1] !== '--revision')
+  const base = valueOf('--base')
+  if (args.includes('--revision')) return yield* new AgentWorkspaceUsage({ message: '--revision was renamed --base.', hint: usage })
+  const name = args.find((argument, index) => !argument.startsWith('--') && args[index - 1] !== '--base')
   if (name === undefined) return yield* new AgentWorkspaceUsage({ message: 'Missing the agent name.', hint: usage })
-  const created = yield* AgentWorkspaces.create({ context, name, revision, install: !args.includes('--no-install') })
+  const created = yield* AgentWorkspaces.create({ context, name, base, install: !args.includes('--no-install') })
   yield* Console.log(created.root)
-  yield* Console.log(`base: ${created.base.changeId} ${created.base.commitId} ${created.base.description}`)
+  yield* Console.log(`base: ${created.base.revision} ${created.base.changeId} ${created.base.commitId} ${created.base.description}`)
   yield* Console.log(
     `jj workspace add ${seconds(created.createMillis)}${created.installMillis === undefined ? ', no install' : `, pnpm install ${seconds(created.installMillis)}`}`,
   )

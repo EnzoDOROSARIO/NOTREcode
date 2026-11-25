@@ -1,4 +1,4 @@
-import { Duration, Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Duration, Effect, Exit, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
@@ -108,6 +108,33 @@ const parseLines = (output: string) =>
     .filter(line => line.length > 0)
     .map(line => line.split(fieldSeparator))
 
+/** Where agents integrate: a new workspace starts there, not on whatever local line the caller's `@` sits on. */
+const trunkBookmark = 'main@origin'
+
+const fallbackBase = 'trunk()'
+
+/** A missing remote bookmark makes `jj log -r main@origin` fail; finding out whether it exists is a probe, not an error. */
+const revsetExists = (context: Context, revset: string) =>
+  Effect.map(Effect.exit(jj(context, ['log', '--no-graph', '-r', revset, '-T', 'commit_id'])), Exit.isSuccess)
+
+/**
+ * The base every new workspace is created on: `main@origin` when that bookmark exists, else jj's `trunk()`, else the
+ * `--base` revset. Resolved before the workspace exists, so its change id and description can be printed.
+ */
+const resolveBase = (input: { readonly context: Context; readonly base?: string | undefined }) =>
+  Effect.gen(function* () {
+    const revision = input.base ?? ((yield* revsetExists(input.context, trunkBookmark)) ? trunkBookmark : fallbackBase)
+    const lines = parseLines(yield* jj(input.context, ['log', '--no-graph', '-r', revision, '-T', heldTemplate]))
+    if (lines.length !== 1) {
+      return yield* new AgentWorkspaceError({
+        message: `The base revset \`${revision}\` matched ${lines.length} commits; it must match exactly one.`,
+        hint: 'Pass a single revision, for example `--base main@origin` or `--base <change id>`.',
+      })
+    }
+    const [changeId = '', commitId = '', description = ''] = lines[0] ?? []
+    return { revision, changeId, commitId, description }
+  })
+
 /**
  * Snapshots the workspace (a jj command run inside it records its files), then lists the non-empty commits that would
  * become unreachable work if the workspace were forgotten: nothing but its `@` keeps them.
@@ -143,12 +170,12 @@ const list = (context: Context) =>
 interface Created {
   readonly name: string
   readonly root: string
-  readonly base: { readonly changeId: string; readonly commitId: string; readonly description: string }
+  readonly base: { readonly revision: string; readonly changeId: string; readonly commitId: string; readonly description: string }
   readonly createMillis: number
   readonly installMillis: number | undefined
 }
 
-const create = (input: { readonly context: Context; readonly name: string; readonly revision?: string | undefined; readonly install: boolean }) =>
+const create = (input: { readonly context: Context; readonly name: string; readonly base?: string | undefined; readonly install: boolean }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -161,15 +188,13 @@ const create = (input: { readonly context: Context; readonly name: string; reado
         hint: `Reuse it, pick another name, or run \`pnpm run agent:workspace --remove ${input.name}\` first.`,
       })
     }
-    const revisionArgs = input.revision === undefined ? [] : ['--revision', input.revision]
-    const [created] = yield* Effect.timed(jj(input.context, ['workspace', 'add', '--name', name, ...revisionArgs, root]))
-    const baseLine = parseLines(yield* jj(input.context, ['log', '--no-graph', '-r', `${name}@-`, '-T', heldTemplate], root))[0]
-    const [changeId = '', commitId = '', description = ''] = baseLine ?? []
+    const base = yield* resolveBase({ context: input.context, base: input.base })
+    const [created] = yield* Effect.timed(jj(input.context, ['workspace', 'add', '--name', name, '--revision', base.revision, root]))
     const installMillis = input.install && (yield* fs.exists(path.join(root, 'pnpm-lock.yaml'))) ? yield* install(input.context, root) : undefined
     return {
       name,
       root,
-      base: { changeId, commitId, description },
+      base,
       createMillis: Duration.toMillis(created),
       installMillis,
     } satisfies Created
