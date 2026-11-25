@@ -149,7 +149,7 @@ export const agentPresetsRemove = defineOperation({
   kind: 'mutation',
   description:
     'Deletes the home or project file of an agent preset; a lower layer with the same id shows again. Config and built-in presets cannot be removed. Run only when the user asked; `confirm: true` is required.',
-  input: Schema.Struct({ id: PresetId, confirm: Schema.Boolean }),
+  input: Schema.Struct({ id: PresetId, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ id: PresetId, removed: Schema.String, now: Schema.NullOr(PresetSource) }),
   error: Errors,
 })

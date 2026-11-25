@@ -387,7 +387,7 @@ const agentRuntimesEntry = (options: EntryOptions): BuiltinPlugin =>
     description: 'Claude Code and Codex as agents (claude-code, codex): turns run through the official CLIs, on the accounts ai-accounts selects.',
     enabledByDefault: false,
     config: NoConfig,
-    manifest: { name: 'Agent runtimes', requires: { plugins: ['agent-loop'] }, capabilities: { permissions: ['process'] } },
+    manifest: { name: 'Agent runtimes', requires: { plugins: ['agent-loop', 'runs'] }, capabilities: { permissions: ['process'] } },
     load: async () => {
       const { claudeCodeRuntime, codexRuntime } = await import('@maocode/agent-runtimes')
       return [

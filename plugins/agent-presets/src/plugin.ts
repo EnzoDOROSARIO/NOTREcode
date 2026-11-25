@@ -330,7 +330,6 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              if (!input.confirm) return yield* writeFailed(input.id, 'removing a preset needs confirm: true', `Run mao presets remove ${input.id} --confirm.`)
               const { found } = yield* find(input.id)
               if (found.file === null)
                 return yield* writeFailed(

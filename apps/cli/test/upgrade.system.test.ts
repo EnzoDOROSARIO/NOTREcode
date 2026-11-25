@@ -78,7 +78,7 @@ describe('mao upgrade (built bundle)', () => {
           // 2. Without --check the build goes through the LKG gate and becomes current.
           const applied = yield* mao('upgrade', '--from', dist)
           assert.isTrue(applied.success, `${applied.output}${applied.failure?.message ?? ''}`)
-          assert.match(applied.stdout, /^promoted 0\.0\.1-[0-9a-f]{12} \(mao 0\.0\.1\) · boots ✓ {2}ops ✓ {2}storage ✓ {2}migrations ✓$/mu)
+          assert.match(applied.stdout, /^promoted 0\.0\.1-[0-9a-f]{12} \(mao 0\.0\.1\) · boots ✓ {2}ops ✓ {2}storage ✓ {2}serve ✓ {2}migrations ✓$/mu)
           assert.notInclude(applied.stderr, `threads/${last?.id}`, 'the migration is applied again, so it is no longer pending')
 
           // 3. Data from a newer build: the check says the upgrade would refuse, and the upgrade refuses.

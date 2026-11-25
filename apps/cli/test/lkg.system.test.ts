@@ -110,7 +110,9 @@ describe('mao lkg (built bundle, real processes)', () => {
           // 2b. A build whose short commands work but whose server crashes is refused too (the Bun binary once did this).
           const brokenServe = path.join(tmp, 'broken-serve')
           yield* fs.copy(dist, brokenServe)
-          const serveChunk = (yield* fs.readDirectory(path.join(brokenServe, 'chunks'))).find(name => name.startsWith('serve-'))
+          const serveChunk = (yield* fs.readDirectory(path.join(brokenServe, 'chunks'))).find(
+            name => name.startsWith('serve-') && !name.startsWith('serve-ui-'),
+          )
           assert.isDefined(serveChunk, '`mao serve` loads its own chunk')
           yield* fs.writeFileString(path.join(brokenServe, 'chunks', serveChunk ?? ''), "throw new ReferenceError('deliberately broken serve')\n")
           const serveRefused = yield* mao('lkg', 'promote', '--from', brokenServe)

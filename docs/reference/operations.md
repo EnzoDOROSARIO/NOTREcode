@@ -452,7 +452,7 @@ Deletes the home or project file of an agent preset; a lower layer with the same
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
 | `id` | `--id` | string | yes |  |
-| `confirm` | `--confirm` | boolean | yes |  |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
 
 Schemas: [input](schemas/agentPresets.remove.input.json) · [output](schemas/agentPresets.remove.output.json)
 
