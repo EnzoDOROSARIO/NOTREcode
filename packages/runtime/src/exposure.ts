@@ -22,7 +22,9 @@ export const clientOperations: ReadonlyArray<string> = [
   'messages.send',
   'messages.list',
   'messages.watch',
-  'presence.get',
+  'presence.list',
+  'presence.watch',
+  'presence.leave',
   // Attachment thumbnails and the artifact list: metadata, read handles and bytes on request.
   'artifacts.get',
   'artifacts.list',

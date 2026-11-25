@@ -109,7 +109,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Internal', operation: 'threads.link', reason: 'lineage seam: delegation and handoff record a thread’s parent; threads.tree is the exposed read' },
-  { _tag: 'Tool', operation: 'presence.get' },
+  { _tag: 'Internal', operation: 'presence.get', reason: 'process-local subset the inbox reads; presence.list (presence plugin) is the public answer and merges it' },
   {
     _tag: 'Tool',
     operation: 'runs.kinds',
@@ -481,7 +481,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { label: 'ACCOUNT', value: '{account.id}' },
         { label: 'KIND', value: '{account.kind}' },
         { label: 'HOST', value: '{account.host}' },
-        { label: 'ON', value: '{account.enabled|yes:on|no:off}' },
+        { label: 'ON', value: '{account.enabled|yes:on}{account.enabled|no:off}' },
         { label: 'AUTH', value: '{auth.state|default:unchecked}' },
         { label: 'LEFT', value: '{quota.remainingPercent|default:-}' },
       ],

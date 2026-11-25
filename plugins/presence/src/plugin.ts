@@ -1,0 +1,362 @@
+import { contributeUi } from '@maocode/docklayout/contracts'
+import { serveUiFolder } from '@maocode/docklayout/serve-ui'
+import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
+import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Clock, Effect, Path, Ref, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
+import {
+  operations,
+  presenceChanged,
+  PresenceDenied,
+  PresenceInputInvalid,
+  presenceLeave,
+  presenceList,
+  type PresenceView,
+  presenceWatch,
+  type Watcher,
+  type WatcherKind,
+} from './contracts.ts'
+import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
+import { type LeaseRow, type LeaseStore, makeLeaseStore } from './store.ts'
+
+/**
+ * Presence leases over SQLite. Nothing happens at setup but resolving the bus: the table is created by the first
+ * presence call, heartbeats renew one row in place, and expired rows go when a read or a heartbeat meets them.
+ * Changes (a lease started, left or expired) are announced on the events bus, so `presence.changed` followers in
+ * every process sharing it re-read; a renewal announces nothing.
+ */
+
+const PresenceNotice = Schema.Struct({ thread: Schema.String })
+export const presenceTopic = EventTopic.make({ name: 'presence.changes', schema: PresenceNotice })
+
+const defaultSession = 'default'
+
+/** The fields of a `runs.list` row this plugin reads; the runs plugin owns the rest. */
+const ActiveRuns = Schema.Array(Schema.Struct({ runId: Schema.String, kind: Schema.String, createdAt: Schema.Number, updatedAt: Schema.Number }))
+const decodeRuns = Schema.decodeUnknownOption(ActiveRuns)
+const activeStates = ['running', 'waitingApproval', 'waiting']
+
+/** The fields of a `presence.get` answer (threads plugin) this plugin reads. */
+const decodeSubscribers = Schema.decodeUnknownOption(
+  Schema.Struct({ watchers: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String, installation: Schema.NullOr(Schema.String) })) }),
+)
+
+/** Watchers that make a thread attended: people, not agents or services. */
+const peopleKinds: ReadonlySet<WatcherKind> = new Set(['human', 'device', 'peer'])
+
+/** What a watcher is, from the identity the kernel resolved for the call. */
+const kindOf = (who: { readonly id: string; readonly kind: string; readonly installation?: string | null | undefined }): WatcherKind => {
+  if (who.kind === 'agent') return 'agent'
+  if (who.installation !== undefined && who.installation !== null) return 'peer'
+  if (who.id.startsWith('did:')) return 'device'
+  if (who.kind === 'human') return 'human'
+  return 'service'
+}
+
+const exposures = exposeTools({
+  name: 'presence',
+  entries: [
+    {
+      _tag: 'Tool',
+      operation: presenceList.id,
+      title: 'Who is watching a thread',
+      cli: { positional: ['thread'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{watching} watching {thread} · {state}',
+          {
+            each: 'watchers',
+            lines: ['{participant} · {kind} via {via}[[ · run {runId}]] · since {since|time} · seen {ageMillis} ms ago{stale|yes: · stale}'],
+            empty: 'Nobody is watching.',
+          },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: presenceWatch.id,
+      title: 'Announce that you are watching a thread',
+      cli: { positional: ['thread'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: ['{watching} watching {thread}{joined|yes: · joined}', { status: 'heartbeat every {heartbeatMillis} ms; a lease lasts {ttlMillis} ms' }],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: presenceLeave.id,
+      title: 'Stop watching a thread',
+      cli: { positional: ['thread'], capabilities: [] },
+      render: { _tag: 'Text', lines: [{ status: '{left|yes:left}{left|no:was not watching} {thread}' }] },
+    },
+    {
+      _tag: 'Internal',
+      operation: presenceChanged.id,
+      reason: 'subscription: the thread header chip and live clients follow it; presence.list is the exposed read and tools are unary calls',
+    },
+  ],
+})
+
+/** The `ui/` folder next to `src/`, served to the page through `ui.module`. */
+const uiRoot = Effect.gen(function* () {
+  const path = yield* Path.Path
+  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
+})
+
+const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly staleAfterMillis: number }): Watcher => {
+  const ageMillis = Math.max(0, options.now - row.seen_at)
+  return {
+    participant: row.participant,
+    kind: row.kind,
+    via: row.via,
+    session: row.session,
+    name: row.name,
+    runId: row.run_id,
+    source: 'lease',
+    since: row.since,
+    seenAt: row.seen_at,
+    ageMillis,
+    stale: ageMillis >= options.staleAfterMillis,
+  }
+}
+
+const makePresence = (options: {
+  readonly settings: PresenceSettings
+  readonly store: LeaseStore
+  readonly bus: EventBusShape
+  readonly lastSweep: Ref.Ref<number>
+}) => {
+  const { settings, store, bus } = options
+  const announce = (thread: string) => bus.publish(presenceTopic, { thread })
+
+  const threadOf = (thread: string | undefined) =>
+    Effect.gen(function* () {
+      if (thread !== undefined) return thread
+      const scoped = (yield* CurrentInvocation).scope.thread
+      if (scoped !== undefined) return scoped
+      return yield* new PresenceInputInvalid({
+        message: 'no thread given',
+        hint: 'Pass the thread id (`mao presence list <thread>`); only a call made inside a thread defaults to it.',
+      })
+    })
+
+  /**
+   * Presence follows the thread's read right without depending on the members plugin: it asks `threads.get` as the
+   * caller, which the members guards (when loaded) refuse on a private thread. Only a refusal denies: no threads
+   * plugin, or a thread this installation does not hold (a peer's), leaves presence open like the thread itself.
+   * Answers whether the threads plugin is loaded, so a read asks it for its subscriptions only when it can answer.
+   */
+  const guard = (thread: string) =>
+    Effect.flatMap(Effect.service(Kernel), kernel =>
+      kernel.invokeEncoded('threads.get', { thread }).pipe(
+        Effect.as(true),
+        Effect.catch(error => {
+          if (error._tag === 'OperationDenied')
+            return Effect.fail(
+              new PresenceDenied({
+                thread,
+                reason: error.reason,
+                hint: 'Ask someone who can share the thread to grant you read access (`mao threads share <thread> --with <you>`).',
+              }),
+            )
+          return Effect.succeed(!(error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'))
+        }),
+      ),
+    )
+
+  /** The threads plugin's process-local `messages.watch` subscribers (`presence.get`, an internal operation). */
+  const subscribers = (thread: string, threadsLoaded: boolean) =>
+    threadsLoaded
+      ? Effect.flatMap(Effect.service(Kernel), kernel =>
+          kernel.invokeEncoded('presence.get', { thread }).pipe(
+            Effect.map(output => {
+              const decoded = decodeSubscribers(output)
+              return decoded._tag === 'Some' ? decoded.value.watchers : []
+            }),
+            Effect.catch(() => Effect.succeed([])),
+          ),
+        )
+      : Effect.succeed([])
+
+  const activeRuns = (thread: string) =>
+    settings.includeRuns
+      ? Effect.flatMap(Effect.service(Kernel), kernel =>
+          kernel.invokeEncoded('runs.list', { threadId: thread, states: activeStates, limit: settings.maxWatchers }).pipe(
+            Effect.map(output => {
+              const decoded = decodeRuns(output)
+              return decoded._tag === 'Some' ? decoded.value : []
+            }),
+            // No runs plugin, or a runs.list this caller may not read: no agent watchers, never a broken presence.
+            Effect.catch(() => Effect.succeed([])),
+          ),
+        )
+      : Effect.succeed([])
+
+  const expireThread = (thread: string, now: number) => Effect.flatMap(store.expire({ thread, now }), removed => (removed > 0 ? announce(thread) : Effect.void))
+
+  /** At most once per `sweepEveryMillis`, a heartbeat also clears every other thread's expired leases. */
+  const sweepIfDue = (now: number) =>
+    Effect.gen(function* () {
+      const due = yield* Ref.modify(options.lastSweep, last => (now - last >= settings.sweepEveryMillis ? [true, now] : [false, last]))
+      if (!due) return
+      const threads = yield* store.sweep(now)
+      yield* Effect.forEach(threads, announce, { discard: true })
+      yield* Effect.annotateCurrentSpan({ threads: threads.length })
+    }).pipe(Effect.withSpan('presence sweep'))
+
+  const read = (thread: string, now: number, threadsLoaded: boolean) =>
+    Effect.gen(function* () {
+      const [rows, runs, subscribed] = yield* Effect.all(
+        [store.live({ thread, now, limit: settings.maxWatchers }), activeRuns(thread), subscribers(thread, threadsLoaded)],
+        { concurrency: 3 },
+      )
+      const leases = rows.map(row => leaseWatcher(row, { now, staleAfterMillis: settings.staleAfterMillis }))
+      const announced = new Set(leases.flatMap(lease => (lease.runId === null ? [] : [lease.runId])))
+      const fromRuns = runs
+        .filter(run => !announced.has(run.runId))
+        .map((run): Watcher => ({
+          participant: `run:${run.runId}`,
+          kind: 'agent',
+          via: 'agent',
+          session: run.runId,
+          name: run.kind,
+          runId: run.runId,
+          source: 'run',
+          since: run.createdAt,
+          seenAt: run.updatedAt,
+          ageMillis: Math.max(0, now - run.updatedAt),
+          stale: false,
+        }))
+      const leased = new Set(leases.map(lease => lease.participant))
+      // A subscriber that also heartbeats is listed once, by its lease (which knows how and since when).
+      const fromSubscriptions = [...new Map(subscribed.filter(ref => !leased.has(ref.id)).map(ref => [ref.id, ref])).values()].map((ref): Watcher => ({
+        participant: ref.id,
+        kind: kindOf(ref),
+        via: 'other',
+        session: 'subscription',
+        name: null,
+        runId: null,
+        source: 'subscription',
+        since: now,
+        seenAt: now,
+        ageMillis: 0,
+        stale: false,
+      }))
+      const all = [...leases, ...fromSubscriptions, ...fromRuns]
+      return {
+        thread,
+        state: all.some(watcher => !watcher.stale && peopleKinds.has(watcher.kind)) ? 'attended' : 'unattended',
+        watching: new Set(all.map(watcher => watcher.participant)).size,
+        watchers: all.slice(0, settings.maxWatchers),
+        heartbeatMillis: settings.heartbeatMillis,
+        ttlMillis: settings.ttlMillis,
+      } satisfies PresenceView
+    })
+
+  const list = (thread: string) =>
+    Effect.gen(function* () {
+      const threadsLoaded = yield* guard(thread)
+      const now = yield* Clock.currentTimeMillis
+      yield* expireThread(thread, now)
+      return yield* read(thread, now, threadsLoaded)
+    })
+
+  const watch = (input: typeof presenceWatch.input.Type) =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(input.thread)
+      const threadsLoaded = yield* guard(thread)
+      const participant = (yield* CurrentInvocation).participant
+      const kind = kindOf(participant)
+      const now = yield* Clock.currentTimeMillis
+      const session = input.session ?? defaultSession
+      yield* sweepIfDue(now)
+      yield* expireThread(thread, now)
+      const joined = yield* store.beat({
+        thread,
+        participant: participant.id,
+        session,
+        kind,
+        via: input.via ?? (kind === 'agent' ? 'agent' : kind === 'peer' ? 'peer' : 'other'),
+        name: input.name ?? null,
+        runId: input.runId ?? null,
+        now,
+        expiresAt: now + settings.ttlMillis,
+      })
+      if (joined) yield* announce(thread)
+      return { ...(yield* read(thread, now, threadsLoaded)), joined, self: { participant: participant.id, session } }
+    })
+
+  const leave = (input: typeof presenceLeave.input.Type) =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(input.thread)
+      yield* guard(thread)
+      const participant = (yield* CurrentInvocation).participant
+      const left = yield* store.leave({ thread, participant: participant.id, session: input.session ?? defaultSession })
+      if (left) yield* announce(thread)
+      return { thread, left }
+    })
+
+  /** Subscribe first, then the snapshot: a change committed in between is in the snapshot or triggers a re-read. */
+  const changed = (thread: string) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        yield* guard(thread)
+        const notices = yield* bus.subscribe(presenceTopic)
+        const first = yield* list(thread)
+        const updates = notices.pipe(
+          Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.thread === thread),
+          Stream.mapEffect(() => list(thread)),
+        )
+        return Stream.concat(Stream.succeed(first), updates)
+      }),
+    )
+
+  return { list, watch, leave, changed, threadOf }
+}
+
+/** Presence leases, the "N watching" chip in the thread header and the bus notices for live followers. */
+export const makePresencePlugin = (options: PresenceOptions = {}) =>
+  definePlugin({
+    id: 'presence',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const settings = settingsOf(yield* Schema.decodeUnknownEffect(PresenceOptions)(options))
+      const sql = yield* SqlClient.SqlClient
+      const store = yield* makeLeaseStore(sql)
+      const bus = yield* EventBuses.resolve(sql)
+      const presence = makePresence({ settings, store, bus, lastSweep: yield* Ref.make(Number.NEGATIVE_INFINITY) })
+
+      const ui = settings.panel
+        ? [
+            yield* serveUiFolder({ plugin: 'presence', root: yield* uiRoot }),
+            contributeUi({
+              plugin: 'presence',
+              entries: [
+                {
+                  _tag: 'SlotItem',
+                  plugin: 'presence',
+                  slot: 'thread.header.actions',
+                  id: 'presence.watching',
+                  title: 'Watching',
+                  source: { _tag: 'Module', path: 'ui/watching.js' },
+                },
+              ],
+            }),
+          ]
+        : []
+
+      return [
+        contribute(presenceWatch).impl({ name: 'sqlite', strength: 'default', run: presence.watch }),
+        contribute(presenceList).impl({ name: 'sqlite', strength: 'default', run: input => Effect.flatMap(presence.threadOf(input.thread), presence.list) }),
+        contribute(presenceLeave).impl({ name: 'sqlite', strength: 'default', run: presence.leave }),
+        contribute(presenceChanged).impl({ name: 'sqlite', strength: 'default', run: input => presence.changed(input.thread) }),
+        whenLoaded(exposures),
+        ...ui,
+      ]
+    }),
+  })
+
+export const presencePlugin = makePresencePlugin()

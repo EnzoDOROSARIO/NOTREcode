@@ -14,11 +14,11 @@ import {
   runsStart,
   runsWatch,
 } from '@maocode/runs/contracts'
+import { presenceLeave, presenceList, presenceWatch } from '@maocode/presence/contracts'
 import {
   messagesList,
   messagesSend,
   messagesWatch,
-  presenceGet,
   threadsArchive,
   threadsCreate,
   threadsExport,
@@ -51,7 +51,7 @@ export const surfaces = {
     import: threadsImport,
   },
   messages: { send: messagesSend, list: messagesList, watch: messagesWatch },
-  presence: { get: presenceGet },
+  presence: { list: presenceList, watch: presenceWatch, leave: presenceLeave },
   agent: {
     run: agentRun,
     steer: agentSteer,

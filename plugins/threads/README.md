@@ -32,7 +32,7 @@ Other plugins and apps import `contracts` only; they never import the implementa
 | `messages.send`     | mutation     | `author`, `onBehalfOf`, `correlationId` stamped from `CurrentInvocation`; optional `attachments` (path, url, base64, text) stored by the artifacts plugin |
 | `messages.list`     | query        | cursor pages by `seq`, `order: 'asc' \| 'desc'`, `limit` 1–500 (default 50), `next` or `null`                                                             |
 | `messages.watch`    | subscription | `Snapshot` after `cursor`, then `Delta`s; every element carries `cursor` (= seq). Kernel resume contract below                                            |
-| `presence.get`      | query        | `attended` / `unattended` and the participants watching one thread                                                                                        |
+| `presence.get`      | query        | Internal: this process's open `messages.watch` subscribers, the subset the inbox reads; the public answer is `presence.list` (presence plugin)            |
 
 Errors are typed and say how to recover: `ThreadNotFound`, `ThreadArchived`, `ThreadsInvalidCursor`, `ThreadsStorageFailure`, `MessageAttachmentFailed` (each has a `hint`). Over the wire they arrive as `OperationFailed` with the encoded error.
 

@@ -26,6 +26,7 @@
     "@maocode/memory": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/plugin-manager": "workspace:*",
+    "@maocode/presence": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/threads": "workspace:*",
