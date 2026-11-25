@@ -87,6 +87,8 @@ export interface Git {
     readonly cwd: string
     readonly base: string
     readonly branch: string
+    /** false: rebase and stop, leaving the base branch where it is. */
+    readonly land?: boolean | undefined
   }) => Effect.Effect<GitIntegration, GitCommandFailed>
   /** Initializes and checks out nested submodules of a superproject worktree. */
   readonly submoduleUpdate: (cwd: string) => Effect.Effect<void, GitCommandFailed>
@@ -218,11 +220,13 @@ export const makeGit = (options: GitOptions = {}) =>
       cwd,
       base,
       branch,
+      land,
     }: {
       readonly project: string
       readonly cwd: string
       readonly base: string
       readonly branch: string
+      readonly land?: boolean | undefined
     }): Effect.Effect<GitIntegration, GitCommandFailed> =>
       Effect.gen(function* () {
         const above = yield* text(['rev-list', '--count', `${base}..HEAD`], { cwd })
@@ -268,6 +272,7 @@ export const makeGit = (options: GitOptions = {}) =>
             upToDate: false,
             note: 'The rebase left conflicts. Resolve them in the thread workspace (`git status`, `git add`, `git rebase --continue`), then run `workspaces.integrate` again; the base branch was not moved.',
           }
+        if (land === false) return { revisions, conflicts: [], baseAdvanced: false, upToDate: false, note: null }
         // Advance the base: through the project's own checkout when it holds the branch (git refuses `branch -f` on a
         // checked-out branch), else by moving the branch ref, which fails with a hint when another worktree holds it.
         const current = yield* raw(['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: project })

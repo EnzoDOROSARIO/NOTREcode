@@ -121,4 +121,96 @@ describe.concurrent('jj thread workspaces', () => {
       }).pipe(Effect.provide(services)),
     45_000,
   )
+
+  it.live(
+    "integrate reports only the conflicts the thread's own revisions left, not another thread's",
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const first = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })
+        const second = yield* kernel.invoke(workspacesCreate, { thread: 't2', project: root })
+        const third = yield* kernel.invoke(workspacesCreate, { thread: 't3', project: root })
+        yield* fs.writeFileString(path.join(first.path, 'README.md'), 'first\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 't1', message: 'first edit' })
+        yield* fs.writeFileString(path.join(second.path, 'README.md'), 'second\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 't2', message: 'second edit' })
+        yield* fs.writeFileString(path.join(third.path, 'c.txt'), 'clean\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 't3', message: 'clean edit' })
+
+        const landed = yield* kernel.invoke(workspacesIntegrate, { thread: 't1' })
+        assert.isTrue(landed.baseAdvanced)
+
+        // t2 edits the file t1 landed: its own rebase conflicts.
+        const conflicted = yield* kernel.invoke(workspacesIntegrate, { thread: 't2' })
+        assert.isAtLeast(conflicted.conflicts.length, 1)
+        assert.isFalse(conflicted.baseAdvanced)
+
+        // t3 only adds a file: t2's conflict is not its own and must not be reported, nor park it.
+        const clean = yield* kernel.invoke(workspacesIntegrate, { thread: 't3' })
+        assert.deepStrictEqual(clean.conflicts, [])
+        assert.isTrue(clean.baseAdvanced)
+        assert.strictEqual(yield* jj.changeId('main', { cwd: root }), clean.revisions.at(0)?.changeId)
+      }).pipe(Effect.provide(services)),
+    45_000,
+  )
+
+  it.live(
+    'integrate with land false rebases and stops, then lands with expectedBaseCommits or refuses a base that moved',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const first = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })
+        const second = yield* kernel.invoke(workspacesCreate, { thread: 't2', project: root })
+        yield* fs.writeFileString(path.join(first.path, 'a.txt'), 'landed\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 't1', message: 'land a.txt' })
+        yield* fs.writeFileString(path.join(second.path, 'b.txt'), 'pending\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 't2', message: 'add b.txt' })
+        const landed = yield* kernel.invoke(workspacesIntegrate, { thread: 't1' })
+        assert.isTrue(landed.baseAdvanced)
+        const mainAfterFirst = yield* jj.changeId('main', { cwd: root })
+        assert.strictEqual(mainAfterFirst, landed.revisions.at(0)?.changeId)
+
+        const rebasedOnly = yield* kernel.invoke(workspacesIntegrate, { thread: 't2', land: false })
+        assert.isFalse(rebasedOnly.baseAdvanced)
+        assert.isFalse(rebasedOnly.upToDate)
+        assert.deepStrictEqual(rebasedOnly.conflicts, [])
+        assert.isNull(rebasedOnly.note)
+        // The base stayed where it was, and the thread's files were refreshed so checks read the rebased tree.
+        assert.strictEqual(yield* jj.changeId('main', { cwd: root }), mainAfterFirst)
+        assert.isTrue(yield* fs.exists(path.join(second.path, 'a.txt')), 'workspace update-stale refreshed the thread workspace')
+        assert.deepStrictEqual(Object.keys(rebasedOnly.baseCommits), [path.basename(root)])
+        assert.strictEqual(rebasedOnly.baseCommits[path.basename(root)], yield* jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root }))
+
+        const expectedBaseCommits = rebasedOnly.baseCommits
+        const landedSecond = yield* kernel.invoke(workspacesIntegrate, { thread: 't2', expectedBaseCommits })
+        assert.isTrue(landedSecond.baseAdvanced)
+        assert.isFalse(landedSecond.baseMoved)
+
+        // A third thread read its base, then main moved by hand.
+        const third = yield* kernel.invoke(workspacesCreate, { thread: 't3', project: root })
+        yield* fs.writeFileString(path.join(third.path, 'c.txt'), 'stale\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 't3', message: 'add c.txt' })
+        const staleBaseCommit = yield* jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root })
+        // A new change directly on top of main, so moving the bookmark is a forward move.
+        yield* jj.text(['new', 'main'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'moved.txt'), 'moved\n')
+        yield* jj.text(['describe', '-m', 'main moved by hand'], { cwd: root })
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        const movedMain = yield* jj.changeId('main', { cwd: root })
+        yield* jj.text(['new'], { cwd: root })
+
+        const refused = yield* kernel.invoke(workspacesIntegrate, { thread: 't3', expectedBaseCommits: { [path.basename(root)]: staleBaseCommit } })
+        assert.isTrue(refused.baseMoved)
+        assert.isFalse(refused.baseAdvanced)
+        assert.strictEqual(yield* jj.changeId('main', { cwd: root }), movedMain)
+        assert.match(refused.note ?? '', /moved since the rebase/u)
+      }).pipe(Effect.provide(services)),
+    45_000,
+  )
 })

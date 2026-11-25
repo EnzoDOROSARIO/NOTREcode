@@ -686,6 +686,7 @@ export const workspaceContributions = ({
           yield* requireDirectory(workspace)
           const integrateJj = (repo: WorkspaceRepo) =>
             Effect.gen(function* () {
+              const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project })
               const head = yield* jj.changeId('@', { cwd: repo.path })
               const range = `(${repo.base})..(${head})`
               const pending = yield* jj.log(range, { cwd: repo.path })
@@ -698,7 +699,23 @@ export const workspaceContributions = ({
                   conflicts: [],
                   baseAdvanced: false,
                   upToDate: true,
+                  baseCommit,
+                  baseMoved: false,
                   note: 'The workspace has no changes above its base; nothing to integrate.',
+                } satisfies WorkspaceRepoIntegration
+              const expected = input.expectedBaseCommits?.[repo.name]
+              if (expected !== undefined && expected !== baseCommit)
+                return {
+                  name: repo.name,
+                  vcs: repo.vcs,
+                  base: repo.base,
+                  revisions: pending,
+                  conflicts: [],
+                  baseAdvanced: false,
+                  upToDate: false,
+                  baseCommit,
+                  baseMoved: true,
+                  note: `\`${repo.base}\` moved since the rebase (${expected.slice(0, 12)} → ${baseCommit.slice(0, 12)}); nothing was landed. Integrate again so the rebase and the checks see the new base.`,
                 } satisfies WorkspaceRepoIntegration
               const description = input.description
               if (description !== undefined)
@@ -710,13 +727,28 @@ export const workspaceContributions = ({
               // `-s` moves the oldest thread revision and everything above it onto the base; it never pushes.
               yield* jj.text(['rebase', '-s', `roots(${range})`, '-d', repo.base], { cwd: repo.project })
               const revisions = yield* jj.log(range, { cwd: repo.project })
-              const conflicts = yield* jj.log('conflicts()', { cwd: repo.project })
-              const none = { name: repo.name, vcs: repo.vcs, base: repo.base, revisions, conflicts, baseAdvanced: false, upToDate: false }
+              const conflicts = yield* jj.log(`conflicts() & (${range})`, { cwd: repo.project })
+              const none = {
+                name: repo.name,
+                vcs: repo.vcs,
+                base: repo.base,
+                revisions,
+                conflicts,
+                baseAdvanced: false,
+                upToDate: false,
+                baseCommit,
+                baseMoved: false,
+              }
               if (conflicts.length > 0)
                 return {
                   ...none,
                   note: 'The rebase left conflicts. Resolve them in the thread workspace (`jj status`, `jj resolve`), then run `workspaces.integrate` again; the base bookmark was not moved.',
                 } satisfies WorkspaceRepoIntegration
+              if (input.land === false) {
+                // Refresh the thread's files so the checks the caller runs next read the rebased tree.
+                yield* jj.text(['workspace', 'update-stale'], { cwd: repo.path })
+                return { ...none, note: null } satisfies WorkspaceRepoIntegration
+              }
               const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: repo.project }))
                 .split('\n')
                 .map(line => line.trim())
@@ -731,7 +763,22 @@ export const workspaceContributions = ({
             })
           const integrateGit = (repo: WorkspaceRepo) =>
             Effect.gen(function* () {
-              const result = yield* git.integrate({ project: repo.project, cwd: repo.path, base: repo.base, branch: workspace.name })
+              const baseCommit = yield* git.text(['rev-parse', repo.base], { cwd: repo.path })
+              const expected = input.expectedBaseCommits?.[repo.name]
+              if (expected !== undefined && expected !== baseCommit)
+                return {
+                  name: repo.name,
+                  vcs: repo.vcs,
+                  base: repo.base,
+                  revisions: yield* revisionsOf(repo),
+                  conflicts: [],
+                  baseAdvanced: false,
+                  upToDate: false,
+                  baseCommit,
+                  baseMoved: true,
+                  note: `\`${repo.base}\` moved since the rebase (${expected.slice(0, 12)} → ${baseCommit.slice(0, 12)}); nothing was landed. Integrate again so the rebase and the checks see the new base.`,
+                } satisfies WorkspaceRepoIntegration
+              const result = yield* git.integrate({ project: repo.project, cwd: repo.path, base: repo.base, branch: workspace.name, land: input.land })
               return {
                 name: repo.name,
                 vcs: repo.vcs,
@@ -747,6 +794,8 @@ export const workspaceContributions = ({
                 })),
                 baseAdvanced: result.baseAdvanced,
                 upToDate: result.upToDate,
+                baseCommit,
+                baseMoved: false,
                 note: result.note,
               } satisfies WorkspaceRepoIntegration
             })
@@ -762,6 +811,8 @@ export const workspaceContributions = ({
                   conflicts: [],
                   baseAdvanced: false,
                   upToDate: true,
+                  baseCommit: '',
+                  baseMoved: false,
                   note: 'A submodule lands through its superproject: integrate the project repository, which records the new commit.',
                 } satisfies WorkspaceRepoIntegration
               if (isGit(repo)) return yield* integrateGit(repo)
@@ -777,6 +828,8 @@ export const workspaceContributions = ({
             conflicts: perRepo.flatMap(entry => entry.conflicts),
             baseAdvanced: perRepo.some(entry => !entry.upToDate) && perRepo.every(entry => entry.upToDate || entry.baseAdvanced),
             upToDate: perRepo.every(entry => entry.upToDate),
+            baseCommits: Object.fromEntries(perRepo.map(entry => [entry.name, entry.baseCommit])),
+            baseMoved: perRepo.some(entry => entry.baseMoved),
             note: notes.length === 0 ? null : notes.join('\n'),
             repos: multi ? perRepo : [],
           }

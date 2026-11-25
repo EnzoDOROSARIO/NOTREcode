@@ -50,6 +50,11 @@ describe('git thread workspaces', () => {
         assert.isNotEmpty(snapshot.changeId)
         assert.strictEqual(yield* git.text(['log', '-1', '--format=%s'], { cwd: workspace.path }), 'feat: git feature')
 
+        const rebaseOnly = yield* kernel.invoke(workspacesIntegrate, { thread: 'g1', land: false })
+        assert.isFalse(rebaseOnly.baseAdvanced)
+        assert.isFalse(rebaseOnly.upToDate)
+        assert.strictEqual(yield* git.text(['log', '-1', '--format=%s'], { cwd: repo.root }), 'base')
+
         const integrated = yield* kernel.invoke(workspacesIntegrate, { thread: 'g1' })
         assert.isTrue(integrated.baseAdvanced)
         assert.isFalse(integrated.upToDate)

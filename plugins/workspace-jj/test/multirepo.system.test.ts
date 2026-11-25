@@ -118,6 +118,8 @@ describe('multi-repo thread workspaces', () => {
         )
         assert.isFalse(integrated.upToDate)
         assert.deepStrictEqual(integrated.conflicts, [])
+        assert.deepStrictEqual(Object.keys(integrated.baseCommits).sort(), ['api', 'cli', 'web'])
+        assert.isFalse(integrated.baseMoved)
         for (const repo of integrated.repos) assert.isTrue(repo.baseAdvanced, `${repo.name} advanced`)
         assert.deepStrictEqual(
           integrated.repos.map(repo => repo.name),
