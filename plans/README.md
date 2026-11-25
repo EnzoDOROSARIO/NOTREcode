@@ -40,3 +40,4 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 - [15-inspiration.md](15-inspiration.md): Ideas from other projects: adopt / adapt / reject
 - [17-verification-debt.md](17-verification-debt.md): every claim no test proves, with its test, periodic check or manual command
 - [23-starwatch.md](23-starwatch.md): `CANDIDATE` saved-links triage plugin (Starboard source, optional model pass, digest first)
+- [24-star-scout.md](24-star-scout.md): recently active starred repos worth adopting, porting or reading, scoped to maocode
