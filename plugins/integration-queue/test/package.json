@@ -1,0 +1,20 @@
+{
+  "name": "@maocode/integration-queue-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/docklayout": "workspace:*",
+    "@maocode/integration-queue": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/project-checks": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
+    "@maocode/workspace-jj": "workspace:*",
+    "effect": "catalog:"
+  }
+}

@@ -1,0 +1,442 @@
+import { notificationsSend } from '@maocode/inbox/contracts'
+import {
+  type Invocation,
+  type KernelShape,
+  Kernel,
+  KernelHandle,
+  CurrentInvocation,
+  contribute,
+  definePlugin,
+  whenLoaded,
+  withInvocation,
+} from '@maocode/kernel'
+import type { Participant } from '@maocode/kernel'
+import { checksDone, checksRun, NoChecksDeclared } from '@maocode/project-checks/contracts'
+import { activity, runKind } from '@maocode/runs/authoring'
+import { runsCancel, runsGet, runsStart, type RunSummary } from '@maocode/runs/contracts'
+import { migrate } from '@maocode/storage-sqlite'
+import { messagesSend, type ParticipantRef } from '@maocode/threads/contracts'
+import { workspacesGet, workspacesIntegrate } from '@maocode/workspace-jj/contracts'
+import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
+import {
+  type IntegrationEntry,
+  IntegrationNotCancellable,
+  IntegrationNotFound,
+  IntegrationQueueOptions,
+  type IntegrationStatus,
+  IntegrationWorkspaceUnavailable,
+  integrationsCancel,
+  integrationsEnqueue,
+  integrationsList,
+  integrationsWatch,
+  isSettled,
+  operations,
+} from './contracts.ts'
+import { exposures } from './exposures.ts'
+import { makeEntryStore, migrations } from './store.ts'
+
+const runKindId = 'integrations.entry'
+const serviceId = 'service:integrations'
+
+/** What a landing run needs: the entry, and the target to drain again when it ends. */
+const EntryRunInput = Schema.Struct({
+  entryId: Schema.String,
+  thread: Schema.String,
+  target: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+})
+type EntryRunInput = typeof EntryRunInput.Type
+
+const EntryRunOutput = Schema.Struct({
+  status: Schema.Literals(['landed', 'conflicted', 'refused', 'skipped', 'failed']),
+  note: Schema.NullOr(Schema.String),
+})
+type EntryRunOutput = typeof EntryRunOutput.Type
+
+/** `workspaces.integrate`'s answer with `land: false`, a typed failure turned into data so no failure escapes an activity. */
+const RebaseOutput = Schema.Struct({
+  upToDate: Schema.Boolean,
+  conflicts: Schema.Array(Schema.String),
+  baseCommits: Schema.Record(Schema.String, Schema.String),
+  note: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+})
+
+const ChecksOutput = Schema.Struct({
+  verdict: Schema.Literals(['passed', 'skipped', 'refused']),
+  checkRunId: Schema.NullOr(Schema.String),
+  reason: Schema.String,
+})
+type ChecksOutput = typeof ChecksOutput.Type
+
+/** The landing answer, likewise turned into data. */
+const LandOutput = Schema.Struct({
+  baseAdvanced: Schema.Boolean,
+  baseMoved: Schema.Boolean,
+  note: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+})
+
+const ErrorInfo = Schema.Struct({
+  _tag: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  hint: Schema.optionalKey(Schema.String),
+})
+const decodeErrorInfo = Schema.decodeUnknownOption(ErrorInfo)
+
+/** What a failure tells the reader: its tag plus its hint, or its message when it carries none. */
+const describeFailure = (error: unknown) =>
+  Option.match(decodeErrorInfo(error), {
+    onNone: () => String(error),
+    onSome: info => {
+      const detail = info.hint ?? info.message
+      return detail === undefined ? (info._tag ?? 'Error') : `${info._tag ?? 'Error'}: ${detail}`
+    },
+  })
+
+/** A stored participant as a kernel `Participant`: `installation` is absent when a row has none. */
+const asParticipant = (ref: ParticipantRef): Participant =>
+  ref.installation === null ? { id: ref.id, kind: ref.kind } : { id: ref.id, kind: ref.kind, installation: ref.installation }
+
+/** The person an invocation works for: a person is themselves, an agent or automation the person behind it. */
+const personBehind = (participant: Participant): ParticipantRef => {
+  if (participant.kind === 'human') return { id: participant.id, kind: 'human', installation: participant.installation ?? null }
+  return participant.onBehalfOf === undefined
+    ? { id: participant.id, kind: participant.kind, installation: participant.installation ?? null }
+    : personBehind(participant.onBehalfOf)
+}
+
+const conflictLine = (revision: { readonly changeId: string; readonly description: string }) =>
+  `${revision.changeId} ${revision.description.trim() === '' ? '(no description)' : revision.description}`
+
+const parkedNote = (entry: IntegrationEntry, conflicts: ReadonlyArray<string>) =>
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the rebase left conflicts in ${conflicts.join(', ')}. Resolve them in the thread workspace (\`jj status\`, \`jj resolve\`), snapshot (\`mao workspaces snapshot ${entry.thread}\`), then \`mao integrations enqueue ${entry.thread}\`.`
+
+const refusedText = (entry: IntegrationEntry, reason: string) =>
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the checks failed: ${reason}. Read the receipt with \`mao checks get ${entry.checkRunId ?? '<checkRunId>'}\`, fix, then enqueue again.`
+
+const failedText = (entry: IntegrationEntry, note: string | null) =>
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: ${note ?? 'the landing did not say why'}. Enqueue again.`
+
+const recoveryText = (entry: IntegrationEntry) =>
+  entry.status === 'conflicted'
+    ? parkedNote(entry, entry.conflicts)
+    : entry.status === 'refused'
+      ? refusedText(entry, entry.note ?? 'a required check failed')
+      : failedText(entry, entry.note)
+
+/**
+ * The integration queue: opt-in (`enabledByDefault: false` at the builtin). `integrations.enqueue` records an entry and
+ * forks a pump; the pump claims one entry per target (SQLite enforces `integration_one_running`), sets the entry's run
+ * id and starts the durable run `integrations.entry`, which rebases with `land: false`, runs the project checks, then
+ * lands with `expectedBaseCommits` from the rebase. A conflict, a failing check or a moved base parks the entry and
+ * posts the recovery to the thread. Setup needs the `SqlClient`; it uses workspace-jj, runs, project-checks, threads
+ * and inbox when they are loaded.
+ */
+export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
+  definePlugin({
+    id: 'integration-queue',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const settings = yield* Schema.decodeUnknownEffect(IntegrationQueueOptions)(options)
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'integration-queue', migrations })
+      const store = makeEntryStore(sql)
+      // Watchers only need the current entries: a slow one loses old changes, never the newest.
+      const changes = yield* PubSub.sliding<IntegrationEntry>(64)
+      const handle = yield* KernelHandle
+      const forkScope = yield* Effect.scope
+      const paused = settings.paused === true
+      const requireChecks = settings.requireChecks === true
+      const notify = settings.notify !== false
+
+      const serviceInvocation = (entry: IntegrationEntry): Invocation => ({
+        participant: { id: serviceId, kind: 'service', onBehalfOf: asParticipant(entry.requestedBy) },
+        scope: { thread: entry.thread },
+        correlationId: `integration:${entry.id}`,
+      })
+
+      /** Settles an entry once and tells watchers; a replay or a second process settles nothing twice. */
+      const settle = (
+        entry: IntegrationEntry,
+        outcome: {
+          readonly status: IntegrationStatus
+          readonly note: string | null
+          readonly conflicts?: ReadonlyArray<string> | undefined
+          readonly checkRunId?: string | null | undefined
+        },
+      ) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const settled = yield* store.settle({
+            id: entry.id,
+            status: outcome.status,
+            note: outcome.note,
+            conflicts: outcome.conflicts ?? entry.conflicts,
+            checkRunId: outcome.checkRunId ?? entry.checkRunId,
+            now,
+          })
+          if (settled !== undefined) yield* PubSub.publish(changes, settled)
+          return settled ?? entry
+        })
+
+      /** Best effort: a missing plugin or a local failure is logged, never a reason to fail the run. */
+      const notifyEntry = (entry: IntegrationEntry) =>
+        Effect.gen(function* () {
+          if (!notify || !['conflicted', 'refused', 'failed'].includes(entry.status)) return false
+          const kernel = yield* Kernel
+          const text = recoveryText(entry)
+          const as = serviceInvocation(entry)
+          const threads = yield* Effect.option(kernel.operation(messagesSend.id))
+          if (Option.isSome(threads))
+            yield* kernel.invoke(messagesSend, { thread: entry.thread, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(as), Effect.ignore)
+          if (Option.isNone(yield* Effect.option(kernel.operation(notificationsSend.id)))) return true
+          yield* kernel
+            .invoke(notificationsSend, {
+              participant: entry.requestedBy,
+              title: `Integration ${entry.id.slice(0, 8)} ${entry.status}`.slice(0, 200),
+              body: text.slice(0, 2_000),
+              thread: entry.thread,
+              source: { kind: 'integration', id: entry.id.slice(0, 200) },
+            })
+            .pipe(withInvocation(as), Effect.ignore)
+          return true
+        }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`integration ${entry.id}: the recovery was not posted`, cause), false)))
+
+      const checksUnavailable = (reason: string): ChecksOutput => ({ verdict: requireChecks ? 'refused' : 'skipped', checkRunId: null, reason })
+
+      /** Runs the project checks on the rebased tree; no declared checks is data, not a failure. */
+      const runChecks = (kernel: KernelShape, entry: IntegrationEntry) =>
+        Effect.gen(function* () {
+          if (Option.isNone(yield* Effect.option(kernel.operation(checksRun.id)))) return checksUnavailable('no project-checks plugin is loaded')
+          const receipt = yield* kernel.invoke(
+            checksRun,
+            settings.checks === undefined ? { threadId: entry.thread } : { threadId: entry.thread, checks: [...settings.checks] },
+          )
+          const done = yield* kernel.invoke(checksDone, { threadId: entry.thread })
+          return { verdict: done.done ? ('passed' as const) : ('refused' as const), checkRunId: receipt.id, reason: done.reason }
+        }).pipe(
+          Effect.catchTag('NoChecksDeclared', (error: NoChecksDeclared) => Effect.succeed(checksUnavailable(error.message))),
+          Effect.catchCause(cause => Effect.succeed(checksUnavailable(`the checks could not run: ${cause}`))),
+        )
+
+      /** A run that ended without settling its entry (it failed, was cancelled, or its driver died) settles it here. */
+      const settleAfterRun = (entry: IntegrationEntry, run: RunSummary) =>
+        run.state === 'cancelled'
+          ? settle(entry, { status: 'cancelled', note: 'the run was cancelled' })
+          : settle(entry, { status: 'failed', note: `run ${run.runId} ended ${run.state}${run.reason === null ? '' : `: ${run.reason}`}` })
+
+      /** One landing at a time per target: claim the oldest queued entry, run it, then look again. */
+      const drain = (kernel: KernelShape, target: string): Effect.Effect<void, never, never> =>
+        Effect.gen(function* () {
+          if (paused) return
+          const claimed = yield* store.claimNext(target, yield* Clock.currentTimeMillis)
+          if (claimed === undefined) return
+          const runId = `integration:${claimed.id}`
+          yield* store.setRunId(claimed.id, runId)
+          yield* PubSub.publish(changes, { ...claimed, status: 'running', runId, startedAt: claimed.startedAt })
+          const runBase = { entryId: claimed.id, thread: claimed.thread, target: claimed.target }
+          const input: EntryRunInput = claimed.description === null ? runBase : { ...runBase, description: claimed.description }
+          const started = yield* Effect.result(
+            kernel.invoke(runsStart, { kind: runKindId, input, threadId: claimed.thread, runId }).pipe(withInvocation(serviceInvocation(claimed))),
+          )
+          const after = yield* store.get(claimed.id)
+          if (after !== undefined && !isSettled(after.status)) {
+            if (started._tag === 'Failure') yield* settle(after, { status: 'failed', note: `the run did not start: ${describeFailure(started.failure)}` })
+            else yield* settleAfterRun(after, started.success)
+          }
+          return yield* drain(kernel, target)
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`integration target ${target}: the queue could not claim its next entry`, cause)))
+
+      /** A `running` entry a restart found: settle it, or leave it to the run that still drives it. */
+      const recoverOne = (kernel: KernelShape, entry: IntegrationEntry) =>
+        Effect.gen(function* () {
+          if (entry.runId === null) return yield* settle(entry, { status: 'failed', note: 'the queue stopped before the run started' })
+          const detail = yield* Effect.result(kernel.invoke(runsGet, { runId: entry.runId }))
+          if (detail._tag === 'Failure')
+            return yield* settle(entry, { status: 'failed', note: `run ${entry.runId} cannot be read: ${describeFailure(detail.failure)}` })
+          const run = detail.success
+          if (['queued', 'running', 'waiting', 'waitingApproval', 'paused'].includes(run.state)) return
+          const output = yield* Effect.result(Schema.decodeUnknownEffect(EntryRunOutput)(run.output))
+          if (output._tag === 'Success') return yield* settle(entry, { status: output.success.status, note: output.success.note })
+          return yield* settleAfterRun(entry, run)
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`integration ${entry.id}: it could not be recovered`, cause)))
+
+      const workspaceOf = (kernel: KernelShape, thread: string) =>
+        Effect.gen(function* () {
+          if (Option.isNone(yield* Effect.option(kernel.operation(workspacesGet.id))))
+            return yield* new IntegrationWorkspaceUnavailable({
+              message: `thread ${thread} has no workspace to integrate`,
+              hint: 'Enable the workspace plugin (workspace-jj) so a thread has a workspace to land.',
+            })
+          return yield* kernel.invoke(workspacesGet, { thread }).pipe(
+            Effect.mapError(
+              error =>
+                new IntegrationWorkspaceUnavailable({
+                  message: `thread ${thread} has no workspace to integrate: ${describeFailure(error)}`,
+                  hint: `Create it first (\`mao workspaces create ${thread} --project <path>\`), then enqueue again.`,
+                }),
+            ),
+          )
+        })
+
+      const enqueue = (input: typeof integrationsEnqueue.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const invocation = yield* CurrentInvocation
+          const existing = yield* store.active(input.thread)
+          if (existing !== undefined) return existing
+          const workspace = yield* workspaceOf(kernel, input.thread)
+          const entry: IntegrationEntry = {
+            id: crypto.randomUUID(),
+            thread: input.thread,
+            project: workspace.project,
+            base: workspace.base,
+            target: `${workspace.project}#${workspace.base}`,
+            status: 'queued',
+            runId: null,
+            description: input.description ?? null,
+            requestedBy: personBehind(invocation.participant),
+            enqueuedAt: yield* Clock.currentTimeMillis,
+            startedAt: null,
+            settledAt: null,
+            checkRunId: null,
+            conflicts: [],
+            note: null,
+          }
+          yield* store.insert(entry)
+          yield* PubSub.publish(changes, entry)
+          // `runs.start` drives synchronously: never on the caller's fiber, or a one-shot CLI would exit before the landing.
+          yield* Effect.forkIn(drain(kernel, entry.target), forkScope)
+          return entry
+        })
+
+      const cancel = (input: typeof integrationsCancel.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const entry = yield* store.get(input.id)
+          if (entry === undefined)
+            return yield* new IntegrationNotFound({
+              id: input.id,
+              message: `no integration ${input.id}`,
+              hint: 'List the queue with `mao integrations list`.',
+            })
+          if (isSettled(entry.status))
+            return yield* new IntegrationNotCancellable({
+              id: entry.id,
+              status: entry.status,
+              message: `integration ${entry.id} is already ${entry.status}`,
+              hint: 'A settled entry is final; enqueue the thread again to try once more.',
+            })
+          if (entry.status === 'queued') return yield* settle(entry, { status: 'cancelled', note: 'cancelled before it started' })
+          if (entry.runId !== null) yield* kernel.invoke(runsCancel, { runId: entry.runId }).pipe(withInvocation(serviceInvocation(entry)), Effect.ignore)
+          return (yield* store.get(entry.id)) ?? entry
+        })
+
+      const watch = (input: typeof integrationsWatch.input.Type) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const subscription = yield* PubSub.subscribe(changes)
+            const current = yield* store.list({ ...input, limit: 500 })
+            return Stream.concat(
+              Stream.fromIterable(current),
+              Stream.fromSubscription(subscription).pipe(
+                Stream.filter(
+                  entry => (input.thread === undefined || entry.thread === input.thread) && (input.target === undefined || entry.target === input.target),
+                ),
+              ),
+            )
+          }),
+        )
+
+      // A restart resumes the queue: first the entries a dead process left `running`, then every target that has work.
+      // Setup has no `Kernel`; the handle's `ready` yields the first generation, which is when the pump can run.
+      if (!paused)
+        yield* Effect.forkIn(
+          Effect.flatMap(handle.ready, kernel =>
+            Effect.gen(function* () {
+              yield* Effect.forEach(yield* store.running(), entry => recoverOne(kernel, entry), { discard: true, concurrency: 1 })
+              yield* Effect.forEach(yield* store.targetsWithQueued(), target => Effect.forkIn(drain(kernel, target), forkScope), { discard: true })
+            }),
+          ).pipe(Effect.catchCause(cause => Effect.logWarning('integration queue: it could not resume at boot', cause))),
+          forkScope,
+        )
+
+      return [
+        contribute(integrationsEnqueue).impl({ name: 'sqlite', strength: 'default', run: enqueue }),
+        contribute(integrationsList).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => store.list({ ...input, limit: input.limit ?? 100 }),
+        }),
+        contribute(integrationsCancel).impl({ name: 'sqlite', strength: 'default', run: cancel }),
+        contribute(integrationsWatch).impl({ name: 'pubsub', strength: 'default', run: watch }),
+        ...runKind({
+          kind: runKindId,
+          description:
+            'Lands one queued thread integration: rebase onto the current base without moving it, run the project checks on the rebased tree, then land only if the base did not move. A conflict, a failing check or a moved base parks the entry and posts the recovery. Runs only when the queue claimed the entry.',
+          input: EntryRunInput,
+          output: EntryRunOutput,
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const entry = yield* store.get(input.entryId)
+              if (entry === undefined) return { status: 'failed' as const, note: `integration ${input.entryId} no longer exists` }
+              /** Settles the entry with its recovery, journals the notification once, and reports the outcome. */
+              const finish = (
+                status: EntryRunOutput['status'],
+                note: string | null,
+                extra: { readonly conflicts?: ReadonlyArray<string>; readonly checkRunId?: string | null },
+              ) =>
+                Effect.gen(function* () {
+                  const settled = yield* settle(entry, { ...extra, status, note })
+                  yield* activity('notify', () => notifyEntry(settled), { output: Schema.Boolean })
+                  return { status, note } satisfies EntryRunOutput
+                })
+              const rebase = yield* activity(
+                'rebase',
+                Effect.gen(function* () {
+                  const rebaseInput = { thread: entry.thread, land: false }
+                  const result = yield* Effect.result(
+                    kernel.invoke(workspacesIntegrate, input.description === undefined ? rebaseInput : { ...rebaseInput, description: input.description }),
+                  )
+                  if (result._tag === 'Failure') return { upToDate: false, conflicts: [], baseCommits: {}, note: null, error: describeFailure(result.failure) }
+                  return {
+                    upToDate: result.success.upToDate,
+                    conflicts: result.success.conflicts.map(conflictLine),
+                    baseCommits: result.success.baseCommits,
+                    note: result.success.note,
+                    error: null,
+                  }
+                }),
+                { output: RebaseOutput },
+              )
+              if (rebase.error !== null) return yield* finish('failed', `the rebase failed: ${rebase.error}`, {})
+              if (rebase.upToDate) return yield* finish('skipped', 'the workspace has no changes above its base', {})
+              if (rebase.conflicts.length > 0) return yield* finish('conflicted', parkedNote(entry, rebase.conflicts), { conflicts: rebase.conflicts })
+              const checks = yield* activity('checks', () => runChecks(kernel, entry), { output: ChecksOutput })
+              if (checks.verdict === 'refused') return yield* finish('refused', checks.reason, { checkRunId: checks.checkRunId })
+              const land = yield* activity(
+                'land',
+                Effect.gen(function* () {
+                  const landInput = { thread: entry.thread, expectedBaseCommits: rebase.baseCommits }
+                  const result = yield* Effect.result(
+                    kernel.invoke(workspacesIntegrate, input.description === undefined ? landInput : { ...landInput, description: input.description }),
+                  )
+                  if (result._tag === 'Failure') return { baseAdvanced: false, baseMoved: false, note: null, error: describeFailure(result.failure) }
+                  return { baseAdvanced: result.success.baseAdvanced, baseMoved: result.success.baseMoved, note: result.success.note, error: null }
+                }),
+                { output: LandOutput },
+              )
+              if (land.error !== null) return yield* finish('failed', `the landing failed: ${land.error}`, {})
+              if (land.baseAdvanced) return yield* finish('landed', null, { checkRunId: checks.checkRunId })
+              // A moved base refused the landing on purpose: the next entry rebases onto the new base.
+              return yield* finish('failed', failedText(entry, land.note), {})
+            }).pipe(Effect.ensuring(Effect.flatMap(Kernel, kernel => Effect.forkIn(drain(kernel, input.target), forkScope)))),
+        }),
+        whenLoaded(exposures),
+      ]
+    }),
+  })

@@ -1,0 +1,145 @@
+import { defineOperation } from '@maocode/kernel'
+import { ParticipantRef } from '@maocode/threads/contracts'
+import { Schema } from 'effect'
+
+/**
+ * An opt-in queue that lands thread workspaces one at a time per target: each entry is a durable run that rebases the
+ * thread onto the current base, runs the project checks on the rebased tree, then lands it, or parks the entry with a
+ * recovery message in the thread. `workspaces.integrate` alone rebases and advances the base in one call, so two threads
+ * integrating at once race and nothing runs the checks on the rebased result ([plans/14-gap-audit.md] row 5.6).
+ */
+
+export const IntegrationStatus = Schema.Literals(['queued', 'running', 'landed', 'conflicted', 'refused', 'skipped', 'failed', 'cancelled'])
+export type IntegrationStatus = typeof IntegrationStatus.Type
+
+/** Every status a run leaves behind: `queued` and `running` are the only ones still in flight. */
+export const settledStatuses: ReadonlyArray<IntegrationStatus> = ['landed', 'conflicted', 'refused', 'skipped', 'failed', 'cancelled']
+
+export const isSettled = (status: IntegrationStatus) => settledStatuses.includes(status)
+
+const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+/** One queued integration: the thread, its target (`project#base`), where it stands and what it produced. */
+export const IntegrationEntry = Schema.Struct({
+  id: Schema.String,
+  thread: Schema.String,
+  project: Schema.String,
+  base: Schema.String,
+  /** `${project}#${base}`: the base one landing at a time is serialized on. */
+  target: Schema.String,
+  status: IntegrationStatus,
+  /** The durable run that works this entry (`integrations.entry`). */
+  runId: Schema.NullOr(Schema.String),
+  /** Given to the revisions the rebase and the landing describe. */
+  description: Schema.NullOr(Schema.String),
+  /** Who asked for the landing: the person the result is reported to. */
+  requestedBy: ParticipantRef,
+  enqueuedAt: Millis,
+  startedAt: Schema.NullOr(Millis),
+  settledAt: Schema.NullOr(Millis),
+  /** The `checks.run` receipt the landing was decided on, when checks ran. */
+  checkRunId: Schema.NullOr(Schema.String),
+  /** `changeId description` for each revision the rebase left conflicted. */
+  conflicts: Schema.Array(Schema.String),
+  /** What happened, or how to recover when the entry parked. */
+  note: Schema.NullOr(Schema.String),
+})
+export type IntegrationEntry = typeof IntegrationEntry.Type
+
+export class IntegrationNotFound extends Schema.TaggedError<IntegrationNotFound>()('IntegrationNotFound', {
+  id: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class IntegrationStorageFailure extends Schema.TaggedError<IntegrationStorageFailure>()('IntegrationStorageFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class IntegrationWorkspaceUnavailable extends Schema.TaggedError<IntegrationWorkspaceUnavailable>()('IntegrationWorkspaceUnavailable', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class IntegrationNotCancellable extends Schema.TaggedError<IntegrationNotCancellable>()('IntegrationNotCancellable', {
+  id: Schema.String,
+  status: IntegrationStatus,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const IntegrationError = Schema.Union([IntegrationNotFound, IntegrationStorageFailure, IntegrationWorkspaceUnavailable, IntegrationNotCancellable])
+
+/** `plugins.builtin.integration-queue.config`; everything optional, and off is the builtin's default. */
+export const IntegrationQueueOptions = Schema.Struct({
+  /** Default false: with no declared checks the queue lands with a note instead of refusing every entry. */
+  requireChecks: Schema.optionalKey(Schema.Boolean.annotate({ description: 'true: refuse to land a thread whose project declares no checks. Default false.' })),
+  /** Check ids passed to `checks.run`; default every declared check. */
+  checks: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(64)))
+      .check(Schema.isMaxLength(32))
+      .annotate({
+        description: 'Check ids to run before landing; default all of the project’s declared checks.',
+      }),
+  ),
+  /** Default true: park notifications go to the thread and to the person who asked. */
+  notify: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Post the recovery to the thread and notify the requester. Default true.' })),
+  /** Default false: the queue holds every entry without working them. */
+  paused: Schema.optionalKey(Schema.Boolean.annotate({ description: 'true: hold the queue (entries stay queued). Default false.' })),
+})
+export type IntegrationQueueOptions = typeof IntegrationQueueOptions.Type
+
+const EnqueueDescription = Schema.optionalKey(
+  Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2_000)).annotate({
+    description: 'Given to the revisions being landed that have no description yet.',
+  }),
+)
+
+export const integrationsEnqueue = defineOperation({
+  id: 'integrations.enqueue',
+  kind: 'mutation',
+  description:
+    'Queues a thread workspace for integration onto its base: a durable run rebases it onto the current target, runs the project checks, then lands it, one landing at a time per target. A conflict or a failing check parks the entry and posts the recovery to the thread. Idempotent: a thread already queued or running returns that entry. Runs only when the user asked.',
+  input: Schema.Struct({ thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)), description: EnqueueDescription }),
+  output: IntegrationEntry,
+  error: IntegrationError,
+})
+
+export const integrationsList = defineOperation({
+  id: 'integrations.list',
+  kind: 'query',
+  description: 'Queued and settled integrations in queue order (`enqueued_at`, then insertion order), filtered by thread, target or status. Read-only.',
+  input: Schema.Struct({
+    thread: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
+    target: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))),
+    status: Schema.optionalKey(Schema.Array(IntegrationStatus).check(Schema.isMaxLength(8))),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+  }),
+  output: Schema.Array(IntegrationEntry),
+  error: IntegrationStorageFailure,
+})
+
+export const integrationsCancel = defineOperation({
+  id: 'integrations.cancel',
+  kind: 'mutation',
+  description:
+    'Cancels one queued or running integration: a queued entry is cancelled at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. A settled entry cannot be cancelled; enqueue the thread again instead. Runs only when the user asked.',
+  input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)) }),
+  output: IntegrationEntry,
+  error: IntegrationError,
+})
+
+export const integrationsWatch = defineOperation({
+  id: 'integrations.watch',
+  kind: 'subscription',
+  description: 'The matching integrations now, then each change (a new entry, a status move). Read-only.',
+  input: Schema.Struct({
+    thread: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
+    target: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))),
+  }),
+  output: IntegrationEntry,
+  error: IntegrationStorageFailure,
+})
+
+export const operations = [integrationsEnqueue, integrationsList, integrationsCancel, integrationsWatch] as const

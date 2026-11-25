@@ -1,0 +1,48 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { layoutPlugin } from '@maocode/docklayout/plugin'
+import { contribute, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
+import { toolsExposed } from '@maocode/mcp/contracts'
+import { runsPlugin } from '@maocode/runs'
+import { node } from '@maocode/storage-sqlite/node'
+import { Effect, FileSystem, Path } from 'effect'
+import { integrationsCancel, integrationsEnqueue, integrationsList, integrationsWatch } from '../src/contracts.ts'
+import { integrationQueuePlugin } from '../src/index.ts'
+
+/** `tools.exposed` with no entries of its own: the base a plugin's `exposeTools` adds to. */
+const exposureBase = definePlugin({
+  id: 'exposure-base',
+  version: '1.0.0',
+  operations: [toolsExposed],
+  setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+/**
+ * The plugin on a temp SQLite file with the layout (it contributes a UI-free set of tools) and the runs engine (its run
+ * kind contributes to `runs.body`). `paused` keeps the queue's boot pump from starting anything.
+ */
+const withQueue = <A, E>(body: (context: { readonly kernel: KernelShape }) => Effect.Effect<A, E>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-integration-queue-' })
+    const kernel = yield* makeKernel([exposureBase, layoutPlugin(), runsPlugin(), integrationQueuePlugin({ paused: true })]).pipe(
+      Effect.provide(node({ filename: path.join(directory, 'integrations.db') })),
+    )
+    return yield* body({ kernel })
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+describe('integration queue exposures', () => {
+  it.live(
+    'every integration operation is exposed as a tool, so agents, MCP clients, the CLI and the palette all see it',
+    () =>
+      withQueue(({ kernel }) =>
+        Effect.gen(function* () {
+          const exposed = yield* kernel.invoke(toolsExposed, {})
+          const ids = exposed.flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])).filter(id => id.startsWith('integrations.'))
+          assert.deepStrictEqual([...ids].sort(), [integrationsCancel.id, integrationsEnqueue.id, integrationsList.id, integrationsWatch.id].sort())
+        }),
+      ),
+    15_000,
+  )
+})

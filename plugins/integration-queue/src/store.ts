@@ -1,0 +1,185 @@
+import type { Migration } from '@maocode/storage-sqlite'
+import { ParticipantRef } from '@maocode/threads/contracts'
+import { Effect, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { IntegrationEntry, IntegrationStatus, IntegrationStorageFailure } from './contracts.ts'
+
+/**
+ * One row per entry, plus the invariant the queue exists for: **one running entry per target**, enforced by SQLite so it
+ * holds across processes (`integration_one_running`). `claimNext` reads the unique index violation as "another process
+ * won the target", so a second process never starts a second landing there.
+ */
+export const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-integration-entries',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`CREATE TABLE integration_entries (
+          id TEXT PRIMARY KEY,
+          thread TEXT NOT NULL,
+          project TEXT NOT NULL,
+          base TEXT NOT NULL,
+          target TEXT NOT NULL,
+          status TEXT NOT NULL,
+          run_id TEXT,
+          description TEXT,
+          requested_by TEXT NOT NULL,
+          enqueued_at INTEGER NOT NULL,
+          started_at INTEGER,
+          settled_at INTEGER,
+          check_run_id TEXT,
+          conflicts TEXT NOT NULL,
+          note TEXT
+        )`,
+        sql`CREATE INDEX integration_entries_by_target ON integration_entries (target, status, enqueued_at)`,
+      ).pipe(
+        Effect.andThen(sql`CREATE INDEX integration_entries_by_thread ON integration_entries (thread, enqueued_at)`),
+        // The one-landing-per-target invariant: a second `running` row for a target cannot exist, in any process.
+        Effect.andThen(sql`CREATE UNIQUE INDEX integration_one_running ON integration_entries (target) WHERE status = 'running'`),
+        Effect.asVoid,
+      ),
+    ),
+  },
+]
+
+const storageFailure = (cause: { readonly message: string }) =>
+  new IntegrationStorageFailure({
+    message: `integration entries could not be read or written: ${cause.message}`,
+    hint: 'Check that the SQLite database file is writable and not locked by another process, then retry.',
+  })
+
+const Row = Schema.Struct({
+  id: Schema.String,
+  thread: Schema.String,
+  project: Schema.String,
+  base: Schema.String,
+  target: Schema.String,
+  status: IntegrationStatus,
+  run_id: Schema.NullOr(Schema.String),
+  description: Schema.NullOr(Schema.String),
+  requested_by: Schema.String,
+  enqueued_at: Schema.Number,
+  started_at: Schema.NullOr(Schema.Number),
+  settled_at: Schema.NullOr(Schema.Number),
+  check_run_id: Schema.NullOr(Schema.String),
+  conflicts: Schema.String,
+  note: Schema.NullOr(Schema.String),
+})
+type Row = typeof Row.Type
+
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
+
+/** `requested_by` and `conflicts` are JSON text so a row stays readable; both decode through their Schemas. */
+const toEntry = (row: Row) =>
+  Effect.gen(function* () {
+    const requestedBy = yield* decodeJson(row.requested_by).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ParticipantRef)))
+    const conflicts = yield* decodeJson(row.conflicts).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
+    return {
+      id: row.id,
+      thread: row.thread,
+      project: row.project,
+      base: row.base,
+      target: row.target,
+      status: row.status,
+      runId: row.run_id,
+      description: row.description,
+      requestedBy,
+      enqueuedAt: row.enqueued_at,
+      startedAt: row.started_at,
+      settledAt: row.settled_at,
+      checkRunId: row.check_run_id,
+      conflicts: [...conflicts],
+      note: row.note,
+    } satisfies IntegrationEntry
+  })
+
+export interface EntryFilter {
+  readonly thread?: string | undefined
+  readonly target?: string | undefined
+  readonly status?: ReadonlyArray<IntegrationStatus> | undefined
+  readonly limit?: number | undefined
+}
+
+export const makeEntryStore = (sql: SqlClient.SqlClient) => {
+  const read = (rows: Effect.Effect<ReadonlyArray<Row>, unknown>) =>
+    rows.pipe(
+      Effect.flatMap(rows => Effect.forEach(rows, toEntry)),
+      Effect.mapError(error => storageFailure({ message: error instanceof Error ? error.message : String(error) })),
+    )
+
+  const insert = (entry: IntegrationEntry) =>
+    sql`INSERT INTO integration_entries (id, thread, project, base, target, status, run_id, description, requested_by, enqueued_at,
+        started_at, settled_at, check_run_id, conflicts, note)
+      VALUES (${entry.id}, ${entry.thread}, ${entry.project}, ${entry.base}, ${entry.target}, ${entry.status}, ${entry.runId},
+        ${entry.description}, ${JSON.stringify(entry.requestedBy)}, ${entry.enqueuedAt}, ${entry.startedAt}, ${entry.settledAt},
+        ${entry.checkRunId}, ${JSON.stringify(entry.conflicts)}, ${entry.note})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+
+  const get = (id: string) => Effect.map(read(sql`SELECT * FROM integration_entries WHERE id = ${id}`), rows => rows[0])
+
+  const list = (filter: EntryFilter) =>
+    read(
+      sql`SELECT * FROM integration_entries WHERE ${sql.and([
+        ...(filter.thread === undefined ? [] : [sql`thread = ${filter.thread}`]),
+        ...(filter.target === undefined ? [] : [sql`target = ${filter.target}`]),
+        ...(filter.status === undefined ? [] : [sql.in('status', filter.status)]),
+        sql`1 = 1`,
+      ])} ORDER BY enqueued_at, rowid LIMIT ${filter.limit ?? 100}`,
+    )
+
+  /** The entry a thread still has in flight (`queued` or `running`), if any: enqueue is idempotent on it. */
+  const active = (thread: string) =>
+    Effect.map(
+      read(
+        sql`SELECT * FROM integration_entries WHERE thread = ${thread} AND status IN ('queued', 'running')
+          ORDER BY enqueued_at DESC, rowid DESC LIMIT 1`,
+      ),
+      rows => rows[0],
+    )
+
+  const targetsWithQueued = () =>
+    sql<{ readonly target: string }>`SELECT DISTINCT target FROM integration_entries WHERE status = 'queued'`.pipe(
+      Effect.map(rows => rows.map(row => row.target)),
+      Effect.mapError(storageFailure),
+    )
+
+  const running = () => read(sql`SELECT * FROM integration_entries WHERE status = 'running' ORDER BY enqueued_at, rowid`)
+
+  /**
+   * Claims the oldest queued entry of `target` unless one is already running there. One atomic statement, backed by the
+   * partial unique index: a violation means another process won the target, so this yields no entry.
+   */
+  const claimNext = (target: string, now: number) =>
+    read(
+      sql`UPDATE integration_entries SET status = 'running', started_at = ${now}
+        WHERE id = (SELECT id FROM integration_entries WHERE target = ${target} AND status = 'queued' ORDER BY enqueued_at, rowid LIMIT 1)
+          AND NOT EXISTS (SELECT 1 FROM integration_entries WHERE target = ${target} AND status = 'running')
+        RETURNING *`,
+    ).pipe(
+      Effect.map(rows => rows[0]),
+      // The unique index refused the second running row: another process holds this target right now.
+      Effect.catchTag('IntegrationStorageFailure', error =>
+        /UNIQUE|constraint|integration_one_running/iu.test(error.message) ? Effect.succeed(undefined) : Effect.fail(error),
+      ),
+    )
+
+  const setRunId = (id: string, runId: string) =>
+    sql`UPDATE integration_entries SET run_id = ${runId} WHERE id = ${id} AND status = 'running'`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+
+  /** Settles one entry once: a replay, or a second process, settles nothing twice. */
+  const settle = (input: {
+    readonly id: string
+    readonly status: IntegrationStatus
+    readonly note: string | null
+    readonly conflicts: ReadonlyArray<string>
+    readonly checkRunId: string | null
+    readonly now: number
+  }) =>
+    read(
+      sql`UPDATE integration_entries SET status = ${input.status}, note = ${input.note}, conflicts = ${JSON.stringify([...input.conflicts])},
+        check_run_id = ${input.checkRunId}, settled_at = ${input.now}
+        WHERE id = ${input.id} AND status IN ('queued', 'running')
+        RETURNING *`,
+    ).pipe(Effect.map(rows => rows[0]))
+
+  return { insert, get, list, active, targetsWithQueued, running, claimNext, setRunId, settle }
+}
