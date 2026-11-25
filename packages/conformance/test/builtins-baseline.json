@@ -1,4 +1,13 @@
 {
-  "members": ["destructive-confirm"],
-  "workspace-jj": ["exposure-classified"]
+  "integration-queue": [
+    "exposure-classified",
+    "isolated-setup",
+    "hot-reload"
+  ],
+  "members": [
+    "destructive-confirm"
+  ],
+  "workspace-jj": [
+    "exposure-classified"
+  ]
 }

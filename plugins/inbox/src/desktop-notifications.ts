@@ -70,7 +70,8 @@ export const desktopNotificationsPlugin = (options: DesktopNotificationsOptions 
           tap: event => {
             if (event._tag !== 'Succeeded') return Effect.void
             const { item, notify, route } = event.input
-            if (!notify || item.status !== 'unread' || item.participant.kind !== 'human' || !kinds.has(item.kind)) return Effect.void
+            // The route decides where a notification goes; a desktop-only category records its row as read.
+            if (!notify || item.participant.kind !== 'human' || !kinds.has(item.kind)) return Effect.void
             // The category decides whether the desktop tap runs at all; `kinds` stays the narrower opt-out.
             if (!route.channels.includes('desktop')) return Effect.void
             return deliverDesktopNotification(command === undefined ? {} : { command })(item, route.sound).pipe(
