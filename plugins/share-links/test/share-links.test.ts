@@ -1,0 +1,230 @@
+import { NodeServices } from '@effect/platform-node'
+import { assert, describe, it } from '@effect/vitest'
+import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { node } from '@maocode/storage-sqlite/node'
+import { type MessagePart, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { threadsPlugin } from '@maocode/threads'
+import { Effect, FileSystem, Path } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { TestClock } from 'effect/testing'
+import { shareLinksCreate, shareLinksList, shareLinksOpen, shareLinksRevoke, shareLinksPlugin } from '../src/index.ts'
+
+/** Alice owns the thread; the share page reads it as her, so the tests need no second participant. */
+const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+const client = '203.0.113.9'
+
+const databaseFile = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  return path.join(yield* fs.makeTempDirectoryScoped(), 'share-links.db')
+})
+
+const text = (value: string): MessagePart => ({ _tag: 'Text', text: value })
+
+const createThread = (kernel: KernelShape, title = 'Fix login') => kernel.invoke(threadsCreate, { title }).pipe(withInvocation(alice))
+const post = (kernel: KernelShape, thread: string, parts: ReadonlyArray<MessagePart>) =>
+  kernel.invoke(messagesSend, { thread, parts }).pipe(withInvocation(alice))
+interface LinkInput {
+  readonly thread: string
+  readonly mode?: 'live' | 'snapshot'
+  readonly include?: 'text' | 'text-and-tool-names'
+  readonly passphrase?: string
+  readonly expiresInHours?: number
+}
+const createLink = (kernel: KernelShape, input: LinkInput) => kernel.invoke(shareLinksCreate, input).pipe(withInvocation(alice))
+const open = (
+  kernel: KernelShape,
+  input: { readonly token: string; readonly passphrase?: string; readonly grant?: string; readonly refresh?: boolean; readonly client?: string },
+) => kernel.invoke(shareLinksOpen, { client, ...input })
+
+const scenario = (title: string, body: (kernel: KernelShape) => Effect.Effect<void, unknown, SqlClient.SqlClient>) =>
+  it.effect(title, () =>
+    Effect.gen(function* () {
+      const filename = yield* databaseFile
+      yield* TestClock.setTime(1_000_000)
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([threadsPlugin, shareLinksPlugin({ passphraseIterations: 1_000 })])
+        yield* body(kernel)
+      }).pipe(Effect.provide(node({ filename })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+describe('share links', () => {
+  scenario('a live link renders a message sent after it was created; a snapshot link does not', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* createThread(kernel)
+      yield* post(kernel, thread.id, [text('first message')])
+
+      const live = yield* createLink(kernel, { thread: thread.id, mode: 'live' })
+      const snapshot = yield* createLink(kernel, { thread: thread.id, mode: 'snapshot' })
+      assert.match(live.token, /^msl_[A-Za-z0-9_-]{43}$/)
+      assert.strictEqual(live.path, `/share/${live.token}`)
+      assert.isFalse(JSON.stringify(live.share).includes(live.token), 'the token is never part of the share record')
+
+      yield* post(kernel, thread.id, [text('second message')])
+
+      const livePage = yield* open(kernel, { token: live.token })
+      assert.strictEqual(livePage.status, 200)
+      assert.include(livePage.html, 'first message')
+      assert.include(livePage.html, 'second message')
+      assert.include(livePage.html, 'http-equiv="refresh"', 'a live page refreshes itself')
+      assert.notInclude(livePage.html, '<script')
+
+      const frozen = yield* open(kernel, { token: snapshot.token })
+      assert.strictEqual(frozen.status, 200)
+      assert.include(frozen.html, 'first message')
+      assert.notInclude(frozen.html, 'second message', 'a snapshot keeps the messages it was created with')
+      assert.notInclude(frozen.html, 'http-equiv="refresh"')
+    }),
+  )
+
+  scenario('renders text only: credentials and home paths redacted, tool input and output never shown, the title escaped', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* createThread(kernel, '<script>alert(1)</script>')
+      yield* post(kernel, thread.id, [
+        text('the key sk-proj-abcdefghijklmnop1234 lives in /Users/alex/x'),
+        { _tag: 'ToolCall', callId: 'c1', tool: 'shell_run', input: { command: 'rm -rf /' } },
+        { _tag: 'ToolResult', callId: 'c1', output: { secret: 'zzz-output' }, isError: false },
+        { _tag: 'AttachmentRef', uri: 'file:///Users/alex/private.txt', mediaType: 'text/plain' },
+      ])
+      const link = yield* createLink(kernel, { thread: thread.id, include: 'text-and-tool-names' })
+      const page = yield* open(kernel, { token: link.token })
+      assert.strictEqual(page.status, 200)
+      assert.include(page.html, '[REDACTED:api-key]')
+      assert.notInclude(page.html, 'sk-proj-abcdefghijklmnop1234')
+      assert.include(page.html, '~/x')
+      assert.notInclude(page.html, '/Users/alex')
+      assert.include(page.html, 'used tool shell_run')
+      assert.notInclude(page.html, 'rm -rf')
+      assert.notInclude(page.html, 'zzz-output')
+      assert.notInclude(page.html, 'private.txt')
+      assert.include(page.html, '&lt;script&gt;alert(1)&lt;/script&gt;')
+      assert.notInclude(page.html, '<script>alert')
+    }),
+  )
+
+  scenario('revoking turns the link off at once and lists it as revoked; the body is the same 404 as an unknown token', kernel =>
+    Effect.gen(function* () {
+      const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id })
+      const revoked = yield* kernel.invoke(shareLinksRevoke, { id: link.share.id, confirm: true }).pipe(withInvocation(alice))
+      assert.notStrictEqual(revoked.revokedAt, null)
+      const after = yield* open(kernel, { token: link.token })
+      assert.strictEqual(after.status, 404)
+      assert.include(after.html, 'This link is not available')
+      const unknown = yield* open(kernel, { token: 'msl_unknown' })
+      assert.strictEqual(unknown.status, 404)
+      assert.strictEqual(after.html, unknown.html, 'unknown, revoked and expired links are indistinguishable')
+
+      const listed = yield* kernel.invoke(shareLinksList, { includeInactive: true })
+      assert.isTrue(
+        listed.some(share => share.id === link.share.id && share.revokedAt !== null),
+        'the revoked link is listed with its revocation time',
+      )
+      const unconfirmed = yield* Effect.flip(kernel.invokeEncoded(shareLinksRevoke.id, { id: link.share.id }))
+      assert.strictEqual(unconfirmed._tag, 'InvalidInput', 'revoking needs the explicit confirm: true opt-in')
+    }),
+  )
+
+  scenario('an expired link is a 404', kernel =>
+    Effect.gen(function* () {
+      const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id, expiresInHours: 1 })
+      assert.strictEqual((yield* open(kernel, { token: link.token })).status, 200)
+      yield* TestClock.adjust('61 minutes')
+      const expired = yield* open(kernel, { token: link.token })
+      assert.strictEqual(expired.status, 404)
+      assert.include(expired.html, 'This link is not available')
+    }),
+  )
+
+  scenario('a protected link asks for its passphrase, refuses a wrong one and lets a right one in with a grant', kernel =>
+    Effect.gen(function* () {
+      const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id, passphrase: 'hunter22' })
+      assert.isTrue(link.share.protected)
+      assert.notInclude(JSON.stringify(link.share), 'hunter22')
+
+      const asked = yield* open(kernel, { token: link.token })
+      assert.strictEqual(asked.status, 401)
+      assert.include(asked.html, '<form method="post"')
+      assert.include(asked.html, 'type="password"')
+      assert.include(asked.html, 'name="passphrase"')
+      assert.notInclude(asked.html, 'Fix login', 'the form does not name the thread before the passphrase')
+      assert.isNull(asked.grant)
+
+      const wrong = yield* open(kernel, { token: link.token, passphrase: 'nottherightone' })
+      assert.strictEqual(wrong.status, 401)
+      assert.include(wrong.html, 'not right')
+
+      const right = yield* open(kernel, { token: link.token, passphrase: 'hunter22' })
+      assert.strictEqual(right.status, 303)
+      assert.isNotNull(right.grant)
+      assert.isAbove(right.grantMaxAgeSeconds, 0)
+
+      const granted = yield* open(kernel, { token: link.token, grant: right.grant ?? '' })
+      assert.strictEqual(granted.status, 200)
+      assert.include(granted.html, 'Fix login')
+
+      const otherShare = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id, passphrase: 'hunter22' })
+      const borrowed = yield* open(kernel, { token: otherShare.token, grant: right.grant ?? '' })
+      assert.strictEqual(borrowed.status, 401, 'a grant is bound to one link')
+    }),
+  )
+
+  scenario('the sixth wrong passphrase within 15 minutes is a 429 with a retry delay', kernel =>
+    Effect.gen(function* () {
+      const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id, passphrase: 'hunter22' })
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        const wrong = yield* open(kernel, { token: link.token, passphrase: `wrongpass${String(attempt)}` })
+        assert.strictEqual(wrong.status, 401, `attempt ${String(attempt)} is still the form`)
+      }
+      const blocked = yield* open(kernel, { token: link.token, passphrase: 'hunter22' })
+      assert.strictEqual(blocked.status, 429)
+      assert.isAtLeast(blocked.retryAfterSeconds ?? 0, 1)
+      yield* TestClock.adjust('16 minutes')
+      const after = yield* open(kernel, { token: link.token, passphrase: 'hunter22' })
+      assert.strictEqual(after.status, 303, 'the wrong-passphrase window clears')
+    }),
+  )
+
+  scenario('views count opens, not the live page’s own refreshes, and the token never appears in a list', kernel =>
+    Effect.gen(function* () {
+      const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id })
+      yield* open(kernel, { token: link.token })
+      yield* open(kernel, { token: link.token, refresh: true })
+      const listed = yield* kernel.invoke(shareLinksList, {})
+      assert.strictEqual(listed[0]?.views, 1)
+      assert.notStrictEqual(listed[0]?.lastViewedAt, null)
+      assert.notInclude(JSON.stringify(listed), link.token)
+      assert.notInclude(JSON.stringify(yield* kernel.invoke(shareLinksList, { includeInactive: true })), 'token')
+    }),
+  )
+
+  scenario('the row stores only the token’s SHA-256 hex, never the token itself', kernel =>
+    Effect.gen(function* () {
+      const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id })
+      const sql = yield* SqlClient.SqlClient
+      const rows = yield* sql<{
+        readonly token_hash: string
+        readonly passphrase_hash: string | null
+      }>`SELECT token_hash, passphrase_hash FROM share_links WHERE id = ${link.share.id}`
+      const stored = rows[0]
+      assert.isDefined(stored)
+      assert.match(stored?.token_hash ?? '', /^[0-9a-f]{64}$/)
+      assert.notStrictEqual(stored?.token_hash, link.token)
+      const text = JSON.stringify(rows)
+      assert.notInclude(text, link.token)
+      assert.notInclude(text, link.token.slice('msl_'.length))
+    }),
+  )
+
+  scenario('a client over the per-minute view limit is refused with a 429', kernel =>
+    Effect.gen(function* () {
+      const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id })
+      for (let request = 1; request <= 120; request++) assert.strictEqual((yield* open(kernel, { token: link.token })).status, 200)
+      const blocked = yield* open(kernel, { token: link.token })
+      assert.strictEqual(blocked.status, 429)
+      assert.isAtLeast(blocked.retryAfterSeconds ?? 0, 1)
+      yield* TestClock.adjust('61 seconds')
+      assert.strictEqual((yield* open(kernel, { token: link.token })).status, 200)
+    }),
+  )
+})

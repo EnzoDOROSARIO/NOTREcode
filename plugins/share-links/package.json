@@ -1,0 +1,23 @@
+{
+  "name": "@maocode/share-links",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./page": "./src/page.ts"
+  },
+  "dependencies": {
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/memory": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:"
+  }
+}

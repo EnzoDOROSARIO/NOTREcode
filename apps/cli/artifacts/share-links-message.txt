@@ -1,0 +1,3 @@
+$ mao threads send 10e54de4-7b82-4fb7-8011-f833e16bb153 'The redirect loops because the cookie path is wrong.'
+1	e3bf8756-eab5-4bbc-95ad-08d10c49d4a0
+posted; no turn started. `mao chat 10e54de4-7b82-4fb7-8011-f833e16bb153 "<text>"` runs one, `mao threads steer` reaches a running one.

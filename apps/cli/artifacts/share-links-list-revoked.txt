@@ -1,0 +1,3 @@
+$ mao share-links list --all
+id                      mode  views  expires
+ppUPEJq1vBXc0yZj9ADSYw  live  0

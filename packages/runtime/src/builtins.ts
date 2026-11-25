@@ -33,6 +33,7 @@ import { prStewardBuiltin } from './pr-steward-builtin.ts'
 import { poolsBuiltin } from './pools-builtin.ts'
 import { discoveryBuiltin } from './discovery-builtin.ts'
 import { membersBuiltin } from './members-builtin.ts'
+import { shareLinksBuiltin } from './share-links-builtin.ts'
 import { PresenceOptions } from '@maocode/presence/settings'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { compositionsBuiltin } from './compositions-builtin.ts'
@@ -323,6 +324,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   webToolsBuiltin(),
   // After threads: it stores messages.send attachments in a prepare step.
   artifactsBuiltin(),
+  // Off by default: publishing a thread through /share/<token> is an opt-in; the route itself is always mounted.
+  shareLinksBuiltin(),
   backupBuiltin(),
   doctorBuiltin(),
   prStewardBuiltin(),
