@@ -1,0 +1,95 @@
+import { assert, describe, it } from '@effect/vitest'
+import { pageTools } from '@maocode/webmcp/driver'
+import { Effect, Schema } from 'effect'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
+
+/**
+ * The "watching" chip in the real thread header (`thread.header.actions`, `plugins/presence/ui/watching.js`). Two pages
+ * of the local user are one person, so both stay `alone` (the chip hides the viewer's own participant across every tab
+ * of theirs). A second watcher is an active agent run: a turn parked on the demo tool's approval is listed with
+ * `includeRuns`, so both pages show `2 watching`, the chip's list names the `agent`, and the chip clears on both once
+ * the run ends, each page on its own 10 s heartbeat. `MAOCODE_SCREENSHOTS=1` writes
+ * `artifacts/presence-{desktop,phone}-0{1,2}-*.png`.
+ */
+const variants: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const script = JSON.stringify(
+  variants.flatMap(viewport => {
+    const match = `\\(${viewport.name}\\)`
+    return [
+      { match, text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'hello' } }] },
+      { match, text: ['Saved.'] },
+    ]
+  }),
+)
+
+const CreatedThread = Schema.Struct({ id: Schema.String })
+const Shown = Schema.Struct({ thread: Schema.Struct({ panel: Schema.String, threadId: Schema.String }) })
+
+const chip = '[data-presence="watching"]'
+
+describe('web: the watching chip', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'two tabs of one person stay alone, an agent run parked on an approval shows 2 watching on both, and it clears',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(script, { browserArgs: webmcpBrowser })
+          for (const viewport of variants) {
+            const first = yield* open(viewport)
+            const firstTools = pageTools(first)
+            yield* Effect.promise(() => firstTools.ready(['threads.create', 'page.thread.open']))
+            const created = Schema.decodeUnknownSync(CreatedThread)(
+              (yield* Effect.promise(() => firstTools.call('threads.create', { title: `Presence ${viewport.name}` }))).structuredContent,
+            )
+            const openThread = (page: typeof first, tools: ReturnType<typeof pageTools>) =>
+              Effect.gen(function* () {
+                const shown = Schema.decodeUnknownSync(Shown)(
+                  (yield* Effect.promise(() => tools.call('page.thread.open', { threadId: created.id }))).structuredContent,
+                )
+                yield* Effect.promise(() => tools.call('page.layout.activate', { panel: shown.thread.panel }))
+              })
+            yield* openThread(first, firstTools)
+
+            // A second page is a second context of the same participant: two leases, one person.
+            const second = yield* open(viewport)
+            const secondTools = pageTools(second)
+            yield* Effect.promise(() => secondTools.ready(['page.thread.open']))
+            yield* openThread(second, secondTools)
+            yield* Effect.all([seeAttached(first, '[data-presence="alone"]'), seeAttached(second, '[data-presence="alone"]')], {
+              concurrency: 'unbounded',
+            })
+            yield* paths.shoot(first, `presence-${viewport.name}-01-alone.png`)
+
+            // The turn parks on the demo tool's approval: its run is the second watcher of the thread.
+            yield* fill(first, '#message-draft', `Write a note (${viewport.name})`)
+            yield* press(first, '#message-draft', 'Enter')
+            yield* seeText(first, '#approval', 'Demo write')
+            yield* Effect.all([seeText(first, chip, '2 watching'), seeText(second, chip, '2 watching')], { concurrency: 'unbounded' })
+            // Found 2026-11-25: on a 390 px page the crowded header draws `#open-branches` over the chip's centre, so a
+            // real tap lands on Branches; the chip's own handler still opens its list, which is what this proves here.
+            // A finding for the shell's header (thread-panel.ts), not fixed from this chunk.
+            yield* Effect.promise(() => (viewport.touch ? first.locator(`${chip} button`).dispatchEvent('click') : first.locator(`${chip} button`).click()))
+            yield* seeText(first, 'ul[aria-label="Watching this thread"]', 'agent')
+            yield* paths.shoot(first, `presence-${viewport.name}-02-watching.png`)
+
+            yield* Effect.promise(() => first.getByRole('button', { name: 'Approve', exact: true }).click())
+            yield* seeText(first, '#messages', 'Saved.')
+            // The run is over, so the next heartbeat on each page lists nobody but the viewer.
+            yield* Effect.all([seeAttached(first, '[data-presence="alone"]'), seeAttached(second, '[data-presence="alone"]')], {
+              concurrency: 'unbounded',
+            })
+            yield* Effect.promise(() => first.close())
+            yield* Effect.promise(() => second.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Justified: one dev server boot and Chromium, two pages per viewport, and each page waits on its own 10 s
+      // heartbeat for the run to appear and to clear.
+      120_000,
+    )
+  })
+})

@@ -76,7 +76,8 @@ from, and exporting config carries the default.
 
 The same declarations (`src/exposures.ts`) make them agent tools, MCP tools and web palette actions. The web thread header
 has a preset picker (`thread.header.actions` slot, `ui/preset-picker.js`, Foldkit module): it lists the presets, shows
-the thread's current one and calls `set`; `picker: false` removes it.
+the thread's current one and calls `set`; `picker: false` removes it. Proven in a browser by
+[`apps/web/test/agent-presets.system.test.ts`](../../apps/web/test/agent-presets.system.test.ts).
 
 ## What an agent may do
 
@@ -138,4 +139,9 @@ Recorded: [`artifacts/presets-cli.txt`](artifacts/presets-cli.txt) (`mao presets
 1. Done: contracts, files/config/built-in catalog, seam in agent-loop, guards, exposures, picker, tests.
 2. Done (lead feedback): the opt-out state (`none` on a thread), the new preset's model on later turns, the CLI command
    cache invalidated (`apps/cli/src/exposed/manifest.ts` format 5).
-3. Open: the web picker has no screenshot yet (Default / No preset / each preset, in `thread.header.actions`).
+3. Browser proof: [`apps/web/test/agent-presets.system.test.ts`](../../apps/web/test/agent-presets.system.test.ts) (the
+   default is `inherit`, the built-in presets are offered, a pick is stored server-side and survives a reload), screenshots
+   [`presets-desktop-01-picker.png`](../../apps/web/artifacts/presets-desktop-01-picker.png),
+   [`presets-desktop-02-chosen.png`](../../apps/web/artifacts/presets-desktop-02-chosen.png),
+   [`presets-phone-01-picker.png`](../../apps/web/artifacts/presets-phone-01-picker.png),
+   [`presets-phone-02-chosen.png`](../../apps/web/artifacts/presets-phone-02-chosen.png).

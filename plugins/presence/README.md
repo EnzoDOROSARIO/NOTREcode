@@ -63,12 +63,13 @@ A `SlotItem` in `thread.header.actions` (`contributeUi`), source `ui/watching.js
 
 Mutation checks run 2026-11-25 (each fails exactly its test): no expiry filter/delete, no `OperationDenied` mapping, table created at setup, no join notice; round 2: subscribers always queried, no subscription merge, hide without leave.
 
+Browser proof: [`apps/web/test/presence.system.test.ts`](../../apps/web/test/presence.system.test.ts) (two tabs of one person stay `alone`; an agent run waiting on an approval shows `2 watching` on both and clears after the run), screenshots [`presence-desktop-01-alone.png`](../../apps/web/artifacts/presence-desktop-01-alone.png), [`presence-desktop-02-watching.png`](../../apps/web/artifacts/presence-desktop-02-watching.png), [`presence-phone-01-alone.png`](../../apps/web/artifacts/presence-phone-01-alone.png), [`presence-phone-02-watching.png`](../../apps/web/artifacts/presence-phone-02-watching.png).
+
 ## Open items
 
 1. A members revocation does not publish on `presence.changes`, so a `presence.changed` follower that lost access ends at the next presence change, not at once.
 2. The inbox still reads `presence.get` (per process); it could read `presence.list` to know about watchers in other processes and peers.
 3. Leaving on unload is best effort: the plugin UI API has no `sendBeacon`, so a call cut by the unload leaves the lease to expire after `ttlMillis`.
-4. Chip screenshots (desktop + phone): h-feedback-verify captures them from the running app; none in this package yet.
 
 ## Progress
 
