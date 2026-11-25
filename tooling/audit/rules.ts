@@ -5,8 +5,8 @@ import { type CallExpression, type Class, type Expression, type ObjectExpression
  * the evidence (`path:line`) and the fix; a heuristic says so in its message and never reports an error.
  */
 
-export const severities = ['error', 'warn', 'info'] as const
-export type Severity = (typeof severities)[number]
+const severities = ['error', 'warn', 'info'] as const
+type Severity = (typeof severities)[number]
 
 export interface Finding {
   readonly rule: string
@@ -33,7 +33,7 @@ export interface DefinedOperation {
   readonly line: number
 }
 
-export interface FileReport {
+interface FileReport {
   readonly findings: ReadonlyArray<Finding>
   readonly operations: ReadonlyArray<DefinedOperation>
   /** Identifiers named inside `exposeTools(...)` calls, and string literals in exposure lists. */
@@ -42,7 +42,7 @@ export interface FileReport {
   readonly exposureEntries: ReadonlyArray<ExposureEntry>
 }
 
-export interface ExposureEntry {
+interface ExposureEntry {
   readonly tag: 'Tool' | 'Internal'
   readonly id: string | undefined
   readonly constName: string | undefined

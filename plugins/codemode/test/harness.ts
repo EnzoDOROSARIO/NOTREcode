@@ -12,7 +12,7 @@ import type { SqlClient } from 'effect/sql'
 import { codemodePlugin, codemodeToolModePlugin, type CodemodeSettings } from '../src/index.ts'
 
 /** Provides a plugin's setup with services the runtime does not offer (a spawner, a workspace, the shell job table). */
-export const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.Layer<A>): Plugin<Rest> =>
+const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.Layer<A>): Plugin<Rest> =>
   definePlugin({
     id: plugin.id,
     version: plugin.version,
@@ -31,7 +31,7 @@ export const mathAdd = defineOperation({
   output: Schema.Struct({ sum: Schema.Finite }),
 })
 
-export class NoteMissing extends Schema.TaggedError<NoteMissing>()('NoteMissing', { name: Schema.String, hint: Schema.String }) {}
+class NoteMissing extends Schema.TaggedError<NoteMissing>()('NoteMissing', { name: Schema.String, hint: Schema.String }) {}
 
 export const notesGet = defineOperation({
   id: 'notes.get',
@@ -50,7 +50,7 @@ export const ledgerBump = defineOperation({
   output: Schema.Struct({ count: Schema.Int }),
 })
 
-export const ledgerRecord = defineOperation({
+const ledgerRecord = defineOperation({
   id: 'ledger.record',
   kind: 'mutation',
   description: 'Records who ran it; agents need approval.',

@@ -2,12 +2,12 @@ import { contribute, defineOperation, definePlugin, invoke } from '@maocode/kern
 import { exposeTools } from '@maocode/mcp'
 import { Effect, Schema } from 'effect'
 
-export class NoteNotFound extends Schema.TaggedError<NoteNotFound>()('NoteNotFound', { id: Schema.String, hint: Schema.String }) {}
+class NoteNotFound extends Schema.TaggedError<NoteNotFound>()('NoteNotFound', { id: Schema.String, hint: Schema.String }) {}
 class Bare extends Schema.TaggedError<Bare>()('Bare', { id: Schema.String }) {}
 
 const Note = Schema.Struct({ id: Schema.String, text: Schema.String })
 
-export const notesList = defineOperation({
+const notesList = defineOperation({
   id: 'notes.list',
   kind: 'query',
   description: 'Every note.',
@@ -15,7 +15,7 @@ export const notesList = defineOperation({
   output: Schema.Array(Note),
 })
 
-export const notesAdd = defineOperation({
+const notesAdd = defineOperation({
   id: 'notes.add',
   kind: 'mutation',
   description: 'Adds a note. Runs only when the user asked.',
@@ -23,7 +23,7 @@ export const notesAdd = defineOperation({
   output: Note,
 })
 
-export const notesRemove = defineOperation({
+const notesRemove = defineOperation({
   id: 'notes.remove',
   kind: 'mutation',
   description: 'Removes a note. Destructive: requires confirm: true. Runs only when the user asked.',

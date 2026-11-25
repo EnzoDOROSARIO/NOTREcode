@@ -19,7 +19,7 @@ import { LayoutStore } from './store.ts'
 /** The preset's `phone` condition: below it the layout shows one panel at a time with a switcher. */
 export const phoneQuery = '(max-width: 767px)'
 
-export const LoadLayout = Command.define('LoadLayout', {
+const LoadLayout = Command.define('LoadLayout', {
   messages: [Message.Restored],
   execute: Effect.gen(function* () {
     const store = yield* LayoutStore

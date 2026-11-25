@@ -5,7 +5,7 @@ import { ApprovalMode } from './approval.ts'
  * The run lifecycle's data, without the XState machine: `contracts.ts` (and every browser bundle that imports it) needs
  * the Schemas, only the runs plugin needs the machine.
  */
-export const runStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused', 'completed', 'failed', 'cancelled'] as const
+const runStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused', 'completed', 'failed', 'cancelled'] as const
 export const RunState = Schema.Literals(runStates)
 export type RunState = typeof RunState.Type
 

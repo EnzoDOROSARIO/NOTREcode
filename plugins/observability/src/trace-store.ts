@@ -137,7 +137,7 @@ const summaryOf = (row: SummaryRow): TraceSummary => ({
 })
 
 /** Depth-first, children by start time; a span whose parent was not stored (retention, another tracer) is a root. */
-export const treeOf = (rows: ReadonlyArray<SpanRow>): ReadonlyArray<TraceSpan> => {
+const treeOf = (rows: ReadonlyArray<SpanRow>): ReadonlyArray<TraceSpan> => {
   const ids = new Set(rows.map(row => row.spanId))
   const ordered = rows.toSorted((left, right) => left.startUs - right.startUs)
   const children = new Map<string | null, Array<SpanRow>>()

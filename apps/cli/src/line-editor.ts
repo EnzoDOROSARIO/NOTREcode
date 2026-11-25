@@ -22,7 +22,7 @@ export interface EditorState {
   readonly armedExit: boolean
 }
 
-export type EditorAction =
+type EditorAction =
   | { readonly _tag: 'Redraw' }
   | { readonly _tag: 'Submit'; readonly line: string }
   | { readonly _tag: 'Exit' }

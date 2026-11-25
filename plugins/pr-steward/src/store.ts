@@ -32,7 +32,7 @@ export const migrations: ReadonlyArray<Migration> = [
   },
 ]
 
-export const Seen = Schema.Struct({ pr: PrState, wokeForChecksAt: Schema.NullOr(Schema.String), updatedAt: Schema.NullOr(Schema.String) })
+const Seen = Schema.Struct({ pr: PrState, wokeForChecksAt: Schema.NullOr(Schema.String), updatedAt: Schema.NullOr(Schema.String) })
 
 const StewardRow = Schema.Struct({
   id: Schema.String,
@@ -93,5 +93,3 @@ export const makeStore = Effect.gen(function* () {
       guard(Effect.flatMap(sql`SELECT at, kind, detail FROM pr_steward_actions WHERE steward_id = ${id} ORDER BY seq DESC LIMIT 20`, decodeActions)),
   }
 })
-
-export type Store = Effect.Success<typeof makeStore>

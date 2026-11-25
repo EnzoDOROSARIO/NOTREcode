@@ -20,7 +20,7 @@ const quote = /^>\s?(.*)$/u
  * Splits Markdown into blocks. An unclosed fence (a code block still streaming) runs to the end, so a partial answer
  * draws as code instead of jumping between shapes as it arrives.
  */
-export const parseBlocks = (source: string): ReadonlyArray<Block> => {
+const parseBlocks = (source: string): ReadonlyArray<Block> => {
   const lines = source.replace(/\r\n?/gu, '\n').split('\n')
   const blocks: Array<Block> = []
   let paragraph: Array<string> = []

@@ -5,7 +5,7 @@ import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 
 /** A fresh SQLite file per test; scoped to the test that created it. */
-export const temporaryDatabaseFile = Effect.gen(function* () {
+const temporaryDatabaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   return path.join(yield* fs.makeTempDirectoryScoped(), 'prompts.db')

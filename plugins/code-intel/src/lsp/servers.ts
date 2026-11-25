@@ -4,7 +4,7 @@ import { CodeIntelFailure, type CodeIntelSettings, type LanguageServerSpec, defa
 import { WorkspacePaths } from '../workspace.ts'
 import { type LspClient, makeLspClient } from './client.ts'
 
-export interface ResolvedServer {
+interface ResolvedServer {
   readonly language: string
   readonly extensions: ReadonlyArray<string>
   readonly languageIds: Readonly<Record<string, string>>
@@ -21,7 +21,7 @@ export interface ServerSet {
   readonly unavailable: ReadonlyArray<{ readonly language: string; readonly reason: string }>
 }
 
-export type ClientOutcome =
+type ClientOutcome =
   | { readonly _tag: 'Client'; readonly client: LspClient; readonly server: ResolvedServer }
   | { readonly _tag: 'Unavailable'; readonly reason: string }
 

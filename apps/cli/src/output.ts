@@ -45,7 +45,7 @@ export const stdioOutput: Layer.Layer<Output, never, Stdio.Stdio> = Layer.effect
   }),
 )
 
-export interface BufferedOutput {
+interface BufferedOutput {
   readonly layer: Layer.Layer<Output>
   /** stdout and stderr interleaved in write order: the command's whole transcript. */
   readonly text: Effect.Effect<string>

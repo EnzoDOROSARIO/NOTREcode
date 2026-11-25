@@ -24,7 +24,7 @@ export interface ProcessOutcome {
   readonly durationMs: number
 }
 
-export const testOutputLimit = 2_000
+const testOutputLimit = 2_000
 
 /** A command's output is capped the same way a test file's is: the tail is what explains a failure. */
 export const commandOutputLimit = 10_000

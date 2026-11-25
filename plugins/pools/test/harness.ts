@@ -14,7 +14,7 @@ import { poolsPlugin } from '../src/index.ts'
 type InstallationServices = NodeServices.NodeServices | SqlClient.SqlClient | Secrets | Workspace | ShellJobs | Digest.Digest
 
 /** `tools.exposed` needs a base implementation; in a runtime the MCP plugin provides it. */
-export const exposureBase = definePlugin({
+const exposureBase = definePlugin({
   id: 'exposure-base',
   version: '1.0.0',
   operations: [toolsExposed],

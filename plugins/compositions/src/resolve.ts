@@ -25,12 +25,12 @@ type RuleField = Exclude<keyof ContributionRule, 'contribution' | 'operation'>
 const ruleFields: ReadonlyArray<RuleField> = ['enabled', 'reason', 'band', 'before', 'after', 'strength', 'overrides', 'scope']
 
 /** A value and the layer that set it: provenance for every resolved field. */
-export interface Provenanced {
+interface Provenanced {
   readonly value: Schema.Json
   readonly source: string
 }
 
-export interface ResolvedRule {
+interface ResolvedRule {
   readonly contribution: string
   readonly operation: string | undefined
   readonly fields: Readonly<Partial<Record<RuleField, Provenanced>>>

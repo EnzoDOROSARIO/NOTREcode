@@ -60,8 +60,8 @@ const RestoreTarget = {
   home: Schema.optionalKey(Schema.NonEmptyString),
 }
 
-export const RestorePreviewInput = Schema.Struct(RestoreTarget)
-export const RestoreInput = Schema.Struct({ ...RestoreTarget, confirm: Schema.Literal(true) })
+const RestorePreviewInput = Schema.Struct(RestoreTarget)
+const RestoreInput = Schema.Struct({ ...RestoreTarget, confirm: Schema.Literal(true) })
 
 const Action = Schema.Literals(['add', 'change', 'unchanged'])
 

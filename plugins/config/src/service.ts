@@ -11,7 +11,6 @@ import {
   type ConfigScope,
   ConfigScopeRefused,
   ConfigValueInvalid,
-  type EffectiveSetting,
   type ExportedPlugins,
   type ExportedSetting,
   type ExportResult,
@@ -641,4 +640,3 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
   })
 
 export type ConfigService = Effect.Success<ReturnType<typeof makeConfigService>>
-export type { EffectiveSetting }

@@ -46,12 +46,12 @@ export interface HookRuntime {
 }
 
 /** Bounded map from `(hook, call, input)` to a `PreToolUse` hook's `updatedInput`, so admit runs the hook once and prepare applies it. */
-export interface RewriteCache {
+interface RewriteCache {
   readonly get: (key: string) => Rewrite | undefined
   readonly set: (key: string, value: Rewrite) => void
 }
 
-export type Rewrite = { readonly _tag: 'Rewrite'; readonly input: Readonly<Record<string, Schema.Json>> } | { readonly _tag: 'Admitted' }
+type Rewrite = { readonly _tag: 'Rewrite'; readonly input: Readonly<Record<string, Schema.Json>> } | { readonly _tag: 'Admitted' }
 
 const makeRewriteCache = (capacity = 256): RewriteCache => {
   const entries = new Map<string, Rewrite>()

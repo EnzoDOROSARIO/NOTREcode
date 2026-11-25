@@ -58,8 +58,8 @@ const toRef = (participant: Participant): ParticipantRef => ({
 const forkTitle = (title: string): string => `${title.slice(0, 190)} (fork)`
 
 /** The change feeds on the event bus: every process sharing the bus backend sees them. */
-export const threadsTopic = EventTopic.make({ name: 'threads.threads', schema: Thread })
-export const messagesTopic = EventTopic.make({ name: 'threads.messages', schema: Message })
+const threadsTopic = EventTopic.make({ name: 'threads.threads', schema: Thread })
+const messagesTopic = EventTopic.make({ name: 'threads.messages', schema: Message })
 
 /** Live state of one database in this process: the bus, the write order and presence. */
 interface Live {

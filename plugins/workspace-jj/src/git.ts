@@ -334,7 +334,7 @@ export const makeGit = (options: GitOptions = {}) =>
   })
 
 /** `git log --format=%H%x09%s` lines as revisions. A git change id is its commit hash: unique and accepted by revsets. */
-export const parseGitLog = (output: string): ReadonlyArray<Revision> =>
+const parseGitLog = (output: string): ReadonlyArray<Revision> =>
   output
     .split('\n')
     .map(line => line.trimEnd())

@@ -30,7 +30,7 @@ export interface Emitted {
 }
 
 /** What a parked approval gets: answered now, or left parked for someone else (the REPL's `/approve`, another shell). */
-export type ApprovalAnswer = 'approve' | 'reject' | 'park'
+type ApprovalAnswer = 'approve' | 'reject' | 'park'
 
 export type Decide<R = never> = (pending: PendingApproval, run: RunSummary) => Effect.Effect<ApprovalAnswer, CliFailure, R>
 
@@ -114,7 +114,7 @@ const makeTranscript = () => {
   }
 }
 
-export interface TurnOptions<R> {
+interface TurnOptions<R> {
   readonly kernel: KernelShape
   readonly threadId: string
   /**

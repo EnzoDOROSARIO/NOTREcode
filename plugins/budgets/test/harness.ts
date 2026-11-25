@@ -11,7 +11,7 @@ import { budgetsPlugin, type BudgetsOptions } from '../src/index.ts'
 const NoConfig = Schema.Struct({})
 
 /** One micro-dollar per token in and out, so a spend reads as a token count. */
-export const fakePrice = { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 }
+const fakePrice = { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 }
 
 export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
 

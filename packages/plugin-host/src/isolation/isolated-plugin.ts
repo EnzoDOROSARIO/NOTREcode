@@ -88,7 +88,7 @@ type NextRun = (input: unknown) => Effect.Effect<unknown, unknown, Kernel> | Str
 const isStreamingKind = (kind: string) => kind === 'stream' || kind === 'subscription'
 
 /** The node flags that confine one isolated plugin to its grant. */
-export const permissionArgs = (options: { readonly settings: IsolationSettings; readonly root: string; readonly grant: IsolationGrant }) => [
+const permissionArgs = (options: { readonly settings: IsolationSettings; readonly root: string; readonly grant: IsolationGrant }) => [
   '--permission',
   ...[...options.settings.runtimeRoots, options.root, ...options.grant.read].map(path => `--allow-fs-read=${path}`),
   ...options.grant.write.map(path => `--allow-fs-write=${path}`),

@@ -11,7 +11,7 @@ import { Config, Context, Effect, Option, Path, Schema } from 'effect'
 import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
 import { type ResolvedProfile, UserProfiles } from './user-profiles.ts'
 
-export { ApprovalMode, approvalModes, ApprovalModes } from '@maocode/runtime-contracts/approvals'
+export { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 
 export const PluginLoad = Schema.Literals(['watch', 'once', 'off'])
 export type PluginLoad = typeof PluginLoad.Type
@@ -26,8 +26,6 @@ export const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 
 /** The identity local calls run as: who a thread, message or memory note is attributed to without a transport token. */
 export const ConfiguredParticipant: Schema.Codec<Participant> = Schema.Struct({ id: Schema.NonEmptyString, kind: Schema.Literals(participantKinds) })
 
-export const TokenParticipant: Schema.Codec<Participant> = ConfiguredParticipant
-
 const ScopeChain = Schema.Struct({
   installation: Schema.optionalKey(Schema.String),
   org: Schema.optionalKey(Schema.String),
@@ -36,11 +34,11 @@ const ScopeChain = Schema.Struct({
   thread: Schema.optionalKey(Schema.String),
 })
 
-export const ServerToken = Schema.Struct({ token: SecretRef, participant: TokenParticipant, scope: Schema.optionalKey(ScopeChain) })
+export const ServerToken = Schema.Struct({ token: SecretRef, participant: ConfiguredParticipant, scope: Schema.optionalKey(ScopeChain) })
 export type ServerToken = typeof ServerToken.Type
 
 const BuiltinSettings = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), config: Schema.optionalKey(Schema.Json) })
-export type BuiltinSettings = typeof BuiltinSettings.Type
+type BuiltinSettings = typeof BuiltinSettings.Type
 
 const Probation = Schema.Struct({
   windowSeconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 86_400 })),
@@ -312,7 +310,7 @@ export const invalidConfig = (options: { readonly file: string | null; readonly 
 
 /** Stands for the built-in default list in `server.expose`, so a config can add to it without copying it. */
 export const defaultExposure = '@default'
-export const defaultPort = 7340
+const defaultPort = 7340
 /** The kernel's own default, repeated so `runtime.info` and `config.get` can show it. */
 const defaultPlanCacheCapacity = 1_024
 

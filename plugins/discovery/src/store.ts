@@ -16,7 +16,7 @@ const tables = [
   'CREATE TABLE IF NOT EXISTS discovery_revocations (entry TEXT PRIMARY KEY, publisher TEXT NOT NULL, revoked_at INTEGER NOT NULL, revocation TEXT NOT NULL, signature TEXT NOT NULL)',
 ]
 
-export const migrations: ReadonlyArray<Migration> = [
+const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-discovery',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
@@ -115,8 +115,6 @@ export const makeDiscoveryStore = (options: { readonly sql: SqlClient.SqlClient 
       }),
   }
 }
-
-export type DiscoveryStore = ReturnType<typeof makeDiscoveryStore>
 
 /** Applies discovery's own migrations; used by tests and the plugin alike. */
 export const migrateDiscovery = migrate({ plugin: 'discovery', migrations })

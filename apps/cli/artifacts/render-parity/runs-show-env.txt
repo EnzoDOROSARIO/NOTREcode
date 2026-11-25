@@ -25,11 +25,12 @@ $ mao runs show
     "seenThrough": 5
   },
   "pin": {
-    "identity": "4f33bc72f1d7dbfe",
+    "identity": "78301ec47d226170",
     "plugins": [
       "agent-loop@0.2.0",
       "agent-mail@0.1.0",
       "agent-plan@0.1.0",
+      "agent-presets@0.1.0",
       "ai-accounts@0.1.0",
       "approvals@1.0.0",
       "artifacts@0.1.0",
@@ -54,11 +55,13 @@ $ mao runs show
       "models-deepseek@1.0.0",
       "models-offline@1.0.0",
       "models-openai@1.0.0",
+      "models-opencode-go@1.0.0",
       "models-openrouter@1.0.0",
       "models-scripted@1.0.0",
       "models@1.0.0",
       "plugin-host@1.0.0",
       "plugin-manager@0.1.0",
+      "presence@0.1.0",
       "processes@0.1.0",
       "reviews@0.1.0",
       "runs@0.2.0",

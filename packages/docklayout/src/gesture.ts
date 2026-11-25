@@ -12,7 +12,7 @@ import { DropTarget, GroupId, PanelId, Rect } from './layout/schema.ts'
 
 const point = { x: Schema.Number, y: Schema.Number }
 
-export const gestureMachine = setup({
+const gestureMachine = setup({
   schemas: {
     context: Schema.toStandardSchemaV1(GestureContext),
     events: {

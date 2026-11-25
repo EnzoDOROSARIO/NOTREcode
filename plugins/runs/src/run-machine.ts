@@ -25,7 +25,7 @@ const waitRequested = Schema.toStandardSchemaV1(PendingWait)
  * legal, so a `cancel` after `completed` or an `approve` while running is rejected and re-applying a signal after a
  * crash is harmless. `failed` is not final: `retry` re-enters `running` and replays the journal.
  */
-export const runMachine = setup({
+const runMachine = setup({
   schemas: {
     context: Schema.toStandardSchemaV1(RunContext),
     input: Schema.toStandardSchemaV1(Schema.Struct({ runId: Schema.String })),
@@ -137,7 +137,7 @@ const view = (persisted: Snapshot<unknown>): LifecycleView => {
   }
 }
 
-export interface MachineStep {
+interface MachineStep {
   readonly persisted: string
   readonly view: LifecycleView
   /** False when the machine rejected the event in the current state. */

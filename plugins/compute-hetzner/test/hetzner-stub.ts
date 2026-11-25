@@ -17,12 +17,12 @@ export interface StubServer {
 }
 
 /** Knobs a test turns: the next creates fail with this Hetzner error; ids count up from `nextId`. */
-export interface StubControl {
+interface StubControl {
   failCreate: { readonly status: number; readonly code: string } | null
   nextId: number
 }
 
-export interface StubRequest {
+interface StubRequest {
   readonly method: string
   readonly path: string
   readonly query: string

@@ -579,5 +579,3 @@ export const makeEngine = (options: EngineOptions) => {
 const AdmitInput = Schema.Struct({ threadId: Schema.optionalKey(Schema.String) })
 const decodeAdmit = Schema.decodeUnknownOption(AdmitInput)
 const threadOfAdmit = (input: unknown) => Option.getOrUndefined(Option.flatMap(decodeAdmit(input), value => Option.fromUndefinedOr(value.threadId)))
-
-export type Engine = ReturnType<typeof makeEngine>

@@ -62,5 +62,3 @@ export const makeDefectMeter = Effect.gen(function* () {
 
   return { counts, instrument }
 })
-
-export type DefectMeter = Effect.Success<typeof makeDefectMeter>

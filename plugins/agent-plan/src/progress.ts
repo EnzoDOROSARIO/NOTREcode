@@ -12,14 +12,14 @@ export interface PlanWrite {
   readonly todos: ReadonlyArray<PlanItem>
 }
 
-export interface Step {
+interface Step {
   readonly content: string
   readonly status: PlanStatus
   readonly startedAt: number | null
   readonly completedAt: number | null
 }
 
-export interface Progress {
+interface Progress {
   readonly steps: ReadonlyArray<Step>
   readonly total: number
   readonly completed: number

@@ -7,7 +7,7 @@ import { type LanguageGrant, type LanguageHostOptions, type LanguagePluginSpec, 
 
 export const platform = Layer.mergeAll(NodeServices.layer, layerNode)
 
-export const demoName = defineOperation({
+const demoName = defineOperation({
   id: 'demo.name',
   kind: 'query',
   description: 'The name plugins greet.',
@@ -28,7 +28,7 @@ export const demo = definePlugin({
 
 export const noGrant: LanguageGrant = { read: [], write: [], childProcess: false, net: false, secrets: [], operations: [] }
 
-export const examples = Effect.flatMap(Path.Path, path => Effect.orDie(path.fromFileUrl(new URL('../examples', import.meta.url))))
+const examples = Effect.flatMap(Path.Path, path => Effect.orDie(path.fromFileUrl(new URL('../examples', import.meta.url))))
 
 export const exampleSpec = (options: Omit<LanguagePluginSpec, 'root'> & { readonly directory: string }) =>
   Effect.gen(function* () {

@@ -2,24 +2,24 @@ import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /** One scripted model turn of a dry run: tool calls, or a final text. */
-export interface DryTurn {
+interface DryTurn {
   readonly toolCalls?: ReadonlyArray<{ readonly name: string; readonly params: typeof Schema.Json.Type }>
   readonly text?: string
 }
 
-export interface CheckResult {
+interface CheckResult {
   readonly ok: boolean
   readonly detail: string
 }
 
-export interface TaskWorkspace {
+interface TaskWorkspace {
   readonly read: (file: string) => Effect.Effect<string | undefined>
   /** Runs `node <args>` in the workspace and returns its exit code. */
   readonly node: (args: ReadonlyArray<string>) => Effect.Effect<number>
 }
 
 export const taskCategories = ['multi-file-edit', 'fix-test', 'refactor', 'aggregation'] as const
-export type TaskCategory = (typeof taskCategories)[number]
+type TaskCategory = (typeof taskCategories)[number]
 
 export interface EvalTask {
   readonly id: string

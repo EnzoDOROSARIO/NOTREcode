@@ -10,12 +10,12 @@ import { messageText } from './message-text.ts'
  * the same digest (plan 13 open question 3, decided as a read composition). Pure: the command does the reads.
  */
 
-export interface DigestParticipant {
+interface DigestParticipant {
   readonly participant: string
   readonly messages: number
 }
 
-export interface DigestTurn {
+interface DigestTurn {
   /** 1-based position in the thread. */
   readonly index: number
   readonly fromSeq: number
@@ -31,18 +31,18 @@ export interface DigestTurn {
   readonly answer: string | null
 }
 
-export interface DigestToolCount {
+interface DigestToolCount {
   readonly tool: string
   readonly calls: number
   readonly errors: number
 }
 
-export interface DigestFile {
+interface DigestFile {
   readonly path: string
   readonly tools: ReadonlyArray<string>
 }
 
-export interface DigestRun {
+interface DigestRun {
   readonly runId: string
   readonly state: RunSummary['state']
   readonly reason: string | null

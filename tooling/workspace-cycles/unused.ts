@@ -12,7 +12,7 @@ import { WorkspaceGraph, type WorkspacePackage } from './cycles.ts'
 const sourceFile = /\.(?:ts|tsx|mts|mjs|js|astro)$/
 const skippedDirectories = new Set(['node_modules', 'dist', '.astro'])
 
-export interface UnusedEdge {
+interface UnusedEdge {
   readonly from: string
   readonly to: string
 }

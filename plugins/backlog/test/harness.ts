@@ -42,7 +42,7 @@ export interface SessionOptions {
 }
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-export const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /**
  * One process lifetime on the local runtime profile: scripted models, tools-core, the agent loop, reviews (every gate

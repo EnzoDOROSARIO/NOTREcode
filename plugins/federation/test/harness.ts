@@ -47,9 +47,9 @@ export const as = (participant: Invocation['participant'], name = 'corr') => wit
 
 export const text = (value: string) => ({ _tag: 'Text' as const, text: value })
 
-export const seqsOf = (event: MessagesEvent): Array<number> => (event._tag === 'Snapshot' ? event.messages.map(message => message.seq) : [event.message.seq])
+const seqsOf = (event: MessagesEvent): Array<number> => (event._tag === 'Snapshot' ? event.messages.map(message => message.seq) : [event.message.seq])
 
-export const textsOf = (event: MessagesEvent): Array<string> =>
+const textsOf = (event: MessagesEvent): Array<string> =>
   (event._tag === 'Snapshot' ? event.messages : [event.message]).flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
 
 export interface MessageWatch {
@@ -129,7 +129,7 @@ export const messageRows = (filename: string) =>
 
 export const messageCounts = (filename: string) => Effect.map(messageRows(filename), rows => rows.length)
 
-export const participantRef = (participant: Invocation['participant']): FederatedParticipant => ({
+const participantRef = (participant: Invocation['participant']): FederatedParticipant => ({
   id: participant.id,
   kind: participant.kind,
   ...(participant.installation === undefined ? {} : { installation: participant.installation }),

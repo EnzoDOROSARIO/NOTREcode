@@ -12,7 +12,7 @@ import { type Goal, goalsPlugin, type GoalsOptions, goalsWatch } from '../src/in
 
 const NoConfig = Schema.Struct({})
 
-export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
+const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
 
 /** An agent calling from inside a turn of `thread`, as the agent loop calls its tools. */
 export const agentIn = (thread: string): Invocation => ({

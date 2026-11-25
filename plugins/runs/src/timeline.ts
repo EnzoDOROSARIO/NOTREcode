@@ -2,7 +2,7 @@ import type { RunSummary, RunTimeline, TimelineEntry } from './contracts.ts'
 import type { EventRow, SignalHistoryRow, WaitHistoryRow } from './journal.ts'
 
 /** `350ms`, `4.2s`, `3m05s`, `2h10m`: short enough for a column. */
-export const formatMillis = (millis: number): string => {
+const formatMillis = (millis: number): string => {
   const ms = Math.max(0, Math.round(millis))
   if (ms < 1000) return `${ms}ms`
   if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`

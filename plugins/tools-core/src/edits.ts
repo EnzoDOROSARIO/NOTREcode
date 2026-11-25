@@ -4,7 +4,7 @@
  */
 import type { AnchorCandidate, Edit } from './contracts.ts'
 
-export interface EditsOutcome {
+interface EditsOutcome {
   readonly content: string
   readonly exact: number
   readonly fuzzy: number

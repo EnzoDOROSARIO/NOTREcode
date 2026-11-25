@@ -3,7 +3,7 @@ import { Clock, Effect, Layer, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type BusRecord, type BusTransport, BusTransportFailure, EventBus, EventBuses, type InProcessOptions } from './bus.ts'
 
-export const migrations: ReadonlyArray<Migration> = [
+const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-bus-events',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>

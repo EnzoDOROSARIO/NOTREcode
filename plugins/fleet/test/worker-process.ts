@@ -1,7 +1,7 @@
 import { Effect, Path } from 'effect'
 import { ChildProcess } from 'effect/process'
 
-export interface WorkerProcess {
+interface WorkerProcess {
   readonly workerId: string
   readonly pid: number
   /** Signals the worker's process group (the worker and the test processes it started) and waits for it to exit. */

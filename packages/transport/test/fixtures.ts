@@ -24,7 +24,7 @@ export const hang = defineOperation({ id: 'test.hang', kind: 'mutation', input: 
 
 export const ticks = defineOperation({ id: 'test.ticks', kind: 'stream', input: Schema.Struct({}), output: Schema.Number })
 
-export const LogItem = Schema.Struct({ cursor: Schema.String, text: Schema.String })
+const LogItem = Schema.Struct({ cursor: Schema.String, text: Schema.String })
 
 export const logAppend = defineOperation({ id: 'log.append', kind: 'mutation', input: Schema.Struct({ text: Schema.String }), output: LogItem })
 
@@ -37,7 +37,7 @@ export const logWatch = defineOperation({
 })
 
 /** Mirrors plugins/threads `messages.watch`: a numeric `seq` cursor, and a kernel resume contract that stringifies it. */
-export const SeqItem = Schema.Struct({ seq: Schema.Number, text: Schema.String })
+const SeqItem = Schema.Struct({ seq: Schema.Number, text: Schema.String })
 
 const SeqInput = Schema.Struct({ cursor: Schema.optionalKey(Schema.Number) })
 

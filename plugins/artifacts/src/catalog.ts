@@ -195,5 +195,3 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
       return rows[0]?.key ?? fresh
     }).pipe(Effect.mapError(storageFailure)),
 })
-
-export type Catalog = ReturnType<typeof makeCatalog>

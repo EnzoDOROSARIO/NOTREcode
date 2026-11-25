@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Capacity, type Lease, LeaseLimits, type Member, type Offer, Pool, PoolsFailure, Reciprocity, type Receipt, ReceiptBody } from './contracts.ts'
 
-export const migrations: ReadonlyArray<Migration> = [
+const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-pools',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
@@ -274,5 +274,3 @@ export const makeStore = Effect.gen(function* () {
         ON CONFLICT (lease) DO UPDATE SET units = units + ${units}, calls = calls + 1`.pipe(Effect.asVoid, Effect.mapError(failed('count the owner usage'))),
   }
 })
-
-export type PoolsStore = Effect.Success<typeof makeStore>

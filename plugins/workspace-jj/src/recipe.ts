@@ -9,7 +9,7 @@ const Port = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))
  * project's untracked files (`.env`, certificates) that a fresh checkout would otherwise lack; `ports` are base ports
  * offset per workspace; `env` is extra environment for the setup commands and for processes started with this recipe.
  */
-export const WorkspaceRecipe = Schema.Struct({
+const WorkspaceRecipe = Schema.Struct({
   setup: Schema.optionalKey(Schema.Array(Schema.Trimmed.check(Schema.isNonEmpty()))).annotate({
     description: 'Shell commands run in the new workspace, in order.',
   }),
@@ -21,7 +21,7 @@ export const WorkspaceRecipe = Schema.Struct({
   }),
   env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)).annotate({ description: 'Extra environment for setup commands and for processes.' }),
 })
-export type WorkspaceRecipe = typeof WorkspaceRecipe.Type
+type WorkspaceRecipe = typeof WorkspaceRecipe.Type
 
 /** The effective recipe: defaults filled in, `.worktreeinclude` patterns merged into `copy`. */
 export interface RecipeDefinition {
@@ -31,7 +31,7 @@ export interface RecipeDefinition {
   readonly env: Readonly<Record<string, string>>
 }
 
-export interface LoadedRecipe {
+interface LoadedRecipe {
   readonly definition: RecipeDefinition
   /** The recipe file that was read, or `undefined` when the project has none and defaults apply. */
   readonly source: string | undefined

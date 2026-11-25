@@ -20,7 +20,7 @@ const requestConfig = (call: ProviderCall) => {
  * then system, so this one covers the frozen prefix) and the last message (the conversation so far, read back on the next
  * step). Two of the four allowed, one TTL for both so the longer-before-shorter rule always holds.
  */
-export const markCacheBreakpoints = (prompt: Array<Prompt.MessageEncoded>, request: ModelRequest): Array<Prompt.MessageEncoded> => {
+const markCacheBreakpoints = (prompt: Array<Prompt.MessageEncoded>, request: ModelRequest): Array<Prompt.MessageEncoded> => {
   if (request.cache === undefined) return prompt
   const cacheControl = request.cache.ttl === undefined ? { type: 'ephemeral' as const } : { type: 'ephemeral' as const, ttl: request.cache.ttl }
   const options = { anthropic: { cacheControl } }

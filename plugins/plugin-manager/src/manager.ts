@@ -997,5 +997,3 @@ const sameTokens = (left: ReadonlyArray<string> | undefined, right: ReadonlyArra
 
 const isEmptyStruct = (schema: Schema.Top) =>
   schema.ast._tag === 'Objects' && schema.ast.propertySignatures.length === 0 && schema.ast.indexSignatures.length === 0
-
-export type Manager = Effect.Success<ReturnType<typeof makeManager>>

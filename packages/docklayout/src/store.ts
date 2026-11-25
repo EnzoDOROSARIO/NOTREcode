@@ -15,7 +15,7 @@ export interface LayoutStoreShape {
   readonly presets?: PresetStore
 }
 
-export interface PresetStore {
+interface PresetStore {
   readonly list: Effect.Effect<ReadonlyArray<{ readonly name: string; readonly panels: number }>, string>
   readonly get: (name: string) => Effect.Effect<LayoutDocument, string>
   readonly save: (name: string, document: LayoutDocument) => Effect.Effect<void, string>

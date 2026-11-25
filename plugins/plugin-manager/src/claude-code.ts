@@ -118,7 +118,7 @@ const hookReasons: Readonly<Record<string, string>> = {
   SubagentStop: 'no trigger source tells subagent turns apart from other agent turns',
 }
 
-export interface ClaudePluginRead {
+interface ClaudePluginRead {
   readonly document: PackDocument
   readonly unmapped: ReadonlyArray<Unmapped>
   readonly warnings: ReadonlyArray<string>

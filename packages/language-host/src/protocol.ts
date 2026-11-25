@@ -35,8 +35,8 @@ export const OperationSpec = Schema.Struct({
 export type OperationSpec = typeof OperationSpec.Type
 
 /** Phases a foreign-language plugin can serve; `around` would need a `next` crossing back mid-call and is refused. */
-export const LanguagePhase = Schema.Literals(['admit', 'prepare', 'impl', 'finalize', 'observe'])
-export type LanguagePhase = typeof LanguagePhase.Type
+const LanguagePhase = Schema.Literals(['admit', 'prepare', 'impl', 'finalize', 'observe'])
+type LanguagePhase = typeof LanguagePhase.Type
 
 export const ContributionSpec = Schema.Struct({
   /** Unique in the plugin. A WASM plugin exports a function by this name. */

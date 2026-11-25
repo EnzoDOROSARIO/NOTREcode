@@ -7,7 +7,7 @@ import { Secrets } from './secrets.ts'
 
 const Millis = (maximum: number) => Schema.Int.check(Schema.isBetween({ minimum: 0, maximum }))
 
-export const TracingConfig = Schema.Struct({
+const TracingConfig = Schema.Struct({
   /** The local SQLite trace store behind `traces.list`, `traces.get` and `runs.inspect`. On whenever tracing is. */
   store: Schema.optionalKey(
     Schema.Struct({
@@ -41,7 +41,7 @@ export const TracingConfig = Schema.Struct({
   /** Also keep `effect/sql` query spans (dozens per run). Default false. */
   includeDatabase: Schema.optionalKey(Schema.Boolean),
 })
-export type TracingConfig = typeof TracingConfig.Type
+type TracingConfig = typeof TracingConfig.Type
 
 /**
  * One span per operation call, kept in the local trace store and optionally exported over OTLP/HTTP. Off by default:

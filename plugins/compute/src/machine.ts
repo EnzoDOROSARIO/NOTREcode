@@ -22,7 +22,7 @@ const withReason = Schema.toStandardSchemaV1(Schema.Struct({ reason: Schema.Stri
  * requested → booting → enrolling → ready → draining → released, and failed from any live state. `drain` is accepted
  * before ready too: releasing a machine that is still provisioning cleans it up.
  */
-export const computeMachine = setup({
+const computeMachine = setup({
   schemas: {
     context: Schema.toStandardSchemaV1(LifecycleContext),
     input: Schema.toStandardSchemaV1(Schema.Struct({ machineId: Schema.String })),

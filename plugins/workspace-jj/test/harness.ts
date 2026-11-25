@@ -15,13 +15,13 @@ const temporaryFile = Effect.gen(function* () {
 }).pipe(Effect.provide(NodeServices.layer))
 
 /** A fresh SQLite file per test. */
-export const database = Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename })))
+const database = Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename })))
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-export const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /** Git needs a committer too, and a local submodule needs the file protocol: both are set per child, never globally. */
-export const gitEnvironment = {
+const gitEnvironment = {
   ...jjEnvironment,
   GIT_AUTHOR_NAME: 'Maocode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
@@ -40,7 +40,7 @@ export const services = Layer.mergeAll(NodeServices.layer, database, Workspace.l
  * The absolute path of an installed binary, found on `PATH` without spawning a shell: a spawned command gets an absolute
  * executable, which is what keeps these tests fast on a Nix machine where a PATH exec can stall.
  */
-export const executable = (name: string) =>
+const executable = (name: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path

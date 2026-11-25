@@ -586,5 +586,3 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
 
   return { list, get, diff, create, use, export: exportProfile, import: importProfile, remove }
 }
-
-export type ProfileService = ReturnType<typeof makeProfileService>

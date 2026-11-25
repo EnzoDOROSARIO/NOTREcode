@@ -18,8 +18,6 @@ export const kernelWith = (home: string) => makeKernel([processesPlugin({ home }
 /** Stops every process and the supervisor; used as test cleanup whether the body passed or not. */
 export const shutdown = (kernel: KernelShape) => kernel.invoke(processesShutdown, { confirm: true }).pipe(Effect.ignore)
 
-export const dispose = (kernel: KernelShape) => shutdown(kernel)
-
 /** Writes a script the supervisor runs with `node`, so a test needs no shell quoting. */
 export const script = (body: string) =>
   Effect.gen(function* () {

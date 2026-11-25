@@ -13,10 +13,10 @@ import {
 } from './contracts.ts'
 
 /** The meta-tools that keep every exposed tool reachable from a progressive surface. Always listed. */
-export const metaTools: ReadonlyArray<string> = ['tools.search', 'tools.describe', 'tools.call']
+const metaTools: ReadonlyArray<string> = ['tools.search', 'tools.describe', 'tools.call']
 
 /** What a remote caller needs first: who am I talking to, the threads, posting to one, and what waits for me. */
-export const defaultCore: ReadonlyArray<string> = [
+const defaultCore: ReadonlyArray<string> = [
   'runtime.info',
   'threads.list',
   'threads.get',

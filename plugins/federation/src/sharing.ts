@@ -74,7 +74,7 @@ const workerInvoke = ['workers.remote.describe', 'workers.remote.run'] as const
 const workerObserve = ['workers.remote.describe'] as const
 
 /** What peers may call here out of the box; other plugins add theirs with `allowPeerOperations`. */
-export const builtinPeerOperations: ReadonlyArray<PeerOperation> = [
+const builtinPeerOperations: ReadonlyArray<PeerOperation> = [
   ...federatedOperations.map(operation => ({ operation, resourceKind: 'thread', resourceField: 'thread' })),
   { operation: 'threads.get', resourceKind: 'thread', resourceField: 'thread', requires: 'messages.list' },
   ...agentInvoke.map(operation => ({ operation, resourceKind: 'agent', resourceField: 'agent' })),

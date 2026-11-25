@@ -150,7 +150,7 @@ const withoutInstalled = (config: JsonObject, id: string): JsonObject =>
 
 const decodeLock = Schema.decodeUnknownEffect(Schema.fromJsonString(Lockfile))
 
-export const emptyLock: Lockfile = { lockfileVersion: 1, plugins: {} }
+const emptyLock: Lockfile = { lockfileVersion: 1, plugins: {} }
 
 const readLock = (file: string) =>
   Effect.gen(function* () {

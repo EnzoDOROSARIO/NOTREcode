@@ -2,11 +2,11 @@ import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 
 /** The color scheme the web UI paints: the operating system's, or one picked. */
-export const webThemeModes = ['system', 'light', 'dark'] as const
+const webThemeModes = ['system', 'light', 'dark'] as const
 /** The web UI's built-in themes (`@maocode/design` `themeNames`; `apps/web/test/theme.test.ts` keeps the two lists equal). */
-export const webThemeNames = ['default', 'warm', 'contrast'] as const
+const webThemeNames = ['default', 'warm', 'contrast'] as const
 
-export const WebTheme = Schema.Struct({
+const WebTheme = Schema.Struct({
   mode: Schema.Literals(webThemeModes).annotate({ description: 'Follow the system, or always light or dark.' }),
   name: Schema.Literals(webThemeNames).annotate({ description: 'default (graphite), warm (stone and clay) or contrast (high contrast).' }),
 })

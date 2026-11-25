@@ -24,8 +24,8 @@ const SchemasteryNode = Schema.Struct({
 })
 type SchemasteryNode = typeof SchemasteryNode.Type
 
-export const SchemasteryGraph = Schema.Struct({ uid: Schema.Number, refs: Schema.Record(Schema.String, SchemasteryNode) })
-export type SchemasteryGraph = typeof SchemasteryGraph.Type
+const SchemasteryGraph = Schema.Struct({ uid: Schema.Number, refs: Schema.Record(Schema.String, SchemasteryNode) })
+type SchemasteryGraph = typeof SchemasteryGraph.Type
 
 type JsonSchema = { readonly [key: string]: Schema.Json }
 

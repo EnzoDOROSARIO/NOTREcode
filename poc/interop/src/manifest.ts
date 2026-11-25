@@ -2,12 +2,12 @@ import { Effect, type JsonSchema, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 import type { AnyOperation, Kind } from '@maocode/kernel'
 
-export const manifestVersion = 1
+const manifestVersion = 1
 
 /** A self-contained JSON Schema resource: `$id` makes `#/$defs/...` resolve against this node when embedded in the manifest. */
-export type StandaloneSchema = JsonSchema.JsonSchema & { readonly $schema: string; readonly $id: string }
+type StandaloneSchema = JsonSchema.JsonSchema & { readonly $schema: string; readonly $id: string }
 
-export interface OperationContract {
+interface OperationContract {
   readonly id: string
   readonly kind: Kind
   readonly description?: string
@@ -39,7 +39,7 @@ const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: unknow
   return hex.slice(0, 16)
 })
 
-export const operationContract = Effect.fn('contract export')(function* (operation: AnyOperation) {
+const operationContract = Effect.fn('contract export')(function* (operation: AnyOperation) {
   const base = `maocode:operation/${operation.id}`
   const input = standalone(operation.input, `${base}/input`)
   const output = standalone(operation.output, `${base}/output`)

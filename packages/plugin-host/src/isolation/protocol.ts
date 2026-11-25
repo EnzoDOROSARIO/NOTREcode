@@ -37,7 +37,7 @@ const Match = Schema.Struct({
   participant: Schema.optionalKey(Schema.Union([Schema.Literals(participantKinds), Schema.Struct({ id: Schema.String })])),
 })
 
-export const Phase = Schema.Literals(['admit', 'prepare', 'around', 'impl', 'finalize', 'observe'])
+const Phase = Schema.Literals(['admit', 'prepare', 'around', 'impl', 'finalize', 'observe'])
 
 /** A contribution as the child declares it: everything the kernel orders and selects by, nothing it runs. */
 export const ContributionMeta = Schema.Struct({

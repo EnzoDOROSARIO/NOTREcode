@@ -42,7 +42,7 @@ export interface GitOptions {
   readonly timeoutMs?: number
 }
 
-export interface GitCheckpointState {
+interface GitCheckpointState {
   /** Git has no operation log: null, kept so the checkpoint row has the same shape as the jj one. */
   readonly operationId: null
   /** A commit hash is Git's stable name for one revision. */
@@ -60,20 +60,6 @@ export interface Git {
   /** Whether the working copy holds an unresolved merge or rebase. */
   readonly conflicted: (cwd: string) => Effect.Effect<boolean, CheckpointRepoFailed>
 }
-
-/** `git status --porcelain` lines as changes: `??` is a new file, `D` a deletion, everything else a modification. */
-export const parseStatus = (output: string): ReadonlyArray<FileChange> =>
-  output
-    .split('\n')
-    .map(line => line.trimEnd())
-    .filter(line => line.length > 2)
-    .map((line): FileChange => {
-      const code = line.slice(0, 2)
-      const path = line.slice(3).includes(' -> ') ? (line.split(' -> ').at(-1) ?? line.slice(3)) : line.slice(3)
-      if (code === '??' || code.includes('A')) return { path, change: 'added' }
-      if (code.includes('D')) return { path, change: 'removed' }
-      return { path, change: 'modified' }
-    })
 
 /**
  * Runs the installed `git` through Effect's `ChildProcess` (never a shell), with bounded output and a timeout.

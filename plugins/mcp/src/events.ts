@@ -1,7 +1,7 @@
 import { Clock, Effect, PubSub, Stream } from 'effect'
 import type { EventFilter, HarnessEvent } from './contracts.ts'
 
-export interface PublishInput {
+interface PublishInput {
   readonly source: string
   readonly type: string
   readonly subject?: string | undefined
@@ -17,7 +17,7 @@ export interface EventHub {
 const matchesSource = (patterns: ReadonlyArray<string>, source: string) =>
   patterns.some(pattern => (pattern.endsWith('*') ? source.startsWith(pattern.slice(0, -1)) : pattern === source))
 
-export const matches = (filter: EventFilter, event: HarnessEvent) =>
+const matches = (filter: EventFilter, event: HarnessEvent) =>
   (filter.sources === undefined || matchesSource(filter.sources, event.source)) &&
   (filter.types === undefined || filter.types.includes(event.type)) &&
   (filter.after === undefined || event.seq > filter.after)

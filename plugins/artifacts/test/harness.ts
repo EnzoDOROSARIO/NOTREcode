@@ -7,7 +7,6 @@ import { threadsPlugin } from '@maocode/threads'
 import { Effect, FileSystem, Layer, Path, Result } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import type { SqlClient } from 'effect/sql'
 import { artifactsPlugin, type ArtifactsPluginOptions } from '../src/index.ts'
 
 export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
@@ -59,8 +58,6 @@ export const artifactsKernel = (options: {
     ]
     return yield* makeKernel(plugins).pipe(Effect.provideContext(context))
   })
-
-export type { SqlClient }
 
 /** A real HTTP server on a loopback port; `respond` answers each request, `received` keeps the bodies. */
 export const httpStub = (respond: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<HttpServerResponse.HttpServerResponse>) =>

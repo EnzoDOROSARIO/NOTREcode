@@ -4,7 +4,7 @@ import { SqlClient } from 'effect/sql'
 import { Invitation, Membership, MembersFailure, type Org, type OrgProject, Right, type ThreadGrant, Visibility } from './contracts.ts'
 import type { CustomRole, Snapshot, ThreadSetting } from './policy.ts'
 
-export const migrations: ReadonlyArray<Migration> = [
+const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-members',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>

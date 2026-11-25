@@ -270,5 +270,3 @@ export const bindFederationServer = Effect.fn('federation bind')(function* (opti
   const serve = (config: FederationServeOptions) => server.serve(makeFederationApp(config))
   return { url, serve }
 })
-
-export type FederationServer = Effect.Success<ReturnType<typeof bindFederationServer>>

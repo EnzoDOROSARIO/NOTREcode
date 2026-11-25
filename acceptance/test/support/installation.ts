@@ -97,7 +97,7 @@ export const maoOk = (cli: string, where: Installation, args: ReadonlyArray<stri
 /** Parses JSON a command printed on stdout. */
 export const json = (text: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(text.trim())
 
-export interface Served {
+interface Served {
   readonly url: string
   readonly wsUrl: string
   readonly process: LongRunning

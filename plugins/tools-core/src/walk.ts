@@ -13,7 +13,7 @@ interface IgnoreRule {
  * The common subset of .gitignore: comments, `!` negation, a trailing `/` for directories, a leading or inner `/`
  * anchoring to the file's directory, and globs. The last matching rule wins, as in git.
  */
-export const parseGitignore = (text: string, base: string): ReadonlyArray<IgnoreRule> =>
+const parseGitignore = (text: string, base: string): ReadonlyArray<IgnoreRule> =>
   text.split(/\r?\n/u).flatMap(raw => {
     const line = raw.trimEnd()
     if (line === '' || line.startsWith('#')) return []
@@ -85,5 +85,3 @@ export const makeWalker = Effect.gen(function* () {
     return files.sort()
   })
 })
-
-export type Walker = Effect.Success<typeof makeWalker>

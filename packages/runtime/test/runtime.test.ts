@@ -71,12 +71,14 @@ describe('local profile', () => {
               'web-tools',
               'artifacts',
               'backup',
+              'presence',
               'docklayout',
               'webmcp',
               'web',
               'compositions',
               'agent-plan',
               'self-improve',
+              'agent-presets',
             ],
           })
           assert.isNumber(info.bootMillis)

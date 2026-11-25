@@ -191,7 +191,7 @@ const missingFor = (
   ]
 }
 
-export type Decision =
+type Decision =
   | {
       readonly _tag: 'Chosen'
       readonly engine: EngineId

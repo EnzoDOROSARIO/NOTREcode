@@ -254,5 +254,3 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       ),
   }
 }
-
-export type Store = ReturnType<typeof makeStore>

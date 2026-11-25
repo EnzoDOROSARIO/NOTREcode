@@ -5,7 +5,7 @@
 
 export type ColorDepth = 'truecolor' | '256' | '16' | 'none'
 
-export interface Rgb {
+interface Rgb {
   readonly r: number
   readonly g: number
   readonly b: number

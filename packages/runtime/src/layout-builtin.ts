@@ -21,7 +21,7 @@ const packageRoot = (specifier: string): ReadonlyArray<string> => {
   }
 }
 
-export const builtinUiRoots = (): Record<string, string> =>
+const builtinUiRoots = (): Record<string, string> =>
   Object.fromEntries(Object.entries(uiPackages).flatMap(([id, specifier]) => packageRoot(specifier).map(root => [id, root])))
 
 export const layoutBuiltin = (): BuiltinPlugin =>

@@ -73,7 +73,7 @@ const isRecurring = (signal: { readonly hits: number; readonly threads: number }
   signal.threads >= thresholds.threads || signal.hits >= thresholds.hits
 
 /** A rule-based proposal: free, deterministic, and deliberately modest. It names the surface, not the fix. */
-export interface RuleProposal {
+interface RuleProposal {
   readonly target: ProposalTarget
   readonly title: string
   readonly rationale: string

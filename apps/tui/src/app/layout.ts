@@ -2,7 +2,7 @@ import type { Rect } from '../render/screen.ts'
 import { Text } from '../render/text.ts'
 import type { Model } from './model.ts'
 
-export interface Regions {
+interface Regions {
   readonly tooSmall: boolean
   readonly sidebar: Rect | null
   readonly timeline: Rect

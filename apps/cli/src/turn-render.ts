@@ -41,7 +41,7 @@ const textRenderer = (push: (event: TurnEvent) => string) => (emitted: Emitted) 
     if (diagnostic !== undefined) yield* out.status(diagnostic)
   })
 
-export interface ApprovalPolicy {
+interface ApprovalPolicy {
   /** `--yes`: approve every parked call. */
   readonly yes: boolean
   /** Prompt on a terminal. False for `--json`/`stream-json`, which never prompt. */

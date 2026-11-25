@@ -46,7 +46,7 @@ export type Target =
   /** Inside the open overlay, not on a row. A press anywhere else closes it. */
   | { readonly _tag: 'Overlay' }
 
-export interface ActiveRun {
+interface ActiveRun {
   readonly runId: string
   readonly state: RunState
   readonly step: number

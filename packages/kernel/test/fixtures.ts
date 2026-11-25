@@ -1,8 +1,8 @@
 import { Effect, Schema, Stream } from 'effect'
 import { contribute, defineOperation, definePlugin } from '../src/index.ts'
 
-export const Thread = Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.String })
-export type Thread = typeof Thread.Type
+const Thread = Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.String })
+type Thread = typeof Thread.Type
 
 export const threadsList = defineOperation({
   id: 'threads.list',

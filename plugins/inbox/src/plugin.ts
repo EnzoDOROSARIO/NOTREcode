@@ -43,7 +43,7 @@ export interface InboxOptions {
 const Published = Schema.Struct({ participant: Schema.String, cursor: Schema.Number, event: InboxEvent })
 
 /** The change feed on the event bus: every process sharing the bus backend sees it. */
-export const inboxTopic = EventTopic.make({ name: 'inbox.changes', schema: Published })
+const inboxTopic = EventTopic.make({ name: 'inbox.changes', schema: Published })
 
 /** The bus and the write order for one database, kept across kernel reloads by the shared `SqlClient`. */
 interface Live {

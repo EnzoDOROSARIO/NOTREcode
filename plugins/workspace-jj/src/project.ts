@@ -2,7 +2,7 @@ import { Effect, type FileSystem, type Path, Schema } from 'effect'
 import { Project, RepoRole, RepoVcs, WorkspaceProjectNotFound } from './contracts.ts'
 
 /** A vcs a thread workspace can branch: a jj repository or a plain git repository. */
-export type Vcs = typeof RepoVcs.Type
+type Vcs = typeof RepoVcs.Type
 
 export interface ResolvedRepo {
   readonly name: string

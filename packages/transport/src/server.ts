@@ -43,7 +43,7 @@ export interface TransportOptions {
 
 const defaultStreamBuffer = 256
 
-export const defaultLimits: ConnectionLimits = { maxFrameBytes: 1024 * 1024, maxInFlight: 256 }
+const defaultLimits: ConnectionLimits = { maxFrameBytes: 1024 * 1024, maxInFlight: 256 }
 
 const limitsOf = (options: { readonly maxFrameBytes?: number | undefined; readonly maxInFlight?: number | undefined }): ConnectionLimits => ({
   maxFrameBytes: options.maxFrameBytes ?? defaultLimits.maxFrameBytes,

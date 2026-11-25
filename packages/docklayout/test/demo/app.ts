@@ -28,13 +28,13 @@ const placeable = <
   lazy: Bundle.Lazy<Name, Args, Model, Message, OutMessage, R, S, ViewInputs, Resources, Helpers>,
 ): BundleShape<Name, Args, Model, Message, OutMessage, R, S, ViewInputs, Resources, Helpers> => lazy
 
-export const registry = createRegistry()
+const registry = createRegistry()
 registry.registerKind({ id: 'notes', title: 'Notes', body: () => import('./panels.ts').then(chunk => chunk.notesBody) })
 registry.registerKind({ id: 'counter', title: 'Counter', body: () => import('./panels.ts').then(chunk => chunk.counterBody) })
 registry.registerKind({ id: 'about', title: 'About', multiple: false })
 registry.registerSlotItem({ slot: 'statusbar.items', id: 'panel-count', body: () => import('./panels.ts').then(chunk => chunk.statusBody) })
 
-export const defaultDocument = (): LayoutDocument => {
+const defaultDocument = (): LayoutDocument => {
   const opened = [
     { kind: 'notes', params: { topic: 'a' }, title: 'Notes a' },
     { kind: 'counter', params: {} },

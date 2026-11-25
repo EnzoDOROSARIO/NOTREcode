@@ -10,12 +10,12 @@ import { PluginSourceName } from './config.ts'
  * fingerprint of those files, so a trusted project that changes asks again.
  */
 
-export const trustLevels = ['trusted', 'untrusted', 'changed'] as const
+const trustLevels = ['trusted', 'untrusted', 'changed'] as const
 export const TrustLevel = Schema.Literals(trustLevels)
 export type TrustLevel = typeof TrustLevel.Type
 
 /** Why a project is trusted: a stored human grant, `trust.default: "trusted"`, `MAOCODE_TRUST_ALL=1`, or nothing to load. */
-export const trustSources = ['store', 'default', 'environment', 'nothing-to-load', 'none'] as const
+const trustSources = ['store', 'default', 'environment', 'nothing-to-load', 'none'] as const
 export const TrustSource = Schema.Literals(trustSources)
 export type TrustSource = typeof TrustSource.Type
 

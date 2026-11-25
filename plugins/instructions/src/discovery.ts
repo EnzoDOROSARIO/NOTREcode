@@ -31,13 +31,13 @@ export interface DiscoveryOptions {
   readonly home: string | undefined
 }
 
-export interface DiscoveredEntry {
+interface DiscoveredEntry {
   readonly entry: InstructionEntry
   /** Present exactly when the entry loaded. */
   readonly content?: string
 }
 
-export interface Discovery {
+interface Discovery {
   readonly workspaceRoot: string
   readonly entries: ReadonlyArray<DiscoveredEntry>
   readonly diagnostics: ReadonlyArray<string>

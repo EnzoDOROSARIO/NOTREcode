@@ -17,7 +17,7 @@ export type PackageManifest = typeof PackageManifest.Type
 /** A manifest and the directory it was read from. */
 export type WorkspacePackage = PackageManifest & { readonly directory: string }
 
-export interface WorkspaceEdge {
+interface WorkspaceEdge {
   readonly from: string
   readonly to: string
   readonly field: (typeof dependencyFields)[number]
@@ -36,7 +36,7 @@ const edgesOf = (manifests: ReadonlyArray<PackageManifest>): ReadonlyArray<Works
   )
 }
 
-export interface WorkspaceCycle {
+interface WorkspaceCycle {
   /** Every package of the strongly connected component: each reaches every other. */
   readonly members: ReadonlyArray<string>
   /** One shortest closed path through the component's first member, as an example to break. */

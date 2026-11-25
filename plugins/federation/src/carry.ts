@@ -86,7 +86,7 @@ const attachmentIds = (messages: ReadonlyArray<Message>) => [
   ),
 ]
 
-export interface Carried {
+interface Carried {
   readonly attachments: ReadonlyArray<CarriedAttachment>
   readonly attachmentBytes: number
   readonly settings: ReadonlyArray<CarriedSetting>

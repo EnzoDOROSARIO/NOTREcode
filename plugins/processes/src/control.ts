@@ -14,7 +14,7 @@ const controlFailure = (operation: string, message: string) =>
     hint: 'The supervisor may have crashed or been upgraded under a running plugin. Retry; if it keeps failing, run processes.shutdown and start the process again.',
   })
 
-export interface ExchangeOptions {
+interface ExchangeOptions {
   /** How long to wait for the response file before reporting the supervisor as unresponsive. */
   readonly timeoutMs: number
   readonly pollMs?: number

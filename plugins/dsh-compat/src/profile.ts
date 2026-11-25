@@ -31,7 +31,7 @@ const Row = Schema.Struct({
 })
 type Row = typeof Row.Type
 
-export interface LoaderRow {
+interface LoaderRow {
   readonly id: string
   readonly name: string
   /** `true`/`false`, or `dynamic` when a `!!js` expression decides at DSH boot (maocode treats it as enabled). */

@@ -16,8 +16,6 @@ import {
  * installation and the project. Every channel (agents, MCP, `mao profiles …`, the web palette) calls these.
  */
 
-export { ActiveProfile, ProfileConfig, ProfileName, UserProfileFile }
-
 export const ProfileSource = Schema.Literals(['builtin', 'home', 'project'])
 export type ProfileSource = typeof ProfileSource.Type
 

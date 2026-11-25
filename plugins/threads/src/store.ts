@@ -238,7 +238,7 @@ export interface ThreadCursor {
   readonly id: string
 }
 
-export const encodeCursor = (cursor: ThreadCursor): string => `${cursor.updatedAt}:${cursor.id}`
+const encodeCursor = (cursor: ThreadCursor): string => `${cursor.updatedAt}:${cursor.id}`
 
 const decodeCursor = (raw: string): ThreadCursor | undefined => {
   const separator = raw.indexOf(':')

@@ -3,7 +3,7 @@ import type { ExposedOperation } from './manifest.ts'
 import { type FieldSpec, fieldsOf, kebab } from '@maocode/mcp/schema-fields'
 
 /** One positional argument of a generated command. */
-export interface PositionalSpec {
+interface PositionalSpec {
   readonly field: FieldSpec
   /** Read when the argument is omitted (`MAO_THREAD_ID`). */
   readonly env: string | undefined
@@ -60,7 +60,7 @@ const listFor = (options: { readonly group: string; readonly field: string; read
 const pathOf = (operationId: string) => operationId.split('.').map(kebab)
 
 /** What the hand-written commands stand in for: their paths, and the operations they name in `replaces`. */
-export interface HandWritten {
+interface HandWritten {
   readonly paths: ReadonlySet<string>
   readonly replaces: ReadonlySet<string>
 }
@@ -74,7 +74,7 @@ const handWritten = (table: ReadonlyArray<CommandEntry> = commandTable): HandWri
 })
 
 /** An exposed operation that gets no command (or an alias that gets no path), why, and how to run it anyway. */
-export interface DroppedCommand {
+interface DroppedCommand {
   readonly operation: string
   /** The path it asked for (`cli.path`, an alias, or the id's). */
   readonly path: string

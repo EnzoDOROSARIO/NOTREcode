@@ -29,7 +29,7 @@ import { type CliKind, type DefaultProfiles, Logins } from './detect.ts'
 import { type Driver, drivers, type ProfileEnvironment, ShellCommands, TurnWindows } from './drivers.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
 
-export interface CliOverride {
+interface CliOverride {
   readonly binary: string
   /** Arguments placed before the driver's own (a wrapper script, a fixture). */
   readonly args?: ReadonlyArray<string> | undefined
@@ -678,5 +678,3 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   return { list, detect, adopt, add, status, quota, setEnabled, remove, markRefused, observeRateLimits, refresh, login, select, environmentOf }
 }
-
-export type Accounts = ReturnType<typeof makeAccounts>

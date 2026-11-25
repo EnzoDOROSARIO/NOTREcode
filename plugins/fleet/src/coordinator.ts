@@ -77,7 +77,7 @@ export interface SyncStats {
   readonly bytes: number
 }
 
-export interface ListenInput {
+interface ListenInput {
   readonly port: number
   readonly host: string
   readonly maxPayloadBytes: number

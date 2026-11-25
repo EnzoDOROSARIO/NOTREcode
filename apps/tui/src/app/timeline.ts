@@ -3,7 +3,7 @@ import type { Message as ThreadMessage } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 
 /** Where a tool call stands, from its result part or the live `agent.events` of the running turn. */
-export type ToolStatus = 'running' | 'approval' | 'done' | 'failed' | 'idle'
+type ToolStatus = 'running' | 'approval' | 'done' | 'failed' | 'idle'
 
 /** A steering message's delivery, from `agent.events` `SteerDelivery`: queued → delivered → applied. */
 export interface SteerStatus {

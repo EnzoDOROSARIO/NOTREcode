@@ -16,7 +16,7 @@ import { layerFederatedInstallation } from '../src/node.ts'
 
 const NoConfig = Schema.Struct({})
 
-export const scriptedModel = 'scripted/default'
+const scriptedModel = 'scripted/default'
 
 const withSetupServices = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plugin<never> =>
   definePlugin({

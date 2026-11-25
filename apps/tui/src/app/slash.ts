@@ -4,7 +4,7 @@ import type { Row } from './lists.ts'
 import type { Model } from './model.ts'
 
 /** What a slash command does in the TUI. The names follow the REPL's (`apps/cli/src/command-table.ts` `replCommands`). */
-export type SlashCommand =
+type SlashCommand =
   | 'new'
   | 'threads'
   | 'search'
@@ -21,7 +21,7 @@ export type SlashCommand =
   | 'exit'
   | 'quit'
 
-export type SlashAction =
+type SlashAction =
   | { readonly _tag: 'Command'; readonly name: SlashCommand }
   /** An exposed operation: opened like the palette does, with `threadId` filled from the open thread. */
   | { readonly _tag: 'Operation'; readonly tool: ToolDescriptor }

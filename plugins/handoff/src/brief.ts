@@ -61,7 +61,7 @@ const lineOf = (message: Message) => {
   return `[seq ${message.seq}] ${who(message)}: ${body}`
 }
 
-export interface BriefInput {
+interface BriefInput {
   readonly thread: Thread
   readonly messages: ReadonlyArray<Message>
   readonly from: AgentRef | null

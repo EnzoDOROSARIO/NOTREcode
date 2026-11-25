@@ -3,7 +3,7 @@
  * on every install (nix, npm), so `mao upgrade` names the command for the kind instead of guessing (plans/13-cli.md open
  * question 6; t3code's `invokeInstallation` was the reference).
  */
-export type InstallKind = 'source' | 'bun-binary' | 'npm' | 'nix' | 'unknown'
+type InstallKind = 'source' | 'bun-binary' | 'npm' | 'nix' | 'unknown'
 
 export interface InstallFacts {
   /** `argv[1]`: absent for a compiled binary. */

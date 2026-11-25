@@ -42,7 +42,7 @@ export interface JjOptions {
   readonly timeoutMs?: number
 }
 
-export interface JjCheckpointState {
+interface JjCheckpointState {
   /** `jj op log -n1 --no-graph -T id`: the operation the checkpoint was taken at. */
   readonly operationId: string
   /** The working-copy change id: stable across rewrites, useful to name the revision. */

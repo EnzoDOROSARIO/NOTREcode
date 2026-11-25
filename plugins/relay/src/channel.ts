@@ -13,11 +13,11 @@ import { Base64Url } from 'effect/encoding'
  * transcript hash. Every record carries a 64-bit counter that must be exactly the next one: a replayed, dropped,
  * reordered or reflected record ends the session. Keys ratchet forward (HKDF) every `rekeyEvery` records.
  */
-export const protocolId = 'maocode-relay/1'
+const protocolId = 'maocode-relay/1'
 
 const ChannelErrorReason = Schema.Literals(['handshake', 'tampered', 'replayed', 'refused'])
 
-export class ChannelError extends Schema.TaggedError<ChannelError>()('ChannelError', {
+class ChannelError extends Schema.TaggedError<ChannelError>()('ChannelError', {
   reason: ChannelErrorReason,
   message: Schema.String,
   hint: Schema.String,
@@ -43,7 +43,7 @@ export const relayCryptoLayer = Layer.mergeAll(
   Signature.layerWebCrypto,
 ).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))
 
-export type RelayCrypto = Layer.Success<typeof relayCryptoLayer>
+type RelayCrypto = Layer.Success<typeof relayCryptoLayer>
 
 const utf8 = new TextEncoder()
 const fromUtf8 = new TextDecoder()
@@ -233,7 +233,7 @@ const sharedSecret = (privateKey: KeyAgreement.PrivateKey<KeyAgreement.X25519>, 
       .pipe(Effect.mapError(() => channelError('handshake', 'the peer key gives no shared secret')))
   })
 
-export interface ClientStart {
+interface ClientStart {
   /** The first message, to send as is. */
   readonly hello: Uint8Array
   /** Verifies the installation's answer against the pinned did and derives the session. */
@@ -296,7 +296,7 @@ export const startClient = Effect.fn('relay client handshake')(function* (
   return start
 })
 
-export interface HostAccepted {
+interface HostAccepted {
   readonly mode: PairingMode
   readonly pairing: string | undefined
   readonly reply: Uint8Array

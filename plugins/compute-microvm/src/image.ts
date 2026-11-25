@@ -35,7 +35,7 @@ const inspect = (input: { readonly recipe: ImageRecipe; readonly mke2fs: string 
     'exit 0',
   ].join('\n')
 
-export interface Inspected {
+interface Inspected {
   readonly busybox: string | undefined
   readonly node: string | undefined
   readonly mke2fs: string | undefined

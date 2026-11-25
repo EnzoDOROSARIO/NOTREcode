@@ -17,13 +17,13 @@ export interface CliOutput {
   readonly stderr: ReadonlyArray<string>
 }
 
-export interface StatusReading {
+interface StatusReading {
   readonly state: AuthState
   readonly method: string | null
   readonly detail: string
 }
 
-export interface QuotaReading {
+interface QuotaReading {
   readonly windows: ReadonlyArray<QuotaWindow>
   readonly extraUsage: ExtraUsage | null
   /** Set when the CLI answered but exposes no quota (an API-key login, a plan without windows). */
@@ -31,7 +31,7 @@ export interface QuotaReading {
 }
 
 /** A long-lived exchange: write `stdin`, keep it open, stop at the first stdout line `done` accepts. */
-export interface QuotaProbe {
+interface QuotaProbe {
   readonly args: ReadonlyArray<string>
   readonly stdin: ReadonlyArray<string>
   readonly done: (line: string) => boolean

@@ -57,12 +57,6 @@ export const basePlugin = definePlugin({
 /** Lets a test hold a plugin's `check` export open: the check signals `started`, then waits for `open`. */
 export const gates = new Map<string, { readonly started: Deferred.Deferred<void>; readonly open: Latch.Latch }>()
 
-export const gate = (name: string) =>
-  Effect.suspend(() => {
-    const found = gates.get(name)
-    return found ? Effect.andThen(Deferred.succeed(found.started, undefined), found.open.await) : Effect.void
-  })
-
 /** Stand-ins for mcp's `tools.exposed` and the layout's `ui.contributions`: optional targets of `whenLoaded`. */
 export const exposedTools = defineOperation({
   id: 'tools.exposed',

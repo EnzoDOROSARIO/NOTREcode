@@ -74,7 +74,7 @@ const encodeSpec = Schema.encodeEffect(Schema.fromJsonString(ComputeSpec))
 const encodeIsolation = Schema.encodeEffect(Schema.fromJsonString(Isolation))
 
 /** Micro-dollars a machine at `rate` per hour costs over `millis`, rounded up so a short machine is never free. */
-export const accrued = (rate: number, millis: number) => Math.ceil((rate * Math.max(0, millis)) / 3_600_000)
+const accrued = (rate: number, millis: number) => Math.ceil((rate * Math.max(0, millis)) / 3_600_000)
 
 export interface StoredMachine {
   readonly machine: Machine
@@ -104,8 +104,6 @@ const toMachine = (row: Row, now: number): StoredMachine => ({
     ...(row.forked_from === null ? {} : { forkedFrom: row.forked_from }),
   },
 })
-
-export type Store = Effect.Success<typeof makeStore>
 
 /** The machines table: one row per machine, its XState snapshot beside the denormalized state the queries read. */
 export const makeStore = Effect.gen(function* () {

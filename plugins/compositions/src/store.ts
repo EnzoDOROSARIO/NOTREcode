@@ -91,8 +91,6 @@ export const makeVersionStore = (sql: SqlClient.SqlClient) => {
   return { latest, get, list, append, drop }
 }
 
-export type VersionStore = ReturnType<typeof makeVersionStore>
-
 /** Proposals as JSON rows; `status` is a column so the pending list is one indexed read. */
 export const makeProposalStore = <A, I>(sql: SqlClient.SqlClient, schema: Schema.Codec<A, I>) => {
   const json = Schema.fromJsonString(schema)

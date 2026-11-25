@@ -43,8 +43,6 @@ export type SignedRequest = typeof SignedRequest.Type
 
 export const encodeRequestPayload = Schema.encodeSync(RequestPayload)
 export const encodeCapability = Schema.encodeSync(Schema.toCodecJson(SignedCapability))
-export const decodeCapability = Schema.decodeUnknownOption(SignedCapability)
-
 /** A non-federated call still addressed to an installation that no longer hosts the resource: follow the owner-signed record. */
 export const Redirect = Schema.TaggedStruct('Redirect', { host: SignedHostRecord })
 export type Redirect = typeof Redirect.Type

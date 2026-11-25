@@ -55,7 +55,7 @@ export interface ProfileDocument {
 }
 
 /** One document that went into the effective settings: a same-named home profile lays over the project's copy. */
-export interface ProfileLayerRef {
+interface ProfileLayerRef {
   readonly source: 'builtin' | 'home' | 'project'
   readonly file: string | null
 }

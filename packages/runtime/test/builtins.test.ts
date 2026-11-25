@@ -45,12 +45,14 @@ describe('built-in plugins', () => {
             'web-tools',
             'artifacts',
             'backup',
+            'presence',
             'docklayout',
             'webmcp',
             'web',
             'compositions',
             'agent-plan',
             'self-improve',
+            'agent-presets',
           ])
           assert.isAbove(ids.indexOf('inbox'), ids.indexOf('threads'))
           assert.isAbove(ids.indexOf('inbox'), ids.indexOf('runs'))

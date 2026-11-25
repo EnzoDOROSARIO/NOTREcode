@@ -116,8 +116,7 @@ export const statusBody = hosted({
     options.h.submodel({ slotId: options.slotId, view: statusView, model: options.state, viewInputs: options.input, toParentMessage: options.wrap }),
 })
 
-export const isNotes = Schema.is(NotesState)
-export const decodeNotes = Schema.decodeUnknownOption(NotesState)
+const decodeNotes = Schema.decodeUnknownOption(NotesState)
 export const noteText = (state: unknown) =>
   Option.getOrElse(
     Option.map(decodeNotes(state), notes => notes.text),

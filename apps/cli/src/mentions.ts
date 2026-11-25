@@ -14,16 +14,6 @@ const binaryExtensions = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf'])
 
 const isBinaryName = (name: string) => binaryExtensions.has(name.slice(name.lastIndexOf('.') + 1).toLowerCase())
 
-export interface ExpandedPrompt {
-  readonly parts: ReadonlyArray<MessagePart>
-  /** Files stored as artifacts (images, PDFs), sent with the message as `attachments`. */
-  readonly attachments: ReadonlyArray<AttachmentInput>
-  /** Files whose content was attached, relative as written. */
-  readonly attached: ReadonlyArray<string>
-  /** Mentions that name a file too large to attach. */
-  readonly skipped: ReadonlyArray<string>
-}
-
 type Found =
   | { readonly _tag: 'NotAFile'; readonly name: string }
   | { readonly _tag: 'TooLarge'; readonly name: string }

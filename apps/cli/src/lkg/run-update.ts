@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import type { Installation } from './install-kind.ts'
 import { capture, shellQuote } from './process.ts'
 
-export interface UpdateRun {
+interface UpdateRun {
   /** The command as a person would retype it; `null` when the install kind has none to run. */
   readonly command: string | null
   /** Whether it was executed (`--yes`), rather than only printed. */

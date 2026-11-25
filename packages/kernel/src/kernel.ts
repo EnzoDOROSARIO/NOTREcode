@@ -732,5 +732,3 @@ export const layer = <const P extends ReadonlyArray<Plugin<any>>>(
   plugins: P,
   options?: KernelOptions,
 ): Layer.Layer<Kernel, GenerationRejected, ServicesOf<P[number]>> => Layer.effect(Kernel, makeKernel(plugins, options))
-
-export type { Contribution }

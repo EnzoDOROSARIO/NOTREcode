@@ -2,10 +2,14 @@ import { Context, Effect } from 'effect'
 
 /**
  * Type-level registries a vocabulary module fills by declaration merging (`declare module`), so the names type-check
- * at call sites while the kernel's logic never mentions one. Empty, a level or kind is any string.
+ * at call sites while the kernel's logic never mentions one. Empty, a level or kind is any string. `@public`: knip
+ * cannot see a `declare module` augmentation as a use of the export.
+ *
+ * @public
  */
 // oxlint-disable-next-line typescript/no-empty-object-type -- filled by declaration merging
 export interface ScopeLevelRegistry {}
+/** @public */
 // oxlint-disable-next-line typescript/no-empty-object-type -- filled by declaration merging
 export interface ParticipantKindRegistry {}
 

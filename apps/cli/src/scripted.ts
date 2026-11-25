@@ -3,7 +3,7 @@ import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
 /** The environment variable that points at a JSON script of model turns. */
-export const scriptedModelVariable = 'MAOCODE_SCRIPTED_MODEL'
+const scriptedModelVariable = 'MAOCODE_SCRIPTED_MODEL'
 
 const Failure = Schema.Literals(['rate-limited', 'overloaded', 'server', 'auth', 'invalid-request'])
 

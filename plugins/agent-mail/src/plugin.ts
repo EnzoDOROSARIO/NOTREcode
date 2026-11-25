@@ -914,5 +914,3 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
       ]
     }),
   })
-
-export type AgentMailPlugin = ReturnType<typeof agentMailPlugin>

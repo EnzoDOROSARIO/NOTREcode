@@ -13,7 +13,7 @@ import { handoffPlugin, type HandoffOptions } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
-export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
+const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
 
 /** Which agent a model request is for: each scripted agent's system prompt names it. */
 export const agentOfRequest = (request: ModelRequest) => /You are agent ([a-z-]+)\./u.exec(request.system ?? '')?.[1] ?? 'summarizer'

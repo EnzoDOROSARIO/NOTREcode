@@ -9,7 +9,7 @@ import { type KeyCommand, Message, type Model } from './model.ts'
 import type { Registry } from './registry.ts'
 import { LayoutStore } from './store.ts'
 
-export const FocusSelector = Command.define('FocusSelector', {
+const FocusSelector = Command.define('FocusSelector', {
   args: { selector: Schema.String },
   messages: [Message.FocusedElement],
   execute: ({ selector }) =>

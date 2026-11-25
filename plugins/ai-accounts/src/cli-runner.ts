@@ -7,7 +7,7 @@ import { ShellCommands } from './drivers.ts'
 /** Bounded output kept per stream: enough for a status or usage reply, never a whole session. */
 const maxLines = 200
 
-export interface CliCall {
+interface CliCall {
   readonly binary: string
   readonly args: ReadonlyArray<string>
   readonly environment: ProfileEnvironment
@@ -19,7 +19,7 @@ export interface CliCall {
 }
 
 /** Why a CLI could not answer. Messages name the binary and the next step, never its output. */
-export class CliUnavailable extends Schema.TaggedError<CliUnavailable>()('CliUnavailable', {
+class CliUnavailable extends Schema.TaggedError<CliUnavailable>()('CliUnavailable', {
   message: Schema.String,
   hint: Schema.String,
 }) {}

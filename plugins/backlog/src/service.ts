@@ -36,9 +36,9 @@ import { type BacklogSettings, defaultColumns, defaultPrompt } from './settings.
 import type { Store } from './store.ts'
 
 const nonHumanKinds: ReadonlySet<string> = new Set(['agent', 'automation', 'bot', 'webhook', 'worker', 'service'])
-export const isPerson = (principal: Principal) => !nonHumanKinds.has(principal.kind)
+const isPerson = (principal: Principal) => !nonHumanKinds.has(principal.kind)
 
-export const backlogService: Principal = { id: 'service:backlog', kind: 'service' }
+const backlogService: Principal = { id: 'service:backlog', kind: 'service' }
 
 const caller = Effect.map(
   Effect.service(CurrentInvocation),

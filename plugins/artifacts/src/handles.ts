@@ -25,5 +25,3 @@ export const makeHandles = (options: { readonly key: Mac.Key; readonly mac: Mac.
       }),
   }
 }
-
-export type Handles = ReturnType<typeof makeHandles>

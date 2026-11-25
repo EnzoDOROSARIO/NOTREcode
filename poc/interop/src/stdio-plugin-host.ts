@@ -3,7 +3,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type AnyOperation, type Contribution, contribute, CurrentInvocation, definePlugin } from '@maocode/kernel'
 
 /** JSON-RPC error code the plugin uses for the operation's own typed error; `data` carries the encoded error. */
-export const domainErrorCode = -32001
+const domainErrorCode = -32001
 
 const RpcError = Schema.Struct({ code: Schema.Int, message: Schema.String, data: Schema.optionalKey(Schema.Json) })
 
@@ -22,7 +22,7 @@ const PluginDescription = Schema.Struct({
 })
 const decodeDescription = Schema.decodeUnknownEffect(PluginDescription)
 
-export class StdioRemoteError extends Schema.TaggedError<StdioRemoteError>()('StdioRemoteError', {
+class StdioRemoteError extends Schema.TaggedError<StdioRemoteError>()('StdioRemoteError', {
   pluginId: Schema.String,
   code: Schema.Int,
   message: Schema.String,
@@ -63,7 +63,7 @@ export interface StdioCommand {
 const shutdownGraceMs = 2_000
 
 /** Spawns the plugin process for the lifetime of the current Scope: stdin EOF on close, SIGKILL if it does not exit in time. */
-export const connectStdio = Effect.fn('stdio-plugin connect')(function* (options: StdioCommand) {
+const connectStdio = Effect.fn('stdio-plugin connect')(function* (options: StdioCommand) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const requests = yield* Queue.unbounded<string, Cause.Done>()
   const child = yield* spawner.spawn(

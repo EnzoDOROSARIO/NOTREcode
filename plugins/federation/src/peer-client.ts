@@ -20,7 +20,7 @@ const decodeJson = Schema.decodeUnknownEffect(Schema.Json)
 const decodeInfo = Schema.decodeUnknownEffect(Schema.Struct({ did: Schema.String }))
 
 /** The key a participant signs with here, and how it appears on the wire. */
-export interface PeerSigner {
+interface PeerSigner {
   readonly key: KeyIdentity
   readonly wire: FederatedParticipant
 }
@@ -54,7 +54,7 @@ const noKey = (operation: string, participant: Participant) =>
     hint: `Create one with identities.ensure { name: "${participant.id}" } (or act as a did:key participant), then share its did with the owner.`,
   })
 
-export interface SignOptions {
+interface SignOptions {
   readonly operation: string
   readonly input: Json
   readonly participant: Participant
@@ -136,7 +136,7 @@ const knownHost = (deps: FederationDeps, resource: string): Effect.Effect<Signed
       : Effect.succeed(record),
   )
 
-export interface PeerCallOptions {
+interface PeerCallOptions {
   readonly resource: string
   readonly operation: string
   readonly input: Json

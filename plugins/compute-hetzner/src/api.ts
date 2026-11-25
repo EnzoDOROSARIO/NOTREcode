@@ -4,7 +4,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 
 /** The fields of a Hetzner server this adapter reads. */
 const Server = Schema.Struct({ id: Schema.Number, name: Schema.String, status: Schema.String })
-export type Server = typeof Server.Type
+type Server = typeof Server.Type
 
 const ServerBody = Schema.Struct({ server: Server })
 const ServersBody = Schema.Struct({ servers: Schema.Array(Server) })

@@ -126,7 +126,7 @@ const SignalKind = Schema.Literals(['approve', 'reject', 'cancel', 'pause', 'wak
 export type SignalKind = typeof SignalKind.Type
 /** `reason` is absent when a rejection did not give one; approve, cancel and pause always set one. */
 /** `data` is what a `wake` signal carries to the waiting body (the event payload); other kinds have none. */
-export const SignalPayload = Schema.Struct({
+const SignalPayload = Schema.Struct({
   key: Schema.NullOr(Schema.String),
   by: Schema.String,
   reason: Schema.optionalKey(Schema.String),
@@ -155,7 +155,7 @@ const WaitRow = Schema.Struct({
   due_at: Schema.NullOr(Schema.Number),
   event: Schema.NullOr(Schema.String),
 })
-export type WaitRow = typeof WaitRow.Type
+type WaitRow = typeof WaitRow.Type
 const decodeWaits = Schema.decodeUnknownEffect(Schema.Array(WaitRow))
 const WaitHistoryRow = Schema.Struct({ ...WaitRow.fields, created_at: Schema.Number, settled_at: Schema.NullOr(Schema.Number) })
 export type WaitHistoryRow = typeof WaitHistoryRow.Type

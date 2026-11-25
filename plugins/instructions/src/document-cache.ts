@@ -2,7 +2,7 @@ import { Clock, Effect, FileSystem, Hash, Option } from 'effect'
 import { type ParsedDocument, parseDocument } from './frontmatter.ts'
 import { extractImports } from './imports.ts'
 
-export interface CachedDocument {
+interface CachedDocument {
   readonly parsed: ParsedDocument
   readonly imports: ReadonlyArray<string>
   readonly hash: string

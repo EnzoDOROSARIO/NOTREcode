@@ -17,9 +17,9 @@ export const inThread = (thread: string, kind: 'human' | 'agent' = 'agent'): Inv
   correlationId: `test-${thread}`,
 })
 
-export class DemoFailure extends Schema.TaggedError<DemoFailure>()('DemoFailure', { message: Schema.String, hint: Schema.String }) {}
+class DemoFailure extends Schema.TaggedError<DemoFailure>()('DemoFailure', { message: Schema.String, hint: Schema.String }) {}
 
-export class DemoNotFound extends Schema.TaggedError<DemoNotFound>()('DemoNotFound', { thread: Schema.String }) {}
+class DemoNotFound extends Schema.TaggedError<DemoNotFound>()('DemoNotFound', { thread: Schema.String }) {}
 
 /** A lookup that misses: a probe the CLI and the backlog make (`workspaces.get`), not friction. */
 export const demoLookup = defineOperation({

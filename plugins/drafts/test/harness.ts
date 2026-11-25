@@ -1,4 +1,3 @@
-import { assert } from '@effect/vitest'
 import { NodeServices } from '@effect/platform-node'
 import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
@@ -7,10 +6,10 @@ import { Base64 } from 'effect/encoding'
 import type { SqlError } from 'effect/sql/SqlError'
 import type { SqlClient } from 'effect/sql'
 import * as Y from 'yjs'
-import { type DraftDocument, type DraftEvent, draftsCreate, draftsGet, draftsRemove, draftsSnapshot, draftsUpdate, draftsWatch } from '../src/contracts.ts'
+import { type DraftEvent, draftsCreate, draftsGet, draftsRemove, draftsSnapshot, draftsUpdate, draftsWatch } from '../src/contracts.ts'
 
 /** A fresh SQLite file per test; scoped to the test that created it. */
-export const temporaryDatabaseFile = Effect.gen(function* () {
+const temporaryDatabaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   return path.join(yield* fs.makeTempDirectoryScoped(), 'drafts.db')
@@ -102,7 +101,7 @@ export const push = (kernel: KernelShape, draft: string, client: TestClient, as:
   Effect.forEach(client.drain(), update => updateDraft(kernel, { draftId: draft, update }, as), { discard: true })
 
 /** Opens a subscription for the test's scope and hands back the first event plus a taker for the rest. */
-export const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
+const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
   Effect.gen(function* () {
     const events = yield* Queue.unbounded<A, unknown>()
     yield* stream.pipe(
@@ -124,13 +123,4 @@ export const takeUntil = <A, E>(take: Effect.Effect<A, E>, predicate: (value: A)
       const value = yield* take
       if (predicate(value)) return value
     }
-  })
-
-/** Applies the server's current state to a client and asserts it matches, which is what a reconnecting editor does. */
-export const sync = (kernel: KernelShape, draft: string, client: TestClient): Effect.Effect<DraftDocument, unknown> =>
-  Effect.gen(function* () {
-    const current = yield* getDraft(kernel, draft)
-    client.apply(current.state)
-    assert.strictEqual(client.text(), current.text)
-    return current
   })

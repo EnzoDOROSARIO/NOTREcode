@@ -2,7 +2,7 @@ import { contribute, defineOperation, definePlugin, invoke, withInvocation } fro
 import { Effect, Schema, Stream } from 'effect'
 import { type FinishedSpan, exportingTracer, usageRecord } from '../src/index.ts'
 
-export class ChatFailed extends Schema.TaggedError<ChatFailed>()('ChatFailed', { reason: Schema.String }) {}
+class ChatFailed extends Schema.TaggedError<ChatFailed>()('ChatFailed', { reason: Schema.String }) {}
 
 export const chatInvoke = defineOperation({
   id: 'chat.invoke',

@@ -35,7 +35,7 @@ export interface PluginSource {
   readonly directory: string
 }
 
-export interface Snapshot {
+interface Snapshot {
   readonly manifest: string
   readonly files: FileHashes
 }
@@ -186,5 +186,3 @@ export const makePluginHistory = (options: { readonly root: string; readonly sou
 
     return { read, snapshot, restore, commit, find, refusals, manifestOf, store, fileOf, setSources, available }
   })
-
-export type PluginHistory = Effect.Success<ReturnType<typeof makePluginHistory>>

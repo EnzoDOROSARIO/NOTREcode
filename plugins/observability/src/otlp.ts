@@ -30,7 +30,7 @@ export type OtlpOutcome =
   | { readonly _tag: 'Failed'; readonly spans: number; readonly error: string }
   | { readonly _tag: 'Dropped'; readonly spans: number }
 
-export const tracesUrl = (endpoint: string) => (endpoint.replace(/\/+$/u, '').endsWith('/v1/traces') ? endpoint : `${endpoint.replace(/\/+$/u, '')}/v1/traces`)
+const tracesUrl = (endpoint: string) => (endpoint.replace(/\/+$/u, '').endsWith('/v1/traces') ? endpoint : `${endpoint.replace(/\/+$/u, '')}/v1/traces`)
 
 const attributeValue = (value: unknown) => (typeof value === 'bigint' ? value.toString() : value)
 

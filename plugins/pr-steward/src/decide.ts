@@ -12,7 +12,7 @@ export interface Seen {
   readonly updatedAt: string | null
 }
 
-export interface FeedbackItem {
+interface FeedbackItem {
   readonly author: string
   readonly state: string | null
   readonly body: string
@@ -49,7 +49,7 @@ const snapshot = (view: PrView): PrState => {
   }
 }
 
-export type Plan =
+type Plan =
   | { readonly _tag: 'Stop'; readonly phase: 'merged' | 'closed' }
   | { readonly _tag: 'Act'; readonly wake: string | null; readonly updateBranch: boolean }
 

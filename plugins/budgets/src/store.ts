@@ -7,7 +7,7 @@ import { Budget, BudgetsStorageFailure, type HeldRun } from './contracts.ts'
  * The budgets plugin's own tables. `budget_spend` is a projection of `usage.record` facts with the attribution a budget
  * needs (run tree, trigger, project, agent); the usage store stays the source of truth for usage reports.
  */
-export const migrations: ReadonlyArray<Migration> = [
+const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-budgets',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
