@@ -58,7 +58,7 @@ export { type ConfigApplied, LiveConfig, LiveConfigRules, type LiveConfigShape, 
 export { type RuntimeSetting, runtimeSettings, SettingApply } from './settings.ts'
 export type { MountedApp, MountedRoute, ServerControl } from './server.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
-export { operationsContracts, operationsExplain, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
+export { operationsContracts, operationsExplain, operationsList, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
 export {
   makeProjectTrust,
   type TrustChange,

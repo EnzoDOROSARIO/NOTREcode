@@ -72,6 +72,29 @@ export const operationsExplain = defineOperation({
   error: ResolutionError,
 })
 
+/** One operation of the live registry as a client sees it: who wins today and what it costs to call. */
+const OperationRow = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  description: Schema.String,
+  implementedBy: Schema.NullOr(Schema.String),
+  contributions: Schema.Int,
+  direct: Schema.Boolean,
+  unresolved: Schema.NullOr(Schema.String),
+})
+
+export const operationsList = defineOperation({
+  id: 'operations.list',
+  kind: 'query',
+  description:
+    'The live operation registry of the current generation: each operation with the contribution that implements it for the caller, how many contributions its plan has, whether it compiles to its implementation directly, and why it cannot resolve. Filter by id prefix or kind. operations.explain shows one plan in detail.',
+  input: Schema.Struct({
+    prefix: Schema.optionalKey(Schema.String),
+    kind: Schema.optionalKey(Schema.Literals(['query', 'mutation', 'stream', 'subscription'])),
+  }),
+  output: Schema.Struct({ generation: Schema.Number, operations: Schema.Array(OperationRow) }),
+})
+
 export const operationsContracts = defineOperation({
   id: 'operations.contracts',
   kind: 'query',
@@ -87,7 +110,7 @@ export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null
   definePlugin({
     id: 'runtime',
     version: '0.1.0',
-    operations: [runtimeInfo, operationsExplain, operationsContracts, trustStatus, trustGrant, trustRevoke, configResolve],
+    operations: [runtimeInfo, operationsExplain, operationsList, operationsContracts, trustStatus, trustGrant, trustRevoke, configResolve],
     setup: Effect.gen(function* () {
       const trust = yield* TrustStore
       const live = yield* LiveConfig
@@ -113,6 +136,50 @@ export const runtimePlugin = (info: Ref.Ref<RuntimeInfo>, project: string | null
               const operation = yield* kernel.operation(request.operation)
               // Explained for the caller: participant-matched contributions (an agent-only redaction) show as applied or skipped.
               return yield* kernel.explain(operation, yield* CurrentInvocation, request.input)
+            }),
+        }),
+        contribute(operationsList).impl({
+          name: 'runtime',
+          run: request =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const invocation = yield* CurrentInvocation
+              const generation = yield* kernel.generation
+              const operations = [...(yield* kernel.operations)]
+                .filter(
+                  operation =>
+                    (request.prefix === undefined || operation.id.startsWith(request.prefix)) &&
+                    (request.kind === undefined || operation.kind === request.kind),
+                )
+                .sort((left, right) => left.id.localeCompare(right.id))
+              const row = (
+                operation: (typeof operations)[number],
+                explained: { implementedBy: string | null; contributions: number; direct: boolean; unresolved: string | null },
+              ) => ({
+                id: operation.id,
+                kind: operation.kind,
+                description: operation.description ?? '',
+                ...explained,
+              })
+              return {
+                generation: generation.id,
+                operations: yield* Effect.forEach(operations, operation =>
+                  kernel.explain(operation, invocation).pipe(
+                    Effect.map(plan =>
+                      row(operation, {
+                        implementedBy: plan.impl.winner,
+                        contributions: plan.steps.length,
+                        direct: plan.direct,
+                        unresolved: null,
+                      }),
+                    ),
+                    // An operation nothing implements is listed with the reason, never hidden: that is what an operator looks for.
+                    Effect.catchTag('ResolutionError', error =>
+                      Effect.succeed(row(operation, { implementedBy: null, contributions: 0, direct: false, unresolved: error.message })),
+                    ),
+                  ),
+                ),
+              }
             }),
         }),
         contribute(operationsContracts).impl({

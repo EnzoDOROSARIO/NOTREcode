@@ -1,5 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
+import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
+import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { contribute, defineOperation, definePlugin, type Invocation, makeKernel, Verdict, withInvocation } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
@@ -136,6 +138,30 @@ describe('operations.configure: configuring an operation is an operation', () =>
       assert.include(cycle.message, 'would break greet')
       assert.deepStrictEqual((yield* kernel.invoke(compositionsHistory, {})).versions, [])
       assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'hi ada[a][b]')
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  )
+})
+
+describe('operations browser panel', () => {
+  it.live('the panel is a layout contribution and its frame is served by ui.module', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'compositions-home-' })
+      const kernel = yield* makeKernel([greeter, compositionsPlugin({ home, project: null }), layoutPlugin({})], { arrangers: ['compositions'] })
+      const entries = yield* kernel.invoke(uiContributions, {})
+      assert.deepInclude(entries, {
+        _tag: 'PanelKind',
+        plugin: 'compositions',
+        id: 'compositions.operations',
+        title: 'Operations',
+        icon: 'plan',
+        multiple: false,
+        source: { _tag: 'Frame', path: 'ui/operations.html' },
+      })
+      const frame = yield* kernel.invoke(uiModule, { plugin: 'compositions', path: 'ui/operations.html' })
+      assert.strictEqual(frame.contentType, 'text/html')
+      assert.include(frame.source, 'operations.list', 'the frame calls the live registry, not a static list')
+      assert.include(frame.source, 'operations.explain')
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 })

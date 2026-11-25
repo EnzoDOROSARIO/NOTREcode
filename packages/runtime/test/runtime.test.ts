@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, type Invocation, Verdict } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel, type Invocation, Verdict } from '@maocode/kernel'
 import { decisionsRecent } from '@maocode/observability'
 import { runsKinds, runsStart } from '@maocode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
 import { clientOperations, local, operationsContracts, operationsExplain, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, fixtureStep, platform, scratch, shoutPlugin } from './harness.ts'
 
@@ -12,6 +12,34 @@ const session = <A, E>(options: { readonly home: string; readonly profile?: Prof
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home })))))
 
 const noHold = { hold: Effect.void, executed: () => Effect.void }
+
+/** `operations.list` as an encoded client sees it, decoded once with a local contract. */
+const decodeListing = Schema.decodeUnknownSync(
+  Schema.Struct({
+    generation: Schema.Number,
+    operations: Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        kind: Schema.String,
+        implementedBy: Schema.NullOr(Schema.String),
+        contributions: Schema.Int,
+        direct: Schema.Boolean,
+        unresolved: Schema.NullOr(Schema.String),
+      }),
+    ),
+  }),
+)
+
+/** An operation nobody implements: `operations.list` lists it with the reason instead of failing. */
+const orphan = defineOperation({
+  id: 'orphan.nothing',
+  kind: 'query',
+  description: 'Advertised, never contributed.',
+  input: Schema.Struct({}),
+  output: Schema.String,
+})
+
+const noImplementations = definePlugin({ id: 'orphan', version: '1.0.0', operations: [orphan], setup: Effect.succeed([]) })
 
 const denyShout = definePlugin({
   id: 'deny-shout',
@@ -238,6 +266,64 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello]
         }),
       })
     }).pipe(Effect.provide(platform)),
+  )
+
+  it.live(
+    'operations.list reads the live registry: winner, contribution count, direct and unresolved',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off', plugins: [shoutPlugin(noHold), noImplementations] },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const listed = decodeListing(yield* kernel.invokeEncoded('operations.list', {}))
+            assert.isNumber(listed.generation)
+            const ids = listed.operations.map(row => row.id)
+            assert.includeMembers(ids, ['operations.explain', 'fixture.step', 'threads.list'])
+            assert.deepStrictEqual(
+              ids,
+              [...ids].sort((left, right) => left.localeCompare(right)),
+              'rows come sorted by id',
+            )
+            assert.deepInclude(
+              listed.operations.find(row => row.id === 'operations.explain'),
+              {
+                implementedBy: 'runtime/runtime',
+                direct: true,
+                contributions: 1,
+                unresolved: null,
+              },
+            )
+            assert.deepInclude(
+              listed.operations.find(row => row.id === 'fixture.step'),
+              {
+                implementedBy: 'fixture-shout/upper',
+                unresolved: null,
+              },
+            )
+            // An advertised operation with no implementation is listed, with why: that is what an operator looks for.
+            const orphanRow = listed.operations.find(row => row.id === 'orphan.nothing')
+            assert.strictEqual(orphanRow?.implementedBy, null)
+            assert.strictEqual(orphanRow?.contributions, 0)
+            assert.isFalse(orphanRow?.direct)
+            assert.include(orphanRow?.unresolved ?? '', 'orphan.nothing')
+
+            const threads = decodeListing(yield* kernel.invokeEncoded('operations.list', { prefix: 'threads.' }))
+            assert.isAbove(threads.operations.length, 0)
+            assert.isTrue(threads.operations.every(row => row.id.startsWith('threads.')))
+            const subscriptions = decodeListing(yield* kernel.invokeEncoded('operations.list', { kind: 'subscription' }))
+            assert.include(
+              subscriptions.operations.map(row => row.id),
+              'threads.watch',
+            )
+            assert.isTrue(subscriptions.operations.every(row => row.kind === 'subscription'))
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime and explains every live operation: ~0.3 s idle, over 2 s at load 30.
+    10_000,
   )
 
   it.live(

@@ -7,6 +7,7 @@ import { defaultExposure } from './config.ts'
 export const clientOperations: ReadonlyArray<string> = [
   'runtime.info',
   'operations.explain',
+  'operations.list',
   // JSON Schema contracts with fingerprints: what a client or plugin in another language checks compatibility against.
   'operations.contracts',
   'trust.status',

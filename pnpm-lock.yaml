@@ -1889,6 +1889,9 @@ importers:
 
   plugins/compositions:
     dependencies:
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

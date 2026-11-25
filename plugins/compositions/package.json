@@ -11,6 +11,7 @@
     "./format": "./src/format.ts"
   },
   "dependencies": {
+    "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",

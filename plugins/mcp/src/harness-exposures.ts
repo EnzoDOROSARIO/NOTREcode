@@ -277,6 +277,14 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'inbox.markAllRead' },
   { _tag: 'Tool', operation: 'operations.explain' },
   { _tag: 'Tool', operation: 'operations.contracts' },
+  {
+    _tag: 'Tool',
+    operation: 'operations.list',
+    render: {
+      _tag: 'Text',
+      lines: ['generation {generation}', { each: 'operations', lines: ['{id}\t{kind}\t{implementedBy|default:-}\t{contributions}[[\t{unresolved}]]'] }],
+    },
+  },
   { _tag: 'Tool', operation: 'config.resolve' },
   {
     _tag: 'Tool',

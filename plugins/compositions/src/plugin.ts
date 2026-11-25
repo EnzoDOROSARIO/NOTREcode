@@ -13,6 +13,8 @@ import {
   type Contribution,
   Verdict,
 } from '@maocode/kernel'
+import { contributeUi } from '@maocode/docklayout/contracts'
+import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { Clock, Effect, FileSystem, Option, Path, Semaphore } from 'effect'
@@ -79,6 +81,12 @@ const planLines = (path: string) => ({
     { each: 'after.steps', lines: ['  {phase|pad:9}{contribution}  ({placedBy|join:, })'] },
     { each: 'after.skipped', lines: ['  skipped  {contribution}: {why}'] },
   ],
+})
+
+/** The package folder, so `ui.module` serves this plugin's own `ui/` files. */
+const uiRoot = Effect.gen(function* () {
+  const path = yield* Path.Path
+  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
 })
 
 const exposures = exposeTools({
@@ -697,6 +705,24 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
 
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         contributeEach({ select: operation => operation.id === exposures.operationId, build: () => exposures.spec }),
+
+        // The operations browser as a sandboxed frame: it reads through the same operations, nothing else.
+        yield* serveUiFolder({ plugin: 'compositions', root: yield* uiRoot }),
+        // `contributeUi` is `whenLoaded` already, so a kernel without the layout plugin still loads this one.
+        contributeUi({
+          plugin: 'compositions',
+          entries: [
+            {
+              _tag: 'PanelKind',
+              plugin: 'compositions',
+              id: 'compositions.operations',
+              title: 'Operations',
+              icon: 'plan',
+              multiple: false,
+              source: { _tag: 'Frame', path: 'ui/operations.html' },
+            },
+          ],
+        }),
       ]
     }),
   })
