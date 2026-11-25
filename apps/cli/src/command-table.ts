@@ -622,6 +622,13 @@ export const commandTable: ReadonlyArray<CommandEntry> = [
     target: ops('mcp.servers.add'),
     json: 'ServerStatus',
   },
+  {
+    path: 'acp',
+    summary: 'Serve maocode as an Agent Client Protocol agent on stdin/stdout (Zed, Cursor, Goose: command "mao", args ["acp"]).',
+    target: ops(...turnOperations, 'agent.interrupt'),
+    json: 'not applicable (ACP JSON-RPC on stdout)',
+    repl: false,
+  },
   { path: 'memory note', summary: 'Save a durable note.', target: ops('memory.note'), json: 'Note' },
   {
     path: 'fleet enroll',

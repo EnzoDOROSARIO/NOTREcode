@@ -1086,6 +1086,19 @@ const mcp = (generated: Generated) =>
     ]),
   )
 
+const acp = Command.make(
+  'acp',
+  {
+    agent: agentFlag,
+    model: modelFlag,
+  },
+  config =>
+    run(
+      () => import('./commands/acp.ts'),
+      module => module.acp.serve({ agent: Option.getOrUndefined(config.agent), model: Option.getOrUndefined(config.model) }),
+    ),
+).pipe(described('acp'))
+
 const tools = Command.make('tools', { include: repeated('include', 'Also list this operation id or prefix.* (repeatable).') }, config =>
   run(
     () => import('./commands/tools.ts'),
@@ -1906,6 +1919,7 @@ const makeCli = (generated: Generated) => {
     envelopes(generated),
     budgets(generated),
     mcp(generated),
+    generatedCommands.attach(generated, acp),
     page(generated),
     generatedCommands.attach(generated, tools),
     generatedCommands.attach(generated, tool),

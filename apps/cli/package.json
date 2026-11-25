@@ -13,6 +13,7 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-bun": "catalog:",
+    "@maocode/acp": "workspace:*",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/agent-runtimes": "workspace:*",
     "@maocode/ai-accounts": "workspace:*",
@@ -60,6 +61,8 @@
     "rolldown": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "catalog:"
+    "@agentclientprotocol/sdk": "2.12.0",
+    "@playwright/test": "catalog:",
+    "zod": "4.6.7"
   }
 }

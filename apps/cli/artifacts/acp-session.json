@@ -1,0 +1,145 @@
+{
+  "sessions": {
+    "approved": "<id>",
+    "rejected": "<id>",
+    "cancelled": "<id>"
+  },
+  "updates": [
+    {
+      "sessionId": "<id>",
+      "update": {
+        "content": {
+          "text": "Running.",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
+      }
+    },
+    {
+      "sessionId": "<id>",
+      "update": {
+        "toolCallId": "call-0-0",
+        "title": "shell.run: echo hi",
+        "kind": "execute",
+        "status": "pending",
+        "rawInput": {
+          "command": "echo hi"
+        },
+        "sessionUpdate": "tool_call"
+      }
+    },
+    {
+      "sessionId": "<id>",
+      "update": {
+        "toolCallId": "call-0-0",
+        "status": "completed",
+        "sessionUpdate": "tool_call_update"
+      }
+    },
+    {
+      "sessionId": "<id>",
+      "update": {
+        "content": {
+          "text": "Done.",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
+      }
+    },
+    {
+      "sessionId": "<id>",
+      "update": {
+        "toolCallId": "call-2-0",
+        "title": "shell.run: echo no",
+        "kind": "execute",
+        "status": "pending",
+        "rawInput": {
+          "command": "echo no"
+        },
+        "sessionUpdate": "tool_call"
+      }
+    },
+    {
+      "sessionId": "<id>",
+      "update": {
+        "toolCallId": "call-2-0",
+        "status": "failed",
+        "sessionUpdate": "tool_call_update"
+      }
+    },
+    {
+      "sessionId": "<id>",
+      "update": {
+        "content": {
+          "text": "Understood.",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
+      }
+    },
+    {
+      "sessionId": "<id>",
+      "update": {
+        "toolCallId": "call-4-0",
+        "title": "shell.run: echo x",
+        "kind": "execute",
+        "status": "pending",
+        "rawInput": {
+          "command": "echo x"
+        },
+        "sessionUpdate": "tool_call"
+      }
+    },
+    {
+      "sessionId": "<id>",
+      "update": {
+        "content": {
+          "text": "approve me",
+          "type": "text"
+        },
+        "sessionUpdate": "user_message_chunk"
+      }
+    },
+    {
+      "sessionId": "<id>",
+      "update": {
+        "content": {
+          "text": "Running.",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
+      }
+    },
+    {
+      "sessionId": "<id>",
+      "update": {
+        "toolCallId": "call-0-0",
+        "title": "shell.run: echo hi",
+        "kind": "execute",
+        "status": "completed",
+        "rawInput": {
+          "command": "echo hi"
+        },
+        "sessionUpdate": "tool_call"
+      }
+    },
+    {
+      "sessionId": "<id>",
+      "update": {
+        "toolCallId": "call-0-0",
+        "status": "completed",
+        "sessionUpdate": "tool_call_update"
+      }
+    },
+    {
+      "sessionId": "<id>",
+      "update": {
+        "content": {
+          "text": "Done.",
+          "type": "text"
+        },
+        "sessionUpdate": "agent_message_chunk"
+      }
+    }
+  ]
+}
