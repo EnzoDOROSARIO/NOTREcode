@@ -18,3 +18,4 @@ export const PendingRestart = Schema.Struct({ key: Schema.String, reason: Schema
 export type PendingRestart = typeof PendingRestart.Type
 
 export { SettingApply } from './settings.ts'
+export { deprecatedSetting, SettingDeprecation, settingDeprecationKey } from './settings.ts'

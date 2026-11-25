@@ -20,7 +20,7 @@ import {
   type WriteResult,
 } from './contracts.ts'
 import { ConfigShare, SecretReferences } from './portable.ts'
-import { type SettingDefinition, SettingsCatalog, type SettingsRegistry } from './registry.ts'
+import { type SettingDefinition, SettingsCatalog, type SettingsRegistry, withDeprecation } from './registry.ts'
 import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from './store.ts'
 
@@ -334,22 +334,43 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         .map(definition => resolveSetting(definition, layers))
         .filter(setting => setting.modified)
       const plugins = [...new Set(modified.map(setting => setting.plugin))]
+      const now = yield* Clock.currentTimeMillis
+      const today = new Date(now).toISOString().slice(0, 10)
+      const stale = modified.flatMap(setting => {
+        const deprecated = setting.deprecated
+        if (deprecated === undefined) return []
+        return [
+          {
+            key: setting.key,
+            plugin: setting.plugin,
+            deprecated,
+            // ISO dates compare as strings; a setting with no removal date is deprecated, never stale.
+            removalPassed: deprecated.removeAfter !== undefined && deprecated.removeAfter < today,
+          },
+        ]
+      })
       return {
         groups: plugins.map(plugin => ({
           plugin,
           settings: modified
             .filter(setting => setting.plugin === plugin)
-            .map(setting => ({
-              key: setting.key,
-              value: setting.value,
-              default: setting.default,
-              hasDefault: setting.hasDefault,
-              source: setting.source,
-              layers: setting.layers,
-              apply: setting.apply,
-            })),
+            .map(setting =>
+              withDeprecation(
+                {
+                  key: setting.key,
+                  value: setting.value,
+                  default: setting.default,
+                  hasDefault: setting.hasDefault,
+                  source: setting.source,
+                  layers: setting.layers,
+                  apply: setting.apply,
+                },
+                setting.deprecated,
+              ),
+            ),
         })),
         count: modified.length,
+        stale,
       }
     })
 

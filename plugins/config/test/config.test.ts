@@ -1,7 +1,8 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, withInvocation } from '@maocode/kernel'
-import { builtinPlugins, local, runtimeInfo } from '@maocode/runtime'
+import { builtin, builtinPlugins, local, runtimeInfo } from '@maocode/runtime'
+import { deprecatedSetting } from '@maocode/runtime/schemas'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import {
@@ -19,6 +20,22 @@ import {
 const builtins = withConfigBuiltin(builtinPlugins)
 const registry = SettingsCatalog.make({ builtins })
 
+/** A built-in whose config carries two deprecated fields: one past its removal date, one before it. */
+const deprecatedFixture = builtin({
+  id: 'fixture-old',
+  description: 'x',
+  enabledByDefault: false,
+  config: Schema.Struct({
+    oldKnob: Schema.optionalKey(
+      Schema.Int.annotate(deprecatedSetting({ since: '2020-01-01', removeAfter: '2021-01-01', replacement: 'fixture-old.newKnob', reason: 'renamed' })),
+    ),
+    soonKnob: Schema.optionalKey(Schema.Int.annotate(deprecatedSetting({ since: '2026-01-01', removeAfter: '2999-01-01', reason: 'going away' }))),
+    newKnob: Schema.optionalKey(Schema.Int),
+  }),
+  plugins: () => [],
+})
+const fixtureRegistry = SettingsCatalog.make({ builtins: [...builtins, deprecatedFixture] })
+
 interface Fixture {
   readonly installation?: object
   readonly project?: object
@@ -26,6 +43,8 @@ interface Fixture {
   readonly env?: Readonly<Record<string, string>>
   readonly secrets?: ReadonlyArray<string>
   readonly installed?: Schema.Json
+  /** A registry with a fixture built-in, when the test needs a setting the real one does not carry. */
+  readonly registry?: ReturnType<typeof SettingsCatalog.make>
 }
 
 /** A fresh installation home and project on disk, the file store over them, and the service over that store. */
@@ -42,7 +61,7 @@ const setup = (fixture: Fixture = {}) =>
     if (fixture.project !== undefined) yield* fs.writeFileString(path.join(project, '.maocode', 'config.json'), JSON.stringify(fixture.project))
     const store = yield* ConfigStores.file({ home, dataDir: path.join(home, 'data') })
     const service = yield* makeConfigService({
-      registry,
+      registry: fixture.registry ?? registry,
       store,
       project,
       projectActive: () => Effect.succeed(fixture.trusted ?? true),
@@ -62,8 +81,8 @@ const setup = (fixture: Fixture = {}) =>
     }
   })
 
-const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | import('effect').Scope.Scope>) =>
-  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | import('effect').Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
 const one = (settings: ReadonlyArray<EffectiveSetting>) => {
   const [first] = settings
@@ -93,6 +112,21 @@ describe('settings registry', () => {
       registry.plugins.map(plugin => plugin.id),
       ['runtime', ...builtins.map(entry => entry.id)],
     )
+  })
+
+  it('reads maocode/deprecated from the config Schema: the annotated fields carry it, the others do not', () => {
+    assert.deepStrictEqual(fixtureRegistry.byKey.get('fixture-old.oldKnob')?.info.deprecated, {
+      since: '2020-01-01',
+      removeAfter: '2021-01-01',
+      replacement: 'fixture-old.newKnob',
+      reason: 'renamed',
+    })
+    assert.deepStrictEqual(fixtureRegistry.byKey.get('fixture-old.soonKnob')?.info.deprecated, {
+      since: '2026-01-01',
+      removeAfter: '2999-01-01',
+      reason: 'going away',
+    })
+    assert.isUndefined(fixtureRegistry.byKey.get('fixture-old.newKnob')?.info.deprecated)
   })
 })
 
@@ -237,6 +271,42 @@ describe('diff and search', () => {
         ['server.port', 'tracing.enabled'],
       )
       assert.strictEqual((yield* fixture.service.search({ query: 'nothing-matches-this' })).total, 0)
+    }),
+  )
+
+  live('a deprecated setting the installation sets is stale: past its removal date or not, with the annotation', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({
+        registry: fixtureRegistry,
+        installation: { plugins: { builtin: { 'fixture-old': { config: { oldKnob: 1, soonKnob: 2, newKnob: 3 } } } } },
+      })
+      const diff = yield* fixture.service.diff({})
+      assert.deepStrictEqual(
+        diff.stale?.map(stale => [stale.key, stale.plugin, stale.removalPassed]),
+        [
+          ['fixture-old.oldKnob', 'fixture-old', true],
+          ['fixture-old.soonKnob', 'fixture-old', false],
+        ],
+      )
+      assert.deepStrictEqual(diff.stale?.[0]?.deprecated, {
+        since: '2020-01-01',
+        removeAfter: '2021-01-01',
+        replacement: 'fixture-old.newKnob',
+        reason: 'renamed',
+      })
+      const groups = new Map(diff.groups.map(group => [group.plugin, group.settings]))
+      const settings = groups.get('fixture-old') ?? []
+      assert.deepInclude(
+        settings.find(setting => setting.key === 'fixture-old.oldKnob'),
+        { value: 1, deprecated: { since: '2020-01-01', removeAfter: '2021-01-01', replacement: 'fixture-old.newKnob', reason: 'renamed' } },
+      )
+      assert.isUndefined(settings.find(setting => setting.key === 'fixture-old.newKnob')?.deprecated, 'a field with no annotation carries none')
+      // The effective setting carries it too, so `config.get` reads the same field.
+      const got = one((yield* fixture.service.get({ key: 'fixture-old.soonKnob' })).settings)
+      assert.deepInclude(got.deprecated, { since: '2026-01-01', reason: 'going away' })
+      // Nothing deprecated is set: no stale row.
+      const clean = yield* setup({ registry: fixtureRegistry })
+      assert.deepStrictEqual((yield* clean.service.diff({})).stale, [])
     }),
   )
 })
@@ -396,33 +466,37 @@ describe('export and import', () => {
 })
 
 describe('config plugin in a runtime', () => {
-  live('the operations serve through the kernel: provenance, a write the changes stream sees, and the env layer', () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-config-runtime-' })
-      const home = path.join(root, 'home')
-      yield* fs.makeDirectory(home, { recursive: true })
-      yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ server: { port: 8080 } }))
-      const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home, MAOCODE_TRUST_ALL: '1' } }))
-      yield* Effect.gen(function* () {
-        const kernel = yield* Kernel
-        const port = yield* kernel.invoke(configGet, { key: 'server.port' })
-        assert.deepInclude(port.settings[0], { value: 8080, source: 'installation' })
-        assert.deepInclude((yield* kernel.invoke(configGet, { key: 'trust.default' })).settings[0], { value: 'trusted', source: 'env' })
-        const written = yield* kernel.invoke(configSet, { key: 'tracing.enabled', value: true })
-        assert.isFalse(written.restartRequired)
-        assert.isNotNull(written.live?.generation, 'the running runtime swapped a generation for it')
-        assert.include((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, 'tracing', 'enabled without a restart')
-        // The subscriber attaches when its stream starts: write until it has seen one change, instead of guessing when.
-        const changes = yield* kernel.stream(configChanges, {}).pipe(Stream.take(1), Stream.runCollect, Effect.forkScoped)
-        const seen = yield* Fiber.join(changes).pipe(
-          Effect.raceFirst(Effect.forever(Effect.andThen(kernel.invoke(configSet, { key: 'tracing.enabled', value: true }), Effect.yieldNow))),
-        )
-        assert.deepStrictEqual([...seen], [{ key: 'tracing.enabled', scope: 'installation', value: true }])
-        const encoded = yield* kernel.invokeEncoded('config.diff', {})
-        assert.include(JSON.stringify(encoded), 'tracing.enabled')
-      }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
-    }),
+  live(
+    'the operations serve through the kernel: provenance, a write the changes stream sees, and the env layer',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-config-runtime-' })
+        const home = path.join(root, 'home')
+        yield* fs.makeDirectory(home, { recursive: true })
+        yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ server: { port: 8080 } }))
+        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: home, MAOCODE_TRUST_ALL: '1' } }))
+        yield* Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const port = yield* kernel.invoke(configGet, { key: 'server.port' })
+          assert.deepInclude(port.settings[0], { value: 8080, source: 'installation' })
+          assert.deepInclude((yield* kernel.invoke(configGet, { key: 'trust.default' })).settings[0], { value: 'trusted', source: 'env' })
+          const written = yield* kernel.invoke(configSet, { key: 'tracing.enabled', value: true })
+          assert.isFalse(written.restartRequired)
+          assert.isNotNull(written.live?.generation, 'the running runtime swapped a generation for it')
+          assert.include((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, 'tracing', 'enabled without a restart')
+          // The subscriber attaches when its stream starts: write until it has seen one change, instead of guessing when.
+          const changes = yield* kernel.stream(configChanges, {}).pipe(Stream.take(1), Stream.runCollect, Effect.forkScoped)
+          const seen = yield* Fiber.join(changes).pipe(
+            Effect.raceFirst(Effect.forever(Effect.andThen(kernel.invoke(configSet, { key: 'tracing.enabled', value: true }), Effect.yieldNow))),
+          )
+          assert.deepStrictEqual([...seen], [{ key: 'tracing.enabled', scope: 'installation', value: true }])
+          const encoded = yield* kernel.invokeEncoded('config.diff', {})
+          assert.include(JSON.stringify(encoded), 'tracing.enabled')
+        }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+      }),
+    // Boots a local runtime with the built-in registry; measured ~1 s idle, over the 2 s default on a loaded machine.
+    15_000,
   )
 })

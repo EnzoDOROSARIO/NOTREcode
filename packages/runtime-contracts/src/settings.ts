@@ -95,6 +95,29 @@ export const runtimeSettings: Readonly<Record<string, RuntimeSetting>> = {
   },
 }
 
+const IsoDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/))
+
+/**
+ * What a setting's `maocode/deprecated` annotation says: when it started being deprecated, the date it goes away (and
+ * what replaces it), and why. A setting past `removeAfter` is stale: the value still resolves, the diff says to move it.
+ */
+export const SettingDeprecation = Schema.Struct({
+  since: IsoDate,
+  removeAfter: Schema.optionalKey(IsoDate),
+  replacement: Schema.optionalKey(Schema.String),
+  reason: Schema.String,
+})
+export type SettingDeprecation = typeof SettingDeprecation.Type
+
+/**
+ * The annotation key a Schema field carries to deprecate a setting. `Schema.toJsonSchemaDocument` drops unknown
+ * annotations, so the registry reads it from the Schema AST, not from the JSON Schema it generates.
+ */
+export const settingDeprecationKey = 'maocode/deprecated'
+
+/** `Schema.Int.annotate(deprecatedSetting({ since: '2026-11-01', removeAfter: '2027-03-01', replacement: 'runs.leaseMillis', reason: '…' }))` */
+export const deprecatedSetting = (deprecation: SettingDeprecation) => ({ [settingDeprecationKey]: deprecation })
+
 /** The runtime key a path in the effective config belongs to: `server.port` for `['server', 'port']`, `secrets` for `['secrets', 'X']`. */
 export const runtimeSettingOf = (path: ReadonlyArray<string>): string | undefined => {
   for (let length = path.length; length > 0; length--) {

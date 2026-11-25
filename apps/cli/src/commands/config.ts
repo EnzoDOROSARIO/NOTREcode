@@ -10,6 +10,7 @@ import {
   configUnset,
   configWrite,
   type ConfigScope,
+  type DiffEntry,
   type EffectiveSetting,
   type ImportChange,
   type ImportResult,
@@ -140,6 +141,24 @@ const unset = (options: Where & { readonly key: string }) =>
     core,
   )
 
+/**
+ * The lines under a diff row whose setting is deprecated: when it started, when it goes away and what replaces it, then
+ * the nudge to move once its removal date has passed (`stale` comes from `config.diff`, which compares that date to today).
+ */
+export const deprecationLines = (setting: DiffEntry, stale: { readonly removalPassed: boolean } | undefined): ReadonlyArray<string> => {
+  const deprecated = setting.deprecated
+  if (deprecated === undefined) return []
+  const details = [
+    `since ${deprecated.since}`,
+    ...(deprecated.removeAfter === undefined ? [] : [`removed after ${deprecated.removeAfter}`]),
+    ...(deprecated.replacement === undefined ? [] : [`use ${deprecated.replacement}`]),
+  ]
+  return [
+    `    deprecated ${details.join('; ')} — ${deprecated.reason}`,
+    ...(stale?.removalPassed === true ? [`    past its removal date: move it now (mao config unset ${setting.key})`] : []),
+  ]
+}
+
 const diff = (options: { readonly plugins: ReadonlyArray<string>; readonly thread?: string | undefined }) =>
   withCliRuntime(
     ({ kernel }) =>
@@ -160,6 +179,7 @@ const diff = (options: { readonly plugins: ReadonlyArray<string>; readonly threa
                 group =>
                   Effect.gen(function* () {
                     yield* out.line(group.plugin)
+                    const stale = new Map((result.stale ?? []).map(row => [row.key, row]))
                     for (const setting of group.settings) {
                       const unloaded = setting.layers
                         .filter(layer => !layer.active)
@@ -167,6 +187,7 @@ const diff = (options: { readonly plugins: ReadonlyArray<string>; readonly threa
                       yield* out.line(
                         `  ${setting.key} = ${show(setting.value)}  [${setting.source}]  default ${setting.hasDefault ? show(setting.default) : '(plugin default)'}${unloaded.length === 0 ? '' : `  (${unloaded.join('; ')})`}`,
                       )
+                      for (const line of deprecationLines(setting, stale.get(setting.key))) yield* out.line(line)
                     }
                   }),
                 { discard: true },
