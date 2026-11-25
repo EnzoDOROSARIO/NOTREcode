@@ -58,8 +58,17 @@ default agent's allowlist.
 `Wake { threadId, message?, agent?, model? }` posts the (templated) message as the trigger and runs `agent.run` with the
 agent and model of the thread's last turn; a thread with an active turn joins it (the message is read at its next step:
 coalescing, PC3). `StartRun { kind, input }`, `Invoke { operation, input }`, `Signal { event, runId?, data? }` (delivers to
-a run parked in `awaitEvent`). Strings are templates: `{{event.summary}}`, `{{event.data.url}}`, `{{trigger.name}}`; a
-string that is exactly one placeholder keeps the JSON type.
+a run parked in `awaitEvent`), and `Steps { steps }`: the same four actions in order, inside one fire, where a later step
+reads the earlier outputs as `{{steps.<n>.<field>}}` (0-based: `{{steps.0.runId}}`, `{{steps.1.participant}}`). Strings are
+templates: `{{event.summary}}`, `{{event.data.url}}`, `{{trigger.name}}`, `{{steps.<n>.<field>}}`; a string that is
+exactly one placeholder keeps the JSON type.
+
+### Where
+
+`where` is a list of tests on the event, every one of which must hold: `{ path, equals | in | matches | exists, not? }`
+(`path` reads `data.state`, `summary`, …) or a group `{ any: [ … ] }` that holds when one of its conditions does. `not: true`
+inverts one condition. `triggers.history` records the first failing test as the reason a fire was filtered, and a test fire
+reports what `where` would have skipped.
 
 ## Use
 
@@ -130,6 +139,10 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
    kind.
 8. **Pay only for what you use.** The `operation`/`tests` sources tap operations through `contributeEach` only for the
    operations some trigger watches; creating one refreshes the kernel. No trigger, no supervisor work.
+9. **A `Steps` action is in-fire, not durable.** Its steps run in order inside one fire and later steps interpolate earlier
+   outputs (`{{steps.<n>…}}`); a failing step names itself and how many steps already ran. Nothing is rolled back and
+   nothing is journaled per step. A workflow that must survive a crash or resume where it stopped is a run kind, started
+   with `StartRun`: runs have a journal, retries, skips, child runs and compensation.
 
 ## Tests
 
@@ -140,9 +153,14 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
    change detection (baseline, unselected change ignored, one event); script lines (JSON key/summary, plain line); MCP
    event source signalling a run parked in `awaitEvent`; loop protection (own output → `loop`, a ping/pong chain stops at
    `maxDepth`); dedup/dry run/rate limit/history; run source batched "all done" and `once`.
-2. `wake.test.ts`: `wake.me` on a 30-minute timer survives a restart (new runtime on the same home, `TestClock`), wakes
+2. `where-steps.test.ts`: compound `where` as unit tests on `Template.matchesAll` (`any` holds on one member and fails with
+   `none of: …`, `not: true` inverts, `any` ANDs with plain conditions), a stored compound `where` that decodes back out of
+   SQLite and fires only when it holds; `Steps` fires both steps in order with `{{steps.0.…}}` in the second and records
+   both outputs, a failing second step reports `step 2 (Invoke) failed` + `step 1 already ran` and keeps the first step's
+   effect, and a `Wake` step naming a missing thread is refused when the trigger is created.
+3. `wake.test.ts`: `wake.me` on a 30-minute timer survives a restart (new runtime on the same home, `TestClock`), wakes
    the agent with the message and disables itself; every `wake … on …` expansion and its invalid forms.
-3. Coordinator wake: `plugins/delegation/test`. CLI: `apps/cli/test/wake.test.ts` (records the artifact; an open REPL fires a due timer). Web: `apps/web/test/wake-menu.system.test.ts` (header menu, desktop and phone screenshots `apps/web/artifacts/*-wake-*.png`).
+4. Coordinator wake: `plugins/delegation/test`. CLI: `apps/cli/test/wake.test.ts` (records the artifact; an open REPL fires a due timer). Web: `apps/web/test/wake-menu.system.test.ts` (header menu, desktop and phone screenshots `apps/web/artifacts/*-wake-*.png`).
 
 ## Open
 
@@ -156,3 +174,7 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
 5. The web "Wake me when…" menu offers presets only (30 minutes, 2 hours, the current run, a PR merge); other sources go through the CLI, MCP or an agent.
 6. The `process` source needs the `processes` capability loaded in the supervising process; untested here (the supervisor
    tests in `plugins/processes` cover `processes.follow`).
+7. **A failed `Steps` fire frees its dedup key, so a retried fire re-runs the earlier steps.** Each step is at-least-once
+   work with no compensation: a step that must not run twice has to be idempotent on its own input. A durable multi-step
+   workflow (resume, retry per step, compensation) is a run kind started with `StartRun` — a durable run kind for a
+   trigger-launched saga is an open item.

@@ -3,7 +3,6 @@ import type { Migration } from '@maocode/storage-sqlite'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
-  Condition,
   type Fire,
   FireOutcome,
   RateLimit,
@@ -13,6 +12,8 @@ import {
   TriggerOrigin,
   TriggersStorageFailure,
   TriggerSource,
+  wakeThreadOf,
+  WhereClause,
 } from './contracts.ts'
 import type { Json } from './template.ts'
 
@@ -83,7 +84,7 @@ const TriggerRow = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   source: json(TriggerSource),
-  conditions: json(Schema.Array(Condition)),
+  conditions: json(Schema.Array(WhereClause)),
   action: json(TriggerAction),
   dedup_key: Schema.NullOr(Schema.String),
   rate_limit: json(RateLimit),
@@ -120,7 +121,7 @@ const decodeFires = Schema.decodeUnknownEffect(Schema.Array(FireRow))
 const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ count: Schema.Number })))
 const decodeProduced = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ trigger_id: Schema.String, depth: Schema.Number })))
 const encodeSource = Schema.encodeEffect(json(TriggerSource))
-const encodeConditions = Schema.encodeEffect(json(Schema.Array(Condition)))
+const encodeConditions = Schema.encodeEffect(json(Schema.Array(WhereClause)))
 const encodeAction = Schema.encodeEffect(json(TriggerAction))
 const encodeRate = Schema.encodeEffect(json(RateLimit))
 const encodeEvent = Schema.encodeEffect(json(SourceEvent))
@@ -167,8 +168,6 @@ export interface StoredTrigger {
   readonly trigger: Trigger
   readonly cursor: Json | null
 }
-
-const wakeThreadOf = (action: TriggerAction) => (action._tag === 'Wake' ? action.threadId : null)
 
 /** Trigger definitions, their source cursors, the fire history and the subjects fires produced (loop protection). */
 export const makeStore = Effect.gen(function* () {

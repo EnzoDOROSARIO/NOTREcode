@@ -25,27 +25,56 @@ export const Condition = Schema.Struct({
   in: Schema.optionalKey(Schema.Array(Schema.Json)),
   matches: Schema.optionalKey(Schema.String).annotate({ description: 'A regular expression the value (as text) must match.' }),
   exists: Schema.optionalKey(Schema.Boolean),
+  not: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Inverts the condition.' }),
 })
 export type Condition = typeof Condition.Type
+
+/** A group of conditions where one holding is enough (`{ any: [{ path: 'data.state', equals: 'failed' }, …] }`). */
+export const AnyOf = Schema.Struct({ any: Schema.NonEmptyArray(Condition) }).annotate({ description: 'Holds when one of its conditions holds.' })
+export type AnyOf = typeof AnyOf.Type
+
+/** One entry of `where`: a condition (ANDed with the others) or an `any` group. Every entry must hold. */
+export const WhereClause = Schema.Union([Condition, AnyOf])
+export type WhereClause = typeof WhereClause.Type
 
 /**
  * What a fire does. Strings in `message`, `input` and `data` are templates: `{{event.summary}}`, `{{event.data.url}}`,
  * `{{trigger.name}}`; a string that is exactly one `{{path}}` takes the value with its JSON type.
  */
-export const TriggerAction = Schema.Union([
-  Schema.TaggedStruct('Wake', {
-    threadId: Schema.NonEmptyString,
-    /** The message posted before the agent runs. Default: `Woken by <trigger>: <event summary>`. */
-    message: Schema.optionalKey(Schema.String),
-    /** Default: the agent and model of the thread's last agent turn, else the default agent. */
-    agent: Schema.optionalKey(Schema.String),
-    model: Schema.optionalKey(Schema.String),
-  }),
-  Schema.TaggedStruct('StartRun', { kind: Schema.NonEmptyString, input: Schema.Json, threadId: Schema.optionalKey(Schema.String) }),
-  Schema.TaggedStruct('Invoke', { operation: Schema.NonEmptyString, input: Schema.Json }),
-  Schema.TaggedStruct('Signal', { event: Schema.NonEmptyString, runId: Schema.optionalKey(Schema.String), data: Schema.optionalKey(Schema.Json) }),
-])
+const WakeAction = Schema.TaggedStruct('Wake', {
+  threadId: Schema.NonEmptyString,
+  /** The message posted before the agent runs. Default: `Woken by <trigger>: <event summary>`. */
+  message: Schema.optionalKey(Schema.String),
+  /** Default: the agent and model of the thread's last agent turn, else the default agent. */
+  agent: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String),
+})
+const StartRunAction = Schema.TaggedStruct('StartRun', { kind: Schema.NonEmptyString, input: Schema.Json, threadId: Schema.optionalKey(Schema.String) })
+const InvokeAction = Schema.TaggedStruct('Invoke', { operation: Schema.NonEmptyString, input: Schema.Json })
+const SignalAction = Schema.TaggedStruct('Signal', {
+  event: Schema.NonEmptyString,
+  runId: Schema.optionalKey(Schema.String),
+  data: Schema.optionalKey(Schema.Json),
+})
+
+/** One step of a `Steps` action: any action but another `Steps`. */
+export const StepAction = Schema.Union([WakeAction, StartRunAction, InvokeAction, SignalAction])
+export type StepAction = typeof StepAction.Type
+
+/** Several actions in one fire, in order; later steps read earlier outputs as `{{steps.<n>.<field>}}` (0-based). */
+export const StepsAction = Schema.TaggedStruct('Steps', { steps: Schema.NonEmptyArray(StepAction) })
+export type StepsAction = typeof StepsAction.Type
+
+export const TriggerAction = Schema.Union([WakeAction, StartRunAction, InvokeAction, SignalAction, StepsAction])
 export type TriggerAction = typeof TriggerAction.Type
+
+/** The thread a fire acts in: a Wake's thread, the first Wake step of a `Steps`, else none. */
+export const wakeThreadOf = (action: TriggerAction): string | null => {
+  if (action._tag === 'Wake') return action.threadId
+  if (action._tag !== 'Steps') return null
+  const wake = action.steps.find(step => step._tag === 'Wake')
+  return wake !== undefined && wake._tag === 'Wake' ? wake.threadId : null
+}
 
 export const RateLimit = Schema.Struct({
   max: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })),
@@ -58,7 +87,7 @@ const Name = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(120))
 export const TriggerSpec = Schema.Struct({
   name: Name,
   source: TriggerSource,
-  where: Schema.optionalKey(Schema.Array(Condition)),
+  where: Schema.optionalKey(Schema.Array(WhereClause)),
   action: TriggerAction,
   /** Template of the deduplication key; default `{{event.key}}` (the source's own key: delivery id, message id, run state). */
   dedupKey: Schema.optionalKey(Schema.String),
@@ -76,7 +105,7 @@ export const Trigger = Schema.Struct({
   id: Schema.String,
   name: Name,
   source: TriggerSource,
-  where: Schema.Array(Condition),
+  where: Schema.Array(WhereClause),
   action: TriggerAction,
   dedupKey: Schema.NullOr(Schema.String),
   rateLimit: RateLimit,
@@ -155,7 +184,7 @@ export const triggersCreate = defineOperation({
   id: 'triggers.create',
   kind: 'mutation',
   description:
-    'Creates a trigger: when the source emits an event matching `where`, run the action (wake a thread’s agent, start a run, invoke an operation, signal a waiting run). Deduplicated, rate limited and loop protected; see triggers.history for why it fired. Runs only when the user asked.',
+    'Creates a trigger: when the source emits an event matching `where` (`any` for OR, `not` to invert, every entry ANDed), run the action (wake a thread’s agent, start a run, invoke an operation, signal a waiting run, or `Steps` to run several in order). Deduplicated, rate limited and loop protected; see triggers.history for why it fired. Runs only when the user asked.',
   input: Schema.Struct({ ...TriggerSpec.fields, id: Schema.optionalKey(Schema.NonEmptyString) }),
   output: Trigger,
   error: TriggerError,
@@ -187,7 +216,7 @@ export const triggersUpdate = defineOperation({
     id: Schema.NonEmptyString,
     name: Schema.optionalKey(Name),
     source: Schema.optionalKey(TriggerSource),
-    where: Schema.optionalKey(Schema.Array(Condition)),
+    where: Schema.optionalKey(Schema.Array(WhereClause)),
     action: Schema.optionalKey(TriggerAction),
     dedupKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
     rateLimit: Schema.optionalKey(RateLimit),

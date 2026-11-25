@@ -1,5 +1,5 @@
 import type { Schema } from 'effect'
-import type { Condition } from './contracts.ts'
+import type { Condition, WhereClause } from './contracts.ts'
 
 export type Json = typeof Schema.Json.Type
 type JsonObject = { readonly [key: string]: Json }
@@ -47,21 +47,50 @@ const renderText = (template: string, context: Json): string => {
 
 const sameJson = (left: Json | undefined, right: Json | undefined) => JSON.stringify(left) === JSON.stringify(right)
 
-/** Every condition must hold; a broken regular expression fails the condition rather than the trigger. */
-const matchesAll = (conditions: ReadonlyArray<Condition>, event: Json): { readonly ok: boolean; readonly failed: string | null } => {
-  for (const condition of conditions) {
-    const value = readPath(event, condition.path)
-    const present = value !== undefined && value !== null
-    if (condition.exists !== undefined && present !== condition.exists)
-      return { ok: false, failed: `${condition.path} ${condition.exists ? 'is missing' : 'exists'}` }
-    if (condition.equals !== undefined && !sameJson(value, condition.equals))
-      return { ok: false, failed: `${condition.path} is ${asText(value) || 'empty'}, not ${asText(condition.equals)}` }
-    if (condition.in !== undefined && !condition.in.some(candidate => sameJson(candidate, value)))
-      return { ok: false, failed: `${condition.path} is ${asText(value) || 'empty'}, not one of ${condition.in.map(asText).join(', ')}` }
-    if (condition.matches !== undefined) {
-      const pattern = safeRegExp(condition.matches)
-      if (pattern === null || !pattern.test(asText(value))) return { ok: false, failed: `${condition.path} does not match /${condition.matches}/` }
-    }
+/** The tests of one condition, as text for a `not (…) failed` reason. */
+const conditionText = (condition: Condition): string => {
+  const tests = [
+    ...(condition.exists === undefined ? [] : [`exists: ${condition.exists}`]),
+    ...(condition.equals === undefined ? [] : [`equals: ${asText(condition.equals)}`]),
+    ...(condition.in === undefined ? [] : [`in: ${condition.in.map(asText).join(', ')}`]),
+    ...(condition.matches === undefined ? [] : [`matches: /${condition.matches}/`]),
+  ]
+  return tests.join(', ') || 'holds'
+}
+
+/** Why one condition does not hold, or null when it does. */
+const failureOf = (condition: Condition, event: Json): string | null => {
+  const value = readPath(event, condition.path)
+  const present = value !== undefined && value !== null
+  if (condition.exists !== undefined && present !== condition.exists) return `${condition.path} ${condition.exists ? 'is missing' : 'exists'}`
+  if (condition.equals !== undefined && !sameJson(value, condition.equals))
+    return `${condition.path} is ${asText(value) || 'empty'}, not ${asText(condition.equals)}`
+  if (condition.in !== undefined && !condition.in.some(candidate => sameJson(candidate, value)))
+    return `${condition.path} is ${asText(value) || 'empty'}, not one of ${condition.in.map(asText).join(', ')}`
+  if (condition.matches !== undefined) {
+    const pattern = safeRegExp(condition.matches)
+    if (pattern === null || !pattern.test(asText(value))) return `${condition.path} does not match /${condition.matches}/`
+  }
+  return null
+}
+
+/** Why one `where` entry does not hold, or null when it does: `not` inverts its condition, `any` needs one member. */
+const clauseFailure = (clause: WhereClause, event: Json): string | null => {
+  if ('any' in clause) {
+    const failures = clause.any.map(condition => failureOf(condition, event))
+    if (failures.some(failure => failure === null)) return null
+    return `none of: ${failures.join('; ')}`
+  }
+  const failed = failureOf(clause, event)
+  if (clause.not !== true) return failed
+  return failed === null ? `${clause.path}: not (${conditionText(clause)}) failed` : null
+}
+
+/** Every entry must hold; the first failure says why. A broken regular expression fails its condition, not the trigger. */
+const matchesAll = (clauses: ReadonlyArray<WhereClause>, event: Json): { readonly ok: boolean; readonly failed: string | null } => {
+  for (const clause of clauses) {
+    const failed = clauseFailure(clause, event)
+    if (failed !== null) return { ok: false, failed }
   }
   return { ok: true, failed: null }
 }

@@ -175,22 +175,31 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       const validateRest = (spec: { readonly where?: Trigger['where'] | undefined; readonly action: Trigger['action'] }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const broken = (spec.where ?? []).find(condition => condition.matches !== undefined && Template.safeRegExp(condition.matches) === null)
+          const conditions = (spec.where ?? []).flatMap(clause => ('any' in clause ? clause.any : [clause]))
+          const broken = conditions.find(condition => condition.matches !== undefined && Template.safeRegExp(condition.matches) === null)
           if (broken !== undefined)
             return yield* new InvalidTrigger({
               message: `where.${broken.path}: /${broken.matches}/ is not a valid regular expression`,
               hint: 'Fix the pattern.',
             })
-          if (spec.action._tag === 'Wake' && !spec.action.threadId.includes('{{'))
-            yield* kernel.invoke(threadsGet, { thread: spec.action.threadId }).pipe(
+          const wakes: ReadonlyArray<Extract<Trigger['action'], { _tag: 'Wake' }>> =
+            spec.action._tag === 'Steps'
+              ? spec.action.steps.flatMap(step => (step._tag === 'Wake' ? [step] : []))
+              : spec.action._tag === 'Wake'
+                ? [spec.action]
+                : []
+          for (const wake of wakes) {
+            if (wake.threadId.includes('{{')) continue
+            yield* kernel.invoke(threadsGet, { thread: wake.threadId }).pipe(
               Effect.mapError(
                 () =>
                   new InvalidTrigger({
-                    message: `wake target thread ${spec.action._tag === 'Wake' ? spec.action.threadId : ''} does not exist`,
+                    message: `wake target thread ${wake.threadId} does not exist`,
                     hint: 'Pick a thread from threads.list.',
                   }),
               ),
             )
+          }
         })
 
       const save = (input: typeof triggersCreate.input.Type, origin: { readonly origin: 'api' | 'file'; readonly file: string | null }) =>

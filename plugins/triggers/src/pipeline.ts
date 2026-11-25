@@ -2,7 +2,7 @@ import { CurrentInvocation, type Invocation, Kernel, type Participant, withInvoc
 import { runsGet, runsList, runsSignal, runsStart } from '@maocode/runs'
 import { messagesSend } from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Schema, type Scope } from 'effect'
-import { type Fire, type SourceEvent, type Trigger, type TriggerAction, triggersAdmit } from './contracts.ts'
+import { type Fire, type SourceEvent, type StepAction, type Trigger, type TriggerAction, triggersAdmit, wakeThreadOf } from './contracts.ts'
 import type { Store } from './store.ts'
 import { type Json, Template } from './template.ts'
 
@@ -76,7 +76,8 @@ export const makePipeline = (options: {
       return Option.getOrElse(decodeTurnInput(detail.input), () => none)
     }).pipe(Effect.orElseSucceed(() => none))
 
-  const act = (trigger: Trigger, action: TriggerAction, context: Json, produced: (subject: string) => Effect.Effect<void>) =>
+  /** One action of a fire that is not `Steps`: the effect that runs for it. */
+  const actStep = (trigger: Trigger, action: StepAction, context: Json, produced: (subject: string) => Effect.Effect<void>) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       switch (action._tag) {
@@ -151,6 +152,36 @@ export const makePipeline = (options: {
       }
     })
 
+  /**
+   * One action of a fire. `Steps` runs its steps in order within that fire: each step sees the earlier outputs as
+   * `{{steps.<n>.<field>}}` (0-based), and a failing step names itself and what already ran. In-fire and not durable like
+   * any fire: a retried fire runs the steps again.
+   */
+  const act = (
+    trigger: Trigger,
+    action: TriggerAction,
+    context: Json,
+    produced: (subject: string) => Effect.Effect<void>,
+  ): Effect.Effect<Json, unknown, Kernel> =>
+    action._tag !== 'Steps'
+      ? actStep(trigger, action, context, produced)
+      : Effect.gen(function* () {
+          const outputs: Array<Json> = []
+          // Steps run in order: each one sees the earlier outputs, so they cannot be batched.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+          for (const [index, step] of action.steps.entries()) {
+            const output = yield* actStep(trigger, step, { ...Template.objectOf(context), steps: outputs }, produced).pipe(
+              Effect.catch(error =>
+                Effect.fail(
+                  `step ${index + 1} (${step._tag}) failed: ${describe(error)}; ${index === 0 ? 'nothing ran before it' : `step ${index} already ran`}`,
+                ),
+              ),
+            )
+            outputs.push(output)
+          }
+          return { steps: outputs } satisfies Json
+        })
+
   const handle: Pipeline['handle'] = input =>
     Effect.gen(function* () {
       const { trigger, event, mode } = input
@@ -199,9 +230,10 @@ export const makePipeline = (options: {
       const why = `${trigger.source.type}: ${event.summary}${where.ok ? '' : ` (test fire; where would skip it: ${where.failed})`}`
       if (mode === 'dryRun') return yield* settle({ ...base, outcome: 'dryRun', reason: `would fire on ${why}`, dedupKey: null, depth })
 
+      const wakeThread = wakeThreadOf(trigger.action)
       const invocation: Invocation = {
         participant: triggerParticipant(trigger),
-        scope: trigger.action._tag === 'Wake' ? { thread: trigger.action.threadId } : {},
+        scope: wakeThread === null ? {} : { thread: wakeThread },
         correlationId: `trigger:${trigger.id}:${fireId}`,
       }
       // Guards (budgets) refuse a fire before it spends anything; the refusal is history, not a failure.
@@ -210,7 +242,7 @@ export const makePipeline = (options: {
         .invoke(triggersAdmit, {
           triggerId: trigger.id,
           action: trigger.action._tag,
-          ...(trigger.action._tag === 'Wake' ? { threadId: trigger.action.threadId } : {}),
+          ...(wakeThread === null ? {} : { threadId: wakeThread }),
         })
         .pipe(withInvocation(invocation), Effect.result)
       if (admitted._tag === 'Failure' && (admitted.failure._tag === 'OperationDenied' || admitted.failure._tag === 'ApprovalRequired'))
