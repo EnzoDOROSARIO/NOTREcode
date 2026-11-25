@@ -29,6 +29,8 @@ export const modelProviderPlugins = (settings: ModelsSettings, fetchClient: Laye
     if (knownProviderIds.has(account.provider) || custom.has(account.provider)) continue
     custom.set(account.provider, { baseUrl: account.baseUrl ?? 'http://127.0.0.1:11434/v1' })
   }
+  // Each provider reads `currentSettings` (ModelsConfig) in its own setup to flag a catalog entry `available`, and its
+  // `prices` overrides: provide the same value the models plugin gets, or `models list` reports every model unavailable.
   return [
     anthropicProvider(),
     openAiProvider(),
@@ -36,7 +38,7 @@ export const modelProviderPlugins = (settings: ModelsSettings, fetchClient: Laye
     openRouterProvider(),
     opencodeGoProvider(),
     ...[...custom].map(([id, account]) => openAiCompatibleProvider({ id, baseUrl: account.baseUrl, catalog: [] })),
-  ].map(provider => withSetupServices<never, HttpClient>(provider, fetchClient))
+  ].map(provider => withSetupServices<never, HttpClient | ModelsConfig>(provider, Layer.merge(fetchClient, Layer.succeed(ModelsConfig, settings))))
 }
 
 /**

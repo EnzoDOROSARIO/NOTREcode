@@ -1,5 +1,5 @@
 $ the dev app (default profile) in Chromium with WebMCP: what the page registers
-getTools → 41 tools, ~6215 tokens: 22 operations (~4061 tokens), 19 page actions (~2154 tokens)
+getTools → 55 tools, ~7283 tokens: 22 operations (~4061 tokens), 33 page actions (~3222 tokens)
 
 inbox.list
 messages.list

@@ -109,7 +109,11 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Internal', operation: 'threads.link', reason: 'lineage seam: delegation and handoff record a thread’s parent; threads.tree is the exposed read' },
-  { _tag: 'Internal', operation: 'presence.get', reason: 'process-local subset the inbox reads; presence.list (presence plugin) is the public answer and merges it' },
+  {
+    _tag: 'Internal',
+    operation: 'presence.get',
+    reason: 'process-local subset the inbox reads; presence.list (presence plugin) is the public answer and merges it',
+  },
   {
     _tag: 'Tool',
     operation: 'runs.kinds',

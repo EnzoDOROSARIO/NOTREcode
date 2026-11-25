@@ -185,6 +185,9 @@ export const dollarsPerMillion = (input: number, output: number, cachedInput: nu
   cachedInputPerMillion: Math.round(cachedInput * 1_000_000),
 })
 
+/** The environment alias a provider's account key reads by default: `opencode-go` → `secret:OPENCODE_GO_API_KEY` (a Schema-valid reference). */
+const suggestedKeyAlias = (provider: string): string => `secret:${provider.toUpperCase().replace(/[^A-Z0-9]+/gu, '_')}_API_KEY`
+
 /**
  * A provider is a plugin contributing the `models.invoke` impl for its prefix (`match.keys`) and its catalog to
  * `models.list`. It only builds an Effect AI `LanguageModel`; prompt conversion, tool specs, part mapping, error
@@ -235,7 +238,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
               model: target.model,
               provider: spec.id,
               reason: 'missing-account',
-              message: `no ${spec.id} account is configured; add { id, provider: '${spec.id}', apiKey: 'secret:${spec.id.toUpperCase()}_API_KEY' } to models.accounts, or add an API-key account with accounts.add (ai-accounts)`,
+              message: `no ${spec.id} account is configured; add { id, provider: '${spec.id}', apiKey: '${suggestedKeyAlias(spec.id)}' } to models.accounts, or add an API-key account with accounts.add (ai-accounts)`,
               hint: `Add a ${spec.id} account to models.accounts (mao onboarding walks through it), or accounts.add an API-key account.`,
             })
           }

@@ -12,7 +12,7 @@ tools.call
 tools.describe
 tools.search
 
-tools.surface mcp → {"mode":"progressive","deferred":294,"estimatedTokens":1678,"flatEstimatedTokens":54840}
+tools.surface mcp → {"mode":"progressive","deferred":303,"estimatedTokens":1678,"flatEstimatedTokens":56445}
 
 tools.search "durable runs list states" →
 {
@@ -43,9 +43,9 @@ tools.search "durable runs list states" →
       "description": "Configured MCP servers: connection state, the operations their tools registered, and the last connection error."
     }
   ],
-  "searched": 305
+  "searched": 314
 }
 
 tools.call runs.list → ok: []
 
-client claude-code: tools/list → 305 tools, ~54558 tokens (it defers them with its own tool search)
+client claude-code: tools/list → 314 tools, ~56163 tokens (it defers them with its own tool search)
