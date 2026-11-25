@@ -44,7 +44,7 @@ const findModelContext = (): ModelContext | undefined => {
 /** MCP's `CallToolResult`, which WebMCP agents (Chrome, MCP-B) read: text for the model, the object for code. */
 export interface ToolAnswer {
   readonly content: ReadonlyArray<{ readonly type: 'text'; readonly text: string }>
-  readonly structuredContent?: Readonly<Record<string, unknown>>
+  readonly structuredContent?: typeof Schema.JsonObject.Type
   readonly isError?: boolean
 }
 

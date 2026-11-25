@@ -4,7 +4,7 @@
   "antislop(no-runtime-typeof)": 21,
   "antislop(no-unknown-parameters)": 174,
   "antislop(no-unknown-returns)": 30,
-  "antislop(no-unsafe-dictionary-type)": 28,
+  "antislop(no-unsafe-dictionary-type)": 26,
   "antislop(require-safety-comment-for-type-assertion)": 20,
   "effect-antislop(no-domain-effect-run)": 14,
   "maocode(effect-span-name-format)": 1,

@@ -39,7 +39,7 @@ const standalone = (schema: Schema.Top) => {
 }
 
 // The generator emits keys deterministically, so plain JSON.stringify is a stable hash input.
-const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: { readonly [key: string]: unknown }) {
+const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: typeof Schema.JsonObject.Type) {
   const digest = yield* Digest.Digest
   const hex = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(JSON.stringify(parts)))
   return hex.slice(0, 16)
@@ -53,7 +53,9 @@ const contractOf = Effect.fn('contract export')(function* (operation: AnyOperati
     id: operation.id,
     kind: operation.kind,
     ...(operation.description === undefined ? {} : { description: operation.description }),
-    fingerprint: yield* fingerprintOf({ id: operation.id, kind: operation.kind, input, output, error }),
+    fingerprint: yield* error === undefined
+      ? fingerprintOf({ id: operation.id, kind: operation.kind, input, output })
+      : fingerprintOf({ id: operation.id, kind: operation.kind, input, output, error }),
     input,
     output,
     ...(error === undefined ? {} : { error }),

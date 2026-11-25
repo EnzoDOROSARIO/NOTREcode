@@ -119,7 +119,7 @@ export const encodeServerFrame = Schema.encodeSync(Schema.fromJsonString(ServerF
 
 const decodeCursor = Schema.decodeUnknownOption(Schema.Struct({ cursor: Schema.String }))
 
-const decodeRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))
+const decodeRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
 /**
  * Resume cursors on the wire. The kernel's `resume` contract is the authority: an operation's output is decoded with its
@@ -142,6 +142,6 @@ export const Cursor = {
   },
 
   /** The encoded input with its `cursor` field set, or `None` when the input is not an object and so cannot take one. */
-  withInput: (input: unknown, cursor: string): Option.Option<Readonly<Record<string, unknown>>> =>
+  withInput: (input: unknown, cursor: string): Option.Option<typeof Schema.JsonObject.Type> =>
     Option.map(decodeRecord(input), fields => ({ ...fields, cursor })),
 }
