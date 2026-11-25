@@ -5089,12 +5089,32 @@
           "commands": []
         },
         {
+          "id": "notifications.categories",
+          "kind": "query",
+          "description": "The effective notification categories, in match order: each says which kinds and sources it covers, and which channels and sound a matching row gets. Configure them with `inbox.categories`.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao notifications categories"
+          ]
+        },
+        {
           "id": "notifications.deliver",
           "kind": "mutation",
           "description": "Internal to the inbox plugin: delivers one recorded item to the configured channels. Contribute an observe tap; delivery must be best effort and isolated. Runs only when the user asked.",
           "destructive": false,
           "readOnly": false,
           "commands": []
+        },
+        {
+          "id": "notifications.route",
+          "kind": "query",
+          "description": "Which channels and sound a notification category uses for one kind and source: the route a recorded row would take. First match wins.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao notifications route"
+          ]
         },
         {
           "id": "notifications.send",
@@ -5116,6 +5136,28 @@
         }
       ],
       "settings": [
+        {
+          "key": "inbox.categories",
+          "path": [
+            "plugins",
+            "builtin",
+            "inbox",
+            "config",
+            "categories"
+          ],
+          "description": "Notification categories: which rows go to desktop, push and the in-app badge, and which sound plays (null = silent). First match wins; an entry with a default id replaces it.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
         {
           "key": "inbox.desktopNotifications",
           "path": [
@@ -10422,7 +10464,7 @@
         {
           "id": "triggers.create",
           "kind": "mutation",
-          "description": "Creates a trigger: when the source emits an event matching `where`, run the action (wake a thread’s agent, start a run, invoke an operation, signal a waiting run). Deduplicated, rate limited and loop protected; see triggers.history for why it fired. Runs only when the user asked.",
+          "description": "Creates a trigger: when the source emits an event matching `where` (`any` for OR, `not` to invert, every entry ANDed), run the action (wake a thread’s agent, start a run, invoke an operation, signal a waiting run, or `Steps` to run several in order). Deduplicated, rate limited and loop protected; see triggers.history for why it fired. Runs only when the user asked.",
           "destructive": false,
           "readOnly": false,
           "commands": [
