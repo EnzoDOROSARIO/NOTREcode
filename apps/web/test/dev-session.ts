@@ -160,7 +160,7 @@ export const text = (page: Page, selector: string) => Effect.promise(() => page.
 export const centerGroup = '[data-wb-center] [data-wb-group]'
 
 /** The layout's phone breakpoint (`phoneQuery` in packages/docklayout): one panel at a time behind the switcher. */
-export const isPhone = (viewport: Viewport) => viewport.width < 768
+const isPhone = (viewport: Viewport) => viewport.width < 768
 
 /** The thread list: a phone shows it from the switcher's Threads tab; a wide screen docks it on the left already. */
 export const openThreads = (page: Page, viewport: Viewport) =>
