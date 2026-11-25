@@ -1206,6 +1206,14 @@
           "destructive": false,
           "readOnly": true,
           "commands": []
+        },
+        {
+          "id": "models.account",
+          "kind": "query",
+          "description": "The account (id and secret reference, never the key) a model call to a provider runs as.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": []
         }
       ],
       "settings": [
@@ -5975,14 +5983,6 @@
       "enabledByDefault": true,
       "permissions": [],
       "operations": [
-        {
-          "id": "models.account",
-          "kind": "query",
-          "description": "The account (id and secret reference, never the key) a model call to a provider runs as.",
-          "destructive": false,
-          "readOnly": true,
-          "commands": []
-        },
         {
           "id": "models.list",
           "kind": "query",

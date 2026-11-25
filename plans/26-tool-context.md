@@ -6,7 +6,7 @@ Won't that pollute the context of whoever reads the tool list? Code mode, tool s
 Answer: not negligible on MCP and WebMCP (~55–60k tokens per connection), already solved for agents. Fix: one
 operation, `tools.surface`, decides per channel what is listed; past a size every channel lists a small core plus
 `tools.search` / `tools.describe` / `tools.call`, so every capability stays reachable (golden rule 3) while the default
-context stays near 2k tokens. Status: `PREFERRED`, built and tested, awaiting ratification ([09](09-decisions.md)).
+context stays near 2k tokens. Status: `DECIDED` (user ratified 2026-11-25, [09](09-decisions.md)), built and tested.
 
 ## 1. Measured before (2026-11-25, M-series Mac)
 
