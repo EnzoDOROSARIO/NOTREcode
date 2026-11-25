@@ -76,4 +76,22 @@ describe('policy', () => {
       'ben',
     )
   })
+
+  it('a participant another installation vouches for is its own subject', () => {
+    assert.strictEqual(
+      Policy.subjectOf({ id: 'did:key:bob', kind: 'human', installation: 'did:key:b', onBehalfOf: { id: 'local', kind: 'human' } }).id,
+      'did:key:bob',
+      'a remote chain cannot claim the local owner',
+    )
+    assert.strictEqual(
+      Policy.subjectOf({ id: 'agent:x', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } }).id,
+      'alice',
+      'a local chain keeps its principal',
+    )
+    assert.strictEqual(
+      Policy.subjectOf({ id: 'agent:x', kind: 'agent', onBehalfOf: { id: 'did:key:bob', kind: 'human', installation: 'did:key:b' } }).id,
+      'did:key:bob',
+      'a local agent acting for a remote human decides as that human',
+    )
+  })
 })

@@ -189,6 +189,12 @@ Signatures are not rewritten. Redaction is a floor for accidents, not a guarante
    signed by the participant key. The host verifies the signature, that the audience is itself, the freshness window
    (60 s by default), a one-time nonce, and that the operation is allowlisted before the kernel sees it. Input travels
    encoded with the operation's own Schema; the host dispatches with `invokeEncoded` / `streamEncoded`.
+   **Delegation chains.** `participant.onBehalfOf` travels with the request, but only the signed participant's own key
+   was verified: every hop above it must name the sending installation, never this host, and the chain is capped at 8
+   hops. A hop that names the host, a hop with no installation, or a chain that crosses installations is refused with
+   `403` and `"a peer may only act on behalf of participants of its own installation"`; the sender drops the hops it
+   cannot vouch for. A chain that spans installations is deferred: such a peer calls as its own signed participant and
+   provenance stops there (`ParticipantWire.toWire` / `ParticipantWire.forgedHop` in `src/participant.ts`).
 5. **Allowlist as the security floor.** `FederatedOperations.includes` is exactly `messages.send`, `messages.list` and
    `messages.watch`. A validly signed request for `hosting.export`, `capabilities.grant`, `threads.create` or anything
    else is denied with `403`, before the kernel. Grants can only name allowlisted operations, so a capability cannot be
@@ -243,7 +249,7 @@ above, but nothing here imports it today.
 
 ## Tests
 
-`pnpm exec vitest run plugins/federation`: 26 in-process tests across five files, each test starting two or three real
+`pnpm exec vitest run plugins/federation`: 41 in-process tests across eight files, each test starting two or three real
 installations with separate temp sqlite files and loopback ports (no mocks).
 
 - `test/federation.test.ts` — B's participant posts to A's thread and both read the same messages, only A writes, the
@@ -253,7 +259,10 @@ installations with separate temp sqlite files and loopback ports (no mocks).
   bundle does not roll the thread back; a watch opened after the move resolves the new host directly.
 - `test/security.test.ts` — a correct signed request is accepted with B participant provenance; wrong audience, stale
   timestamp, reused nonce, tampered signature, expired/mis-granted/under-scoped capability, a local thread id in a peer
-  call and a non-allowlisted operation are all refused.
+  call and a non-allowlisted operation are all refused. A forged chain (`onBehalfOf` naming the host's `local`, or a hop
+  naming the host installation) is refused with `403` and writes nothing, while a chain inside the peer installation
+  arrives as provenance; `test/protocol.test.ts` proves the wire mapping keeps all three hops, each stamped with the
+  sending installation.
 - `test/sharing.test.ts` — grants are checked against `peers.operations`; discovery by grant (bob sees and accepts his
   offer, a stranger sees none); a planted key, token, env value and home path never cross in either direction and never
   land in the other sqlite file, while an installation with redaction off leaks the token (the control that proves the
@@ -306,6 +315,10 @@ installations with separate temp sqlite files and loopback ports (no mocks).
 14. Watch reconnect has no heartbeat/backpressure policy; a dead TCP connection surfaces when the next write fails.
 15. Public-key participants only: a participant acting over federation must be a `did:key` participant with a key on its
     installation; app-local ids (`local`, `alice`) work only locally.
+16. Delegation chains do not cross installations: a peer may only vouch for participants of its own installation, so a
+    chain that reaches into the host (B's agent acting for a human on A, the VT1 loop) arrives truncated at the
+    installation boundary. Multi-installation chains need a signed hop attestation per installation (UCAN-style
+    delegation beside the request signature); until then provenance over federation stops at the peer that signed.
 
 ## Kernel changes wanted
 

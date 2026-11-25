@@ -107,8 +107,13 @@ const isBuiltinRole = (role: string): role is BuiltinRole => builtinRoles.some(n
 const matches = (pattern: string, operation: string) =>
   pattern === '*' || pattern === operation || (pattern.endsWith('.*') && operation.startsWith(pattern.slice(0, -1)))
 
-/** Rights travel with the person: an agent acting for someone has that person's rights, never more. */
-const subjectOf = (participant: Participant): Participant => (participant.onBehalfOf === undefined ? participant : subjectOf(participant.onBehalfOf))
+/**
+ * Rights travel with the person: an agent acting for someone has that person's rights, never more. A participant
+ * another installation vouches for (`installation` set) stops the walk: only its own key was verified, so a remote
+ * chain can never claim a local member's rights.
+ */
+const subjectOf = (participant: Participant): Participant =>
+  participant.onBehalfOf === undefined || participant.installation !== undefined ? participant : subjectOf(participant.onBehalfOf)
 
 const enforced = (snapshot: Snapshot) => snapshot.orgs.length > 0
 

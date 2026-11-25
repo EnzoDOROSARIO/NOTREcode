@@ -14,7 +14,7 @@ import {
 } from './contracts.ts'
 import { ResourceIds } from './resources.ts'
 import { KeyIdentities, type KeyIdentity } from './identity.ts'
-import { participantFromWire } from './participant.ts'
+import { ParticipantWire } from './participant.ts'
 import type { FederationEvents } from './services.ts'
 import {
   type RequestPayload,
@@ -112,7 +112,7 @@ export const makeFederationApp = (
   const windowMs = options.requestWindowMs ?? requestWindowMs
 
   const invocationOf = (payload: { readonly participant: FederatedParticipant; readonly correlationId: string }, resource: string | null): Invocation => ({
-    participant: participantFromWire(payload.participant),
+    participant: ParticipantWire.fromWire(payload.participant),
     scope: resource !== null && ResourceIds.parse(resource) !== undefined ? { thread: resource } : {},
     correlationId: payload.correlationId,
   })
@@ -128,6 +128,12 @@ export const makeFederationApp = (
       if (version === undefined) return yield* incompatible(supported, signed.protocol ?? { min: 1, max: 1 })
       if (!(yield* options.identities.verify({ did: payload.participant.id, payload: encodeRequestPayload(payload), signature: signed.signature }))) {
         return yield* deny('the request signature does not match the participant key; sign with the participant key stored on your installation')
+      }
+      const forged = ParticipantWire.forgedHop(payload.participant, options.installation.did)
+      if (forged !== undefined) {
+        return yield* deny(
+          `${forged}; a peer may only act on behalf of participants of its own installation (a chain across installations is not supported yet: call as the signed participant instead)`,
+        )
       }
       if (payload.audience !== options.installation.did) {
         return yield* deny('the request is addressed to another installation; re-resolve the owner-signed host record and retry')

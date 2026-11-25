@@ -222,4 +222,64 @@ describe.concurrent('federation request envelope: signature, audience, freshness
       assert.include(deniedReason(blocked), 'not federated')
     }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
   )
+
+  it.live('a forged delegation chain from a peer is refused and writes nothing', () =>
+    Effect.gen(function* () {
+      const { a, bob, resource, invitation, signer, pathOf } = yield* setup
+      const response = yield* postSigned({
+        url: a.url,
+        path: '/federation/call',
+        payload: requestPayload({
+          operation: 'messages.send',
+          input: { thread: resource, parts: [text('forged chain')] },
+          participant: { ...bob, onBehalfOf: { id: 'local', kind: 'human' } },
+          capability: invitation.capability,
+          audience: a.did,
+        }),
+        signer,
+      })
+      assert.include(deniedReason(response), 'not vouched for')
+      assert.strictEqual(yield* messageCounts(pathOf('a')), 0)
+    }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+  )
+
+  it.live('a chain inside the peer installation is kept as provenance', () =>
+    Effect.gen(function* () {
+      const { a, b, bob, resource, invitation, signer } = yield* setup
+      const response = yield* postSigned({
+        url: a.url,
+        path: '/federation/call',
+        payload: requestPayload({
+          operation: 'messages.send',
+          input: { thread: resource, parts: [text('carol speaks')] },
+          participant: { ...bob, onBehalfOf: { id: 'carol', kind: 'human', installation: b.did } },
+          capability: invitation.capability,
+          audience: a.did,
+        }),
+        signer,
+      })
+      assert.strictEqual(response.status, 200)
+      const message = Schema.decodeUnknownSync(Schema.toCodecJson(messagesSend.output))(response.json)
+      assert.deepStrictEqual(message.onBehalfOf, { id: 'carol', kind: 'human', installation: b.did })
+    }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+  )
+
+  it.live('a peer chain whose hop names this installation is refused', () =>
+    Effect.gen(function* () {
+      const { a, bob, resource, invitation, signer } = yield* setup
+      const response = yield* postSigned({
+        url: a.url,
+        path: '/federation/call',
+        payload: requestPayload({
+          operation: 'messages.send',
+          input: { thread: resource, parts: [text('local alice speaks')] },
+          participant: { ...bob, onBehalfOf: { id: 'alice', kind: 'human', installation: a.did } },
+          capability: invitation.capability,
+          audience: a.did,
+        }),
+        signer,
+      })
+      assert.include(deniedReason(response), 'claims this installation')
+    }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+  )
 })

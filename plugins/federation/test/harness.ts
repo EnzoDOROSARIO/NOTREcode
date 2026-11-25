@@ -129,11 +129,14 @@ export const messageRows = (filename: string) =>
 
 export const messageCounts = (filename: string) => Effect.map(messageRows(filename), rows => rows.length)
 
-const participantRef = (participant: Invocation['participant']): FederatedParticipant => ({
-  id: participant.id,
-  kind: participant.kind,
-  ...(participant.installation === undefined ? {} : { installation: participant.installation }),
-})
+const participantRef = (participant: Invocation['participant']): FederatedParticipant => {
+  const base: FederatedParticipant = {
+    id: participant.id,
+    kind: participant.kind,
+    ...(participant.installation === undefined ? {} : { installation: participant.installation }),
+  }
+  return participant.onBehalfOf === undefined ? base : { ...base, onBehalfOf: participantRef(participant.onBehalfOf) }
+}
 
 export interface RawRequestOptions {
   readonly operation: string

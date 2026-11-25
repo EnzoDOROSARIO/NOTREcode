@@ -1,8 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
+import type { Participant } from '@maocode/kernel'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'
+import { ParticipantWire } from '../src/participant.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { ResourceIds } from '../src/resources.ts'
 import { encodeRequestPayload, FederationProtocol } from '../src/wire.ts'
@@ -44,6 +46,37 @@ const listWith = (setup: Effect.Success<ReturnType<typeof shared>>, protocol: { 
     const response = yield* client.execute(HttpClientRequest.post(`${setup.a.url}/federation/call`).pipe(HttpClientRequest.bodyJsonUnsafe(body)))
     return { status: response.status, version: response.headers[FederationProtocol.header], json: JSON.stringify(yield* response.json) }
   }).pipe(Effect.orDie)
+
+describe('federation participant wire mapping', () => {
+  it('keeps the whole delegation chain, stamping every hop with the sending installation', () => {
+    const chain = {
+      id: 'agent:auditor',
+      kind: 'agent',
+      onBehalfOf: { id: 'delegation:t', kind: 'automation', onBehalfOf: { id: 'did:key:alice', kind: 'human' } },
+    } satisfies Participant
+    assert.deepStrictEqual(ParticipantWire.fromWire(ParticipantWire.toWire(chain, 'did:b')), {
+      id: 'agent:auditor',
+      kind: 'agent',
+      installation: 'did:b',
+      onBehalfOf: {
+        id: 'delegation:t',
+        kind: 'automation',
+        installation: 'did:b',
+        onBehalfOf: { id: 'did:key:alice', kind: 'human', installation: 'did:b' },
+      },
+    })
+  })
+
+  it('drops a hop another installation vouches for, so the wire never claims one', () => {
+    const crosses = {
+      id: 'did:key:b-agent',
+      kind: 'agent',
+      installation: 'did:key:b',
+      onBehalfOf: { id: 'did:key:alice', kind: 'human', installation: 'did:key:a' },
+    } satisfies Participant
+    assert.deepStrictEqual(ParticipantWire.toWire(crosses, 'did:key:b'), { id: 'did:key:b-agent', kind: 'agent', installation: 'did:key:b' })
+  })
+})
 
 describe('federation envelope versions', () => {
   it.live('a host answers in the highest common version, accepts a version-1 sender, and refuses a range it lacks with a hint', () =>

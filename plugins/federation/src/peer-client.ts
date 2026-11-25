@@ -5,7 +5,7 @@ import { HttpClientRequest } from 'effect/http'
 import { type FederatedParticipant, type SignedCapability, type SignedHostRecord, resourcesAnnounce } from './contracts.ts'
 import { type FederationStorageFailure, HostUnreachable, PeerCallFailed, UnknownResource } from './errors.ts'
 import type { KeyIdentity } from './identity.ts'
-import { participantToWire } from './participant.ts'
+import { ParticipantWire } from './participant.ts'
 import type { PeerError } from './peer-contracts.ts'
 import type { Json } from './redaction.ts'
 import type { FederationDeps } from './remote.ts'
@@ -33,10 +33,10 @@ interface PeerSigner {
 const resolveSigner = (deps: FederationDeps, participant: Participant): Effect.Effect<PeerSigner | undefined, FederationStorageFailure> =>
   Effect.gen(function* () {
     const own = yield* deps.store.identityByDid(participant.id)
-    if (own !== undefined) return { key: own, wire: participantToWire(participant, deps.identity.did) }
+    if (own !== undefined) return { key: own, wire: ParticipantWire.toWire(participant, deps.identity.did) }
     const named = yield* deps.store.identityNamed(`participant:${participant.id}`)
     if (named === undefined) return undefined
-    return { key: named, wire: participantToWire({ ...participant, id: named.did }, deps.identity.did) }
+    return { key: named, wire: ParticipantWire.toWire({ ...participant, id: named.did }, deps.identity.did) }
   })
 
 const unreachable = (url: string) => (cause: { readonly message: string }) =>
