@@ -43,6 +43,9 @@ type Manifest = typeof Manifest.Type
 
 const ManifestJson = Schema.fromJsonString(Manifest)
 
+/** The two fields a refresh compares, decoded without the 271 operations' `Schema.Json` inputs. */
+const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Literal(5), key: Schema.String, generation: Schema.String }))
+
 /**
  * One file per project: the same installation exposes different operations where a project adds plugins. The home is
  * resolved like `runtimePaths` does (and like the LKG store), without importing the runtime: `--help` must stay cheap.
@@ -239,14 +242,28 @@ const inspect = Effect.gen(function* () {
 })
 
 /**
- * Long-running runtimes (`mao serve`, the REPL) rewrite the manifest on every generation, so a hot reload that adds or
+ * `write` unless the manifest on disk was written for this signature and this generation: a REPL boot then builds
+ * nothing, and a hot reload only pays for the new list.
+ */
+const refresh = (kernel: KernelShape) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const where = yield* locate
+    const generation = yield* kernel.generation
+    const stamp = yield* Effect.option(Effect.flatMap(fs.readFileString(where.file), Schema.decodeUnknownEffect(ManifestStamp)))
+    if (Option.isSome(stamp) && stamp.value.generation === generation.identity && stamp.value.key === (yield* signature(where))) return
+    yield* write(kernel)
+  }).pipe(Effect.withSpan('cli manifest refresh'))
+
+/**
+ * Long-running runtimes (`mao serve`, the REPL) refresh the manifest on every generation, so a hot reload that adds or
  * removes an exposed operation shows up in the next `mao --help` without a second boot.
  */
 const follow = (kernel: KernelShape) =>
   kernel.generations.pipe(
     Stream.runForEach(() =>
-      write(kernel).pipe(Effect.catchCause(cause => Effect.logDebug('the CLI command manifest was not rewritten; the next `mao --help` rebuilds it', cause))),
+      refresh(kernel).pipe(Effect.catchCause(cause => Effect.logDebug('the CLI command manifest was not rewritten; the next `mao --help` rebuilds it', cause))),
     ),
   )
 
-export const exposedManifest = { load, write, follow, inspect }
+export const exposedManifest = { load, write, refresh, follow, inspect }
