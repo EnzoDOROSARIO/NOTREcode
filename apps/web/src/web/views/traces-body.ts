@@ -1,5 +1,6 @@
 import { configSet } from '@maocode/config/contracts'
 import { type RunInspection, runsInspect, type TraceDetail, type TraceSpan, type TraceSummary, tracesGet } from '@maocode/observability/traces'
+import type { InspectorEvent } from '@maocode/observability/traces-schemas'
 import { Effect, Schema } from 'effect'
 import { Command, type Update } from 'foldkit'
 import type { HtmlBuilder } from 'foldkit/html'
@@ -14,6 +15,18 @@ import { load, Load, Message, type Model } from './traces.ts'
 import { ButtonStyles } from '../ui/button.ts'
 
 const failed = (error: unknown) => Effect.succeed(Message.Failed({ message: describeError(error) }))
+
+/**
+ * One journal entry as the inspector shows it: the base line plus what the run recorded beyond it — the attempt
+ * count when there was more than one, the first line of a skip/timeout/error detail, and the child run it started.
+ */
+export const inspectionLine = (entry: InspectorEvent) => {
+  const base = `${entry.offset} ${entry.kind} ${entry.name} — ${entry.status}${entry.duration === null ? '' : ` (${entry.duration})`}`
+  const attempts = entry.attempts > 1 ? ` ×${entry.attempts}` : ''
+  const detail = entry.detail === null || entry.detail === '' ? '' : ` · ${entry.detail.split('\n')[0]}`
+  const child = entry.childRunId === null || entry.childRunId === undefined ? '' : ` → ${entry.childRunId}`
+  return `${base}${attempts}${detail}${child}`
+}
 
 const Open = Command.define('OpenTrace', {
   args: { traceId: Schema.String },
@@ -251,13 +264,7 @@ const inspectionView = (inspection: RunInspection, h: HtmlBuilder<Message>) =>
         ? h.p([h.Class(settingsNote)], ['No journal entries.'])
         : h.ol(
             [h.Id('inspection-timeline'), h.Class(styles.lines)],
-            inspection.timeline.map((entry, index) =>
-              h.keyed('li')(
-                `${index}`,
-                [],
-                [`${entry.offset} ${entry.kind} ${entry.name} — ${entry.status}${entry.duration === null ? '' : ` (${entry.duration})`}`],
-              ),
-            ),
+            inspection.timeline.map((entry, index) => h.keyed('li')(`${index}`, [], [inspectionLine(entry)])),
           ),
       h.h3([h.Class(styles.heading)], ['Spans']),
       ...(inspection.traces.length === 0

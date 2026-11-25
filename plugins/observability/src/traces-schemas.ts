@@ -53,6 +53,8 @@ export const InspectorEvent = Schema.Struct({
   duration: Schema.NullOr(Schema.String),
   attempts: Schema.Number,
   detail: Schema.NullOr(Schema.String),
+  /** The run this entry started or waits on (`runs.timeline` names it only for kind `child`). */
+  childRunId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type InspectorEvent = typeof InspectorEvent.Type
 
