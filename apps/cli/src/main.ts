@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env -S node --max-semi-space-size=2
 /**
  * The entry imports nothing eagerly: the CLI loads from `start.ts` on demand, so a build whose modules fail to load or
  * evaluate still reaches the last-known-good fallback instead of a bare stack trace (README "Last known good build").

@@ -16,7 +16,5 @@ export {
   WebSearchFailed,
   WebSearchUnavailable,
 } from './contracts.ts'
-export { htmlToMarkdown } from './html-markdown.ts'
 export { ProviderConfig, WebToolsConfig } from './config.ts'
-export { parseDuckDuckGo } from './providers.ts'
 export { webToolsPlugin, type WebToolsOptions } from './plugin.ts'

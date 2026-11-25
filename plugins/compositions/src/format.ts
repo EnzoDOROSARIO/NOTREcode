@@ -1,6 +1,5 @@
 import { bands, participantKinds, scopeLevels, strengths } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-import { parse as parseYaml } from 'yaml'
 
 /**
  * The declarative composition format (`maocode.composition`, version 1): how a person or an agent wires contributions
@@ -89,8 +88,10 @@ const decodeDocument = Schema.decodeUnknownEffect(CompositionDocument)
 export const parseComposition = (options: { readonly text: string; readonly file: string }) =>
   Effect.gen(function* () {
     const yaml = /\.ya?ml$/iu.test(options.file)
+    // The YAML parser loads only for a `.yaml` composition, never at boot (plans/03-harness.md "Performance budgets").
+    const parseYaml = yaml ? (yield* Effect.promise(() => import('yaml'))).parse : undefined
     const raw = yield* Effect.try({
-      try: (): unknown => (yaml ? parseYaml(options.text) : JSON.parse(options.text)),
+      try: (): unknown => (parseYaml === undefined ? JSON.parse(options.text) : parseYaml(options.text)),
       catch: error =>
         new CompositionFormatError({
           message: `${options.file} is not valid ${yaml ? 'YAML' : 'JSON'}: ${error instanceof Error ? error.message : String(error)}`,

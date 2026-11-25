@@ -3,7 +3,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, type HttpClientResponse
 import { type AllowList, checkUrl } from './address-guard.ts'
 import type { CacheState, FetchFailureReason, FetchFormat, FetchInput, FetchResult } from './contracts.ts'
 import { WebFetchFailed } from './contracts.ts'
-import { htmlToMarkdown } from './html-markdown.ts'
+import type { Extracted } from './html-markdown.ts'
 
 export interface FetchSettings {
   readonly maxBytes: number
@@ -100,10 +100,14 @@ const readCapped = (response: HttpClientResponse.HttpClientResponse, maxBytes: n
     return { body, truncated }
   })
 
-const formatted = (fetched: Fetched, format: FetchFormat) => {
+/** `parse5` (through `html-markdown.ts`) loads on the first HTML view, never at boot (plans/03-harness.md "Performance budgets"). */
+const formatted = (fetched: Fetched, format: FetchFormat): Effect.Effect<Extracted> => {
   const type = mediaType(fetched.contentType)
-  if (format === 'raw' || !isHtml(type)) return { title: null, content: fetched.body }
-  return htmlToMarkdown({ html: fetched.body, base: fetched.finalUrl, plain: format === 'text' })
+  if (format === 'raw' || !isHtml(type)) return Effect.succeed({ title: null, content: fetched.body })
+  return Effect.map(
+    Effect.promise(() => import('./html-markdown.ts')),
+    module => module.htmlToMarkdown({ html: fetched.body, base: fetched.finalUrl, plain: format === 'text' }),
+  )
 }
 
 /** `web.fetch`: the SSRF-guarded, bounded, cached fetch. One instance per plugin generation owns its cache. */
@@ -275,7 +279,7 @@ export const makeFetcher = (settings: FetchSettings) =>
           }),
         )
         const format = input.format ?? 'markdown'
-        const view = formatted(loaded.fetched, format)
+        const view = yield* formatted(loaded.fetched, format)
         const maxChars = Math.min(input.maxChars ?? settings.maxChars, settings.maxChars)
         const cut = view.content.length > maxChars
         yield* Effect.annotateCurrentSpan({

@@ -1,4 +1,3 @@
-import { AnthropicClient, AnthropicLanguageModel } from '@effect/ai-anthropic'
 import { Effect } from 'effect'
 import type { Prompt } from 'effect/ai'
 import type { ModelRequest, ReasoningEffort } from './contracts.ts'
@@ -48,6 +47,8 @@ export const anthropicProvider = (options: { readonly catalog?: ReadonlyArray<Ca
     preparePrompt: markCacheBreakpoints,
     languageModel: call =>
       Effect.gen(function* () {
+        // The provider SDK loads on the first call, not at boot (plans/03-harness.md "Performance budgets").
+        const { AnthropicClient, AnthropicLanguageModel } = yield* Effect.promise(() => import('@effect/ai-anthropic'))
         const client = yield* AnthropicClient.make({ apiKey: call.apiKey, apiUrl: call.account?.baseUrl })
         return yield* AnthropicLanguageModel.make({ model: call.model, config: requestConfig(call) }).pipe(
           Effect.provideService(AnthropicClient.AnthropicClient, client),

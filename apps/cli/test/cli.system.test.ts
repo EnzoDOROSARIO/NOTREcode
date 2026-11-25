@@ -73,6 +73,41 @@ describe('mao bundle', () => {
             'the profile chunk loads XState or FetchHttpClient eagerly',
           )
 
+          // Provider SDKs, the HTML parser and the YAML parser load on first use, never at boot (plans/03-harness.md
+          // "Performance budgets"): the chunk holding each marker stays out of the static closure of its caller's chunk.
+          const chunksDir = path.join(dist, 'chunks')
+          const texts = yield* Effect.forEach(
+            yield* fs.readDirectory(chunksDir),
+            name => Effect.map(fs.readFileString(path.join(chunksDir, name)), text => [name, text] as const),
+            { concurrency: 'unbounded' },
+          )
+          const holding = (marker: string) => texts.filter(([, text]) => text.includes(marker)).map(([name]) => name)
+          const lazyDependencies = [
+            { callers: [profile ?? ''], marker: 'anthropic-version', what: '@effect/ai-anthropic' },
+            { callers: [profile ?? ''], marker: 'api.openai.com', what: '@effect/ai-openai' },
+            { callers: holding('html.duckduckgo.com'), marker: 'eof-in-tag', what: 'parse5 from web.search' },
+            { callers: holding('plugins.builtin.web-tools.config.fetch'), marker: 'eof-in-tag', what: 'parse5 from web.fetch' },
+            { callers: holding('maocode.composition'), marker: 'YAMLMap', what: 'yaml from compositions' },
+          ]
+          for (const dependency of lazyDependencies) {
+            assert.isNotEmpty(dependency.callers, `no chunk holds the caller of ${dependency.what}; pick a new caller marker`)
+            assert.isNotEmpty(holding(dependency.marker), `no chunk holds ${dependency.what}; pick a new marker`)
+            const eager = new Set((yield* Effect.forEach(dependency.callers, entry => eagerChunks({ chunks: chunksDir, entry }))).flat())
+            assert.deepStrictEqual(
+              holding(dependency.marker).filter(name => eager.has(name)),
+              [],
+              `${dependency.what} loads at boot`,
+            )
+          }
+
+          // The shebang is the only place the V8 young-generation cap can be set: `v8.setFlagsFromString` at runtime does not
+          // shrink an already-created new space (measured: it stays at its cap). Rolldown keeps the entry's shebang.
+          assert.strictEqual(
+            (yield* fs.readFileString(path.join(dist, 'mao.mjs'))).split('\n')[0],
+            '#!/usr/bin/env -S node --max-semi-space-size=2',
+            'the bundle caps the V8 young generation (plans/03-harness.md Performance budgets)',
+          )
+
           const ran = yield* node([path.join(dist, 'mao.mjs'), 'ops', '--json'], {
             cwd: project,
             env: { MAOCODE_HOME: home, MAOCODE_PROJECT: project },

@@ -1,4 +1,3 @@
-import { OpenAiClient, OpenAiLanguageModel } from '@effect/ai-openai-compat'
 import { Effect } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import type { ReasoningEffort } from './contracts.ts'
@@ -35,6 +34,8 @@ export const openAiCompatibleProvider = (options: CompatibleOptions) =>
     ...(options.vision === undefined ? {} : { vision: options.vision }),
     languageModel: call =>
       Effect.gen(function* () {
+        // The provider SDK loads on the first call, not at boot (plans/03-harness.md "Performance budgets").
+        const { OpenAiClient, OpenAiLanguageModel } = yield* Effect.promise(() => import('@effect/ai-openai-compat'))
         const headers = options.headers
         const client = yield* OpenAiClient.make({
           apiKey: call.apiKey,

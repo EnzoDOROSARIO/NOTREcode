@@ -1,4 +1,3 @@
-import { OpenAiClient, OpenAiLanguageModel } from '@effect/ai-openai'
 import { Effect } from 'effect'
 import { type CatalogEntry, defineProvider, dollarsPerMillion } from './provider.ts'
 
@@ -20,6 +19,8 @@ export const openAiProvider = (options: { readonly catalog?: ReadonlyArray<Catal
     vision: true,
     languageModel: call =>
       Effect.gen(function* () {
+        // The provider SDK loads on the first call, not at boot (plans/03-harness.md "Performance budgets").
+        const { OpenAiClient, OpenAiLanguageModel } = yield* Effect.promise(() => import('@effect/ai-openai'))
         const client = yield* OpenAiClient.make({ apiKey: call.apiKey, apiUrl: call.account?.baseUrl })
         const effort = call.request.reasoningEffort
         // OpenAI caches stable prefixes on its own; the key routes one conversation's calls to the same cache.
