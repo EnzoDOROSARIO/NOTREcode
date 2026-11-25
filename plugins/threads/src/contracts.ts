@@ -362,6 +362,73 @@ export const threadsUnarchive = defineOperation({
   error: ReadError,
 })
 
+/** One archived thread old enough to purge, with the messages a purge would delete with it. */
+export const PurgeableThread = Schema.Struct({
+  thread: Thread,
+  messages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+})
+export type PurgeableThread = typeof PurgeableThread.Type
+
+export const threadsPurgeable = defineOperation({
+  id: 'threads.purgeable',
+  kind: 'query',
+  description:
+    'Archived threads whose `archivedAt` is at least `olderThanDays` old (default 30), oldest first, with their message counts. Read-only; the preview `threads.purge` takes ids from.',
+  input: Schema.Struct({
+    olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+    project: Schema.optionalKey(Schema.String),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+  }),
+  output: Schema.Struct({ threads: Schema.Array(PurgeableThread), more: Schema.Boolean }),
+  error: ThreadsStorageFailure,
+})
+
+/** Why `threads.purge` left a requested thread alone; the thread and everything it holds stay. */
+export const PurgeSkip = Schema.Struct({
+  thread: Schema.String,
+  reason: Schema.Literals(['not-found', 'not-archived']),
+})
+export type PurgeSkip = typeof PurgeSkip.Type
+
+export const threadsPurge = defineOperation({
+  id: 'threads.purge',
+  kind: 'mutation',
+  description:
+    'Deletes archived threads for good, with their messages, search entries and lineage links. A thread unarchived since the preview is skipped. Runs, workspaces, artifacts and memory notes that name it stay. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+  input: Schema.Struct({
+    threads: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+    confirm: Schema.Literal(true),
+  }),
+  output: Schema.Struct({ purged: Schema.Array(Schema.String), skipped: Schema.Array(PurgeSkip) }),
+  error: ThreadsStorageFailure,
+})
+
+/** One thread past its settle delay: when it archives, and why it is being kept instead. */
+export const HousekeepingThread = Schema.Struct({
+  thread: Thread,
+  /** When the thread last changed plus the settle delay: the instant it became settled. */
+  settledAt: Millis,
+  /** The thread's last write plus the archive threshold: the first sweep at or after this instant archives it. */
+  archivesAt: Millis,
+  kept: Schema.NullOr(Schema.Literals(['queued', 'run', 'setting'])),
+})
+export type HousekeepingThread = typeof HousekeepingThread.Type
+
+export const threadsHousekeeping = defineOperation({
+  id: 'threads.housekeeping',
+  kind: 'query',
+  description:
+    'Auto-archive state: whether the sweeper runs, how long a thread idles before it settles and before its total idle time archives it, and every settled thread with its archive time and why it is kept. Read-only.',
+  input: Schema.Struct({ project: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({
+    enabled: Schema.Boolean,
+    settleAfterHours: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    archiveAfterDays: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    threads: Schema.Array(HousekeepingThread),
+  }),
+  error: ThreadsStorageFailure,
+})
+
 /**
  * A file to attach, from exactly one source: a path read on the server, an http(s) URL the server fetches, base64 (or a
  * `data:` URL, from a browser or the SDK) or text. The artifacts plugin stores it and replaces it with an `AttachmentRef`
@@ -460,6 +527,9 @@ export const operations = [
   threadsRename,
   threadsArchive,
   threadsUnarchive,
+  threadsPurgeable,
+  threadsPurge,
+  threadsHousekeeping,
   messagesSend,
   messagesList,
   messagesWatch,

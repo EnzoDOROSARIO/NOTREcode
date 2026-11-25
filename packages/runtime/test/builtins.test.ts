@@ -4,8 +4,8 @@ import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
 import { Kernel } from '@maocode/kernel'
 import { runsStart } from '@maocode/runs'
 import { threadsCreate } from '@maocode/threads/contracts'
-import { Effect, Layer, Option } from 'effect'
-import { local, operationsExplain, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
+import { Effect, Layer, Option, Schema } from 'effect'
+import { builtinPlugins, local, operationsExplain, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, platform, scratch, shoutPlugin } from './harness.ts'
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
@@ -162,5 +162,21 @@ describe('built-in plugins', () => {
       const failure = yield* Effect.flip(session({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off' }, use: Effect.void }))
       assert.include(String(failure), 'plugins.builtin.inbox.config is invalid')
     }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('the threads built-in decodes its auto-archive settings and rejects a non-boolean switch', () =>
+    Effect.gen(function* () {
+      const threads = builtinPlugins.find(entry => entry.id === 'threads')
+      assert.isDefined(threads)
+      if (threads?.configSchema === undefined) return
+      const decode = Schema.decodeUnknownEffect(threads.configSchema)
+      assert.deepStrictEqual(yield* decode({ autoArchive: false }), { autoArchive: false })
+      assert.deepStrictEqual(yield* decode({ settleAfterHours: 48, archiveAfterDays: 14, sweepEveryMinutes: 15 }), {
+        settleAfterHours: 48,
+        archiveAfterDays: 14,
+        sweepEveryMinutes: 15,
+      })
+      assert.strictEqual((yield* Effect.flip(decode({ autoArchive: 'no' })))._tag, 'SchemaError')
+    }),
   )
 })

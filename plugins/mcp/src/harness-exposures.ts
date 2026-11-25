@@ -75,6 +75,42 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [], positional: [threadArgument('thread')] },
     render: { _tag: 'Text', lines: ['unarchived {id}\t{title}'] },
   },
+  {
+    _tag: 'Tool',
+    operation: 'threads.purgeable',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'threads',
+          lines: ['{thread.id}\t{thread.archivedAt|time}\t{messages} msg\t{thread.title}'],
+          empty: 'nothing archived long enough; archive first with mao threads archive',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.purge',
+    cli: { capabilities: [], positional: ['threads'] },
+    render: { _tag: 'Text', lines: ['purged {purged|count}[[, skipped {skipped|count}]]'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.housekeeping',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'threads',
+          lines: ['{thread.id}\tarchives {archivesAt|time}[[\tkept: {kept}]]\t{thread.title}'],
+          empty: 'no thread has settled yet.',
+        },
+      ],
+    },
+  },
   // The export document is the artifact: pretty JSON in every mode (`mao threads export <id> > thread.json`).
   { _tag: 'Tool', operation: 'threads.export', cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] } },
   { _tag: 'Tool', operation: 'threads.import' },

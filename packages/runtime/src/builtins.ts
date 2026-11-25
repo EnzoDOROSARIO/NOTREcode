@@ -3,10 +3,11 @@ import { Budget } from '@maocode/budgets/contracts'
 // Contracts only: the inbox plugin itself is imported lazily inside its built-in entry.
 import { NotificationCategory } from '@maocode/inbox/contracts'
 import { type DecisionRing, makeDecisionsPlugin, usagePlugin, type UsageStore } from '@maocode/observability'
-import { Effect, type FileSystem, type Path, Schema } from 'effect'
+import { Effect, type FileSystem, type Path, Duration, Option, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { invalidConfig, type MaocodeConfig, participantKinds, type RuntimeConfig } from './config.ts'
+import { resolveSetting } from './config-resolve.ts'
 import type { ConfigStore } from './config-store.ts'
 import type { LiveConfig } from './live-config.ts'
 import type { FederationMount } from './federation-mount.ts'
@@ -221,6 +222,44 @@ const InboxConfig = Schema.Struct({
   categories: Schema.optionalKey(Schema.Array(NotificationCategory)),
 })
 
+/** Auto-archive: on unless turned off, because archiving is reversible and deletes nothing. */
+const ThreadsConfig = Schema.Struct({
+  autoArchive: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Archive a thread after archiveAfterDays without a write. Default true.',
+    default: true,
+  }),
+  settleAfterHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8760 }))).annotate({
+    description: 'Hours without a write before a thread counts as settled (what `threads.housekeeping` reports). Default 24.',
+    default: 24,
+  }),
+  archiveAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 }))).annotate({
+    description: 'Days without a write before a thread is archived, total idle. Default 7.',
+    default: 7,
+  }),
+  sweepEveryMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))).annotate({
+    description: 'How often the sweep looks for settled threads. Default 60.',
+    default: 60,
+  }),
+})
+
+type ThreadsConfigShape = typeof ThreadsConfig.Type
+
+/** The threads plugin's options: a sweeper unless the installation turned auto-archive off or the thread's setting says no. */
+const threadsOptions = (config: ThreadsConfigShape) =>
+  config.autoArchive === false
+    ? {}
+    : {
+        housekeeping: {
+          settleAfter: Duration.hours(config.settleAfterHours ?? 24),
+          archiveAfter: Duration.days(config.archiveAfterDays ?? 7),
+          sweepEvery: Duration.minutes(config.sweepEveryMinutes ?? 60),
+          keep: (thread: string) =>
+            resolveSetting({ key: 'threads.autoArchive', threadId: thread, schema: Schema.Boolean }).pipe(
+              Effect.map(setting => Option.getOrElse(setting, () => true) === false),
+            ),
+        },
+      }
+
 /**
  * The plugins a runtime loads unless config says otherwise. Later steps (models, tools, agent loop, …) append an
  * entry here or pass `builtins: [...builtinPlugins, entry]` to a profile; no code path changes.
@@ -230,9 +269,10 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
     id: 'threads',
     description: 'Threads, messages and presence.',
     enabledByDefault: true,
-    config: NoConfig,
+    config: ThreadsConfig,
+    threadSettings: ['autoArchive'],
     // Imported lazily: presence's XState machine stays out of the CLI's shared chunk.
-    load: async () => [(await import('@maocode/threads')).threadsPlugin],
+    load: async config => [(await import('@maocode/threads')).makeThreadsPlugin(threadsOptions(config))],
   }),
   builtin({
     id: 'runs',

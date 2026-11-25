@@ -1,0 +1,119 @@
+import { Kernel, withInvocation } from '@maocode/kernel'
+import { Clock, Duration, Effect, Option } from 'effect'
+import type { HousekeepingThread, Thread, ThreadsStorageFailure } from './contracts.ts'
+import { threadsArchive } from './contracts.ts'
+import type { ThreadsStore } from './store.ts'
+
+/** Auto-archive: a thread idle long enough is settled, then archived once the archive threshold (total idle) passes. */
+export interface ThreadsHousekeepingOptions {
+  /** No write for this long and the thread counts as settled, the state `threads.housekeeping` reports. Default 1 day. */
+  readonly settleAfter: Duration.Input
+  /** No write for this long and the sweep archives the thread: total idle, not settle plus this. Default 7 days. */
+  readonly archiveAfter: Duration.Input
+  /** How often the sweep looks for idle threads. Default 1 hour. */
+  readonly sweepEvery: Duration.Input
+  /** A per-thread decision (the `threads.autoArchive` setting): `true` keeps the thread out of this sweep. */
+  readonly keep: (thread: string) => Effect.Effect<boolean, never, Kernel>
+}
+
+/** The defaults the built-in wires and `threads.housekeeping` reports when no sweeper runs. */
+const defaultHousekeeping = { settleAfter: '24 hours', archiveAfter: '7 days', sweepEvery: '1 hour' } as const
+
+const housekeeper = { id: 'threads:housekeeping', kind: 'service' } as const
+
+/** Background work waits this long after boot, so a one-shot CLI command never pays for it. */
+const startAfter = Duration.minutes(1)
+
+/** A run in one of these states still needs the thread: archiving it would hide work in flight. */
+const liveRunStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
+
+const millis = (input: Duration.Input): number => Duration.toMillis(input)
+
+/** When a thread counts as settled, and the earliest instant it may be archived: both read from its last write. */
+const settlementOf = (input: { readonly updatedAt: number; readonly settleAfter: Duration.Input; readonly archiveAfter: Duration.Input }) => ({
+  settledAt: input.updatedAt + millis(input.settleAfter),
+  archivesAt: input.updatedAt + millis(input.archiveAfter),
+})
+
+/** Why a settled thread is kept out of a sweep, or `null` when nothing keeps it. */
+const keepReason = (input: {
+  readonly thread: Thread
+  readonly store: ThreadsStore
+  readonly keep: (thread: string) => Effect.Effect<boolean, never, Kernel>
+}): Effect.Effect<'queued' | 'run' | 'setting' | null, ThreadsStorageFailure, Kernel> =>
+  Effect.gen(function* () {
+    if (yield* input.store.hasQueued(input.thread.id)) return 'queued' as const
+    if (yield* input.keep(input.thread.id)) return 'setting' as const
+    const kernel = yield* Kernel
+    // Only asked when something answers it: a bare threads plugin runs without the runs plugin.
+    if (Option.isNone(yield* Effect.option(kernel.operation('runs.list')))) return null
+    const runs = yield* kernel
+      .invokeEncoded('runs.list', { threadId: input.thread.id, states: [...liveRunStates] })
+      .pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('threads: reading the live runs of a thread failed; keeping it this sweep', cause), [])))
+    return Array.isArray(runs) && runs.length > 0 ? ('run' as const) : null
+  })
+
+/** One sweep: archive every thread idle past the archive threshold that nothing holds, oldest write first. */
+const sweep = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore }) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const archivedBefore = now - millis(config.archiveAfter)
+    const candidates = yield* config.store.idleSince({ before: archivedBefore })
+    // Sequential on purpose: each archive publishes an event, and the oldest change is archived first.
+    const archived = yield* Effect.forEach(
+      candidates,
+      thread =>
+        Effect.gen(function* () {
+          if ((yield* keepReason({ thread, store: config.store, keep: config.keep })) !== null) return null
+          yield* (yield* Kernel).invoke(threadsArchive, { thread: thread.id })
+          return thread.id
+        }),
+      { concurrency: 1 },
+    )
+    yield* Effect.annotateCurrentSpan({ archived: archived.filter(id => id !== null).length })
+  }).pipe(
+    Effect.catchCause(cause => Effect.logWarning('threads: the auto-archive sweep failed; the next one retries', cause)),
+    Effect.withSpan('threads housekeeping sweep'),
+  )
+
+/** Sweeps a minute after boot, then every `sweepEvery`. Exists only when the built-in configures it. */
+const housekeepingLoop = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore }) =>
+  Effect.andThen(Effect.sleep(startAfter), Effect.forever(Effect.andThen(sweep(config), Effect.sleep(config.sweepEvery)))).pipe(
+    withInvocation({ participant: housekeeper, scope: {}, correlationId: 'threads:housekeeping' }),
+  )
+
+/** What `threads.housekeeping` reads: whether the sweeper runs, its delays, and every settled thread with its verdict. */
+const housekeepingState = (input: {
+  readonly store: ThreadsStore
+  readonly config: ThreadsHousekeepingOptions | undefined
+  readonly project?: string | undefined
+}) =>
+  Effect.gen(function* () {
+    const settleAfter = input.config?.settleAfter ?? defaultHousekeeping.settleAfter
+    const archiveAfter = input.config?.archiveAfter ?? defaultHousekeeping.archiveAfter
+    const now = yield* Clock.currentTimeMillis
+    const settled = yield* input.store.idleSince({ before: now - millis(settleAfter), project: input.project })
+    const threads = yield* Effect.forEach(
+      settled,
+      (thread): Effect.Effect<HousekeepingThread, ThreadsStorageFailure, Kernel> =>
+        Effect.gen(function* () {
+          const { settledAt, archivesAt } = settlementOf({ updatedAt: thread.updatedAt, settleAfter, archiveAfter })
+          const kept = input.config === undefined ? null : yield* keepReason({ thread, store: input.store, keep: input.config.keep })
+          return { thread, settledAt, archivesAt, kept }
+        }),
+      { concurrency: 1 },
+    )
+    return {
+      enabled: input.config !== undefined,
+      settleAfterHours: Math.round(millis(settleAfter) / (60 * 60 * 1000)),
+      archiveAfterDays: Math.round(millis(archiveAfter) / (24 * 60 * 60 * 1000)),
+      threads,
+    }
+  }).pipe(Effect.withSpan('threads housekeeping state'))
+
+/** The threads plugin's background upkeep: the auto-archive sweep and loop, and the state an operator reads. */
+export class Housekeeping {
+  static readonly sweep = sweep
+  static readonly loop = housekeepingLoop
+  static readonly state = housekeepingState
+}

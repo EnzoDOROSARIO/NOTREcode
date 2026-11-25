@@ -6,6 +6,15 @@ recordings: apps/cli/artifacts/threads-messages.txt, apps/cli/artifacts/threads-
 
 Every conversation is a thread: people and agents post messages to it, fork it to try another approach, link it to related work, and export it as a file.
 
+## Key settings
+
+1. `threads.autoArchive`: archive a thread after its idle threshold (default on; turn it off per installation with `mao config set threads.autoArchive false`, or per thread).
+2. `threads.settleAfterHours`: hours without a write before a thread counts as settled, which `threads.housekeeping` reports (default 24).
+3. `threads.archiveAfterDays`: days without a write, total idle, before the auto-archive sweep archives the thread (default 7).
+4. `threads.sweepEveryMinutes`: how often the sweep looks for idle threads (default 60); the first one runs a minute after boot.
+
+Purge is never automatic: `mao threads purgeable` previews archived threads past `--older-than-days` (default 30) and `mao threads purge <id…> --yes` deletes the ones still archived.
+
 ## Use cases
 
 1. **Try two approaches side by side**: fork a thread at any message (`mao threads fork`), let one agent continue each branch, then compare them with `threads.diff` before keeping one.

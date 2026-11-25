@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation, delegationChain, definePlugin, type Participant } from '@maocode/kernel'
+import { contribute, CurrentInvocation, delegationChain, definePlugin, Kernel, KernelHandle, type Participant } from '@maocode/kernel'
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { migrate } from '@maocode/storage-sqlite'
 import { Clock, Effect, Semaphore, Stream } from 'effect'
@@ -26,6 +26,9 @@ import {
   threadsGet,
   threadsImport,
   threadsList,
+  threadsPurge,
+  threadsPurgeable,
+  threadsHousekeeping,
   threadsRename,
   threadsSearch,
   threadsUnarchive,
@@ -33,12 +36,16 @@ import {
   type ThreadsStorageFailure,
 } from './contracts.ts'
 import { ThreadLineage } from './lineage.ts'
+import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
 import { makePresence } from './presence.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { makeStore, migrations } from './store.ts'
 
 const defaultPageSize = 50
 const defaultSearchLimit = 20
+const defaultPurgeDays = 30
+const defaultPurgeLimit = 200
+const dayMillis = 24 * 60 * 60 * 1000
 
 export interface ThreadsOptions {
   /**
@@ -46,6 +53,8 @@ export interface ThreadsOptions {
    * otherwise; `like` always takes the fallback, which tests use to prove both paths return the same result.
    */
   readonly search?: 'auto' | 'like'
+  /** Auto-archive settled threads; absent, no fiber runs and `threads.housekeeping` reports `enabled: false`. */
+  readonly housekeeping?: ThreadsHousekeepingOptions
 }
 
 const toRef = (participant: Participant): ParticipantRef => ({
@@ -102,6 +111,16 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
       const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
       const store = makeStore({ sql, fullTextSearch })
       const live = yield* liveFor(sql)
+      // The sweeper reaches the kernel once it is live; `KernelHandle.ready` never resumes during generation 1.
+      const housekeeping = options.housekeeping
+      if (housekeeping !== undefined) {
+        const handle = yield* KernelHandle
+        yield* Effect.forkScoped(
+          Effect.flatMap(handle.ready, kernel => Effect.provideService(Housekeeping.loop({ ...housekeeping, store }), Kernel, kernel)).pipe(
+            Effect.catchCause(cause => Effect.logWarning('threads: the auto-archive fiber stopped; it sweeps again after a restart', cause)),
+          ),
+        )
+      }
       const publishThread = (thread: Thread) => Effect.as(live.bus.publish(threadsTopic, thread), thread)
       const changeThread = <E>(change: (at: number) => Effect.Effect<Thread, E>) =>
         Clock.currentTimeMillis.pipe(Effect.flatMap(change), Effect.flatMap(publishThread), Semaphore.withPermit(live.writes))
@@ -296,6 +315,47 @@ export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
           name: 'sqlite',
           strength: 'default',
           run: input => changeThread(at => store.setArchived({ thread: input.thread, archivedAt: null, at })),
+        }),
+        contribute(threadsPurgeable).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const olderThanDays = input.olderThanDays ?? defaultPurgeDays
+              const limit = input.limit ?? defaultPurgeLimit
+              const before = (yield* Clock.currentTimeMillis) - olderThanDays * dayMillis
+              // One extra row says whether another page exists without a COUNT.
+              const rows = yield* store.archivedBefore({ before, project: input.project, limit })
+              const page = rows.slice(0, limit)
+              const counts = yield* store.messageCounts(page.map((thread: Thread) => thread.id))
+              return {
+                threads: page.map(thread => ({ thread, messages: counts.get(thread.id)?.messages ?? 0 })),
+                more: rows.length > limit,
+              }
+            }),
+        }),
+        contribute(threadsPurge).impl({
+          name: 'sqlite',
+          strength: 'default',
+          // `confirm: true` in the input is the explicit opt-in: nothing is deleted without it.
+          run: input =>
+            Effect.gen(function* () {
+              // Sequential on purpose: each purge is one transaction, and a failure names the thread it stopped at.
+              const outcomes = yield* Effect.forEach(input.threads, thread => store.purge(thread).pipe(Effect.map(result => ({ thread, result }))), {
+                concurrency: 1,
+              })
+              const purged = outcomes.filter(outcome => outcome.result.purged).map(outcome => outcome.thread)
+              const skipped = outcomes
+                .filter(outcome => !outcome.result.purged)
+                .map(outcome => ({ thread: outcome.thread, reason: outcome.result.known ? ('not-archived' as const) : ('not-found' as const) }))
+              yield* Effect.annotateCurrentSpan({ purged: purged.length, skipped: skipped.length })
+              return { purged, skipped }
+            }).pipe(Effect.withSpan('threads purge'), Semaphore.withPermit(live.writes)),
+        }),
+        contribute(threadsHousekeeping).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => Housekeeping.state({ store, config: options.housekeeping, project: input.project }),
         }),
 
         contribute(messagesSend).impl({

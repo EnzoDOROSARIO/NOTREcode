@@ -490,6 +490,59 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             Effect.map(rows => new Map(rows.map(row => [row.thread_id, { messages: row.messages, lastSeq: row.last_seq }] as const))),
           ),
 
+    /** Archived threads archived at or before `before`, oldest archive first; `limit + 1` reads tell whether more exist. */
+    archivedBefore: (input: { readonly before: number; readonly project?: string | undefined; readonly limit: number }) =>
+      threads(
+        sql`SELECT ${threadFields} FROM threads
+            WHERE archived_at IS NOT NULL AND archived_at <= ${input.before}
+              ${input.project === undefined ? sql`` : sql`AND project = ${input.project}`}
+            ORDER BY archived_at ASC, id ASC LIMIT ${input.limit + 1}`,
+      ),
+
+    /** Threads still listed whose last write is at or before `before`: the settlement candidates, oldest write first. */
+    idleSince: (input: { readonly before: number; readonly project?: string | undefined }) =>
+      threads(
+        sql`SELECT ${threadFields} FROM threads
+            WHERE archived_at IS NULL AND updated_at <= ${input.before}
+              ${input.project === undefined ? sql`` : sql`AND project = ${input.project}`}
+            ORDER BY updated_at ASC, id ASC`,
+      ),
+
+    /**
+     * Whether the durable message queue holds work for a thread. The table belongs to the queue feature, so this probes
+     * for it first: an installation without that migration has no queued work, and nothing breaks once it lands.
+     */
+    hasQueued: (thread: string) =>
+      sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'message_queue'`.pipe(
+        Effect.flatMap(rows =>
+          rows.length === 0
+            ? Effect.succeed(false)
+            : sql`SELECT 1 AS found FROM message_queue WHERE thread_id = ${thread} LIMIT 1`.pipe(Effect.map(queued => queued.length > 0)),
+        ),
+        Effect.mapError(storageFailure),
+      ),
+
+    /**
+     * Deletes an archived thread and everything only it held, in one transaction: its messages, its queue rows, its search
+     * entries (FTS included) and its lineage links (as a child and as a parent). `purged: false` means it was unknown or
+     * no longer archived: a purge never resurrects or deletes a live thread.
+     */
+    purge: (thread: string) =>
+      Effect.gen(function* () {
+        const known = yield* sql`SELECT id FROM threads WHERE id = ${thread}`
+        const archived = known.length > 0 && (yield* sql`SELECT id FROM threads WHERE id = ${thread} AND archived_at IS NOT NULL`).length > 0
+        if (!archived) return { purged: false, known: known.length > 0 }
+        // The FTS table carries `thread_id` as its own column, so both search tables go before the messages they index.
+        if (options.fullTextSearch) yield* sql`DELETE FROM threads_search_fts WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_search_entries WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_links WHERE thread_id = ${thread} OR parent_thread = ${thread}`
+        yield* sql`DELETE FROM messages WHERE thread_id = ${thread}`
+        yield* sql`UPDATE threads SET forked_from = NULL WHERE json_extract(forked_from, '$.threadId') = ${thread}`
+        yield* sql`UPDATE threads SET imported_from = NULL WHERE json_extract(imported_from, '$.threadId') = ${thread}`
+        yield* sql`DELETE FROM threads WHERE id = ${thread}`
+        return { purged: true, known: true }
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
     listMessages: (input: { readonly thread: string; readonly cursor: number | undefined; readonly order: 'asc' | 'desc'; readonly limit: number }) =>
       messages(
         input.order === 'asc'
