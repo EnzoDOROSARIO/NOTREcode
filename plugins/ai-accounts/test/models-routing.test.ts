@@ -83,6 +83,14 @@ describe('models.invoke through API-key accounts', () => {
     }),
   )
 
+  // `mao setup` boots ['sessions', 'ai-accounts'] with no models plugin: the routing contributions must skip, not fail the generation.
+  it.effect('loads beside ai-accounts alone, contributing nothing when models is off', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ plugins: [aiAccountsModelsPlugin()] })
+      assert.deepStrictEqual(yield* kernel.invoke(accountsList, {}), [])
+    }),
+  )
+
   it.effect('models.list marks a provider available once it has an enabled API-key account; a pinned account bypasses routing', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyedProvider, aiAccountsModelsPlugin()] })

@@ -371,8 +371,8 @@ const aiAccountsEntry = (options: EntryOptions): BuiltinPlugin =>
       ],
     },
     load: async config => {
-      const { aiAccountsPlugin } = await import('@maocode/ai-accounts')
-      return [withSetupServices<SqlClient.SqlClient, PlatformServices>(aiAccountsPlugin(config), options.platform)]
+      const { aiAccountsModelsPlugin, aiAccountsPlugin } = await import('@maocode/ai-accounts')
+      return [withSetupServices<SqlClient.SqlClient, PlatformServices>(aiAccountsPlugin(config), options.platform), aiAccountsModelsPlugin()]
     },
   })
 

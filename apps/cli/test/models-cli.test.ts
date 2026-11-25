@@ -110,4 +110,20 @@ describe('models from the CLI', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
+
+  it.live(
+    'an API key added with accounts add marks its provider ready in models list',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const added = yield* mao(['accounts', 'add', '--kind', 'api', '--provider', 'deepseek', '--secret', 'secret:DEEPSEEK_API_KEY', '--id', 'ds'])
+        assert.isTrue(added.success, added.output)
+        const listed = yield* mao(['models', 'list', '--provider', 'deepseek'])
+        assert.isTrue(listed.success, listed.output)
+        assert.include(listed.stdout, 'ready\tdeepseek/deepseek-chat', 'an ai-accounts API key serves its provider')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Two CLI boots on a scratch home.
+    30_000,
+  )
 })

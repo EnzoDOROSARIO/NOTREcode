@@ -1,4 +1,4 @@
-import { contribute, definePlugin, type InvokeError, Kernel } from '@maocode/kernel'
+import { contribute, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
 import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, providerOf } from '@maocode/models'
 import { Effect, Option, Ref, Stream } from 'effect'
 import { type Account, accountsList, accountsMarkRefused, accountsSelect } from './contracts.ts'
@@ -92,42 +92,49 @@ const routeAccounts = (next: Next, request: ModelRequest): Stream.Stream<ModelPa
 
 /**
  * Routes `models.invoke` through ai-accounts' API-key accounts: `models.account` selects among them, a refusal falls
- * back to the next account, and `models.list` marks providers with an enabled key as available. Load it next to
- * `aiAccountsPlugin` and `modelsPlugin`; providers without API-key accounts keep the `models.accounts` settings.
+ * back to the next account, and `models.list` marks providers with an enabled key as available. Loaded with the
+ * ai-accounts built-in; contributes nothing when the models plugin is off. Providers without API-key accounts keep
+ * the `models.accounts` settings.
  */
 export const aiAccountsModelsPlugin = () =>
   definePlugin({
     id: 'ai-accounts-models',
     version: '0.1.0',
     setup: Effect.succeed([
-      contribute(modelsAccount).impl({
-        name: 'accounts',
-        strength: 'normal',
-        run: (input, previous) =>
-          Effect.gen(function* () {
-            const kernel = yield* Kernel
-            const fallThrough = Option.match(previous, { onNone: () => Effect.succeed(null), onSome: settings => settings(input) })
-            const accounts = yield* apiAccountsFor(input.provider)
-            if (input.account !== undefined) {
-              const pinned = accounts.find(view => view.account.id === input.account)
-              return pinned === undefined ? yield* fallThrough : modelAccountOf(pinned.account)
-            }
-            if (accounts.length === 0) return yield* fallThrough
-            const selection = yield* Effect.option(kernel.invoke(accountsSelect, { kind: 'api', provider: input.provider }))
-            return Option.isNone(selection) ? null : modelAccountOf(selection.value.account)
-          }),
-      }),
-      contribute(modelsInvoke).around({ name: 'account-route', band: 'default', wrap: next => request => routeAccounts(next, request) }),
-      contribute(modelsList).finalize({
-        name: 'accounts',
-        map: models =>
-          Effect.map(
-            Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(accountsList, { kind: 'api', enabled: true }).pipe(Effect.orElseSucceed(() => []))),
-            views => {
-              const providers = new Set(views.flatMap(view => (view.account.provider === null ? [] : [view.account.provider])))
-              return models.map(model => (providers.has(model.provider) ? { ...model, available: true } : model))
-            },
-          ),
-      }),
+      whenLoaded(
+        contribute(modelsAccount).impl({
+          name: 'accounts',
+          strength: 'normal',
+          run: (input, previous) =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const fallThrough = Option.match(previous, { onNone: () => Effect.succeed(null), onSome: settings => settings(input) })
+              const accounts = yield* apiAccountsFor(input.provider)
+              if (input.account !== undefined) {
+                const pinned = accounts.find(view => view.account.id === input.account)
+                return pinned === undefined ? yield* fallThrough : modelAccountOf(pinned.account)
+              }
+              if (accounts.length === 0) return yield* fallThrough
+              const selection = yield* Effect.option(kernel.invoke(accountsSelect, { kind: 'api', provider: input.provider }))
+              return Option.isNone(selection) ? null : modelAccountOf(selection.value.account)
+            }),
+        }),
+      ),
+      whenLoaded(contribute(modelsInvoke).around({ name: 'account-route', band: 'default', wrap: next => request => routeAccounts(next, request) })),
+      whenLoaded(
+        contribute(modelsList).finalize({
+          name: 'accounts',
+          map: models =>
+            Effect.map(
+              Effect.flatMap(Effect.service(Kernel), kernel =>
+                kernel.invoke(accountsList, { kind: 'api', enabled: true }).pipe(Effect.orElseSucceed(() => [])),
+              ),
+              views => {
+                const providers = new Set(views.flatMap(view => (view.account.provider === null ? [] : [view.account.provider])))
+                return models.map(model => (providers.has(model.provider) ? { ...model, available: true } : model))
+              },
+            ),
+        }),
+      ),
     ]),
   })
