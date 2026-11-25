@@ -5147,7 +5147,7 @@ Schemas: [input](schemas/runs.skip.input.json) · [output](schemas/runs.skip.out
 
 mutation · exposed · `mao runs start`
 
-Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. Runs only when the user asked.
+Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. `timeoutMillis` cancels the run when it runs out; its saga follows the kind’s compensateOn. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
@@ -5155,6 +5155,7 @@ Starts a durable run of a registered kind (see runs.kinds) and drives it until i
 | `input` | `--input` | json | yes | JSON value. |
 | `threadId` | `--thread-id` | string |  |  |
 | `runId` | `--run-id` | string |  |  |
+| `timeoutMillis` | `--timeout-millis` | integer |  | Cancels the run once this long passed since it started (default: its kind’s timeout). (≥ 1) |
 
 Schemas: [input](schemas/runs.start.input.json) · [output](schemas/runs.start.output.json)
 

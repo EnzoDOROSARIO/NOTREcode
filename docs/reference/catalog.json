@@ -8962,7 +8962,7 @@
         {
           "id": "runs.start",
           "kind": "mutation",
-          "description": "Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. Runs only when the user asked.",
+          "description": "Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. `timeoutMillis` cancels the run when it runs out; its saga follows the kind’s compensateOn. Runs only when the user asked.",
           "destructive": false,
           "readOnly": false,
           "commands": [

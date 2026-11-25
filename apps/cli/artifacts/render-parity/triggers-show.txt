@@ -24,6 +24,10 @@ $ mao triggers show <trg>
   "origin": "api",
   "file": null,
   "createdBy": "local",
+  "creator": {
+    "id": "local",
+    "kind": "human"
+  },
   "createdAt": <ms>,
   "updatedAt": <ms>,
   "summary": "after 30 minutes",

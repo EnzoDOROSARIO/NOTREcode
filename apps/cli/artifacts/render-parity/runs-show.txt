@@ -26,12 +26,13 @@ $ mao runs show <id>
     "seenThrough": 5
   },
   "pin": {
-    "identity": "78301ec47d226170",
+    "identity": "29c417bc8e9159f0",
     "plugins": [
       "agent-loop@0.2.0",
       "agent-mail@0.1.0",
       "agent-plan@0.1.0",
       "agent-presets@0.1.0",
+      "ai-accounts-models@0.1.0",
       "ai-accounts@0.1.0",
       "approvals@1.0.0",
       "artifacts@0.1.0",
@@ -44,6 +45,7 @@ $ mao runs show <id>
       "decisions@1.0.0",
       "delegation@0.1.0",
       "docklayout@0.1.0",
+      "doctor@0.1.0",
       "envelopes@0.1.0",
       "goals@0.1.0",
       "handoff@0.1.0",
@@ -68,6 +70,7 @@ $ mao runs show <id>
       "runs@0.2.0",
       "runtime@0.1.0",
       "self-improve@0.1.0",
+      "sessions-settings@0.1.0",
       "sessions@0.1.0",
       "skills@0.1.0",
       "threads@0.3.0",
