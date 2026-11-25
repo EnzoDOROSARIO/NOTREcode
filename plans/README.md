@@ -45,7 +45,6 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 25. [25-dshfiles-dx-review.md](25-dshfiles-dx-review.md) — dshfiles' developer experience (lint ratchet, skills index, scripts, CI, hooks, test harness) against maocode's: adopt / adapt / reject per item, what landed.
 26. [26-tool-context.md](26-tool-context.md) — what each channel (agent loop, MCP, WebMCP, code mode) puts in a model's context, measured; the progressive surface (core + tools.search/describe/call) that keeps every tool reachable.
 27. [27-unused-code-gate.md](27-unused-code-gate.md) — the knip unused-code gate (X-12): the cleanup not yet applied.
-28. [28-goals-queue-todos.md](28-goals-queue-todos.md) — goals, the composer queue and todos follow dshfiles/t3code: queued messages with an intent, a plan card, goal rounds.
 29. [upstream-issues.md](upstream-issues.md) — upstream bugs, how maocode copes with each, and the draft issue to file.
 30. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
 
