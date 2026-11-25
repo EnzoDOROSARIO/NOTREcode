@@ -44,7 +44,7 @@ const extension = <A>(parts: ReadonlyArray<MessagePart>, kind: string, decode: (
 const markerOf = (message: Message) => extension(message.parts, partKinds.compaction, decodeMarker)
 const stepOf = (message: Message) => extension(message.parts, partKinds.step, decodeStep)
 
-export const prunedPlaceholder = { pruned: 'Output removed to save context; call the tool again if you need it.' }
+const prunedPlaceholder = { pruned: 'Output removed to save context; call the tool again if you need it.' }
 
 /** How much of a pruned result survives: characters from its start and from its end, cut to whole lines. */
 export type PruneKeep = { readonly headChars: number; readonly tailChars: number }
