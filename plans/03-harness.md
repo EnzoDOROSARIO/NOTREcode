@@ -42,16 +42,22 @@ Assistant direction for the main ones (T:1840–1860, `PREFERRED`): preserve CLI
 
 ## Performance budgets
 
-`DECIDED` 2026-11-23 as targets, not measurements. The reference hardware is `OPEN`; benchmark before asserting.
+`DECIDED` 2026-11-23 as targets; the memory rows and the switch metric changed 2026-11-25 (user). Benchmarks: `bench/perf-budgets-2026-11-25/` (`rss.ts`, `thread-switch.ts`, `hmr.ts`, `measure.ts`), results beside them.
 
-| Metric                    | Target   |
-| ------------------------- | -------- |
-| Warm CLI start            | < 50 ms  |
-| Cold CLI start            | < 200 ms |
-| Cached thread switch (UI) | < 50 ms  |
-| Local plugin HMR          | < 500 ms |
-| Minimal profile idle RSS  | < 50 MB  |
-| Mandatory local services  | 0        |
+Why the memory budget changed: the old "idle RSS < 50 MB" came from the retired `poc/startup` spike, a kernel with one plugin and about 200 KiB of JS, measuring the peak of a one-shot command. The real idle REPL loads about 50 built-ins (2.3 MiB of JS after the lazy SDK/parser trims), and on macOS RSS swings 62–179 MB for the same build, so the budget now uses `phys_footprint` (Activity Monitor's Memory column, stable within ±3 MB) per scenario and artifact. `--max-semi-space-size=2` in the bundle's shebang cut the Node idle REPL from 134 to 73 MB and `mao serve` idle from 142 to 77 MB at no measured latency cost. Loading built-ins on first use (estimated ~45–50 MB idle) is being prototyped before any budget goes lower.
+
+The thread-switch clock stops at the first painted frame after the last message is drawn; the earlier "two frames later" clock added one empty 16 ms frame to every sample.
+
+| Metric                                                 | Target                            | Measured 2026-11-25 (Apple M4, load 24–60)                                       |
+| ------------------------------------------------------ | --------------------------------- | -------------------------------------------------------------------------------- |
+| Warm CLI start                                         | < 50 ms                           | Bun binary 46.5–48.4 ms; Node bundle + compile cache 64.5–72.8 ms (over)         |
+| Cold CLI start                                         | < 200 ms                          | Node 82 ms, Bun 55 ms                                                            |
+| Cached thread switch (UI), click → first painted frame | < 50 ms                           | 200 messages: 25.9 / 26.1 ms (to long / to short); 1000 messages: 31.7 / 21.8 ms |
+| Local plugin HMR                                       | < 500 ms                          | 97.5 ms median                                                                   |
+| Idle minimal REPL, phys_footprint                      | Node < 80 MB, Bun binary < 115 MB | 73–74 MB, 102–104 MB                                                             |
+| `mao --version` peak, phys_footprint                   | Node < 45 MB, Bun binary < 70 MB  | 28–37 MB, 35–65 MB                                                               |
+| `mao threads list` peak, phys_footprint                | Node < 65 MB, Bun binary < 90 MB  | 57–58 MB, 80–81 MB                                                               |
+| Mandatory local services                               | 0                                 | 0                                                                                |
 
 Measured (the retired `poc/startup` spike, now [`apps/cli/build.ts`](../apps/cli/build.ts); Apple M4, Node 24.11.1): running sources takes 435 ms (the `effect` barrel import dominates); a rolldown bundle with the compile cache takes 46 ms warm and 50 MB; `bun build --compile --bytecode` takes 21 ms and 23 MB. After moving to Effect platform services (no `node:*`), the Node bundle + compile cache measured 55–68 ms warm and about 53 MB, just over the budget, under heavy machine load; `bun --compile --bytecode` stayed at 28–45 ms and about 31 MB. Distribution (`PREFERRED`): a bun-compiled binary for releases and the Node bundle for development and `npx`; Perry stays `CANDIDATE` until it passes a correctness suite. Reference hardware: Apple M4.
 

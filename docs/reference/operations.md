@@ -5140,11 +5140,12 @@ Schemas: [input](schemas/sessions.enable.input.json) · [output](schemas/session
 
 mutation · exposed · `mao sessions import` · render: Text
 
-Imports an external session (Claude Code, Codex, opencode, pi) as a new maocode thread through threads.import: user and assistant text, tool output as notes, the original timestamps. The raw file is not changed. Runs only when the user asked.
+Imports an external session (Claude Code, Codex, opencode, pi) as a maocode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. Importing the same session again returns the thread it made, unless `again: true`. The raw file is not changed. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
 | `id` | `--id` | string | yes |  |
+| `again` | `--again` | boolean |  | Import a second copy even when this session was already imported. |
 
 Schemas: [input](schemas/sessions.import.input.json) · [output](schemas/sessions.import.output.json)
 

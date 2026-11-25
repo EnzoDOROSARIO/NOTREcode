@@ -9198,7 +9198,7 @@
         {
           "id": "sessions.import",
           "kind": "mutation",
-          "description": "Imports an external session (Claude Code, Codex, opencode, pi) as a new maocode thread through threads.import: user and assistant text, tool output as notes, the original timestamps. The raw file is not changed. Runs only when the user asked.",
+          "description": "Imports an external session (Claude Code, Codex, opencode, pi) as a maocode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. Importing the same session again returns the thread it made, unless `again: true`. The raw file is not changed. Runs only when the user asked.",
           "destructive": false,
           "readOnly": false,
           "commands": [

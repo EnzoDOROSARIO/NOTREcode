@@ -77,7 +77,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 9. ✓ The edit format is chosen per model.
 10. ✓ Code mode: the model writes one short TypeScript program against the operations it may call, and the program runs in a sandbox.
 11. ✓ Approval modes (ask, auto-edit, full access) per thread or project. A refused action parks the run until a person decides.
-12. ◐ A tool the model uses to ask the user a question, with choices and an optional rendered preview. Subagents' questions reach the person through the parent thread. The question tool, its card and the person's inbox row work; a subagent's question is answered in its own thread, not the parent's.
+12. ✓ A tool the model uses to ask the user a question, with choices and an optional rendered preview. A subagent's question reaches the person in the top thread of its delegation chain, with its inbox row pointing there.
 13. ✓ Review gates: finished work waits in review with its diff, line comments go back to the agent, reviewer agents must quote code exactly, and each run has one approval envelope.
 14. ◐ Several reviewer agents work in parallel, and a second agent confirms each finding.
 15. ✓ Per-turn checkpoints: rewind the conversation and the files together.
@@ -86,12 +86,12 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 18. ○ Agents check UI work in a real browser shown next to the thread, alongside the dev servers the thread started.
 19. ○ An advisor: a second model consulted on hard steps.
 20. ✓ Search every agent session on the machine (Claude Code, Codex, opencode, pi) together with maocode threads.
-21. ○ Goals stop on their own when rounds make no progress, and continue only with a stated reason.
+21. ✓ Goals stop on their own when rounds make no progress, and continue only with a stated reason.
 22. ◐ Project checks are trusted project commands whose passing results are recorded as receipts. "Done" means the checks passed, and finished work can land on its own once they pass. Checks, receipts and the done rule work; landing on its own once they pass is not built.
 23. ◐ Test results show as a card: results per file, failures with diffs and code, and an "ask to fix" action. The card shows each check and each failing test with its message and place; diffs, code and "ask to fix" are not built.
 24. ○ A side chat about the current thread, opened in a side panel without disturbing the thread.
-25. ○ Compaction keeps the names of the skills the agent loaded, so a long thread does not reload them after every checkpoint.
-26. ○ Pruning a large old tool result keeps its first and last lines instead of replacing the whole result.
+25. ✓ Compaction keeps the names of the skills the agent loaded, so a long thread does not reload them after every checkpoint.
+26. ✓ Pruning a large old tool result keeps its first and last lines instead of replacing the whole result.
 
 ## 4. Tools and code intelligence
 
@@ -121,7 +121,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 7. ✓ Git worktrees for repositories without JJ.
 8. ✓ Memory notes in personal, project and team scopes, with ranked search, a bounded digest in the prompt and secrets redacted.
 9. ○ A memory inspector, superseding notes, embeddings and hybrid search.
-10. ◐ Import sessions, settings and skills from other harnesses. Their sessions are searchable but not imported.
+10. ◐ Import sessions, settings and skills from other harnesses. Sessions import as real threads with their tool calls, redacted, and re-importing returns the same thread; settings and skills are not imported yet.
 11. ◐ Offline-first: local agents and cached data stay usable when disconnected. Local use works; nothing requires or tests it.
 12. ✗ Merging offline multiplayer edits (deferred; the design must keep it possible).
 13. ○ A read-only link shares a thread with anyone, live or as a snapshot, with an optional passphrase, expiry, revocation and view counts.
@@ -139,7 +139,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 1. ✓ Humans, local and remote agents, bots, services, webhooks, MCP callers, automations and workers are all participants, named on every call.
 2. ✓ Several people and agents work in the same thread, live.
-3. ◐ Every action records who did it, on whose behalf and through which chain of delegation. Only the author and a correlation id are recorded today.
+3. ◐ Every action records who did it, on whose behalf and through which chain of delegation: agents, subagents and automations keep the person at the root, messages store the chain, and a peer cannot claim to act for someone outside its installation. The web timeline and traces do not show the chain yet.
 4. ✓ An attention inbox: what needs you first, mentions, unread.
 5. ◐ Notifications reach the macOS desktop and the terminal. Phone push, web push and email are missing.
 6. ✓ Presence: who is watching a thread (people, devices, peers and running agents), merged into one answer and drawn as a chip in the thread header.
@@ -206,7 +206,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 10. ✓ A TypeScript SDK, in-process or remote, with the same typed client.
 11. ✓ A built-in MCP server (stdio and HTTP). Past 40 tools or ~10k tokens it lists a small core and finds the rest through search; `mcp.surface` configures it per installation.
 12. ○ Editors (Zed, Cursor, Goose) drive maocode through the Agent Client Protocol.
-13. ◐ Switching to a cached thread takes under 50 ms. This is not measured, and long timelines are not virtualized yet.
+13. ✓ Switching to a cached thread takes under 50 ms, also away from a 1000-message thread; long timelines show their last 80 messages with a way to load earlier ones.
 14. ✓ Agents can drive the whole web UI through WebMCP. It costs nothing for those who don't use it. Every exposed operation and the declared page actions (layout, threads, settings, palette, theme, composer typing and send, attachments, the approval and review buttons) are tools from one declaration that also feeds the ⌘K palette; a browser without WebMCP pays one feature check (+259 B gz). A page this installation itself serves needs no opt-in (loopback, `mao serve`'s address, the LAN addresses a wildcard bind reaches, `federation.publicUrl`), and `mao page` / the `page.*` tools drive an open page from a CLI, an agent or an MCP client over the Chrome DevTools protocol.
 15. ✓ Light and dark mode follow the system by default, with a switch (rail, palette, Settings, `web.theme` on every channel) and three built-in themes (graphite, warm, high contrast). Plugin frames repaint with the page. The Foldkit widgets keep the graphite accent in the warm theme.
 16. ✓ Drag and drop almost anything anywhere. A new tab, a running thread or a plugin panel goes into either sidebar and back; the sidebars are layout areas like the main one, with a keyboard path (the group menu) for every move.
