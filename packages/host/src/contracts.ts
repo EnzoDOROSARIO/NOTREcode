@@ -42,6 +42,8 @@ export interface HostShape {
   readonly nodeVersion: string | undefined
   /** This process's memory in bytes (resident set, used heap, memory outside the heap); zeros off Node. */
   readonly memory: Effect.Effect<{ readonly rss: number; readonly heapUsed: number; readonly external: number }>
+  /** Physical memory of the machine in bytes; 0 off Node (unknown). */
+  readonly totalMemory: Effect.Effect<number>
   /**
    * Every address a local network interface holds, in interface order. A server bound to `0.0.0.0` or `::` is reachable
    * at each of them; a page a browser opens from one of them is served by this machine. Empty off Node.

@@ -11,7 +11,18 @@ export {
   type CoreParticipantKind,
   type CoreScopeLevel,
 } from './vocabulary.ts'
-export { OnboardingCheck, OnboardingPrompt, OnboardingStep, Permission, PluginAccess, PluginManifest } from './manifest.ts'
+export {
+  OnboardingCheck,
+  OnboardingPrompt,
+  OnboardingStep,
+  Permission,
+  PluginAccess,
+  pluginApiVersion,
+  PluginManifest,
+  PluginPlacement,
+  requiredPlugins,
+} from './manifest.ts'
+export { satisfiesRange } from './version-range.ts'
 export { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
 export {
   ApprovalMode,

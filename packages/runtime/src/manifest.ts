@@ -1,4 +1,31 @@
 import { Schema } from 'effect'
+import { isVersionRange } from './version-range.ts'
+
+/** The plugin API (kernel + runtime contracts) this maocode provides; a manifest pins it with `requires.maocode`. */
+export const pluginApiVersion = '1.0.0'
+
+const VersionRange = Schema.String.check(Schema.makeFilter(isVersionRange, { message: 'a version range: 1.2.3, ^1.2, ~1.2, >=1 <2, ^1 || ^2, *' }))
+
+/** Where a plugin declares it runs. Only `local` has a loader today (plans/14 K6); the rest is recorded and shown. */
+export const PluginPlacement = Schema.Literals(['local', 'worker', 'remote'])
+export type PluginPlacement = typeof PluginPlacement.Type
+
+/** What a plugin needs from the machine it runs on; checked before it is enabled. */
+export const PluginResources = Schema.Struct({
+  /** Programs that must be on the `PATH` maocode starts with. */
+  binaries: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /** Environment variables that must be set (and non-empty). Their values are never read into output. */
+  env: Schema.optionalKey(
+    Schema.Array(
+      Schema.String.check(
+        Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/, { message: 'an environment variable name: A-Z, digits and "_", not starting with a digit' }),
+      ),
+    ),
+  ),
+  /** Physical memory the machine must have, in MB. */
+  memoryMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+})
+export type PluginResources = typeof PluginResources.Type
 
 /** How an onboarding step decides it is done: invoke a query and look at its output. */
 export const OnboardingCheck = Schema.Struct({
@@ -99,10 +126,16 @@ export const PluginManifest = Schema.Struct({
   config: Schema.optionalKey(Schema.NonEmptyString),
   requires: Schema.optionalKey(
     Schema.Struct({
-      plugins: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+      /** Plugin ids this plugin needs, each with an optional version range it was written against. */
+      plugins: Schema.optionalKey(Schema.Array(Schema.Union([Schema.NonEmptyString, Schema.Struct({ id: Schema.NonEmptyString, version: VersionRange })]))),
       operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+      /** The plugin API version this plugin is written against. */
+      maocode: Schema.optionalKey(VersionRange),
+      resources: Schema.optionalKey(PluginResources),
     }),
   ),
+  /** Where it runs. Only `local` has a loader today (plans/14 K6); `worker` and `remote` are recorded and shown. */
+  placement: Schema.optionalKey(PluginPlacement),
   capabilities: Schema.optionalKey(
     Schema.Struct({
       /** Operation ids (or `prefix.*`) the plugin serves. */
@@ -114,3 +147,10 @@ export const PluginManifest = Schema.Struct({
   onboarding: Schema.optionalKey(Schema.Array(OnboardingStep)),
 })
 export type PluginManifest = typeof PluginManifest.Type
+
+/** One required plugin: `range` is `undefined` when the manifest names the id without a version. */
+export type RequiredPlugin = { readonly id: string; readonly range: string | undefined }
+
+/** `requires.plugins` as `{ id, range }`; a bare id has no range. */
+export const requiredPlugins = (manifest: Pick<PluginManifest, 'requires'>): ReadonlyArray<RequiredPlugin> =>
+  (manifest.requires?.plugins ?? []).map(each => (typeof each === 'string' ? { id: each, range: undefined } : { id: each.id, range: each.version }))

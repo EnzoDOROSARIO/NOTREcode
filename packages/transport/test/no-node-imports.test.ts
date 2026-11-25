@@ -7,7 +7,7 @@ import { Effect, FileSystem, Path } from 'effect'
  * decision: prefer an Effect platform service.
  */
 const adapters = [
-  // `Host.networkAddresses`: no Effect service lists the machine's interfaces; a wildcard bind is reachable at each of them.
+  // `Host.networkAddresses` and `Host.totalMemory`: no Effect service lists the machine's interfaces or its physical memory; a wildcard bind is reachable at each of them.
   "packages/host/src/node.ts: from 'node:os",
   // `NodeHttpServer.make` needs the `node:http` server factory; every Node HTTP server binds through `makeNodeHttpServer`.
   "packages/transport/src/node-server.ts: from 'node:http",

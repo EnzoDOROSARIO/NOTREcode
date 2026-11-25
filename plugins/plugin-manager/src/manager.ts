@@ -1,7 +1,15 @@
 import { denyNetworkWrapper, Host } from '@maocode/host'
 import type { ConformanceReport } from '@maocode/conformance/report'
 import { type GenerationInfo, Kernel, type KernelShape } from '@maocode/kernel'
-import { type BuiltinPlugin, isBuiltinEnabled, type OnboardingStep, PluginControl, type PluginControlShape, type PluginManifest } from '@maocode/runtime'
+import {
+  type BuiltinPlugin,
+  isBuiltinEnabled,
+  type OnboardingStep,
+  PluginControl,
+  type PluginControlShape,
+  type PluginManifest,
+  requiredPlugins,
+} from '@maocode/runtime'
 import { Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
 import {
   type ConfigIssue,
@@ -204,12 +212,13 @@ export const makeManager = (options: ManagerOptions) =>
     /** Requirements of `known` that are not met when `enabledIds` are the plugins configured on. */
     const missingOf = (collected: Collected, known: Known, enabledIds: ReadonlySet<string>): ReadonlyArray<Requirement> => {
       const requires = known.manifest.requires
-      const plugins = (requires?.plugins ?? []).filter(id => !enabledIds.has(id))
+      const plugins = requiredPlugins(known.manifest).filter(each => !enabledIds.has(each.id))
       const declared = collected.known.filter(each => enabledIds.has(each.id)).flatMap(each => each.manifest.capabilities?.operations ?? [])
       const operations = (requires?.operations ?? []).filter(id => !collected.registered.has(id) && !declared.some(pattern => matchesOperation(pattern, id)))
       return [
-        ...plugins.map((id): Requirement => {
-          const target = collected.known.find(each => each.id === id)
+        ...plugins.map((each): Requirement => {
+          const id = each.id
+          const target = collected.known.find(known => known.id === id)
           return {
             kind: 'plugin',
             id,
@@ -338,7 +347,10 @@ export const makeManager = (options: ManagerOptions) =>
             installation: scopeSettings(yield* Store.readJsonObject(control.files.installation)),
             project: control.files.project === null || !trusted ? null : scopeSettings(yield* readScopeFile(control.files.project)),
           },
-          requires: [...(known.manifest.requires?.plugins ?? []), ...(known.manifest.requires?.operations ?? [])],
+          requires: [
+            ...requiredPlugins(known.manifest).map(each => (each.range === undefined ? each.id : `${each.id}@${each.range}`)),
+            ...(known.manifest.requires?.operations ?? []),
+          ],
           lock: known.lock ?? null,
           steps,
         }
@@ -443,7 +455,7 @@ export const makeManager = (options: ManagerOptions) =>
         } else {
           enabled.delete(known.id)
           const dependents = collected.known.filter(
-            other => other.configured && other.id !== known.id && (other.manifest.requires?.plugins ?? []).includes(known.id),
+            other => other.configured && other.id !== known.id && requiredPlugins(other.manifest).some(each => each.id === known.id),
           )
           if (dependents.length > 0)
             return yield* new PluginRequirementsMissing({
@@ -800,7 +812,7 @@ export const makeManager = (options: ManagerOptions) =>
               ? `Built-ins cannot be removed; disable it: mao plugins disable ${input.id}.`
               : '`mao plugins list` shows the installed plugins.',
           })
-        const dependents = collected.known.filter(other => other.configured && (other.manifest.requires?.plugins ?? []).includes(input.id))
+        const dependents = collected.known.filter(other => other.configured && requiredPlugins(other.manifest).some(each => each.id === input.id))
         if (dependents.length > 0)
           return yield* new PluginRequirementsMissing({
             id: input.id,

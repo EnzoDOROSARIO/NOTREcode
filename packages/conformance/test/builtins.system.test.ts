@@ -2,7 +2,7 @@ import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, type Plugin } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
-import { local, type RuntimeServices } from '@maocode/runtime'
+import { local, requiredPlugins, type RuntimeServices } from '@maocode/runtime'
 import { Config, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 // The CLI's composition root is the one list of every built-in (runtime entries plus CLI capabilities).
 import { capabilities, cliBuiltins } from '../../../apps/cli/src/profile.ts'
@@ -76,7 +76,7 @@ describe('built-in plugin conformance', () => {
             ({ plugin, entry, siblings }) =>
               runConformance(plugin, {
                 exposures,
-                requires: (entry.manifest?.requires?.plugins ?? []).flatMap(id => byId.get(id) ?? []),
+                requires: (entry.manifest === undefined ? [] : requiredPlugins(entry.manifest)).flatMap(each => byId.get(each.id) ?? []),
                 companions: siblings.filter(sibling => sibling.id !== plugin.id),
               }),
           )

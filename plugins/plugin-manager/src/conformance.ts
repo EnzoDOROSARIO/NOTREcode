@@ -42,7 +42,9 @@ export const builtinConformance = (options: {
       return yield* Effect.gen(function* () {
         const exposures = yield* exposuresOf(yield* Kernel)
         const members = yield* resolved(options.entry, options.config ?? {})
-        const required = options.catalog.filter(entry => (options.entry.manifest?.requires?.plugins ?? []).includes(entry.id))
+        const required = options.catalog.filter(entry =>
+          (options.entry.manifest?.requires?.plugins ?? []).some(each => (typeof each === 'string' ? each : each.id) === entry.id),
+        )
         const requires = (yield* Effect.forEach(required, entry =>
           Effect.orElseSucceed(entry.resolve({}), (): ReadonlyArray<Plugin<RuntimeServices>> => []),
         )).flat()

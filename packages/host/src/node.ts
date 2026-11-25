@@ -1,7 +1,8 @@
 import { Effect, Queue, Stream } from 'effect'
-// The host is the one place that reads what the machine is: no Effect service lists its network interfaces.
-// oxlint-disable-next-line no-restricted-imports -- listNetworkAddresses has no Effect equivalent; Bun and Node both expose node:os
-import { networkInterfaces } from 'node:os'
+// The host is the one place that reads what the machine is: no Effect service lists its network interfaces or its
+// physical memory.
+// oxlint-disable-next-line no-restricted-imports -- listNetworkAddresses and totalMemory have no Effect equivalent; Bun and Node both expose node:os
+import { networkInterfaces, totalmem } from 'node:os'
 import { type HostAddress, type HostShape, type HostSignal, HostSignalFailed } from './contracts.ts'
 
 /**
@@ -60,6 +61,13 @@ export const nodeHost: HostShape = {
   memory: Effect.sync(() => {
     const usage = current()?.memoryUsage()
     return { rss: usage?.rss ?? 0, heapUsed: usage?.heapUsed ?? 0, external: usage?.external ?? 0 }
+  }),
+  totalMemory: Effect.sync(() => {
+    try {
+      return totalmem()
+    } catch {
+      return 0
+    }
   }),
   networkAddresses: Effect.sync(addresses),
   isAlive: pid => Effect.sync(() => probe(pid)),
