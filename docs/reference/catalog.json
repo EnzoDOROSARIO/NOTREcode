@@ -3996,6 +3996,71 @@
       ]
     },
     {
+      "id": "doctor",
+      "description": "Check the installation and say how to fix each problem: home, database, config, plugins, trust, last known good build, AI accounts, background failures, database size.",
+      "version": "0.1.0",
+      "enabledByDefault": true,
+      "permissions": [
+        "fs"
+      ],
+      "operations": [
+        {
+          "id": "installation.doctor",
+          "kind": "query",
+          "description": "Checks the health of this installation and says how to fix each problem: home writable, database, config layers, plugins that failed or were reverted, project trust, the last-known-good build, AI accounts, background failures and database size. Plugins add their own findings. Reads only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao doctor"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "doctor.config",
+          "path": [
+            "plugins",
+            "builtin",
+            "doctor",
+            "config"
+          ],
+          "description": "The doctor plugin's configuration.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "doctor.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "doctor",
+            "enabled"
+          ],
+          "description": "Load the doctor plugin. Check the installation and say how to fix each problem: home, database, config, plugins, trust, last known good build, AI accounts, background failures, database size.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        }
+      ]
+    },
+    {
       "id": "drafts",
       "description": "Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed per draft.",
       "version": "0.1.0",
@@ -6106,6 +6171,28 @@
             "prices"
           ],
           "description": "Overrides a provider's default price for a model id.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        },
+        {
+          "key": "models.reasoningEfforts",
+          "path": [
+            "plugins",
+            "builtin",
+            "models",
+            "config",
+            "reasoningEfforts"
+          ],
+          "description": "Default reasoning effort per model id (or provider prefix) when a request names none; the exact id wins.",
           "scopes": [
             "installation",
             "project"
