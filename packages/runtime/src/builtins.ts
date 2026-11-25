@@ -21,6 +21,7 @@ import { backlogBuiltin } from './backlog-builtin.ts'
 import { collabBuiltins } from './collab-builtin.ts'
 import { ContentRuntime } from './content-builtins.ts'
 import { goalsBuiltin } from './goals-builtin.ts'
+import { integrationQueueBuiltin } from './integration-queue-builtin.ts'
 import { handoffBuiltin } from './handoff-builtin.ts'
 import { webToolsBuiltin } from './web-tools-builtin.ts'
 import { artifactsBuiltin } from './artifacts-builtin.ts'
@@ -308,6 +309,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   relayBuiltin(),
   // After threads, runs and reviews: the backlog observes messages.send and the review decisions.
   backlogBuiltin(),
+  // Off by default: it lands workspaces itself, so it loads once the installation asks for a queue.
+  integrationQueueBuiltin(),
   // After triggers, threads and the backlog: agent messages wake turns; tasks claim backlog items.
   ...collabBuiltins(),
   ...ContentRuntime.builtins(),

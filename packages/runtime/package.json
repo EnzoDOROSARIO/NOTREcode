@@ -37,6 +37,7 @@
     "@maocode/goals": "workspace:*",
     "@maocode/handoff": "workspace:*",
     "@maocode/inbox": "workspace:*",
+    "@maocode/integration-queue": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/language-host": "workspace:*",
     "@maocode/mcp": "workspace:*",

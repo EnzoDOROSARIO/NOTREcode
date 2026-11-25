@@ -13,6 +13,7 @@ import { fleetEnroll, fleetRun, fleetWorkers, testsPlan, testsRun } from '@maoco
 import { operations as draftsOperations } from '@maocode/drafts/contracts'
 import { operations as inboxOperations } from '@maocode/inbox/contracts'
 import { instructionsList, instructionsResolve } from '@maocode/instructions/contracts'
+import { operations as integrationQueueOperations } from '@maocode/integration-queue/contracts'
 import { operations as mcpOperations } from '@maocode/mcp/contracts'
 import { operations as memoryOperations } from '@maocode/memory/contracts'
 import { modelsInvoke, modelsList } from '@maocode/models/contracts'
@@ -91,6 +92,7 @@ const cliContracts = [
   ...memoryOperations,
   ...relayOperations,
   ...workspaceOperations,
+  ...integrationQueueOperations,
   ...inboxOperations,
   ...draftsOperations,
   ...mcpOperations,

@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Exit, Layer } from 'effect'
-import { builtinPlugins, exposureOf, InvalidConfig, loadConfig, local, mergeConfig } from '../src/index.ts'
+import { Kernel } from '@maocode/kernel'
+import { Effect, Exit, Layer, Option } from 'effect'
+import { builtinPlugins, exposureOf, InvalidConfig, loadConfig, local, mergeConfig, runtimeInfo } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const join = (...segments: ReadonlyArray<string>) => segments.join('/')
@@ -171,6 +172,32 @@ describe('config merge', () => {
       assert.include(invalid.message, 'scope')
       assert.include(invalid.hint, 'plugins.builtin.budgets.enabled to false')
     }).pipe(Effect.provide(platform)),
+  )
+
+  // Two boots: each builds the local runtime on a scratch home (SQLite, the config stores, the migration sweep).
+  it.live(
+    'the integration queue is opt-in: absent by default, loaded and callable once the installation enables it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const boot = Effect.gen(function* () {
+          const kernel = yield* Kernel
+          return {
+            ids: (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin,
+            listing: yield* Effect.option(kernel.operation('integrations.list')),
+          }
+        }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home })))))
+
+        const off = yield* boot
+        assert.notInclude(off.ids, 'integration-queue')
+        assert.isTrue(Option.isNone(off.listing), 'its operations are unregistered while the entry is off')
+
+        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'integration-queue': { enabled: true } } } })
+        const on = yield* boot
+        assert.include(on.ids, 'integration-queue')
+        assert.isTrue(Option.isSome(on.listing), 'enabling the entry loads the plugin and its operations')
+      }).pipe(Effect.provide(platform)),
+    30_000,
   )
 })
 

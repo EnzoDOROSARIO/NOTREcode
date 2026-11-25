@@ -32,6 +32,7 @@
     "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/instructions": "workspace:*",
+    "@maocode/integration-queue": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/memory": "workspace:*",

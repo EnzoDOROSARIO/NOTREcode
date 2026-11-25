@@ -482,6 +482,9 @@ importers:
       '@maocode/instructions':
         specifier: workspace:*
         version: link:../../plugins/instructions
+      '@maocode/integration-queue':
+        specifier: workspace:*
+        version: link:../../plugins/integration-queue
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -1173,6 +1176,9 @@ importers:
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../plugins/inbox
+      '@maocode/integration-queue':
+        specifier: workspace:*
+        version: link:../../plugins/integration-queue
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../kernel
