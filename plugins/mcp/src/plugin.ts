@@ -7,7 +7,7 @@ import { type Duration, Effect, Option, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { recordApprovalIssuer } from './approval-issuer.ts'
-import { defaultExposures, listTools } from './catalog.ts'
+import { defaultExposures, listTools, ToolCatalog } from './catalog.ts'
 import { harnessExposures } from './harness-exposures.ts'
 import { searchCatalog } from './search.ts'
 import { ToolSurfaces } from './surface.ts'
@@ -28,6 +28,7 @@ import {
   ServerConfig,
   toolsCall,
   toolsDescribe,
+  toolsIds,
   toolsExposed,
   toolsList,
   toolsSearch,
@@ -221,6 +222,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
           run: () => Effect.succeed(options.defaultExposures === false ? [] : [...defaultExposures, ...harnessExposures]),
         }),
         contribute(toolsList).impl({ name: 'registry', run: listTools }),
+        contribute(toolsIds).impl({ name: 'registry', run: ToolCatalog.ids }),
         contribute(toolsSearch).impl({ name: 'bm25', run: searchCatalog }),
         contribute(toolsDescribe).impl({ name: 'registry', run: input => ToolSurfaces.describe(input.operations) }),
         contribute(toolsCall).impl({ name: 'registry', run: ToolSurfaces.call }),

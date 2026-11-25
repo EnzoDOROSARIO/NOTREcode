@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { exposeTools, toolsList } from '@maocode/mcp/contracts'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Schema, type Scope } from 'effect'
@@ -124,6 +124,43 @@ describe.concurrent('deferred tools', () => {
       )
     }),
   )
+
+  live('the agent catalog reads ids, not tool schemas: `tools.list` is never invoked', () => {
+    let listCalls = 0
+    const counting = definePlugin({
+      id: 'count-list',
+      version: '1.0.0',
+      operations: [],
+      setup: Effect.succeed([
+        contribute(toolsList).observe({
+          name: 'count',
+          tap: event =>
+            Effect.sync(() => {
+              if (event._tag === 'Started') listCalls += 1
+            }),
+        }),
+      ]),
+    })
+    return Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          plugins: [catalogPlugin, counting],
+          turns: [],
+          agentLoop: { defaultModel: model },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('hi')
+          const before = yield* kernel.invoke(agentTools, { threadId })
+          assert.isAtLeast(before.catalog.size, 12)
+          assert.strictEqual(listCalls, 0, 'tools.ids built the catalog: no JSON Schema is built per model call')
+        }),
+      )
+    })
+  })
 
   live('deferring cuts the tools in the prompt: fewer schemas and bytes than eager for the same catalog; auto stays eager when small', () =>
     Effect.gen(function* () {

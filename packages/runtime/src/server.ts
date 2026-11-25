@@ -77,7 +77,7 @@ interface Live {
   routes: ReadonlyArray<MountedRoute>
 }
 
-const ToolIds = Schema.Struct({ tools: Schema.Array(Schema.Struct({ operation: Schema.String })) })
+const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String) })
 
 const admin = new Set(adminOperations)
 
@@ -148,10 +148,10 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       }
     })
 
-  // `tools.list` per generation: a plugin that exposes an operation (or a reload that drops one) changes what `@tools` serves.
-  const refreshTools = options.kernel.invokeEncoded('tools.list', {}).pipe(
+  // `tools.ids` per generation: a plugin that exposes an operation (or a reload that drops one) changes what `@tools` serves.
+  const refreshTools = options.kernel.invokeEncoded('tools.ids', {}).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(ToolIds)),
-    Effect.map(list => new Set(list.tools.map(tool => tool.operation))),
+    Effect.map(list => new Set(list.operations)),
     withLocalParticipant({ participant: options.config.participant, project: null }),
     Effect.tap(ids =>
       Effect.sync(() => {

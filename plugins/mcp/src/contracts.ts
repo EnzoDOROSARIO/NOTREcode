@@ -105,6 +105,14 @@ export const toolsList = defineOperation({
   output: Schema.Struct({ tools: Schema.Array(ToolDescriptor), resources: Schema.Array(ResourceDescriptor) }),
 })
 
+export const toolsIds = defineOperation({
+  id: 'tools.ids',
+  kind: 'query',
+  description: 'The operation ids tools.list would list for the same input, without building their JSON Schemas: for callers that only need ids.',
+  input: ToolsListInput,
+  output: Schema.Struct({ operations: Schema.Array(Schema.String) }),
+})
+
 export const ToolMatch = Schema.Struct({
   operation: Schema.String,
   kind: Schema.Literals(['query', 'mutation']),
@@ -442,6 +450,7 @@ export const eventsPublish = defineOperation({
 export const operations = [
   toolsExposed,
   toolsList,
+  toolsIds,
   toolsSearch,
   toolsDescribe,
   toolsCall,

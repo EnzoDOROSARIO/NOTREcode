@@ -1,5 +1,5 @@
 import { type AnyOperation, Kernel } from '@maocode/kernel'
-import { toolsList, toolsSearch } from '@maocode/mcp/contracts'
+import { toolsIds, toolsSearch } from '@maocode/mcp/contracts'
 import type { ToolSpec } from '@maocode/models/contracts'
 import type { Message } from '@maocode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
@@ -18,22 +18,22 @@ const matches = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.st
 const estimateSpecTokens = (specs: ReadonlyArray<ToolSpec>) => (specs.length === 0 ? 0 : Math.ceil(JSON.stringify(specs).length / 4))
 
 /**
- * The operation ids of an agent's catalog: its `deferredTools` patterns resolved through `tools.list` (so only unary,
+ * The operation ids of an agent's catalog: its `deferredTools` patterns resolved through `tools.ids` (so only unary,
  * loaded operations), without the tools it always has and without `tools.search` itself. Empty without the MCP plugin.
  */
 const catalogOf = (agent: ResolvedAgent, always: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const patterns = agent.deferral.catalog
-    if (patterns.length === 0 || !(yield* registered(toolsList.id))) return []
+    if (patterns.length === 0 || !(yield* registered(toolsIds.id))) return []
     const kernel = yield* Kernel
     const exclude = patterns.flatMap(pattern => (pattern.startsWith('!') ? [pattern.slice(1)] : []))
     const include = patterns.filter(pattern => !pattern.startsWith('!') && pattern !== exposedMark)
     const exposed = patterns.includes(exposedMark)
-    const listed = yield* kernel.invoke(toolsList, exposed ? { include, exclude } : { scope: 'all', exclude })
+    const listed = yield* kernel.invoke(toolsIds, exposed ? { include, exclude } : { scope: 'all', exclude })
     const skip = new Set([...always, toolsSearch.id])
     return AgentPresets.filterTools(
       agent,
-      listed.tools.map(tool => tool.operation).filter(id => !skip.has(id) && (exposed || include.some(pattern => matches(pattern, id)))),
+      listed.operations.filter(id => !skip.has(id) && (exposed || include.some(pattern => matches(pattern, id)))),
     )
   })
 

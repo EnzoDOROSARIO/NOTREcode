@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
-import { listTools } from './catalog.ts'
-import type { ToolDescriptor, ToolsSearchInput } from './contracts.ts'
+import { ToolCatalog } from './catalog.ts'
+import type { ToolsSearchInput } from './contracts.ts'
 
 /** Lowercase words of an id or a description: `mcp.github.createIssue` → `mcp github create issue`; plurals folded. */
 const tokenize = (text: string) =>
@@ -38,15 +38,22 @@ const k1 = 1.2
 const b = 0.75
 
 interface SearchHit {
-  readonly tool: ToolDescriptor
+  readonly tool: SearchableTool
   readonly score: number
+}
+
+/** What ranking reads: no JSON Schema, so `tools.search` never builds one. */
+interface SearchableTool {
+  readonly operation: string
+  readonly kind: 'query' | 'mutation'
+  readonly description: string
 }
 
 /**
  * Ranks tools for a query. `select:a,b` returns exactly those ids; `/regex/` matches ids and descriptions; anything
  * else is BM25 over the id (weighted) and the description, the scheme Anthropic's tool search and dshfiles use.
  */
-const searchTools = (tools: ReadonlyArray<ToolDescriptor>, query: string, limit: number): ReadonlyArray<SearchHit> => {
+const searchTools = (tools: ReadonlyArray<SearchableTool>, query: string, limit: number): ReadonlyArray<SearchHit> => {
   const trimmed = query.trim()
   if (trimmed.startsWith('select:')) {
     const wanted = trimmed
@@ -103,7 +110,12 @@ const safeRegex = (source: string, flags: string) => {
 export const searchCatalog = (input: ToolsSearchInput) =>
   Effect.gen(function* () {
     const { query, limit, ...scope } = input
-    const { tools } = yield* listTools(scope)
+    const { entries } = yield* ToolCatalog.select(scope)
+    const tools: ReadonlyArray<SearchableTool> = entries.map(entry => ({
+      operation: entry.operation.id,
+      kind: entry.operation.kind === 'query' ? 'query' : 'mutation',
+      description: entry.operation.description ?? entry.operation.id,
+    }))
     const hits = searchTools(tools, query, limit ?? 5)
     return {
       tools: hits.map(hit => ({ operation: hit.tool.operation, kind: hit.tool.kind, description: shortDescription(hit.tool.description) })),

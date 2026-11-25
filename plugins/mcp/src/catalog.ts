@@ -17,6 +17,11 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'inbox.list' },
   { _tag: 'Tool', operation: 'inbox.counts' },
   { _tag: 'Tool', operation: 'tools.list' },
+  {
+    _tag: 'Internal',
+    operation: 'tools.ids',
+    reason: 'the selection of tools.list without its JSON Schemas: agent-loop, tools.search and the runtime server call it; tools.list is the exposed read',
+  },
   { _tag: 'Tool', operation: 'tools.search' },
   { _tag: 'Tool', operation: 'tools.describe', cli: { positional: ['operations'] } },
   { _tag: 'Tool', operation: 'tools.call', cli: { positional: ['operation'] } },
@@ -75,8 +80,7 @@ export const jsonSchemaOf = (codec: Schema.Top): Schema.Json => {
 
 const matches = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
 
-const describeTool = (operation: AnyOperation, exposure: Extract<Exposure, { _tag: 'Tool' }> | undefined): ToolDescriptor | undefined => {
-  if (!isUnaryOperation(operation)) return undefined
+const describeTool = (operation: AnyOperation, exposure: ToolExposure | undefined): ToolDescriptor => {
   const kind = operation.kind === 'query' ? 'query' : 'mutation'
   return {
     operation: operation.id,
@@ -93,8 +97,16 @@ const describeTool = (operation: AnyOperation, exposure: Extract<Exposure, { _ta
   }
 }
 
-/** `tools.list`: the marked exposures (plus `include`), resolved against the operations this generation serves. */
-export const listTools = (input: ToolsListInput) =>
+interface SelectedTool {
+  readonly operation: AnyOperation
+  readonly exposure: ToolExposure | undefined
+}
+
+/**
+ * The marked exposures (plus `include`) resolved against the unary operations this generation serves: what `tools.list`
+ * and `tools.ids` both start from, without building a JSON Schema.
+ */
+const selectTools = (input: ToolsListInput) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const registry = new Map((yield* kernel.operations).map(operation => [operation.id, operation]))
@@ -108,13 +120,12 @@ export const listTools = (input: ToolsListInput) =>
       input.scope === 'all'
         ? [...registry.keys()]
         : [...markedTools.keys(), ...[...registry.keys()].filter(id => (input.include ?? []).some(pattern => matches(pattern, id)))]
-    const tools = [...new Set(ids)]
+    const entries = [...new Set(ids)]
       .filter(wanted)
       .sort()
-      .flatMap(id => {
+      .flatMap((id): ReadonlyArray<SelectedTool> => {
         const operation = registry.get(id)
-        const described = operation === undefined ? undefined : describeTool(operation, markedTools.get(id))
-        return described === undefined ? [] : [described]
+        return operation === undefined || !isUnaryOperation(operation) ? [] : [{ operation, exposure: markedTools.get(id) }]
       })
     const resources = marked.flatMap((entry): ReadonlyArray<ResourceDescriptor> => {
       if (entry._tag !== 'Resource') return []
@@ -133,5 +144,21 @@ export const listTools = (input: ToolsListInput) =>
         },
       ]
     })
-    return { tools, resources }
+    return { entries, resources }
   })
+
+/** `tools.list`: the marked exposures (plus `include`), resolved against the operations this generation serves. */
+export const listTools = (input: ToolsListInput) =>
+  Effect.map(selectTools(input), selected => ({
+    tools: selected.entries.map(entry => describeTool(entry.operation, entry.exposure)),
+    resources: selected.resources,
+  }))
+
+/** `tools.ids`: the same selection, keeping only the ids: no JSON Schema is built. */
+const listToolIds = (input: ToolsListInput) => Effect.map(selectTools(input), selected => ({ operations: selected.entries.map(entry => entry.operation.id) }))
+
+/** The catalog every caller starts from: the selection without schemas (`select`), and its ids (`ids`). */
+export class ToolCatalog {
+  static readonly select = selectTools
+  static readonly ids = listToolIds
+}
