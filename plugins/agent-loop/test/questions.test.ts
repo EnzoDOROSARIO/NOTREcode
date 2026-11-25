@@ -8,7 +8,7 @@ import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
-import { messagesSend } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, threadsLink } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope } from 'effect'
 import { inboxPlugin } from '@maocode/inbox'
 import { inboxList } from '@maocode/inbox/contracts'
@@ -65,6 +65,15 @@ const pendingOf = (kernel: KernelShape) =>
       yield* Effect.yieldNow
     }
   })
+
+/** The `questions.ask` tool calls a relay posted in `thread` (the asking fiber's `postRelay` wrote them). */
+const relayedCallsIn = (kernel: KernelShape, thread: string) =>
+  kernel.invoke(messagesList, { thread, order: 'desc', limit: 200 }).pipe(
+    withInvocation(alice),
+    Effect.map(page =>
+      page.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'ToolCall' && part.tool === questionsAsk.id ? [part] : []))),
+    ),
+  )
 
 describe('questions (ask the user)', () => {
   it.live('an agent asks, the call waits, the user answers, and the agent gets the choice; the inbox shows the question', () =>
@@ -180,6 +189,61 @@ describe('questions (ask the user)', () => {
         assert.deepStrictEqual((yield* Fiber.join(asking)).selected, ['Yes'])
         yield* Deferred.await(ready)
         assert.strictEqual((yield* kernel.invoke(questionsGet, { threadId: thread.id, callId: 'call-7' })).status, 'answered')
+      }),
+    ),
+  )
+
+  it.live("a subagent's question is relayed to the top thread of its delegation chain and answered there", () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const parent = yield* createThread(kernel)
+        const child = yield* createThread(kernel)
+        const grandchild = yield* createThread(kernel)
+        yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'delegation' }).pipe(withInvocation(alice))
+        yield* kernel.invoke(threadsLink, { threadId: grandchild.id, parentId: child.id, kind: 'delegation' }).pipe(withInvocation(alice))
+
+        const asking = yield* kernel
+          .invoke(questionsAsk, { question: 'Ship it today?', options: [{ label: 'Yes' }, { label: 'No' }] })
+          .pipe(withInvocation(agentIn(grandchild.id)), Effect.forkScoped)
+        const pending = yield* pendingOf(kernel)
+
+        assert.strictEqual(pending.relayThreadId, parent.id)
+        const [call] = yield* relayedCallsIn(kernel, parent.id)
+        assert.strictEqual(call?.callId, `question:${pending.id}`)
+        assert.deepNestedInclude(call?.input ?? {}, { question: 'Ship it today?', questionId: pending.id, askedIn: grandchild.id })
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(questionsList, { threadId: parent.id }).pipe(withInvocation(alice))).map(question => question.id),
+          [pending.id],
+        )
+        assert.strictEqual((yield* kernel.invoke(questionsGet, { threadId: parent.id, callId: call?.callId ?? '' }).pipe(withInvocation(alice))).id, pending.id)
+        const inbox = yield* kernel.invoke(inboxList, {}).pipe(withInvocation(alice))
+        const item = inbox.items.find(each => each.title === 'Question: Ship it today?')
+        assert.strictEqual(item?.thread, parent.id)
+        assert.include(item?.body, `Asked by a subagent in thread ${grandchild.id}.`)
+
+        yield* kernel.invoke(questionsAnswer, { id: pending.id, selected: ['Yes'] }).pipe(withInvocation(alice))
+        assert.deepStrictEqual((yield* Fiber.join(asking)).selected, ['Yes'])
+        const closed = yield* kernel.invoke(messagesList, { thread: parent.id, order: 'desc', limit: 200 }).pipe(withInvocation(alice))
+        const result = closed.messages.flatMap(message => message.parts).find(part => part._tag === 'ToolResult' && part.callId === call?.callId)
+        assert.deepNestedInclude(result ?? {}, { 'output.status': 'answered', 'output.selected': ['Yes'] })
+      }),
+    ),
+  )
+
+  it.live('relayToParent off keeps a subagent question in its own thread', () =>
+    withQuestions({ pollMillis: 10, relayToParent: false }, kernel =>
+      Effect.gen(function* () {
+        const parent = yield* createThread(kernel)
+        const child = yield* createThread(kernel)
+        yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'delegation' }).pipe(withInvocation(alice))
+        const asking = yield* kernel
+          .invoke(questionsAsk, { question: 'Tag the release?', options: [{ label: 'Yes' }] })
+          .pipe(withInvocation(agentIn(child.id)), Effect.forkScoped)
+        const pending = yield* pendingOf(kernel)
+        assert.isUndefined(pending.relayThreadId)
+        assert.deepStrictEqual(yield* kernel.invoke(messagesList, { thread: parent.id }).pipe(withInvocation(alice)), { messages: [], next: null })
+        yield* kernel.invoke(questionsAnswer, { id: pending.id, selected: ['Yes'] }).pipe(withInvocation(alice))
+        assert.deepStrictEqual((yield* Fiber.join(asking)).selected, ['Yes'])
       }),
     ),
   )

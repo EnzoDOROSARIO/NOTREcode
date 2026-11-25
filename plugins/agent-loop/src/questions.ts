@@ -3,7 +3,7 @@ import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { contribute, CurrentInvocation, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Migration, migrate } from '@maocode/storage-sqlite'
-import { messagesList } from '@maocode/threads/contracts'
+import { type MessagePart, messagesList, messagesSend, threadsTree } from '@maocode/threads/contracts'
 import { Clock, Deferred, Duration, Effect, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -37,12 +37,23 @@ const migrations: ReadonlyArray<Migration> = [
       ).pipe(Effect.asVoid),
     ),
   },
+  {
+    id: '002-questions-relay',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          // The top thread of the asking thread's delegation chain, where the question is relayed; null for earlier rows.
+          sql`ALTER TABLE inbox_questions ADD COLUMN relay_thread_id TEXT`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const QuestionJson = Schema.fromJsonString(Question)
 const decodeQuestion = Schema.decodeUnknownEffect(QuestionJson)
 const encodeQuestion = Schema.encodeEffect(QuestionJson)
-const AskedInput = Schema.Struct({ question: Schema.String })
+const AskedInput = Schema.Struct({ question: Schema.String, questionId: Schema.optionalKey(Schema.String) })
 const decodeAskedInput = Schema.decodeUnknownOption(AskedInput)
 /** The agent loop stamps each step's messages with its run (`agent.step`); the call's run is the asking call's correlation. */
 const decodeStepStamp = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))
@@ -146,8 +157,8 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
       Effect.flatMap(
         encodeQuestion(question),
         json =>
-          sql`INSERT INTO inbox_questions (id, call_key, recipient, thread_id, status, created_at, question)
-              VALUES (${question.id}, ${key}, ${question.recipient}, ${question.threadId}, ${question.status}, ${question.createdAt}, ${json})`,
+          sql`INSERT INTO inbox_questions (id, call_key, recipient, thread_id, relay_thread_id, status, created_at, question)
+              VALUES (${question.id}, ${key}, ${question.recipient}, ${question.threadId}, ${question.relayThreadId ?? null}, ${question.status}, ${question.createdAt}, ${json})`,
       ).pipe(Effect.asVoid, Effect.mapError(storageFailure))
     /** Moves a pending question on; false when another answer (or the expiry) got there first. */
     const settle = (question: Question) =>
@@ -193,15 +204,60 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         return outcomeOf(current)
       }).pipe(Effect.ensuring(Effect.sync(() => pending.delete(question.id))))
 
+    const relayCallId = (id: string) => `question:${id}`
+    const callIdOf = (part: MessagePart) => (part._tag === 'ToolCall' || part._tag === 'ToolResult' ? part.callId : undefined)
+
+    /**
+     * The top thread of a thread's delegation chain: walk `threads.tree` parent edges while they are `delegation` links.
+     * Null for a top-level thread, for a chain that never leaves `threadId`, and when the threads plugin is not loaded.
+     */
+    const delegationRoot = (threadId: string) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const tree = yield* kernel.invoke(threadsTree, { threadId }).pipe(Effect.orElseSucceed(() => null))
+        if (tree === null) return null
+        const parents = new Map(tree.nodes.map(node => [node.thread.id, node.parent]))
+        let current = threadId
+        for (let hop = 0; hop < 64; hop++) {
+          const parent = parents.get(current)
+          if (parent === undefined || parent === null || parent.kind !== 'delegation') break
+          current = parent.threadId
+        }
+        return current === threadId ? null : current
+      })
+
+    /** Posts a relayed part in the parent thread once: a resumed turn re-runs the ask and must not duplicate the row. */
+    const postRelay = (thread: string, part: MessagePart) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const callId = callIdOf(part)
+        const page = yield* kernel.invoke(messagesList, { thread, order: 'desc', limit: 200 }).pipe(Effect.orElseSucceed(() => ({ messages: [], next: null })))
+        const posted = page.messages.some(message => message.parts.some(each => each._tag === part._tag && callIdOf(each) === callId))
+        if (!posted) yield* kernel.invoke(messagesSend, { thread, parts: [part] })
+      }).pipe(Effect.catchCause(cause => Effect.logWarning(`question relay to ${thread} failed; the question still waits in its own thread`, cause)))
+
+    const closeRelay = (question: Question, outcome: AskOutcome) =>
+      question.relayThreadId === undefined
+        ? Effect.void
+        : postRelay(question.relayThreadId, { _tag: 'ToolResult', callId: relayCallId(question.id), output: { ...outcome }, isError: false })
+
     const notify = (question: Question) =>
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const choices = question.options.map(option => `- ${option.label}${option.description === undefined ? '' : `: ${option.description}`}`)
+        const thread = question.relayThreadId ?? question.threadId
         yield* kernel.invokeEncoded('notifications.send', {
           participant: { id: question.recipient, kind: 'human', installation: null },
           title: `Question: ${question.question.split('\n')[0] ?? ''}`.slice(0, 200),
-          body: [question.question, ...choices, `Answer in the thread, or: mao questions answer ${question.id} --selected '["…"]'`].join('\n').slice(0, 2_000),
-          ...(question.threadId === null ? {} : { thread: question.threadId }),
+          body: [
+            question.question,
+            ...choices,
+            ...(question.relayThreadId === undefined ? [] : [`Asked by a subagent in thread ${question.threadId}.`]),
+            `Answer in the thread, or: mao questions answer ${question.id} --selected '["…"]'`,
+          ]
+            .join('\n')
+            .slice(0, 2_000),
+          ...(thread === null ? {} : { thread }),
           source: { kind: 'question', id: question.id },
         })
       }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${question.id}: no inbox row (the inbox plugin is not loaded)`, cause)))
@@ -212,9 +268,14 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         const threadId = input.threadId ?? invocation.scope.thread ?? null
         const key = callKey({ runId: invocation.correlationId, threadId, question: input.question })
         const known = yield* byKey(key)
-        if (Option.isSome(known)) return yield* wait(known.value)
+        if (Option.isSome(known)) {
+          const outcome = yield* wait(known.value)
+          yield* closeRelay(known.value, outcome)
+          return outcome
+        }
+        const relay = settings.relayToParent === false || threadId === null ? null : yield* delegationRoot(threadId)
         const now = yield* Clock.currentTimeMillis
-        const question: Question = {
+        const asked: Question = {
           id: crypto.randomUUID(),
           askedBy: invocation.participant.id,
           recipient: humanBehind(invocation.participant),
@@ -229,9 +290,27 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
           createdAt: now,
           expiresAt: now + (input.timeoutSeconds ?? defaultTimeout) * 1_000,
         }
+        const question: Question = relay === null ? asked : { ...asked, relayThreadId: relay }
         yield* insert(question, key)
+        if (relay !== null)
+          yield* postRelay(relay, {
+            _tag: 'ToolCall',
+            callId: relayCallId(question.id),
+            tool: questionsAsk.id,
+            input: {
+              question: input.question,
+              options: question.options.map(option =>
+                option.description === undefined ? { label: option.label } : { label: option.label, description: option.description },
+              ),
+              multiSelect: question.multiSelect,
+              questionId: question.id,
+              askedIn: threadId,
+            },
+          })
         yield* notify(question)
-        return yield* wait(question)
+        const outcome = yield* wait(question)
+        yield* closeRelay(question, outcome)
+        return outcome
       }).pipe(Effect.withSpan('question ask', { attributes: { options: input.options?.length ?? 0 } }))
 
     const answer = (input: typeof questionsAnswer.input.Type) =>
@@ -286,7 +365,10 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
                 each._tag === 'Extension' && each.kind === 'agent.step' ? Option.toArray(decodeStepStamp(each.data)) : [],
               )
               const runId = stamp[0]?.runId ?? message.correlationId.split('/')[0] ?? ''
-              if (Option.isSome(asked)) return yield* byKey(callKey({ runId, threadId, question: asked.value.question }))
+              if (Option.isSome(asked)) {
+                if (asked.value.questionId !== undefined) return yield* byId(asked.value.questionId)
+                return yield* byKey(callKey({ runId, threadId, question: asked.value.question }))
+              }
             }
         return Option.none<Question>()
       })
@@ -314,7 +396,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         const threadId = input.threadId ?? null
         return yield* rows(
           sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE recipient = ${recipient}
-              AND (${status} = 'all' OR status = 'pending') AND (${threadId} IS NULL OR thread_id = ${threadId})
+              AND (${status} = 'all' OR status = 'pending') AND (${threadId} IS NULL OR thread_id = ${threadId} OR relay_thread_id = ${threadId})
               ORDER BY created_at DESC LIMIT ${limit}`,
         )
       })

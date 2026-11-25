@@ -35,6 +35,8 @@ export const Question = Schema.Struct({
   askedBy: Schema.String,
   recipient: Schema.String,
   threadId: Schema.NullOr(Schema.String),
+  /** The top thread of the asking thread's delegation chain, where the question is relayed; absent when asked in a top-level thread. */
+  relayThreadId: Schema.optionalKey(Schema.String),
   question: Schema.String,
   options: Schema.Array(QuestionOption),
   multiSelect: Schema.Boolean,
@@ -136,5 +138,7 @@ export const QuestionsOptions = Schema.Struct({
   defaultTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 3_600 }))),
   /** How often a waiting call looks for an answer given in another process. Default 1000 ms. */
   pollMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 60_000 }))),
+  /** Relay a subagent's question to the top thread of its delegation chain. Default on. */
+  relayToParent: Schema.optionalKey(Schema.Boolean),
 })
 export type QuestionsOptions = typeof QuestionsOptions.Type
