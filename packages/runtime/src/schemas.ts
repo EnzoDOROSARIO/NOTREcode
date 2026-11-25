@@ -17,5 +17,9 @@ export class ConfigStoreFailure extends Schema.TaggedError<ConfigStoreFailure>()
 export const PendingRestart = Schema.Struct({ key: Schema.String, reason: Schema.String, hint: Schema.String })
 export type PendingRestart = typeof PendingRestart.Type
 
+/** Where a plugin declares it runs. Only `local` has a loader today (plans/14 K6); the rest is recorded and shown. */
+export const PluginPlacement = Schema.Literals(['local', 'worker', 'remote'])
+export type PluginPlacement = typeof PluginPlacement.Type
+
 export { SettingApply } from './settings.ts'
 export { deprecatedSetting, SettingDeprecation, settingDeprecationKey } from './settings.ts'

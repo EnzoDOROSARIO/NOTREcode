@@ -4,6 +4,7 @@ import { ServerConfig } from '@maocode/mcp/contracts'
 import { PromptContent } from '@maocode/prompt-stash/contracts'
 import { SkillFiles, SkillName } from '@maocode/skills/contracts'
 import { TriggerSpec } from '@maocode/triggers/contracts'
+import { PluginPlacement } from '@maocode/runtime/schemas'
 import { Schema } from 'effect'
 
 /** Where a plugin comes from. Recorded in `plugins.lock.json` exactly as requested, so `plugins.update` can follow it. */
@@ -48,6 +49,8 @@ export const LockEntry = Schema.Struct({
   kind: Schema.optionalKey(Schema.Literals(['stdio', 'wasm', 'lua'])),
   /** `stdio`: the program and its arguments, relative to the content directory. */
   command: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The manifest's `placement` when it is not `local`. Recorded and shown; only `local` has a loader (plans/14 K6). */
+  placement: Schema.optionalKey(PluginPlacement),
 })
 export type LockEntry = typeof LockEntry.Type
 
@@ -72,8 +75,12 @@ export const ConfigScope = Schema.Literals(['installation', 'project'])
 export type ConfigScope = typeof ConfigScope.Type
 
 export const Requirement = Schema.Struct({
-  kind: Schema.Literals(['plugin', 'operation']),
+  kind: Schema.Literals(['plugin', 'operation', 'runtime', 'resource']),
   id: Schema.String,
+  /** What the manifest asks for: a version range, `on PATH`, `set`, `512 MB`. */
+  wanted: Schema.optionalKey(Schema.String),
+  /** What this installation has: the installed version, `missing`, `not set`, `256 MB`. */
+  found: Schema.optionalKey(Schema.String),
   /** What to run to satisfy it. */
   fix: Schema.String,
 })
@@ -93,6 +100,8 @@ export const PluginSummary = Schema.Struct({
   permissions: Schema.Array(Schema.String),
   /** Requirements that are not met right now. */
   missing: Schema.Array(Requirement),
+  /** Where the manifest says it runs. Only `local` has a loader today (plans/14 K6). */
+  placement: PluginPlacement,
   configurable: Schema.Boolean,
   /** Pending onboarding steps. */
   onboarding: Schema.Number,

@@ -35,6 +35,16 @@ const AccountsView = Schema.Array(
   }),
 )
 
+/** What `plugins.list` reports of each plugin's unmet requirements, decoded locally so the check needs no manager dependency. */
+const RequirementsView = Schema.Array(
+  Schema.Struct({
+    id: Schema.String,
+    missing: Schema.Array(
+      Schema.Struct({ id: Schema.String, wanted: Schema.optionalKey(Schema.String), found: Schema.optionalKey(Schema.String), fix: Schema.String }),
+    ),
+  }),
+)
+
 /** `mao doctor`: the generated command, MCP tool, agent tool and web palette action of one exposed query. */
 const exposures = exposeTools({
   name: 'doctor',
@@ -110,6 +120,24 @@ export const doctorPlugin = definePlugin({
 
     const pluginsCheck = Effect.fn('doctor plugins')(function* () {
       const kernel = yield* Kernel
+      // A hand-edited config is applied without a boot check, so an enabled plugin whose manifest requirements are unmet
+      // only shows here (and in `plugins.list`): name it with the fix, or nothing tells the user why it does not work.
+      const unmet = yield* kernel.invokeEncoded('plugins.list', {}).pipe(
+        Effect.flatMap(encoded => Schema.decodeUnknownEffect(RequirementsView)(encoded)),
+        Effect.map(plugins => plugins.filter(plugin => plugin.missing.length > 0)),
+        Effect.catchTag('ResolutionError', () => Effect.succeed([])),
+        Effect.orElseSucceed(() => []),
+      )
+      if (unmet.length > 0) {
+        const described = unmet.flatMap(plugin =>
+          plugin.missing.map(item =>
+            item.wanted === undefined
+              ? `${plugin.id}: ${item.id}\n→ ${item.fix}`
+              : `${plugin.id}: ${item.id} wants ${item.wanted}, found ${item.found ?? 'unknown'}\n→ ${item.fix}`,
+          ),
+        )
+        return warn('plugins', `${unmet.length} plugin(s) have unmet requirements: ${unmet.map(plugin => plugin.id).join(', ')}`, described.join('\n'))
+      }
       const history = yield* kernel.invoke(pluginsHistory, {}).pipe(Effect.catchTag('ResolutionError', () => Effect.succeed(undefined)))
       if (history === undefined) return skipped('plugins', 'plugin-host is off')
       const rejected = history.filter(entry => entry.status === 'rejected')

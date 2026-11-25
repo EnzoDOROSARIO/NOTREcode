@@ -8,9 +8,11 @@ import {
   PluginControl,
   type PluginControlShape,
   type PluginManifest,
+  pluginApiVersion,
   requiredPlugins,
+  satisfiesRange,
 } from '@maocode/runtime'
-import { Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
 import {
   type ConfigIssue,
   type ConfigScope,
@@ -209,22 +211,55 @@ export const makeManager = (options: ManagerOptions) =>
       return loaded ? 'enabled' : 'failed'
     }
 
+    /** The version this installation has of `known`: its lock entry, its manifest, else what the generation loaded. */
+    const versionOf = (collected: Collected, known: Known): string | undefined =>
+      known.lock?.version ?? known.manifest.version ?? collected.generation.plugins.find(plugin => known.members.includes(plugin.id))?.version
+
     /** Requirements of `known` that are not met when `enabledIds` are the plugins configured on. */
     const missingOf = (collected: Collected, known: Known, enabledIds: ReadonlySet<string>): ReadonlyArray<Requirement> => {
       const requires = known.manifest.requires
-      const plugins = requiredPlugins(known.manifest).filter(each => !enabledIds.has(each.id))
       const declared = collected.known.filter(each => enabledIds.has(each.id)).flatMap(each => each.manifest.capabilities?.operations ?? [])
       const operations = (requires?.operations ?? []).filter(id => !collected.registered.has(id) && !declared.some(pattern => matchesOperation(pattern, id)))
+      const runtime: ReadonlyArray<Requirement> =
+        requires?.maocode === undefined || satisfiesRange({ version: pluginApiVersion, range: requires.maocode })
+          ? []
+          : [
+              {
+                kind: 'runtime',
+                id: 'maocode',
+                wanted: requires.maocode,
+                found: pluginApiVersion,
+                fix: `update maocode, or install a release of ${known.id} written for plugin API ${pluginApiVersion}`,
+              },
+            ]
       return [
-        ...plugins.map((each): Requirement => {
-          const id = each.id
-          const target = collected.known.find(known => known.id === id)
-          return {
-            kind: 'plugin',
-            id,
-            fix: target === undefined ? `install it: mao plugins install <source of ${id}>` : `enable it: mao plugins enable ${id}`,
-          }
+        ...requiredPlugins(known.manifest).flatMap((each): ReadonlyArray<Requirement> => {
+          const target = collected.known.find(other => other.id === each.id)
+          if (!enabledIds.has(each.id))
+            return [
+              {
+                kind: 'plugin',
+                id: each.id,
+                fix: target === undefined ? `install it: mao plugins install <source of ${each.id}>` : `enable it: mao plugins enable ${each.id}`,
+              },
+            ]
+          if (each.range === undefined) return []
+          const found = target === undefined ? undefined : versionOf(collected, target)
+          if (found !== undefined && satisfiesRange({ version: found, range: each.range })) return []
+          return [
+            {
+              kind: 'plugin',
+              id: each.id,
+              wanted: each.range,
+              found: found ?? 'unknown',
+              fix:
+                target?.kind === 'builtin'
+                  ? `this maocode ships ${each.id} ${found ?? 'unknown'}; update maocode or ask the author of ${known.id} to widen the range`
+                  : `update it: mao plugins update ${each.id} (or install a version matching ${each.range})`,
+            },
+          ]
         }),
+        ...runtime,
         ...operations.map((id): Requirement => {
           const provider = collected.known.find(each => (each.manifest.capabilities?.operations ?? []).some(pattern => matchesOperation(pattern, id)))
           return {
@@ -238,6 +273,101 @@ export const makeManager = (options: ManagerOptions) =>
         }),
       ]
     }
+
+    /** What the machine must provide for `manifest`: binaries on `PATH`, environment variables set, physical memory. */
+    const resourcesMissing = (manifest: Manifest) =>
+      Effect.gen(function* () {
+        const resources = manifest.requires?.resources
+        if (resources === undefined) return []
+        const path = yield* Path.Path
+        const files = yield* FileSystem.FileSystem
+        const host = yield* Host
+        const pathValue = yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>())
+        const directories = Option.getOrElse(pathValue, () => '')
+          .split(host.platform === 'win32' ? ';' : ':')
+          .filter(directory => directory !== '')
+        const onPath = (name: string) =>
+          path.isAbsolute(name)
+            ? Effect.orElseSucceed(files.exists(name), () => false)
+            : Effect.forEach(directories, directory => Effect.orElseSucceed(files.exists(path.join(directory, name)), () => false), { concurrency: 1 }).pipe(
+                Effect.map(results => results.some(Boolean)),
+              )
+        const binaries = yield* Effect.forEach(resources.binaries ?? [], name => Effect.map(onPath(name), present => ({ name, present })), { concurrency: 2 })
+        const variables = yield* Effect.forEach(
+          resources.env ?? [],
+          name =>
+            Effect.map(
+              Effect.orElseSucceed(Config.option(Config.String(name)), () => Option.none<string>()),
+              value => ({ name, set: Option.exists(value, each => each !== '') }),
+            ),
+          { concurrency: 2 },
+        )
+        const totalBytes = yield* host.totalMemory
+        const availableMb = totalBytes === 0 ? undefined : Math.floor(totalBytes / 1_048_576)
+        const memory: ReadonlyArray<Requirement> =
+          resources.memoryMb === undefined || availableMb === undefined || availableMb >= resources.memoryMb
+            ? []
+            : [
+                {
+                  kind: 'resource',
+                  id: 'memory',
+                  wanted: `${resources.memoryMb} MB`,
+                  found: `${availableMb} MB`,
+                  fix: `run it on a machine with at least ${resources.memoryMb} MB, or ask its author to lower requires.resources.memoryMb`,
+                },
+              ]
+        return [
+          ...binaries
+            .filter(binary => !binary.present)
+            .map((binary): Requirement => ({
+              kind: 'resource',
+              id: `binary:${binary.name}`,
+              wanted: 'on PATH',
+              found: 'missing',
+              fix: `install ${binary.name} and put it on the PATH maocode starts with`,
+            })),
+          ...variables
+            .filter(variable => !variable.set)
+            .map((variable): Requirement => ({
+              kind: 'resource',
+              id: `env:${variable.name}`,
+              wanted: 'set',
+              found: 'not set',
+              fix: `set ${variable.name} in the environment maocode starts from (or in the shell that runs mao serve)`,
+            })),
+          ...memory,
+        ]
+      }).pipe(Effect.withSpan('plugin resources check'))
+
+    /** Every requirement of `known` that is not met: declared dependencies, the plugin API, then machine resources. */
+    const unmet = (
+      collected: Collected,
+      known: Known,
+      enabledIds: ReadonlySet<string>,
+    ): Effect.Effect<ReadonlyArray<Requirement>, never, FileSystem.FileSystem | Path.Path> =>
+      Effect.flatMap(resourcesMissing(known.manifest), resources => Effect.succeed([...missingOf(collected, known, enabledIds), ...resources]))
+
+    /** The unmet dependents that would be left behind if `wantedId` moved from `previousVersion` to `newVersion`. */
+    const brokenDependents = (collected: Collected, wantedId: string, previousVersion: string, newVersion: string): ReadonlyArray<Requirement> =>
+      collected.known.flatMap(dependent => {
+        if (!dependent.configured || dependent.id === wantedId) return []
+        return requiredPlugins(dependent.manifest).flatMap((range): ReadonlyArray<Requirement> => {
+          const wanted = range.range
+          if (range.id !== wantedId || wanted === undefined || satisfiesRange({ version: newVersion, range: wanted })) return []
+          return [
+            { kind: 'plugin', id: dependent.id, wanted, found: newVersion, fix: `update ${dependent.id} first, or keep ${wantedId} at ${previousVersion}` },
+          ]
+        })
+      })
+
+    /** The one refusal every call site builds from unmet requirements. */
+    const requirementsRefusal = (id: string, missing: ReadonlyArray<Requirement>, detail?: string) =>
+      new PluginRequirementsMissing({
+        id,
+        missing,
+        message: `${id} needs ${missing.map(each => (each.wanted === undefined ? each.id : `${each.id} ${each.wanted}`)).join(', ')}${detail ?? ''}`,
+        hint: missing.map(each => each.fix).join('; '),
+      })
 
     const enabledSet = (collected: Collected) => new Set(collected.known.filter(each => each.configured).map(each => each.id))
 
@@ -280,7 +410,8 @@ export const makeManager = (options: ManagerOptions) =>
         const served = known.members.flatMap(member => byPlugin.get(member) ?? [])
         const exposes = served.length > 0 ? served : (known.manifest.capabilities?.operations ?? [])
         const versions = collected.generation.plugins.filter(plugin => known.members.includes(plugin.id)).map(plugin => plugin.version)
-        const diagnostics =
+        const placement = known.lock?.placement ?? known.manifest.placement ?? 'local'
+        const loadingDiagnostics =
           status === 'failed'
             ? [
                 ...collected.generation.diagnostics.filter(line => known.members.some(member => line.includes(member))),
@@ -289,7 +420,13 @@ export const makeManager = (options: ManagerOptions) =>
             : status === 'pending'
               ? ['this process does not load plugin files (plugins.load is off); it loads in `mao serve` and plugin commands']
               : []
+        // Only `local` has a loader today (plans/14 K6): a non-local declaration is shown, never refused.
+        const diagnostics =
+          placement === 'local' || status !== 'enabled'
+            ? loadingDiagnostics
+            : [...loadingDiagnostics, `declares placement ${placement}; this maocode runs it local (no ${placement} loader yet: plans/14 K6)`]
         const steps = status === 'enabled' && !(yield* CheckingOnboarding) ? yield* evaluate(collected, known.id, stepsOf(known)) : []
+        const missing = known.configured ? yield* unmet(collected, known, enabledSet(collected)) : []
         const summary: PluginSummary = {
           id: known.id,
           name: known.manifest.name ?? known.id,
@@ -300,7 +437,8 @@ export const makeManager = (options: ManagerOptions) =>
           source: known.source,
           exposes,
           permissions: known.manifest.capabilities?.permissions ?? [],
-          missing: known.configured ? missingOf(collected, known, enabledSet(collected)) : [],
+          missing,
+          placement,
           configurable:
             known.builtin === undefined
               ? known.manifest.config !== undefined
@@ -444,14 +582,8 @@ export const makeManager = (options: ManagerOptions) =>
         const enabled = enabledSet(collected)
         if (input.enabled) {
           enabled.add(known.id)
-          const missing = missingOf(collected, known, enabled)
-          if (missing.length > 0)
-            return yield* new PluginRequirementsMissing({
-              id: known.id,
-              missing,
-              message: `${known.id} needs ${missing.map(each => each.id).join(', ')}`,
-              hint: missing.map(each => each.fix).join('; '),
-            })
+          const missing = yield* unmet(collected, known, enabled)
+          if (missing.length > 0) return yield* requirementsRefusal(known.id, missing)
         } else {
           enabled.delete(known.id)
           const dependents = collected.known.filter(
@@ -552,7 +684,7 @@ export const makeManager = (options: ManagerOptions) =>
               'The source changed under the same commit or version (a force-push, a republished package or an edited directory): review it, then `mao plugins update` to accept the new content.',
             )
           const foreign = manifest.kind === undefined || manifest.kind === 'typescript' ? undefined : manifest.kind
-          const entry: LockEntry = {
+          const declared: LockEntry = {
             source: parsed,
             resolved: fetched.resolved,
             integrity,
@@ -561,6 +693,9 @@ export const makeManager = (options: ManagerOptions) =>
             ...(foreign === undefined ? {} : { kind: foreign }),
             ...(foreign === 'stdio' ? { command: manifest.command ?? [manifest.entry] } : {}),
           }
+          // Only a non-local placement is recorded: `local` is the default everywhere and the lockfile stays byte-stable.
+          const placement = manifest.placement
+          const entry: LockEntry = placement === undefined || placement === 'local' ? declared : { ...declared, placement }
           const target = path.join(pluginsDirectory, manifest.id, Store.contentDirectory(integrity))
           if (!(yield* fs.exists(target))) {
             const partial = `${target}.partial`
@@ -695,7 +830,7 @@ export const makeManager = (options: ManagerOptions) =>
         if (enable) yield* checkGrant({ id, manifest: staged.manifest, granted, retry: `mao plugins install ${input.source}` })
         const entry: LockEntry = { ...staged.entry, grant: granted }
         if (enable) {
-          const missing = missingOf(
+          const missing = yield* unmet(
             collected,
             {
               id,
@@ -710,13 +845,7 @@ export const makeManager = (options: ManagerOptions) =>
             },
             new Set([...enabledSet(collected), id]),
           )
-          if (missing.length > 0)
-            return yield* new PluginRequirementsMissing({
-              id,
-              missing,
-              message: `${id} needs ${missing.map(each => each.id).join(', ')}`,
-              hint: `${missing.map(each => each.fix).join('; ')}; or install it disabled (enable: false) and enable it once they are there.`,
-            })
+          if (missing.length > 0) return yield* requirementsRefusal(id, missing, '; or install it disabled (enable: false) and enable it once they are there')
         }
         const extra = yield* place([{ id, entry }])
         const result = yield* transact({ edits: installEdits([{ id }], enable), extra })
@@ -765,12 +894,24 @@ export const makeManager = (options: ManagerOptions) =>
                 to: staged.entry.integrity,
                 changed: staged.entry.integrity !== entry.integrity || !sameTokens(entry.grant, granted),
                 entry: { ...staged.entry, grant: granted },
+                manifest: staged.manifest,
+                previousVersion: entry.version,
               }
             }),
           { concurrency: 4 },
         )
         const changed = results.filter(each => each.changed)
         if (changed.length > 0) {
+          // A new version is refused when its own requirements are unmet or it leaves a dependent behind, before anything is written.
+          const enabled = enabledSet(collected)
+          for (const each of changed) {
+            const known = collected.known.find(other => other.id === each.id)
+            if (known === undefined || !known.configured) continue
+            const unmetAfter = yield* unmet(collected, { ...known, manifest: each.manifest, lock: each.entry }, enabled)
+            if (unmetAfter.length > 0) return yield* requirementsRefusal(each.id, unmetAfter, `; plugins.lock.json still has ${each.previousVersion}`)
+            const broken = brokenDependents(collected, each.id, each.previousVersion, each.entry.version)
+            if (broken.length > 0) return yield* requirementsRefusal(each.id, broken)
+          }
           const extra = yield* place(changed.map(each => ({ id: each.id, entry: each.entry })))
           yield* transact({ edits: [], extra })
         }

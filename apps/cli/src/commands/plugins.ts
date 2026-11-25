@@ -16,6 +16,7 @@ import {
   pluginsRemove,
   pluginsSync,
   pluginsUpdate,
+  type Requirement,
 } from '@maocode/plugin-manager/contracts'
 import { Effect, Schema } from 'effect'
 import { confirm } from '../confirm.ts'
@@ -105,7 +106,7 @@ const list = (options: { readonly query: string | undefined }) =>
             yield* out.line(
               `${glyphs[plugin.status]} ${pad(plugin.id, width)}${pad(plugin.kind, 10)}${pad(plugin.version ?? '-', versionWidth)}${plugin.description}${setup}`,
             )
-            for (const requirement of plugin.missing) yield* out.line(`    needs ${requirement.id}: ${requirement.fix}`)
+            for (const requirement of plugin.missing) yield* out.line(`    needs ${describeRequirement(requirement)}`)
             for (const line of plugin.diagnostics) yield* out.line(`    ${line}`)
           }
           yield* out.status(
@@ -115,6 +116,12 @@ const list = (options: { readonly query: string | undefined }) =>
       )
     }),
   )
+
+/** `greeter: wants ^2.0.0, found 1.0.0 → fix`, or `greeter: fix` when the requirement has no version or resource amount. */
+const describeRequirement = (requirement: Requirement) =>
+  requirement.wanted === undefined
+    ? `${requirement.id}: ${requirement.fix}`
+    : `${requirement.id}: wants ${requirement.wanted}, found ${requirement.found ?? 'unknown'} → ${requirement.fix}`
 
 const stepLine = (step: OnboardingStepStatus) =>
   `${step.status === 'done' ? '✓' : step.status === 'unavailable' ? '–' : '◻'} ${step.title}${step.optional ? ' (optional)' : ''}${step.status === 'done' ? '' : ` — ${step.hint}`}`
@@ -144,7 +151,7 @@ const info = (options: { readonly id: string }) =>
           if (detail.exposes.length > 0) yield* out.line(`exposes   ${detail.exposes.join(', ')}`)
           if (detail.permissions.length > 0) yield* out.line(`uses      ${detail.permissions.join(', ')}`)
           if (detail.requires.length > 0) yield* out.line(`requires  ${detail.requires.join(', ')}`)
-          for (const requirement of detail.missing) yield* out.line(`missing   ${requirement.id}: ${requirement.fix}`)
+          for (const requirement of detail.missing) yield* out.line(`missing   ${describeRequirement(requirement)}`)
           const installation = detail.settings.installation
           yield* out.line(
             `installation config: enabled ${installation.enabled ?? 'default'}${installation.config === null ? '' : `, config ${JSON.stringify(installation.config)}`}`,

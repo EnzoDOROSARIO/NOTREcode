@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import { PluginPlacement } from './schemas.ts'
 import { isVersionRange } from './version-range.ts'
 
 /** The plugin API (kernel + runtime contracts) this maocode provides; a manifest pins it with `requires.maocode`. */
@@ -6,12 +7,11 @@ export const pluginApiVersion = '1.0.0'
 
 const VersionRange = Schema.String.check(Schema.makeFilter(isVersionRange, { message: 'a version range: 1.2.3, ^1.2, ~1.2, >=1 <2, ^1 || ^2, *' }))
 
-/** Where a plugin declares it runs. Only `local` has a loader today (plans/14 K6); the rest is recorded and shown. */
-export const PluginPlacement = Schema.Literals(['local', 'worker', 'remote'])
-export type PluginPlacement = typeof PluginPlacement.Type
+/** Re-exported from `./schemas.ts`: a plugin contract that imports the placement pays only that Schema. */
+export { PluginPlacement }
 
 /** What a plugin needs from the machine it runs on; checked before it is enabled. */
-export const PluginResources = Schema.Struct({
+const PluginResources = Schema.Struct({
   /** Programs that must be on the `PATH` maocode starts with. */
   binaries: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   /** Environment variables that must be set (and non-empty). Their values are never read into output. */
@@ -25,7 +25,6 @@ export const PluginResources = Schema.Struct({
   /** Physical memory the machine must have, in MB. */
   memoryMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 })
-export type PluginResources = typeof PluginResources.Type
 
 /** How an onboarding step decides it is done: invoke a query and look at its output. */
 export const OnboardingCheck = Schema.Struct({

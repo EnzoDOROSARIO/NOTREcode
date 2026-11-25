@@ -1,5 +1,4 @@
-/** A parsed version: `pre` is `''` for a release, else the prerelease text (compared as a string, see `compare`). */
-export type Version = readonly [major: number, minor: number, patch: number, pre: string]
+type Version = readonly [major: number, minor: number, patch: number, pre: string]
 
 type ComparatorOp = '=' | '>=' | '>' | '<' | '<='
 type Comparator = { readonly op: ComparatorOp; readonly v: Version }

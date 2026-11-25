@@ -1,7 +1,7 @@
 import { NodeServices } from '@effect/platform-node'
 import type { Kernel } from '@maocode/kernel'
 import { builtinPlugins, local, type ProfileOptions, type Runtime } from '@maocode/runtime'
-import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, type Schema } from 'effect'
 import { pluginManagerBuiltin } from '../src/builtin.ts'
 
 /** The runtime's built-ins plus this one, which hosts append. */
@@ -28,15 +28,66 @@ export const scratch = Effect.gen(function* () {
 export const session = <A, E>(options: {
   readonly home: string
   readonly profile?: ProfileOptions
+  /** Extra environment variables (PATH, a fake API key) the runtime sees; `MAOCODE_HOME` is always `options.home`. */
+  readonly env?: Readonly<Record<string, string>>
   readonly use: Effect.Effect<A, E, Kernel | Runtime | FileSystem.FileSystem | Path.Path>
 }) =>
   options.use.pipe(
     Effect.provide(
       local({ project: null, pluginLoad: 'once', builtins: managerBuiltins, ...options.profile }).pipe(
-        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home } })))),
+        Layer.provideMerge(
+          Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home, ...options.env } }))),
+        ),
       ),
     ),
   )
+
+/**
+ * A minimal plugin source with one query (`<id>.ping` that answers its own id), for requirements a dependency must or
+ * must not satisfy. It imports only `@maocode/kernel` and `effect`, so it needs no trust grant to load.
+ */
+export const writeFixture = (options: {
+  readonly directory: string
+  readonly id: string
+  readonly version?: string
+  readonly manifest?: Readonly<Record<string, Schema.Json>>
+}) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const version = options.version ?? '1.0.0'
+    yield* fs.makeDirectory(options.directory, { recursive: true })
+    yield* fs.writeFileString(
+      path.join(options.directory, 'maocode.plugin.json'),
+      JSON.stringify(
+        {
+          id: options.id,
+          version,
+          entry: 'src/plugin.ts',
+          capabilities: { operations: [`${options.id}.ping`] },
+          ...options.manifest,
+        },
+        null,
+        2,
+      ),
+    )
+    yield* fs.makeDirectory(path.join(options.directory, 'src'), { recursive: true })
+    yield* fs.writeFileString(
+      path.join(options.directory, 'src', 'plugin.ts'),
+      `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+
+const ping = defineOperation({ id: '${options.id}.ping', kind: 'query', description: 'Answers its plugin id.', input: Schema.Struct({}), output: Schema.String })
+
+export default definePlugin({
+  id: '${options.id}',
+  version: '${version}',
+  operations: [ping],
+  setup: Effect.succeed([contribute(ping).impl({ name: 'id', run: () => Effect.succeed('${options.id}') })]),
+})
+`,
+    )
+  })
 
 /**
  * A plugin source: `greet.say` with a config Schema (`greeting`), read through `PluginControl.settingsOf`, and one
