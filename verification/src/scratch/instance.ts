@@ -1,0 +1,324 @@
+import { Host } from '@maocode/host'
+import { Deferred, Effect, FileSystem, Option, Path, Runtime, Schedule, Schema, Stream } from 'effect'
+import { FetchHttpClient, HttpClient } from 'effect/http'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+
+/**
+ * One scratch maocode instance for verification: the real web dev entry (`apps/web/src/dev.ts`, kernel + transport +
+ * Vite) on `--port 0` with its own `MAOCODE_HOME`, the scripted model and a sealed environment, so it can never read the
+ * user's home, accounts or keys and never spends a token. It runs detached in its own process group; `down` signals that
+ * group, removes the scratch directory and proves nothing that names it is left.
+ */
+export class ScratchFailure extends Schema.TaggedError<ScratchFailure>()('ScratchFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {
+  override readonly [Runtime.errorReported] = false
+}
+
+export const ScratchState = Schema.Struct({
+  dir: Schema.String,
+  home: Schema.String,
+  project: Schema.String,
+  user: Schema.String,
+  scriptFile: Schema.String,
+  log: Schema.String,
+  evidence: Schema.String,
+  url: Schema.String,
+  wsUrl: Schema.String,
+  devPid: Schema.Number,
+  startedAt: Schema.String,
+})
+export type ScratchState = typeof ScratchState.Type
+
+const decodeState = Schema.decodeUnknownEffect(Schema.fromJsonString(ScratchState))
+const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String, home: Schema.String }))
+
+/** Scripted turns, answered in order by whichever process asks; no turn calls a provider. */
+const scriptedTurns = Array.from({ length: 8 }, (_, index) => ({
+  text: [`Scratch reply ${index + 1}: the scripted model answered without spending a token.`],
+  usage: { inputTokens: 12, outputTokens: 14 },
+}))
+
+/** The repository layout the scratch instance drives; resolved once from this module's location. */
+const repoLayout = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const root = path.resolve(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))), '..', '..', '..')
+  return {
+    root,
+    webDirectory: path.join(root, 'apps', 'web'),
+    dev: path.join(root, 'apps', 'web', 'src', 'dev.ts'),
+    cli: path.join(root, 'apps', 'cli', 'src', 'main.ts'),
+    results: path.join(root, 'verification', 'results', 'scratch'),
+    featureMap: path.join(root, '.agents', 'skills', 'verify-maocode', 'references', 'feature-map.md'),
+  }
+})
+
+const fail = (message: string, hint: string) => new ScratchFailure({ message, hint })
+
+const platformError =
+  (what: string, hint = 'Check the path and permissions, then retry.') =>
+  (error: { readonly message: string }) =>
+    fail(`${what}: ${error.message}`, hint)
+
+/**
+ * The only environment a scratch process sees: no provider key, no `~/.maocode`, no signed-in CLI profile. `HOME` is a
+ * directory inside the scratch dir, so a CLI login probe finds nothing to adopt.
+ */
+const sealedEnvironment = (state: Pick<ScratchState, 'home' | 'user' | 'scriptFile'>) =>
+  Effect.gen(function* () {
+    const env = yield* (yield* Host).env
+    const inherited = ['PATH', 'TMPDIR', 'LANG', 'TERM'].flatMap(name => {
+      const value = env[name]
+      return value === undefined ? [] : [[name, value] as const]
+    })
+    return {
+      ...Object.fromEntries(inherited),
+      HOME: state.user,
+      MAOCODE_HOME: state.home,
+      MAOCODE_SCRIPTED_MODEL: state.scriptFile,
+      MAOCODE_OPEN: '0',
+      NO_COLOR: '1',
+      CI: '1',
+    }
+  })
+
+const stateFile = (dir: string) => Effect.map(Path.Path, path => path.join(dir, 'state.json'))
+
+const readState = (dir: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const file = yield* stateFile(dir)
+    const text = yield* fs
+      .readFileString(file)
+      .pipe(
+        Effect.mapError(() =>
+          fail(
+            `no scratch instance at ${dir} (${file} is missing)`,
+            'Start one with `node verification/src/scratch/main.ts up`, or pass the --dir it printed.',
+          ),
+        ),
+      )
+    return yield* decodeState(text).pipe(
+      Effect.mapError(error => fail(`${file} is not a scratch state: ${error.message}`, 'Run `down --dir` on it, then `up` again.')),
+    )
+  })
+
+const tailOf = (text: string, lines = 15) => text.trim().split('\n').slice(-lines).join('\n')
+
+/**
+ * Starts the dev entry detached (its own process group, output in `dev.log`) and resolves once it printed `READY`. The
+ * wait is on the log file's change events, raced against the process exiting.
+ */
+const up = Effect.fn('scratch up')(function* (options: { readonly evidence: string | undefined; readonly readyTimeoutMs: number }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const host = yield* Host
+  const layout = yield* repoLayout
+  // Canonical path: on macOS `/var/…` and `/private/var/…` name the same directory but compare differently.
+  const created = yield* fs.makeTempDirectory({ prefix: 'maocode-verify-' }).pipe(Effect.mapError(platformError('could not create the scratch directory')))
+  const dir = yield* fs.realPath(created).pipe(Effect.mapError(platformError('could not resolve the scratch directory')))
+  const stamp = new Date().toISOString().replace(/[:.]/gu, '-')
+  const partial = {
+    dir,
+    home: path.join(dir, 'home'),
+    project: path.join(dir, 'project'),
+    user: path.join(dir, 'user'),
+    scriptFile: path.join(dir, 'turns.json'),
+    log: path.join(dir, 'dev.log'),
+    evidence: path.resolve(options.evidence ?? path.join(layout.results, stamp)),
+  }
+  const prepare = Effect.gen(function* () {
+    for (const directory of [partial.home, partial.project, partial.user, partial.evidence]) yield* fs.makeDirectory(directory, { recursive: true })
+    yield* fs.writeFileString(partial.scriptFile, `${JSON.stringify(scriptedTurns, null, 2)}\n`)
+    yield* fs.writeFileString(partial.log, '')
+  }).pipe(Effect.mapError(platformError(`could not prepare ${dir}`)))
+  yield* prepare
+
+  const ready = yield* Deferred.make<typeof Ready.Type>()
+  const scan = fs.readFileString(partial.log).pipe(
+    Effect.map(text => text.split('\n').find(line => line.startsWith('READY '))),
+    Effect.flatMap(line =>
+      line === undefined
+        ? Effect.void
+        : Schema.decodeUnknownEffect(Ready)(line.slice('READY '.length)).pipe(Effect.flatMap(value => Deferred.succeed(ready, value))),
+    ),
+    Effect.ignore,
+  )
+  yield* fs.watch(partial.log).pipe(
+    Stream.runForEach(() => scan),
+    Effect.ignore,
+    Effect.forkScoped,
+  )
+
+  const env = yield* sealedEnvironment(partial)
+  // `exec` makes node the group leader whose pid we record; the shell only redirects its output to the log.
+  const handle = yield* spawner
+    .spawn(
+      ChildProcess.make('/bin/sh', ['-c', 'exec "$@" >"$MAOCODE_VERIFY_LOG" 2>&1', 'sh', host.execPath, layout.dev, '--port', '0', '--home', partial.home], {
+        cwd: layout.webDirectory,
+        env: { ...env, MAOCODE_VERIFY_LOG: partial.log },
+        extendEnv: false,
+        stdin: 'ignore',
+        stdout: 'ignore',
+        stderr: 'ignore',
+        detached: true,
+      }),
+    )
+    .pipe(Effect.mapError(platformError('could not start the dev entry', 'Run `node apps/web/src/dev.ts --port 0 --home <dir>` by hand to see why.')))
+  yield* scan
+  const started = yield* Effect.raceFirst(
+    Deferred.await(ready).pipe(Effect.map(value => Option.some(value))),
+    handle.exitCode.pipe(
+      Effect.map(() => Option.none<typeof Ready.Type>()),
+      Effect.orElseSucceed(() => Option.none<typeof Ready.Type>()),
+    ),
+  ).pipe(
+    // A cold Vite start on a loaded machine (12 agents) takes tens of seconds; the bound only catches a hung start.
+    Effect.timeoutOption(`${options.readyTimeoutMs} millis`),
+    Effect.map(Option.flatten),
+  )
+  if (Option.isNone(started)) {
+    const log = yield* fs.readFileString(partial.log).pipe(Effect.orElseSucceed(() => ''))
+    yield* host.signalGroup({ pid: Number(handle.pid), signal: 'SIGKILL' }).pipe(Effect.ignore)
+    yield* fs.remove(dir, { recursive: true }).pipe(Effect.ignore)
+    return yield* fail(
+      `the dev entry did not print READY within ${options.readyTimeoutMs} ms (scratch removed). Last log lines:\n${tailOf(log)}`,
+      'Fix what the log names (a missing dependency: `pnpm install`), or raise --ready-timeout-ms on a loaded machine.',
+    )
+  }
+  // The instance must outlive this command: `unref` keeps the scope's release from killing its process group.
+  yield* handle.unref
+  const state: ScratchState = {
+    ...partial,
+    url: started.value.url,
+    wsUrl: started.value.wsUrl,
+    devPid: Number(handle.pid),
+    startedAt: new Date().toISOString(),
+  }
+  yield* fs
+    .writeFileString(yield* stateFile(dir), `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 })
+    .pipe(Effect.mapError(platformError('could not write the state file')))
+  return state
+})
+
+export interface ProcessLine {
+  readonly pid: number
+  readonly ppid: number
+  readonly command: string
+}
+
+/** `ps -axo pid=,ppid=,command=` output, one entry per process. */
+const parseProcesses = (listing: string): ReadonlyArray<ProcessLine> =>
+  listing.split('\n').flatMap(line => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line)
+    return match === null ? [] : [{ pid: Number(match[1]), ppid: Number(match[2]), command: match[3] ?? '' }]
+  })
+
+const shellWrapper = /^(?:\S*\/)?(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*-c\s/u
+
+/**
+ * The processes a teardown must find gone: every one whose command line names `dir`, except the verifier itself, the
+ * shells that launched it (`bash -c "… down --dir <dir>"` names the dir too), what it spawned (`ps`), and any
+ * `sh -c` wrapper, which only names the dir in its script text; whatever such a wrapper started is still listed.
+ */
+const strayProcesses = (options: { readonly processes: ReadonlyArray<ProcessLine>; readonly self: number; readonly dir: string }) => {
+  const parentOf = new Map(options.processes.map(entry => [entry.pid, entry.ppid] as const))
+  const own = new Set<number>([options.self])
+  for (let pid = parentOf.get(options.self); pid !== undefined && pid > 1 && !own.has(pid); pid = parentOf.get(pid)) own.add(pid)
+  const descendsFromSelf = (pid: number): boolean => {
+    for (let current: number | undefined = pid; current !== undefined && current > 1; current = parentOf.get(current)) if (current === options.self) return true
+    return false
+  }
+  return options.processes.filter(
+    entry => entry.command.includes(options.dir) && !own.has(entry.pid) && !descendsFromSelf(entry.pid) && !shellWrapper.test(entry.command),
+  )
+}
+
+/** Process lines that name `dir`, apart from this verifier's own: what a complete teardown must leave empty. */
+const leftovers = (dir: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-axo', 'pid=,ppid=,command='], { stdin: 'ignore' }))
+    const listing = yield* Stream.mkString(Stream.decodeText(handle.stdout))
+    return strayProcesses({ processes: parseProcesses(listing), self: (yield* Host).pid, dir }).map(entry => `${entry.pid} ${entry.command}`)
+  }).pipe(Effect.scoped, Effect.mapError(platformError('could not list processes', 'Check that `ps` is on PATH.')))
+
+export interface DownReport {
+  readonly dir: string
+  readonly signalled: boolean
+  readonly killed: boolean
+  readonly removed: boolean
+  readonly leftovers: ReadonlyArray<string>
+}
+
+/** Stops the process group, removes the scratch directory, and fails when anything naming it survives. */
+const down = Effect.fn('scratch down')(function* (options: { readonly dir: string; readonly dryRun: boolean }) {
+  const fs = yield* FileSystem.FileSystem
+  const host = yield* Host
+  const state = yield* readState(options.dir)
+  if (options.dryRun) return { dir: state.dir, signalled: false, killed: false, removed: false, leftovers: [] } satisfies DownReport
+  const alive = yield* host.isGroupAlive(state.devPid)
+  if (alive) yield* host.signalGroup({ pid: state.devPid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+  // No exit signal exists for a process this command did not start: poll its group, bounded, then force it.
+  const stopped = yield* host
+    .isGroupAlive(state.devPid)
+    .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: running => !running }), Effect.timeoutOption('15 seconds'), Effect.map(Option.isSome))
+  if (!stopped) yield* host.signalGroup({ pid: state.devPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+  yield* fs.remove(state.dir, { recursive: true }).pipe(Effect.mapError(platformError(`could not remove ${state.dir}`)))
+  const left = yield* leftovers(state.dir)
+  const report: DownReport = { dir: state.dir, signalled: alive, killed: !stopped, removed: !(yield* fs.exists(state.dir)), leftovers: left }
+  if (left.length > 0 || !report.removed)
+    return yield* fail(
+      `teardown left ${left.length} process(es) or the directory behind:\n${left.join('\n')}`,
+      `Stop exactly these PIDs (never by pattern), then remove ${state.dir}.`,
+    )
+  return report
+})
+
+export interface DoctorLine {
+  readonly ok: boolean
+  readonly what: string
+  readonly fix: string
+}
+
+/** Read-only: is the instance up, served, and sealed onto the scripted model? */
+const doctor = Effect.fn('scratch doctor')(function* (dir: string) {
+  const fs = yield* FileSystem.FileSystem
+  const host = yield* Host
+  const state = yield* readState(dir)
+  const lines: Array<DoctorLine> = []
+  const alive = yield* host.isGroupAlive(state.devPid)
+  lines.push({ ok: alive, what: `dev process group ${state.devPid} is running`, fix: `Read ${state.log}; run \`down --dir ${dir}\` then \`up\`.` })
+  const page = yield* HttpClient.get(state.url).pipe(
+    Effect.flatMap(response => Effect.map(response.text, text => response.status === 200 && text.includes('maocode-ws'))),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.orElseSucceed(() => false),
+  )
+  lines.push({ ok: page, what: `${state.url} serves the app with its transport meta tags`, fix: `Read ${state.log}; the Vite server is not answering.` })
+  const config = yield* fs.exists(`${state.home}/config.json`).pipe(Effect.orElseSucceed(() => false))
+  lines.push({ ok: config, what: `MAOCODE_HOME ${state.home} holds the dev config`, fix: 'The dev entry did not write its config; restart the instance.' })
+  const scripted = (yield* fs.readFileString(state.log).pipe(Effect.orElseSucceed(() => ''))).includes('scripted: true')
+  lines.push({
+    ok: scripted,
+    what: 'the kernel booted on the scripted model (no provider, no tokens)',
+    fix: `MAOCODE_SCRIPTED_MODEL was not read; check ${state.scriptFile}.`,
+  })
+  return { state, lines }
+})
+
+/** One scratch instance's lifecycle and the sealed environment every process it starts runs in. */
+export class Scratch {
+  static readonly layout = repoLayout
+  static readonly scriptedTurns = scriptedTurns
+  static readonly sealedEnvironment = sealedEnvironment
+  static readonly stateFile = stateFile
+  static readonly readState = readState
+  static readonly up = up
+  static readonly down = down
+  static readonly doctor = doctor
+  static readonly leftovers = leftovers
+  static readonly parseProcesses = parseProcesses
+  static readonly strayProcesses = strayProcesses
+}

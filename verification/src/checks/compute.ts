@@ -139,7 +139,7 @@ export const sshReal: Check = {
 export const hetznerReal: Check = {
   id: 'compute/hetzner-real',
   title: 'compute-hetzner creates a real Hetzner server, enrolls its worker, runs a command on it and deletes it',
-  cost: 'machine',
+  cost: 'money',
   ledger: 'CP3',
   requires: {
     env: ['MAOCODE_VERIFY_SPEND', 'MAOCODE_SECRET_HCLOUD_TOKEN', 'MAOCODE_VERIFY_PUBLIC_HOST'],
