@@ -187,8 +187,11 @@ export const sessionsImport = defineOperation({
   id: 'sessions.import',
   kind: 'mutation',
   description:
-    'Imports an external session (Claude Code, Codex, opencode, pi) as a new maocode thread through threads.import: user and assistant text, tool output as notes, the original timestamps. The raw file is not changed. Runs only when the user asked.',
-  input: Schema.Struct({ id: Schema.String }),
+    'Imports an external session (Claude Code, Codex, opencode, pi) as a maocode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. Importing the same session again returns the thread it made, unless `again: true`. The raw file is not changed. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: Schema.String,
+    again: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Import a second copy even when this session was already imported.' }),
+  }),
   output: Thread,
   error: Schema.Union([SessionNotFound, SessionImportUnsupported, SessionsStorageFailure, ThreadNotFound, ThreadArchived, ThreadsStorageFailure]),
 })

@@ -16,7 +16,7 @@ authoritative, index rebuildable, interactive queries ahead of bulk work. Local 
 | `sessions.search`       | query    | `{ query, source?, limit? }` → hits `{ session, snippet, matches, words }` and `indexing`. More distinct query words first, then BM25, then newest. Snippets are redacted.                                                                                                                                              |
 | `sessions.show`         | query    | `{ id, offset?, limit? }`: the session read again from its raw file (or thread), a page of redacted messages and `next`.                                                                                                                                                                                                |
 | `sessions.importRecent` | mutation | `{ limit? (3), source? }`: indexes the enabled sources, then imports the newest sessions of other tools never imported (recorded in `sessions_imports`, kept across re-indexes). The `sessions/import-recent` setup step (`unattended: 'leave'`).                                                                       |
-| `sessions.import`       | mutation | `{ id }`: an external session as a new thread through `threads.import` (user text as the caller, assistant text as `agent:<tool>`, tool output as an `Extension sessions.tool-output` part, original times). Explicit only.                                                                                             |
+| `sessions.import`       | mutation | `{ id, again? }`: an external session as a thread via `threads.import`: user text as the caller, assistant text as `agent:<tool>`, tool calls and results as typed parts with their call ids, redacted, tool output clipped at 32 000 characters. Importing again returns that thread unless `again`. Explicit only.    |
 
 Ids are `<source>:<the tool's own id>` (`claude:81e6…`, `codex:01a1…`, `opencode:ses_…`, `pi:…`, `maocode:<threadId>`).
 Errors: `SessionNotFound`, `SessionImportUnsupported` (a maocode thread is already a thread), `SessionsStorageFailure`;
@@ -55,7 +55,12 @@ optional onboarding step (`session-sources`) that enables a source.
 6. **Ranking.** FTS5 `bm25()` over every message (LIKE fallback when the build lacks FTS5); sessions are ordered by how many
    distinct query words they contain, then summed relevance, then recency (`rank.ts`, pure and unit-tested).
 7. **Import reuses the thread format.** `sessions.import` builds a `maocode.threads.export` v1 document and calls
-   `threads.import { asNew: true }`, so provenance (`importedFrom`) and new ids follow the threads plugin's rules.
+   `threads.import { asNew: true }`, so provenance (`importedFrom`) and new ids follow the threads plugin's rules. Tool
+   traffic stays typed (`ToolCall`/`ToolResult` with their call ids) instead of being flattened into notes, so a thread
+   shows what the agent ran and what came back. Every part is redacted before it is stored and every tool output is
+   clipped at 32 000 characters. `sessions_imports` remembers which session became which thread: importing again returns
+   that thread, and only `again: true` makes a second copy (which becomes the recorded one). The exported document names
+   its thread `imported:<session id>`, which `threads.import` keeps visible as `importedFrom.threadId`.
 
 ## Migrations
 
@@ -77,8 +82,9 @@ The FTS5 table `sessions_fts` is created at setup when the SQLite build has FTS5
    paging and `SessionNotFound`.
 5. Incremental: a second pass reads nothing; an appended file is re-read, a deleted one dropped; `rebuild` reads all;
    disabling forgets.
-6. Import through `threads.import`: order, authors, times, `importedFrom`; the imported thread is searchable as a
-   maocode thread; importing a maocode thread is refused.
+6. Import through `threads.import`: order, authors, times, `importedFrom`; tool calls and results arrive as typed
+   parts with their call ids; imported text is redacted; importing again returns the same thread and `again: true` makes
+   a copy; the imported thread is searchable as a maocode thread; importing a maocode thread is refused.
 7. Lanes: a bulk batch waits for the running query.
 
 `apps/cli/test/sessions.test.ts` drives the same flow through `mao sessions …` and records the samples.
@@ -90,3 +96,5 @@ The FTS5 table `sessions_fts` is created at setup when the SQLite build has FTS5
 3. No vector search; BM25 only. No automatic background indexing: `sessions.index` runs when asked.
 4. Accounts on remote hosts are skipped; only local profile directories are read.
 5. A session file over 64 MiB is reported in `failed` instead of being read whole.
+6. Appending only what a session gained since its import is not done: `again: true` makes a full copy and a re-import
+   without it returns the thread the first import made.

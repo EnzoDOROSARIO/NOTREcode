@@ -52,6 +52,11 @@ export const codexRollout = lines(
     payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Add rate limiting to the login endpoint' }] },
   },
   { timestamp: '2026-11-21T09:00:03.000Z', type: 'event_msg', payload: { type: 'user_message', message: 'Add rate limiting to the login endpoint' } },
+  {
+    timestamp: '2026-11-21T09:00:03.500Z',
+    type: 'response_item',
+    payload: { type: 'function_call', call_id: 'c1', name: 'shell', arguments: '{"command":["rg","login"]}' },
+  },
   { timestamp: '2026-11-21T09:00:04.000Z', type: 'response_item', payload: { type: 'function_call_output', call_id: 'c1', output: 'routes/login.ts' } },
   {
     timestamp: '2026-11-21T09:00:05.000Z',
@@ -76,14 +81,14 @@ export const piSession = lines(
     id: 'c',
     parentId: 'b',
     timestamp: '2026-11-22T08:00:02.000Z',
-    message: { role: 'assistant', content: [{ type: 'toolCall', id: 'k', name: 'read', arguments: {} }] },
+    message: { role: 'assistant', content: [{ type: 'toolCall', id: 'k', name: 'read', arguments: { path: 'deploy.md' } }] },
   },
   {
     type: 'message',
     id: 'd',
     parentId: 'c',
     timestamp: '2026-11-22T08:00:03.000Z',
-    message: { role: 'toolResult', toolCallId: 'k', content: [{ type: 'text', text: '# Deploy' }] },
+    message: { role: 'toolResult', toolCallId: 'k', toolName: 'read', content: [{ type: 'text', text: '# Deploy' }], isError: false },
   },
   {
     type: 'message',
@@ -104,7 +109,13 @@ const opencodeFiles = {
   'message/ses_1/msg_1.json': { id: 'msg_1', sessionID: 'ses_1', role: 'user', time: { created: 1_763_800_000_000 } },
   'message/ses_1/msg_2.json': { id: 'msg_2', sessionID: 'ses_1', role: 'assistant', time: { created: 1_763_800_050_000 } },
   'part/msg_1/prt_1.json': { id: 'prt_1', type: 'text', text: 'Move the login form to the new component library' },
-  'part/msg_2/prt_1.json': { id: 'prt_1', type: 'tool', tool: 'bash', state: { status: 'completed', output: 'ok: 3 files' } },
+  'part/msg_2/prt_1.json': {
+    id: 'prt_1',
+    type: 'tool',
+    tool: 'bash',
+    callID: 'call_1',
+    state: { status: 'completed', input: { command: 'ls' }, output: 'ok: 3 files' },
+  },
   'part/msg_2/prt_2.json': { id: 'prt_2', type: 'text', text: 'Done: the form uses the library button.' },
 }
 

@@ -3,11 +3,18 @@ import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
-import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { type MessagePart, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Path, Ref } from 'effect'
 import { sessionsEnable, sessionsImport, sessionsImportRecent, sessionsIndex, sessionsSearch, sessionsShow, sessionsSources } from '../src/contracts.ts'
+import type { ImportTurn } from '../src/formats.ts'
 import { makeLanes, rankSessions, SessionFormats, sessionsPlugin } from '../src/index.ts'
 import { claudeTranscript, codexRollout, piSession, writeFixtureHome } from './fixtures.ts'
+
+/** A turn's shape as a short string: role, then its parts with their call ids. */
+const partLabel = (part: MessagePart): string =>
+  part._tag === 'ToolCall' ? `ToolCall(${part.callId},${part.tool})` : part._tag === 'ToolResult' ? `ToolResult(${part.callId})` : part._tag
+const turnLabels = (turns: ReadonlyArray<ImportTurn> | undefined): ReadonlyArray<string> =>
+  (turns ?? []).map(turn => `${turn.role}:${turn.parts.map(partLabel).join(',')}`)
 
 const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
 
@@ -75,6 +82,39 @@ describe('session file formats', () => {
       'messages are ordered by creation time',
     )
     assert.strictEqual(SessionFormats.claude('not json\n{"type":"queue-operation"}\n', 'x'), undefined, 'no conversation, no session')
+  })
+
+  it('reads import turns: one per line, text before calls, each tool part with its call id', () => {
+    const claude = SessionFormats.claude(claudeTranscript, 'x')
+    assert.deepStrictEqual(turnLabels(claude?.turns), ['user:Text', 'assistant:Text,ToolCall(t1,Read)', 'tool:ToolResult(t1)'])
+    assert.notInclude(JSON.stringify(claude?.turns), 'hidden', 'thinking is not a part')
+
+    const codex = SessionFormats.codex(codexRollout, 'x')
+    assert.deepStrictEqual(turnLabels(codex?.turns), ['user:Text', 'assistant:ToolCall(c1,shell)', 'tool:ToolResult(c1)', 'assistant:Text'])
+    assert.deepInclude(codex?.turns[1]?.parts[0], { _tag: 'ToolCall', callId: 'c1', tool: 'shell', input: { command: ['rg', 'login'] } })
+
+    const pi = SessionFormats.pi(piSession, 'x')
+    assert.deepStrictEqual(turnLabels(pi?.turns), ['user:Text', 'assistant:ToolCall(k,read)', 'tool:ToolResult(k)', 'assistant:Text'])
+    assert.deepInclude(pi?.turns[1]?.parts[0], { _tag: 'ToolCall', callId: 'k', tool: 'read', input: { path: 'deploy.md' } })
+    assert.deepInclude(pi?.turns[2]?.parts[0], { _tag: 'ToolResult', callId: 'k', isError: false })
+
+    const opencode = SessionFormats.opencode(
+      {
+        session: JSON.stringify({ id: 'ses_9', title: 'T', directory: '/d', time: { created: 1, updated: 2 } }),
+        messages: [
+          {
+            message: JSON.stringify({ role: 'assistant', time: { created: 20 } }),
+            parts: [
+              JSON.stringify({ type: 'text', text: 'answer' }),
+              JSON.stringify({ type: 'tool', tool: 'bash', callID: 'call_1', state: { status: 'completed', input: { command: 'ls' }, output: 'a.ts' } }),
+            ],
+          },
+          { message: JSON.stringify({ role: 'user', time: { created: 10 } }), parts: [JSON.stringify({ type: 'text', text: 'question' })] },
+        ],
+      },
+      'fallback',
+    )
+    assert.deepStrictEqual(turnLabels(opencode?.turns), ['user:Text', 'assistant:Text,ToolCall(call_1,bash)', 'tool:ToolResult(call_1)'])
   })
 
   it('ranks sessions that hold more query words first, then by relevance, then newest', () => {
@@ -202,18 +242,64 @@ describe('session archive', () => {
         const thread = yield* kernel.invoke(sessionsImport, { id: 'codex:codex-1' })
         assert.deepInclude(thread, { title: 'Add rate limiting to the login endpoint', createdAt: Date.parse('2026-11-21T09:00:00.000Z') })
         assert.strictEqual(thread.importedFrom?.threadId, 'imported:codex:codex-1')
-        const messages = (yield* kernel.invoke(messagesList, { thread: thread.id })).messages
+        const messages = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 100 })).messages
         assert.deepStrictEqual(
           messages.map(message => `${message.author.kind}:${message.parts[0]?._tag}`),
-          ['human:Text', 'agent:Extension', 'agent:Text'],
+          ['human:Text', 'agent:ToolCall', 'agent:ToolResult', 'agent:Text'],
         )
         assert.strictEqual(messages[0]?.author.id, 'alice')
-        assert.strictEqual(messages[2]?.author.id, 'agent:codex')
+        assert.strictEqual(messages[3]?.author.id, 'agent:codex')
 
         yield* kernel.invoke(sessionsIndex, { source: 'maocode' })
         const own = yield* kernel.invoke(sessionsSearch, { query: 'token bucket', source: 'maocode' })
         assert.strictEqual(own.hits[0]?.session.id, `maocode:${thread.id}`, 'the imported thread is searchable as a maocode thread')
         assert.strictEqual((yield* Effect.flip(kernel.invoke(sessionsImport, { id: `maocode:${thread.id}` })))._tag, 'SessionImportUnsupported')
+      }),
+    ),
+  )
+
+  it.live('imports tool calls and results as typed parts with their call ids', () =>
+    archive(({ kernel }) =>
+      Effect.gen(function* () {
+        yield* enableAll(kernel)
+        yield* kernel.invoke(sessionsIndex, { source: 'claude' })
+        const thread = yield* kernel.invoke(sessionsImport, { id: 'claude:claude-1' })
+        const messages = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 100 })).messages
+        const call = messages.find(message => message.parts.some(part => part._tag === 'ToolCall'))
+        assert.strictEqual(call?.author.id, 'agent:claude-code')
+        const callPart = call?.parts.find(part => part._tag === 'ToolCall')
+        assert.deepInclude(callPart, { _tag: 'ToolCall', callId: 't1', tool: 'Read', input: { path: 'login.test.ts' } })
+        const result = messages.find(message => message.seq > (call?.seq ?? 0) && message.parts.some(part => part._tag === 'ToolResult'))
+        assert.deepInclude(result?.parts[0], { _tag: 'ToolResult', callId: 't1', isError: false })
+      }),
+    ),
+  )
+
+  it.live('re-importing returns the same thread; again: true makes a copy', () =>
+    archive(({ kernel }) =>
+      Effect.gen(function* () {
+        yield* enableAll(kernel)
+        yield* kernel.invoke(sessionsIndex, { source: 'claude' })
+        const first = yield* kernel.invoke(sessionsImport, { id: 'claude:claude-1' })
+        const second = yield* kernel.invoke(sessionsImport, { id: 'claude:claude-1' })
+        assert.strictEqual(second.id, first.id, 'the same session imports once')
+        const copy = yield* kernel.invoke(sessionsImport, { id: 'claude:claude-1', again: true })
+        assert.notStrictEqual(copy.id, first.id, 'again: true imports a second copy')
+        assert.strictEqual((yield* kernel.invoke(sessionsSources, {})).importedExternal, 1)
+        assert.strictEqual((yield* kernel.invoke(messagesList, { thread: first.id, limit: 100 })).messages.length, 3)
+      }),
+    ),
+  )
+
+  it.live('imported text is redacted', () =>
+    archive(({ kernel }) =>
+      Effect.gen(function* () {
+        yield* enableAll(kernel)
+        yield* kernel.invoke(sessionsIndex, { source: 'claude' })
+        const thread = yield* kernel.invoke(sessionsImport, { id: 'claude:claude-1' })
+        const serialized = JSON.stringify((yield* kernel.invoke(messagesList, { thread: thread.id, limit: 100 })).messages)
+        assert.notInclude(serialized, 'sk-ant-abcdefghijklmnopqrstuvwxyz0123')
+        assert.include(serialized, '[REDACTED:api-key]')
       }),
     ),
   )

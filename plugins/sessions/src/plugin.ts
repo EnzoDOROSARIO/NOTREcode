@@ -1,7 +1,16 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape } from '@maocode/kernel'
 import { redactText } from '@maocode/memory/redaction'
 import { migrate } from '@maocode/storage-sqlite'
-import { type Message, messagesList, type MessagePart, type ParticipantRef, threadExportFormat, threadsImport, threadsList } from '@maocode/threads/contracts'
+import {
+  type Message,
+  messagesList,
+  type MessagePart,
+  type ParticipantRef,
+  threadExportFormat,
+  threadsGet,
+  threadsImport,
+  threadsList,
+} from '@maocode/threads/contracts'
 import { Clock, Config, Effect, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -38,6 +47,37 @@ const decodeAccounts = Schema.decodeUnknownEffect(Schema.Array(Account))
 
 const redact = (text: string) => redactText(text).text
 
+/** Longest tool output text an imported thread keeps per result: the rest is a note, because a thread is read whole. */
+const maxImportedToolChars = 32_000
+
+const clip = (text: string): string =>
+  text.length <= maxImportedToolChars ? text : `${text.slice(0, maxImportedToolChars)}\n…[${text.length - maxImportedToolChars} characters clipped]`
+
+const decodeText = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+const decodeJsonRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
+
+/** A string as JSON, then redacted, then read back when it still is JSON (a tool input keeps its shape). */
+const redactedJson = (value: Schema.Json): Schema.Json => {
+  const redacted = redact(JSON.stringify(value))
+  return Option.getOrElse(decodeText(redacted), () => redacted)
+}
+
+/** Tool output as text: a string as is, anything else as JSON. */
+const outputText = (output: Schema.Json): string => (typeof output === 'string' ? output : JSON.stringify(output))
+
+/** Redacts every part of an imported message before it is stored, and clips tool output: a thread must never carry a secret. */
+const redactPart = (part: MessagePart): MessagePart => {
+  if (part._tag === 'Text') return { _tag: 'Text', text: redact(part.text) }
+  if (part._tag === 'ToolResult') return { _tag: 'ToolResult', callId: part.callId, output: clip(redact(outputText(part.output))), isError: part.isError }
+  if (part._tag === 'ToolCall') return { _tag: 'ToolCall', callId: part.callId, tool: part.tool, input: redactedJson(part.input) }
+  if (part._tag === 'Extension') {
+    const data = Option.getOrUndefined(decodeJsonRecord(part.data))
+    const said = data?.text
+    return data !== undefined && typeof said === 'string' ? { _tag: 'Extension', kind: part.kind, data: { ...data, text: redact(said) } } : part
+  }
+  return part
+}
+
 const isFileSource = (source: SessionSource): source is FileSource => source !== 'maocode'
 
 const toolText = (part: MessagePart) => {
@@ -67,6 +107,7 @@ const threadSession = (
       ...(tools === '' ? [] : [{ role: 'tool' as const, text: tools, at: message.at }]),
     ]
   }),
+  turns: messages.map(message => ({ role: message.author.kind === 'human' ? 'user' : 'assistant', at: message.at, parts: message.parts })),
 })
 
 /**
@@ -297,23 +338,28 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const { summary, parsed } = yield* loadSession(input.id)
           if (summary.source === 'maocode')
             return yield* new SessionImportUnsupported({ id: input.id, hint: 'It is already a maocode thread: open it, or fork it with threads.fork.' })
+          // The same session imports once: a second call returns the thread the first one made, unless `again`. A thread
+          // the user deleted falls through, as `threads.get` reports it missing.
+          const previous = input.again === true ? undefined : yield* store.importOf(summary.id)
+          if (previous !== undefined) {
+            const existing = yield* kernel.invoke(threadsGet, { thread: previous }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(undefined)))
+            if (existing !== undefined) return existing
+          }
           const me: ParticipantRef = { id: caller.participant.id, kind: caller.participant.kind, installation: caller.participant.installation ?? null }
           const agent: ParticipantRef = { id: `agent:${summary.source === 'claude' ? 'claude-code' : summary.source}`, kind: 'agent', installation: null }
           const now = yield* Clock.currentTimeMillis
+          // The source id stays visible as `importedFrom.threadId` on the thread `threads.import` makes.
           const threadId = `imported:${summary.id}`
           const startedAt = summary.startedAt ?? summary.updatedAt
-          const messages: Array<Message> = parsed.messages.map((message, index) => ({
+          const messages: Array<Message> = parsed.turns.map((turn, index) => ({
             id: `${threadId}:${index + 1}`,
             thread: threadId,
             seq: index + 1,
-            parts:
-              message.role === 'tool'
-                ? [{ _tag: 'Extension', kind: 'sessions.tool-output', data: { text: message.text } }]
-                : [{ _tag: 'Text', text: message.text }],
-            author: message.role === 'user' ? me : agent,
-            onBehalfOf: message.role === 'user' ? null : me,
+            parts: turn.parts.map(redactPart),
+            author: turn.role === 'user' ? me : agent,
+            onBehalfOf: turn.role === 'user' ? null : me,
             correlationId: `sessions.import:${summary.id}`,
-            at: message.at ?? startedAt,
+            at: turn.at ?? startedAt,
           }))
           const thread = yield* kernel.invoke(threadsImport, {
             asNew: true,
