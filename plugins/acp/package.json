@@ -1,0 +1,22 @@
+{
+  "name": "@maocode/acp",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts"
+  },
+  "dependencies": {
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@maocode/storage-sqlite": "workspace:*"
+  }
+}
