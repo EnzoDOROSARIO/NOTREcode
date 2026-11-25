@@ -3,12 +3,17 @@ import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 import { FederationStorageFailure, SignedCapability, SignedHostRecord } from './contracts.ts'
+import type { Json } from './redaction.ts'
 import { KeyIdentities, type KeyIdentity } from './identity.ts'
 const tables = [
   'CREATE TABLE IF NOT EXISTS identities (name TEXT PRIMARY KEY, did TEXT NOT NULL UNIQUE, seed BLOB NOT NULL)',
   'CREATE TABLE IF NOT EXISTS host_records (resource TEXT PRIMARY KEY, version INTEGER NOT NULL, signed TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS held_capabilities (resource TEXT NOT NULL, grantee TEXT NOT NULL, signed TEXT NOT NULL, PRIMARY KEY (resource, grantee))',
   'CREATE TABLE IF NOT EXISTS revocations (capability_id TEXT PRIMARY KEY, resource TEXT NOT NULL)',
+]
+
+const remoteThreadTables = [
+  'CREATE TABLE federation_remote_threads (resource TEXT PRIMARY KEY, grantee TEXT NOT NULL, thread TEXT NOT NULL, fetched_at INTEGER NOT NULL)',
 ]
 
 const sharingTables = [
@@ -31,6 +36,12 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.forEach(sharingTables, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
     ),
   },
+  {
+    id: '003-federation-remote-threads',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(remoteThreadTables, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
+    ),
+  },
 ]
 
 const SeedRow = Schema.Struct({ seed: Schema.Uint8Array })
@@ -47,6 +58,7 @@ const AuditRow = Schema.Struct({
   detail: Schema.String,
 })
 const SharedRunRow = Schema.Struct({ resource: Schema.String, capability_id: Schema.String })
+const RemoteThreadRow = Schema.Struct({ resource: Schema.String, thread: Schema.String, fetched_at: Schema.Number })
 
 export interface IssuedRecord {
   readonly signed: SignedCapability
@@ -55,6 +67,13 @@ export interface IssuedRecord {
 }
 
 export type AuditRecord = typeof AuditRow.Type
+
+/** One cached `threads.get` answer from the installation hosting `resource`; the grantee is the did it was fetched for. */
+export interface CachedRemoteThread {
+  readonly resource: string
+  readonly thread: Json
+  readonly fetchedAt: number
+}
 
 import { rowFailure, storageFailure } from './storage-errors.ts'
 
@@ -202,6 +221,23 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
         Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(SharedRunRow))(rows).pipe(Effect.mapError(rowFailure))),
         Effect.map(rows => rows[0]),
       ),
+    /** Cached remote threads for one grantee did, in resource order; a stale row stays until a refresh replaces it. */
+    remoteThreads: (grantee: string): Effect.Effect<ReadonlyArray<CachedRemoteThread>, FederationStorageFailure> =>
+      failStorage(sql`SELECT resource, thread, fetched_at FROM federation_remote_threads WHERE grantee = ${grantee} ORDER BY resource`).pipe(
+        Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(RemoteThreadRow))(rows).pipe(Effect.mapError(rowFailure))),
+        Effect.flatMap(rows =>
+          Effect.forEach(rows, row =>
+            Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(row.thread).pipe(
+              Effect.mapError(rowFailure),
+              Effect.map(thread => ({ resource: row.resource, thread, fetchedAt: row.fetched_at }) satisfies CachedRemoteThread),
+            ),
+          ),
+        ),
+      ),
+    saveRemoteThread: (options: { readonly resource: string; readonly grantee: string; readonly thread: Json; readonly fetchedAt: number }) =>
+      failStorage(
+        sql`INSERT INTO federation_remote_threads (resource, grantee, thread, fetched_at) VALUES (${options.resource}, ${options.grantee}, ${JSON.stringify(options.thread)}, ${options.fetchedAt}) ON CONFLICT(resource) DO UPDATE SET grantee = excluded.grantee, thread = excluded.thread, fetched_at = excluded.fetched_at`,
+      ).pipe(Effect.asVoid),
     /** Every capability granted to a participant whose key lives here, in resource order. */
     heldCapabilities: (): Effect.Effect<ReadonlyArray<SignedCapability>, FederationStorageFailure> =>
       failStorage(sql`SELECT signed FROM held_capabilities ORDER BY resource`).pipe(Effect.flatMap(rows => Effect.forEach(rows, decodeCapabilityRow))),

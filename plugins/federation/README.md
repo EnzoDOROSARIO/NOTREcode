@@ -100,6 +100,25 @@ const program = Effect.gen(function* () {
 The invitation is JSON-safe; hand it over a link or chat and call `capabilities.accept` on the grantee's installation.
 From then on that participant calls `messages.send` / `messages.list` / `messages.watch` with the resource id.
 
+### Remote threads in the list
+
+`threads.list` on the grantee's installation also returns the threads the calling participant holds a `messages.list`
+capability for, in the same `(updatedAt desc, id desc)` page as the local ones. A remote row keeps the owner-keyed
+`mao://…/thread/…` id (what `threads.get` already answers with) and has `project: null`: the project is the owner's.
+Paging uses the local store's own keyset cursor, so `next` walks local and remote rows with one cursor. The finalize sits
+in the `outermost` band, after `@maocode/members`' `policy` filter, so it cannot hand out a row another plugin dropped;
+it never fails the list (a failure logs a warning and returns the local page), and a peer request never gets remote rows.
+Each remote row is a cached `threads.get` answer in `federation_remote_threads`, refreshed inside the list call when it is
+older than the TTL, with a bounded timeout; when the owner is unreachable the stale row is kept rather than dropped.
+
+The options live under `federation.remoteThreads` in the installation file:
+
+| Option                    | Default | Meaning                                                                                                      |
+| ------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `remoteThreads.enabled`   | `true`  | Off leaves `threads.list` purely local: no remote row is fetched or merged.                                  |
+| `remoteThreads.ttlMs`     | `30000` | How long a cached remote thread is reused before the list refreshes it from its owner.                       |
+| `remoteThreads.timeoutMs` | `2000`  | How long one refresh may take before the cached row is kept as it is (`0` on a still-running owner is fine). |
+
 **No public URL (VT8).** An installation behind NAT publishes the `relays://…/<did>` URL of its relay instead
 (`startInstallation({ publicUrl })`, or `federation.publicUrl` in a runtime); `HostUrl` accepts `relay(s)://`. Peers dial it
 with `@maocode/relay/peer` `makeRelayHttpClient` (`startInstallation({ peerHttpClient })`,
@@ -277,6 +296,10 @@ installations with separate temp sqlite files and loopback ports (no mocks).
   `MAOCODE_SCREENSHOTS=1`.
 - `test/identities.test.ts` — did:key sign/verify/restore, tamper rejection, resource id round-trip and malformed ids,
   exact allowlist and grant schema, installation and participant keys stable across restarts of the same database.
+- `test/remote-list.test.ts` — the pure page merge (three local + two remote rows over the keyset cursor, a cursor whose id
+  is a `mao://…` resource, archived remote rows hidden unless asked); then B lists A's shared thread beside its own two,
+  a second list inside the TTL makes no peer call (A's audit shows exactly one `threads.get`), another participant key on
+  B sees nothing, and a cached row survives its owner shutting down.
 
 ## Open
 
@@ -295,8 +318,9 @@ installations with separate temp sqlite files and loopback ports (no mocks).
    cache is in memory (lost on restart, 60 s window).
 7. Participant and installation seeds are stored unencrypted in sqlite; no key rotation, recovery or hardware-backed
    keys.
-8. Only `messages.*` is location-transparent. `threads.create/get/list/watch/rename/archive` stay local, so a remote
-   thread does not appear in `threads.list`; `mao threads remote list` reads the held capabilities instead. Discovery is
+8. Only `messages.*` is location-transparent. `threads.create/get/rename/archive` stay local; a shared thread shows up
+   in `threads.list` (cached and merged, see _Remote threads in the list_), and `mao threads remote list` reads the held
+   capabilities instead. Discovery is
    by grant and by url (`peers.discover`); the public half is the [`discovery`](../discovery/README.md) plugin (opt-in
    signed entries with a TTL and revocation, searched over `peers.ask`), not a directory: there is still no public
    directory, gossip or DHT (VT16), and the ATProto identity adapter is deferred there.

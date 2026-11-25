@@ -1,4 +1,15 @@
-import { type InvokeError, CurrentInvocation, Kernel, OperationDenied, Verdict, WireError, contribute, definePlugin, whenLoaded } from '@maocode/kernel'
+import {
+  type InvokeError,
+  CurrentInvocation,
+  Kernel,
+  OperationDenied,
+  type Participant,
+  Verdict,
+  WireError,
+  contribute,
+  definePlugin,
+  whenLoaded,
+} from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import {
   type Message,
@@ -11,6 +22,7 @@ import {
   Thread,
   threadsCreate,
   threadsGet,
+  threadsList,
 } from '@maocode/threads/contracts'
 import { migrate } from '@maocode/storage-sqlite'
 import { Clock, Effect, FileSystem, Option, Path, PubSub, Schema, Stream } from 'effect'
@@ -72,6 +84,7 @@ import {
   workersShare,
 } from './sharing-contracts.ts'
 import { Records } from './records.ts'
+import { mergeThreadPages } from './remote-thread-list.ts'
 import { ResourceIds } from './resources.ts'
 import { type FederationDeps, RemoteThreads } from './remote.ts'
 import { FederationEvents, LocalInstallation } from './services.ts'
@@ -87,11 +100,29 @@ const decodeFederationError = Schema.decodeUnknownOption(
 const asThreadsFailure = (error: FederationStorageFailure) => new ThreadsStorageFailure({ message: error.message, hint: error.hint })
 
 const decodeThread = Schema.decodeUnknownEffect(Schema.toCodecJson(Thread))
+const encodeThread = Schema.encodeSync(Schema.toCodecJson(Thread))
+
+/** `@maocode/threads` `defaultPageSize`: the page size `threads.list` uses when the caller names none. */
+const defaultThreadPageSize = 50
 
 /** `plugins.builtin.federation` / `federation.*` in the installation file: what leaves this installation, and how. */
 export interface FederationOptions {
   /** Redaction applied to everything leaving through federation. Default: on, built-in secret shapes plus the home path. */
   readonly redaction?: RedactionSettings | undefined
+  /**
+   * Remote threads in `threads.list`: the threads another installation shared with the calling participant appear
+   * beside the local ones, marked by their owner-keyed `mao://` id and with `project: null`.
+   */
+  readonly remoteThreads?:
+    | {
+        /** Default: true. Off leaves the list purely local (the remote rows are never fetched). */
+        readonly enabled?: boolean | undefined
+        /** How long a cached `threads.get` answer is reused before it is fetched again. Default: 30 000 ms. */
+        readonly ttlMs?: number | undefined
+        /** How long one refresh call to an owner may take before the cached row is kept as it is. Default: 2 000 ms. */
+        readonly timeoutMs?: number | undefined
+      }
+    | undefined
 }
 
 /**
@@ -369,6 +400,59 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           if (response.status === 204) return
           return yield* responseFailure(response, options.host.url)
         })
+
+      const remoteThreadsFor = (participant: Participant): Effect.Effect<ReadonlyArray<Thread>, never, Kernel> =>
+        Effect.gen(function* () {
+          const settings = options.remoteThreads ?? {}
+          if (settings.enabled === false) return []
+          const kernel = yield* Kernel
+          const ttlMs = settings.ttlMs ?? 30_000
+          const timeoutMs = settings.timeoutMs ?? 2_000
+          const signer = yield* PeerClient.resolveSigner(deps, participant)
+          if (signer === undefined) return []
+          const at = yield* now
+          const held = (yield* store.heldCapabilities()).filter(
+            capacity =>
+              capacity.capability.grantee === signer.key.did &&
+              ResourceIds.parse(capacity.capability.resource) !== undefined &&
+              capacity.capability.operations.includes('messages.list') &&
+              capacity.capability.expiresAt > at,
+          )
+          if (held.length === 0) return []
+          const cached = yield* store.remoteThreads(signer.key.did)
+          const fetchedAt = new Map(cached.map(row => [row.resource, row.fetchedAt]))
+          const stale = held.filter(capacity => {
+            const known = fetchedAt.get(capacity.capability.resource)
+            return known === undefined || known + ttlMs < at
+          })
+          const refresh = (resource: string) =>
+            Effect.gen(function* () {
+              const thread = yield* kernel.invoke(threadsGet, { thread: resource })
+              yield* store.saveRemoteThread({
+                resource,
+                grantee: signer.key.did,
+                thread: encodeThread(thread),
+                fetchedAt: yield* now,
+              })
+            }).pipe(
+              Effect.timeout(timeoutMs),
+              Effect.withSpan('federation remote-threads refresh'),
+              Effect.catchCause(cause => Effect.as(Effect.logDebug(`federation remote-threads refresh of ${resource} failed`, { cause }), undefined)),
+            )
+          yield* Effect.forEach(stale, capacity => refresh(capacity.capability.resource), { concurrency: 4, discard: true })
+          const heldResources = new Set(held.map(capacity => capacity.capability.resource))
+          // Re-read: a concurrent refresh may have written rows this call has not seen.
+          const rows = (yield* store.remoteThreads(signer.key.did)).filter(row => heldResources.has(row.resource))
+          return yield* Effect.forEach(rows, row =>
+            // One corrupt cached row drops itself, never the whole page.
+            Effect.map(
+              Effect.option(decodeThread(row.thread)),
+              Option.map(thread => ({ ...thread, id: row.resource, project: null })),
+            ),
+          ).pipe(Effect.map(decoded => decoded.flatMap(Option.toArray)))
+        }).pipe(
+          Effect.catchCause(cause => Effect.map(Effect.logWarning('remote threads left out of threads.list', { cause }), (): ReadonlyArray<Thread> => [])),
+        )
 
       return [
         contribute(identitiesEnsure).impl({
@@ -738,6 +822,26 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               // The project is the owner's; tools here run in this installation's own workspace.
               return { ...thread, id: input.thread, project: null }
             }),
+        }),
+
+        contribute(threadsList).finalize({
+          name: 'remote-threads',
+          band: 'outermost',
+          map: (output, input) =>
+            Effect.gen(function* () {
+              if (options.remoteThreads?.enabled === false || input.project !== undefined) return output
+              if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return output
+              const invocation = yield* CurrentInvocation
+              const remote = yield* remoteThreadsFor(invocation.participant)
+              if (remote.length === 0) return output
+              return mergeThreadPages({
+                local: output,
+                remote,
+                limit: input.limit ?? defaultThreadPageSize,
+                cursor: input.cursor,
+                includeArchived: input.includeArchived === true,
+              })
+            }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('remote threads left out of threads.list', { cause }), output))),
         }),
 
         contribute(messagesSend).admit({ name: 'capability', guard: capabilityGuard('messages.send') }),
