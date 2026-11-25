@@ -9,3 +9,7 @@ Web UI preferences shared by every browser of the installation, such as the them
 
 1. **Pick dark or light once**: set the theme from Settings or `mao config set web.theme`; every browser of the installation follows it.
 2. **Install the web UI on a phone**: the web app is a PWA; the preferences travel with the installation, not the device.
+
+## Key settings
+
+1. `web.theme`: `{ mode, name }` — `system` (follow the OS), `light` or `dark`, plus a built-in theme (graphite, warm, high contrast); a change reaches every open page.

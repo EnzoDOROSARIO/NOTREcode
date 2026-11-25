@@ -9,3 +9,9 @@ A searchable local archive of your Claude Code, Codex, opencode and pi sessions 
 
 1. **Find that Claude Code session**: `mao sessions search "migration"` searches every harness at once.
 2. **Import a session as a thread**: `sessions.import` continues an old Codex session in maocode.
+
+## Key settings
+
+1. `sessions.sources`: each source (`claude`, `codex`, `opencode`, `pi`, `maocode`) with `enabled` and extra `roots`; maocode threads are indexed by default, other tools opt in.
+2. `sessions.home`: replaces `HOME` when finding the harnesses' session directories.
+3. `sessions.batchSize`: sessions indexed per batch (20), so a search never waits for a full index.

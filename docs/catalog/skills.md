@@ -9,3 +9,7 @@ Skills are folders with a SKILL.md: installed per user or per project, listed an
 
 1. **Teach agents your release process**: drop a `release` skill in `.agents/skills/`; agents find it when a task mentions releasing.
 2. **Install a skill pack**: packs bring skills with them; `mao skills list` shows what is installed and where.
+
+## Key settings
+
+1. `skills.projectRoots`: the project directories searched for skills (default `.agents/skills` and `.claude/skills`), read like AGENTS.md, with no trust check.

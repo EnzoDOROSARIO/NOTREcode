@@ -4,7 +4,7 @@ import { Host } from '@maocode/host'
 import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Catalog, type CatalogData, type CatalogEntry, CatalogInvalid } from './catalog.ts'
-import { collectCatalog, collectRegistry } from './collect.ts'
+import { collectInstallation } from './collect.ts'
 import { ReferencePages } from './reference.ts'
 import { Site } from './site.ts'
 import { type PathKind, type SitePage, Starlight } from './starlight.ts'
@@ -47,6 +47,13 @@ const sourcePages = (options: { readonly repo: string; readonly reference: Reado
       { route: '', title: 'Overview', source: 'README.md', markdown: yield* read('README.md') },
       { route: 'start/principles', title: 'Principles', source: 'PRINCIPLES.md', markdown: yield* read('PRINCIPLES.md'), order: 1 },
       { route: 'start/golden-rules', title: 'Golden rules', source: 'AGENTS.md', markdown: Site.goldenRules(yield* read('AGENTS.md')), order: 2 },
+      {
+        route: 'guides/what-you-can-do',
+        title: 'What you can do',
+        source: 'docs/guide/what-you-can-do.md',
+        markdown: yield* read('docs/guide/what-you-can-do.md'),
+        order: 0,
+      },
       {
         route: 'guides/plugin-author',
         title: 'Write a plugin',
@@ -188,9 +195,10 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     const path = yield* Path.Path
     const options = yield* parseArguments(args)
     const repo = path.resolve(yield* path.fromFileUrl(new URL('../..', import.meta.url)))
-    const [registry, catalogRegistry, entries] = yield* Effect.all([collectRegistry(repo), collectCatalog(repo), readEntries(repo)], {
+    const [installation, entries] = yield* Effect.all([collectInstallation(repo), readEntries(repo)], {
       concurrency: 'unbounded',
     })
+    const { registry, catalog: catalogRegistry } = installation
     const catalog = Catalog.data({ registry, catalog: catalogRegistry })
     const reference = [...ReferencePages.all(registry), ['catalog.json', Catalog.json(catalog)] as const]
     const referenceDirectory = options.referenceDirectory ?? path.join(repo, 'docs', 'reference')

@@ -21,7 +21,8 @@ const check = (args: ReadonlyArray<string>) =>
   )
 
 describe('docs:check', () => {
-  // Ten `mao` boots (the registry, the commands, the settings, and the catalog with every built-in on) in parallel: seconds.
+  // Nine `mao` boots (a default `plugins list`, then the registry, tools, exposure, commands, settings, plugins and profiles
+  // with every built-in on) in parallel: seconds.
   it.live(
     'the committed reference and catalog match what the registry generates, every built-in has a catalog page, every link resolves',
     () =>

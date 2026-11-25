@@ -1,0 +1,99 @@
+# What you can do
+
+A tour of what maocode does today, one task at a time. Every command here is a real `mao` command, and each one calls an
+operation, so the same action is also an agent tool, an MCP tool and a web palette action
+([Write a plugin](plugin-author.md) explains why). The [plugin catalog](../catalog/README.md) has one page per built-in
+with its switches, operations and settings; [Commands](../reference/commands.md) lists every command.
+
+## Start a turn
+
+1. `mao` on a terminal opens the REPL; `mao -p "<prompt>"` runs one headless turn and prints the answer.
+2. `mao chat new "<text>"` starts a fresh thread, and `--workspace` gives it its own Jujutsu workspace beside the
+   project, so parallel agents never edit the same checkout.
+3. `mao threads list` and `mao runs list` show what exists; `mao status` prints the home, project, participant, plugins, approvals and inbox counts in one place.
+4. `mao guide <chapter>` explains a concept (`overview`, `runs`, `models`, `json`, `headless`, …) without leaving the
+   terminal.
+
+## Keep work durable
+
+1. A turn is a durable run: close the laptop on an approval and `mao runs approve` or `runs.reject` from anywhere
+   resumes it, because the journal is on disk.
+2. `mao runs replay <id>` re-drives a recorded run against the recorded model answers, so a bug reproduces without
+   spending tokens, and `runs.fork` starts a new run from an earlier one.
+3. `mao runs storage` says what the journal costs (run rows, settled runs a prune could delete, artifacts they hold);
+   `runs.retention` and `runs.storageWarning` decide what happens past the threshold. Details:
+   [runs](../catalog/runs.md).
+
+## Pick a model and who pays for it
+
+1. `mao models list` shows every model the installed providers offer, with prices and whether an account is configured;
+   `mao models recommend` picks the cheapest available one.
+2. `models.accounts` holds the accounts, each `apiKey` a `secret:ALIAS` reference resolved from the environment — never a
+   token on the command line. Several accounts per provider are supported.
+3. Providers are plugins: Anthropic, OpenAI, DeepSeek, OpenRouter, any OpenAI-compatible server, and OpenCode Go through
+   its OpenAI-compatible gateway (`models.accounts` with `"provider": "opencode-go"`, then `--model
+   opencode-go/<model>`). `models.fallbacks` decides what runs when one fails. Details: [models](../catalog/models.md).
+
+## Let the agent ask you a question
+
+1. An agent asks with `questions.ask` (question, options, optional HTML preview, timeout) and the turn waits for the
+   answer instead of guessing.
+2. You answer from whichever channel you have open: the card under the tool row in the web UI, the inbox row,
+   `mao questions list` then `mao questions answer`, or an MCP client. The same call asked again after a restart finds
+   its question instead of asking twice.
+3. `agent-loop.questions` turns the tool off (`{ "enabled": false }`) or changes the default timeout. Details:
+   [agent-loop](../catalog/agent-loop.md).
+
+## Make "done" mean the checks passed
+
+1. Declare the project's typecheck, lint and test commands once in `project-checks.checks`; `mao checks list` shows them
+   and each check's last result in the thread.
+2. `mao checks run` runs them in the thread's workspace and records a receipt (status, exit code, duration, output tail,
+   parsed test results); `mao checks done` answers whether the newest receipt passed on the workspace's current revision.
+3. `project-checks.afterTurn: report` also runs them when an agent turn stops, and `requireFor` makes operations such as
+   `backlog.done` refuse a missing receipt. Off by default (`mao plugins enable project-checks`). Details:
+   [project-checks](../catalog/project-checks.md).
+
+## Find the tool you need
+
+1. `mao tools search <words>` ranks exposed tools by what they do (`/regex/` and `select:id,id` work too), and
+   `mao tools describe <id>` prints the full input schema.
+2. `mao tools call <id> --input '<json>'` runs a tool your channel did not list, as you, with its guards and approvals.
+3. A channel's context is budgeted: past 40 tools or ~10k tokens MCP and WebMCP clients get a small core plus
+   `tools.search`, `tools.describe` and `tools.call`; `mao tools surface mcp` prints what a channel lists now, with both
+   token estimates. Details: [mcp](../catalog/mcp.md).
+
+## Drive the open web UI
+
+1. `mao page tools` lists what an open maocode page registered — its page actions (`page.layout.open`, `page.palette.open`,
+   `page.state`, …) and the exposed operations — over the Chrome DevTools protocol.
+2. `mao page call page.state` reads that page, `mao page call page.layout.open '{"kind":"settings"}'` opens a panel, and
+   any exposed operation id runs through the page's own connection, so the same guards and approvals apply.
+3. No browser attached yet? `--launch <url>` opens Playwright's Chromium with WebMCP for the call. Details:
+   [webmcp](../catalog/webmcp.md).
+
+## Keep a setup you like
+
+1. `mao profiles list|diff|use` shows the named user profiles (the built-in `minimal` and `full`, yours in the home and
+   in the project) and what each changes against the defaults.
+2. The [profile builder](/builder/) in these docs starts from the defaults or a built-in profile, toggles plugins and
+   key settings, shows the diff, and copies a `mao config import` / `mao profiles import` string; `mao setup --web`
+   serves the same page with an apply flow against the local installation.
+3. Layout presets save a named workbench: name one in the web layout menu, and `mao docklayout presets list` shows the
+   layouts saved across your devices (`docklayout.presets.save` writes one from a script from a layout document).
+   Details: [docklayout](../catalog/docklayout.md).
+
+## Know who is watching
+
+1. The thread header shows who has the thread open and which agent run holds it; `mao presence list <thread>` prints the
+   same list, and `mao presence watch <thread>` heartbeats from a client.
+2. Someone who cannot read a thread cannot see its presence, so private threads stay private. Details:
+   [presence](../catalog/presence.md).
+
+## Where to go next
+
+1. [Plugin catalog](../catalog/README.md): what each built-in does, whether it is on by default, its operations and
+   settings.
+2. [Operations](../reference/operations.md) and [Commands](../reference/commands.md): every contract with its JSON
+   Schema, and the command that runs it.
+3. [Write a plugin](plugin-author.md): the same operations, from the other side.

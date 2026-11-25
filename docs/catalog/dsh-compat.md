@@ -9,3 +9,7 @@ Load existing DSH/Cordis plugins unmodified, each isolated in its own process, t
 
 1. **Bring your DSH plugins along**: `mao dsh import` runs a DSH plugin isolated; its tools appear on every channel.
 2. **Check compatibility first**: `mao dsh inspect` says what would work and what is unsupported.
+
+## Key settings
+
+1. `dsh-compat.pluginsRoot`: where `@dshfiles/<name>` packages live (default `~/dev/dshfiles/plugins/@dshfiles`), so `mao dsh profile` can map a DSH profile to native equivalents.

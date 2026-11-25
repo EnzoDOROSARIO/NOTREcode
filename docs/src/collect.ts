@@ -155,20 +155,6 @@ const mao = <S extends Schema.Top>(options: {
     Effect.withSpan('docs collect', { attributes: { command: options.args.slice(0, 2).join(' ') } }),
   )
 
-export const collectRegistry = (repo: string) =>
-  Effect.all(
-    {
-      operations: mao({ repo, args: ['ops', '--json'], schema: Schema.Array(Operation) }),
-      exposures: mao({ repo, args: ['ops', 'run', 'tools.exposed', '{}', '--json'], schema: Schema.Array(ExposureEntry) }),
-      all: mao({ repo, args: ['ops', 'run', 'tools.list', '{"scope":"all"}', '--json'], schema: ToolsList }),
-      exposed: mao({ repo, args: ['ops', 'run', 'tools.list', '{}', '--json'], schema: ToolsList }),
-      commands: mao({ repo, args: ['guide', 'commands', '--json'], schema: Schema.Array(Command) }),
-      config: mao({ repo, args: ['config', 'schema', '--json'], schema: ConfigRegistry }),
-    },
-    // Each call has its own home, so they run side by side.
-    { concurrency: 'unbounded' },
-  ).pipe(Effect.map((registry): Registry => registry))
-
 /** A built-in as `mao plugins list --json` shows it: its switch state and the operations it registers. */
 export const ListedPlugin = Schema.Struct({
   id: Schema.String,
@@ -197,7 +183,7 @@ export interface CatalogRegistry {
   readonly defaults: ReadonlyArray<ListedPlugin>
   /** The built-ins with every switch on, so an off-by-default plugin still lists its operations. */
   readonly enabled: ReadonlyArray<ListedPlugin>
-  /** `mao ops --json` with every built-in on: the kind of each operation, streams included. */
+  /** `mao ops --json` merged with the operations a boot with every built-in on serves: the kind of each operation, streams included. */
   readonly operations: ReadonlyArray<Operation>
   /** `tools.list { scope: 'all' }` with every built-in on: descriptions and flags of their operations. */
   readonly tools: ToolsList
@@ -207,26 +193,69 @@ export interface CatalogRegistry {
   readonly profiles: ReadonlyArray<BuiltinProfile>
 }
 
-/** The plugin catalog's registry: two boots of the real `mao`, one default and one with every built-in switched on. */
-export const collectCatalog = (repo: string) =>
+/**
+ * Every operation the CLI publishes: the static contract registry (`mao ops --json`, which lists no contract of a
+ * plugin that was not loaded) plus the operations a boot with every built-in on serves (`tools.list { scope: 'all' }`),
+ * so an off-by-default plugin's operations are documented too.
+ */
+const publishedOperations = (staticOperations: ReadonlyArray<Operation>, all: ToolsList): ReadonlyArray<Operation> => {
+  const operations = new Map(staticOperations.map(operation => [operation.id, operation] as const))
+  for (const tool of all.tools)
+    if (!operations.has(tool.operation)) operations.set(tool.operation, { id: tool.operation, kind: tool.kind, description: tool.description })
+  return [...operations.values()]
+}
+
+/** The built-ins a default installation runs, with every switch on: the boot the reference and the catalog describe. */
+export const allBuiltinsConfig = (plugins: ReadonlyArray<ListedPlugin>) =>
+  JSON.stringify({
+    plugins: { builtin: Object.fromEntries(plugins.filter(plugin => plugin.kind === 'builtin').map(plugin => [plugin.id, { enabled: true }])) },
+  })
+
+export interface Installation {
+  /** The reference: every contract, classification, command and setting, as the real `mao` serves them. */
+  readonly registry: Registry
+  /** The catalog: the built-ins a default installation runs, and the same registry with every built-in on. */
+  readonly catalog: CatalogRegistry
+}
+
+/**
+ * One installation read through the real CLI: a default `plugins`, then everything else with every built-in switched on,
+ * so the reference documents what the software can do and not only what a fresh install loads (`checks.run`,
+ * `questions.ask`, `runs.storage`, the layout presets, … are off by default).
+ */
+export const collectInstallation = (repo: string) =>
   Effect.gen(function* () {
     const defaults = yield* mao({ repo, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin) })
-    const builtins = defaults.filter(plugin => plugin.kind === 'builtin')
-    const config = JSON.stringify({ plugins: { builtin: Object.fromEntries(builtins.map(plugin => [plugin.id, { enabled: true }])) } })
-    const enabled = yield* Effect.all(
+    const boot = allBuiltinsConfig(defaults)
+    const on = yield* Effect.all(
       {
-        operations: mao({ repo, args: ['ops', '--json'], schema: Schema.Array(Operation), config }),
-        enabled: mao({ repo, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin), config }),
-        tools: mao({ repo, args: ['ops', 'run', 'tools.list', '{"scope":"all"}', '--json'], schema: ToolsList, config }),
-        commands: mao({ repo, args: ['guide', 'commands', '--json'], schema: Schema.Array(Command), config }),
+        operations: mao({ repo, args: ['ops', '--json'], schema: Schema.Array(Operation), config: boot }),
+        exposures: mao({ repo, args: ['ops', 'run', 'tools.exposed', '{}', '--json'], schema: Schema.Array(ExposureEntry), config: boot }),
+        all: mao({ repo, args: ['ops', 'run', 'tools.list', '{"scope":"all"}', '--json'], schema: ToolsList, config: boot }),
+        exposed: mao({ repo, args: ['ops', 'run', 'tools.list', '{}', '--json'], schema: ToolsList, config: boot }),
+        commands: mao({ repo, args: ['guide', 'commands', '--json'], schema: Schema.Array(Command), config: boot }),
+        config: mao({ repo, args: ['config', 'schema', '--json'], schema: ConfigRegistry }),
+        plugins: mao({ repo, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin), config: boot }),
         profiles: mao({ repo, args: ['ops', 'run', 'profiles.list', '{}', '--json'], schema: Schema.Struct({ profiles: Schema.Array(BuiltinProfile) }) }),
       },
+      // Each call has its own home, so they run side by side.
       { concurrency: 'unbounded' },
     )
-    return {
-      defaults: builtins,
-      ...enabled,
-      enabled: enabled.enabled.filter(plugin => plugin.kind === 'builtin'),
-      profiles: enabled.profiles.profiles.filter(profile => profile.source === 'builtin'),
-    } satisfies CatalogRegistry
+    const registry: Registry = {
+      operations: publishedOperations(on.operations, on.all),
+      exposures: on.exposures,
+      all: on.all,
+      exposed: on.exposed,
+      commands: on.commands,
+      config: on.config,
+    }
+    const catalog: CatalogRegistry = {
+      defaults: defaults.filter(plugin => plugin.kind === 'builtin'),
+      enabled: on.plugins.filter(plugin => plugin.kind === 'builtin'),
+      operations: on.operations,
+      tools: on.all,
+      commands: on.commands,
+      profiles: on.profiles.profiles.filter(profile => profile.source === 'builtin'),
+    }
+    return { registry, catalog } satisfies Installation
   })

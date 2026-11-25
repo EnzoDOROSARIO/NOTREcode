@@ -1,9 +1,10 @@
 ---
 readme: plugins/webmcp/README.md
-recordings: apps/cli/artifacts/page-cli.txt
+screenshots: apps/web/artifacts/page-actions-desktop-01-palette.png, apps/web/artifacts/page-actions-desktop-06-polyfill-switch.png, apps/web/artifacts/page-actions-phone-01-palette.png
+recordings: apps/cli/artifacts/page-cli.txt, apps/cli/artifacts/page-cli-refusal.txt
 ---
 
-WebMCP: an agent running in your browser calls maocode's exposed operations and the web UI's own actions (open, split or close a panel, open a thread, settings or the palette, switch the theme) as tools of the page; an agent outside the browser reaches the same tools with `mao page` or the `page.tools` / `page.call` tools. On by default; a browser without WebMCP pays one feature check.
+WebMCP: an agent running in your browser calls maocode's exposed operations and the web UI's own actions (open, split or close a panel, open a thread, settings or the palette, switch the theme) as tools of the page; an agent outside the browser reaches the same tools with `mao page tools` / `mao page call` or the `page.tools` / `page.call` operations. On by default; a browser without WebMCP pays one feature check.
 
 ## Use cases
 
@@ -15,5 +16,5 @@ WebMCP: an agent running in your browser calls maocode's exposed operations and 
 ## Key settings
 
 1. `webmcp.origins`: the origins whose page registers tools, each `scheme://host[:port]` (`:*` for any port). It replaces the defaults, so include the loopback entries a local UI still needs.
-2. `webmcp.devtools`: the Chrome DevTools endpoint `mao page` attaches to when no `--devtools` is passed (`http://127.0.0.1:9222` for a Chrome started with `--remote-debugging-port=9222`).
+2. `webmcp.devtools`: the Chrome DevTools endpoint `mao page tools` / `mao page call` attach to when no `--devtools` is passed (`http://127.0.0.1:9222` for a Chrome started with `--remote-debugging-port=9222`).
 3. `webmcp.operations`, `webmcp.pageActions`: withhold the exposed operations or the page actions (and `page.state`) from the page's tool list.

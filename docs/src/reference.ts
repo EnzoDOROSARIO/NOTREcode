@@ -64,7 +64,7 @@ const operationsPage = (registry: Registry): string => {
     header('Operations', '`mao ops --json`, `tools.list` and `tools.exposed`'),
     `${operations.length} operations; ${exposed.size} exposed on every channel (agent tool, MCP tool, \`mao\` command, web palette), ${destructive} destructive. Each one's full input and output JSON Schema: \`mao ops describe <id>\` (or the linked file in the built site).`,
     '',
-    groups.map(group => `[${group}](#${group})`).join(' · '),
+    groups.map(group => `[${group}](#${group.toLowerCase()})`).join(' · '),
   ]
   for (const group of groups) {
     lines.push('', `## ${group}`)

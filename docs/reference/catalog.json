@@ -833,6 +833,175 @@
       ]
     },
     {
+      "id": "agent-presets",
+      "description": "Agent presets: named roles (prompt, model, tool policy, stricter approvals) chosen per thread or as the default.",
+      "version": "0.1.0",
+      "enabledByDefault": true,
+      "permissions": [],
+      "operations": [
+        {
+          "id": "agentPresets.create",
+          "kind": "mutation",
+          "description": "Writes a new agent preset file (home by default, or the project). Run only when the user asked. Fails when the id already exists in that place.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao presets create"
+          ]
+        },
+        {
+          "id": "agentPresets.list",
+          "kind": "query",
+          "description": "Every agent preset (role prompt, model, tool policy, approvals) with its source: home files, then trusted project files, then plugin config, then the built-ins. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao presets list"
+          ]
+        },
+        {
+          "id": "agentPresets.remove",
+          "kind": "mutation",
+          "description": "Deletes the home or project file of an agent preset; a lower layer with the same id shows again. Config and built-in presets cannot be removed. Run only when the user asked; `confirm: true` is required.",
+          "destructive": true,
+          "readOnly": false,
+          "commands": [
+            "mao presets remove"
+          ]
+        },
+        {
+          "id": "agentPresets.resolve",
+          "kind": "query",
+          "description": "The agent preset a thread's next turn runs with (its own, else the installation default), as the agent loop applies it: role prompt, model, tool policy, approvals and step cap. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao presets resolve"
+          ]
+        },
+        {
+          "id": "agentPresets.set",
+          "kind": "mutation",
+          "description": "Chooses the agent preset of a thread (with threadId) or the installation default (without); `inherit` drops a thread's own choice so it follows the default; `none` runs the thread with no preset even under a default. Applies from the thread's next turn, never the running one. An agent may only switch its own thread to a preset that is not looser (same approvals, no wider tools, no higher step cap); anything else asks a person. Run only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao presets set"
+          ]
+        },
+        {
+          "id": "agentPresets.show",
+          "kind": "query",
+          "description": "One agent preset as it resolves, with its source and the layers it shadows. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao presets show"
+          ]
+        },
+        {
+          "id": "agentPresets.update",
+          "kind": "mutation",
+          "description": "Changes fields of an agent preset. A home or project preset is rewritten in place; a config or built-in one is copied to the home with the change, shadowing it. Run only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao presets update"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "agent-presets.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "agent-presets",
+            "enabled"
+          ],
+          "description": "Load the agent-presets plugin. Agent presets: named roles (prompt, model, tool policy, stricter approvals) chosen per thread or as the default.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "agent-presets.picker",
+          "path": [
+            "plugins",
+            "builtin",
+            "agent-presets",
+            "config",
+            "picker"
+          ],
+          "description": "agent-presets picker.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "agent-presets.preset",
+          "path": [
+            "plugins",
+            "builtin",
+            "agent-presets",
+            "config",
+            "preset"
+          ],
+          "description": "agent-presets preset.",
+          "scopes": [
+            "installation",
+            "project",
+            "thread"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Text"
+          }
+        },
+        {
+          "key": "agent-presets.presets",
+          "path": [
+            "plugins",
+            "builtin",
+            "agent-presets",
+            "config",
+            "presets"
+          ],
+          "description": "agent-presets presets.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
+          }
+        }
+      ]
+    },
+    {
       "id": "agent-runtimes",
       "description": "Claude Code and Codex as agents (claude-code, codex): turns run through the official CLIs, on the accounts ai-accounts selects.",
       "version": "0.1.0",
@@ -5123,6 +5292,26 @@
           ]
         },
         {
+          "id": "tools.call",
+          "kind": "mutation",
+          "description": "Runs one exposed tool by id with its input: the way to reach a tool this channel does not list (find it with tools.search, read its input with tools.describe). The tool runs as the caller with its own guards and approvals; one that changes something runs only when the user asked.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao tools call"
+          ]
+        },
+        {
+          "id": "tools.describe",
+          "kind": "query",
+          "description": "The full description and input JSON Schema of exposed tools by id (found with tools.search), so they can be called with tools.call. Ids that are not exposed are listed in `missing`. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao tools describe"
+          ]
+        },
+        {
           "id": "tools.exposed",
           "kind": "query",
           "description": "What plugins mark as exposed: operations offered as tools and live state offered as resources. Plugins add entries with `exposeTools` (a finalize contribution); `tools.list` resolves them against the registry.",
@@ -5149,6 +5338,16 @@
           "readOnly": true,
           "commands": [
             "mao tools search"
+          ]
+        },
+        {
+          "id": "tools.surface",
+          "kind": "query",
+          "description": "What one channel (`mcp`, `webmcp`) lists as tools now: the flat exposed list, or past the configured size a small core plus tools.search, tools.describe and tools.call, with token estimates for both. Read-only.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao tools surface"
           ]
         }
       ],
@@ -5292,6 +5491,28 @@
             "integer": true,
             "minimum": 1,
             "maximum": 100000
+          }
+        },
+        {
+          "key": "mcp.surface",
+          "path": [
+            "plugins",
+            "builtin",
+            "mcp",
+            "config",
+            "surface"
+          ],
+          "description": "mcp surface.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
           }
         }
       ]
@@ -6703,6 +6924,245 @@
           "env": null,
           "control": {
             "_tag": "Text"
+          }
+        }
+      ]
+    },
+    {
+      "id": "presence",
+      "description": "Who is watching a thread: heartbeat leases, an \"N watching\" chip in the thread header, live join and leave.",
+      "version": "0.1.0",
+      "enabledByDefault": true,
+      "permissions": [],
+      "operations": [
+        {
+          "id": "presence.changed",
+          "kind": "stream",
+          "description": "",
+          "destructive": false,
+          "readOnly": false,
+          "commands": []
+        },
+        {
+          "id": "presence.leave",
+          "kind": "mutation",
+          "description": "Stop watching a thread now instead of waiting for the lease to expire: removes the caller's lease for `session` (default session when omitted). Runs only when the user asked or closed the thread. Readers of the thread only.",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao presence leave"
+          ]
+        },
+        {
+          "id": "presence.list",
+          "kind": "query",
+          "description": "Who is watching a thread now, and whether it is attended (a person watches) or unattended: heartbeat leases from every process and peer, this process's open thread views (`messages.watch`) and active agent runs, each with how, since when, the age of its last heartbeat and whether it is stale. Expired leases are left out (and deleted). Readers of the thread only. Read-only for the caller.",
+          "destructive": false,
+          "readOnly": true,
+          "commands": [
+            "mao presence list"
+          ]
+        },
+        {
+          "id": "presence.watch",
+          "kind": "mutation",
+          "description": "Heartbeat: mark the caller as watching a thread for `ttlMillis`, then return who watches it now. A client showing the thread sends it every `heartbeatMillis` of the answer. The caller is the authenticated participant, never a field. `session` tells two tabs or devices apart, `runId` names the agent run holding the thread. Readers of the thread only. Runs only when the user asked (opening the thread counts).",
+          "destructive": false,
+          "readOnly": false,
+          "commands": [
+            "mao presence watch"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "key": "presence.enabled",
+          "path": [
+            "plugins",
+            "builtin",
+            "presence",
+            "enabled"
+          ],
+          "description": "Load the presence plugin. Who is watching a thread: heartbeat leases, an \"N watching\" chip in the thread header, live join and leave.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": true,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "presence.heartbeatMillis",
+          "path": [
+            "plugins",
+            "builtin",
+            "presence",
+            "config",
+            "heartbeatMillis"
+          ],
+          "description": "presence heartbeatMillis.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 500,
+            "maximum": 3600000
+          }
+        },
+        {
+          "key": "presence.includeRuns",
+          "path": [
+            "plugins",
+            "builtin",
+            "presence",
+            "config",
+            "includeRuns"
+          ],
+          "description": "presence includeRuns.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "presence.maxWatchers",
+          "path": [
+            "plugins",
+            "builtin",
+            "presence",
+            "config",
+            "maxWatchers"
+          ],
+          "description": "presence maxWatchers.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        {
+          "key": "presence.panel",
+          "path": [
+            "plugins",
+            "builtin",
+            "presence",
+            "config",
+            "panel"
+          ],
+          "description": "presence panel.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "presence.staleAfterMillis",
+          "path": [
+            "plugins",
+            "builtin",
+            "presence",
+            "config",
+            "staleAfterMillis"
+          ],
+          "description": "presence staleAfterMillis.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 500,
+            "maximum": 3600000
+          }
+        },
+        {
+          "key": "presence.sweepEveryMillis",
+          "path": [
+            "plugins",
+            "builtin",
+            "presence",
+            "config",
+            "sweepEveryMillis"
+          ],
+          "description": "presence sweepEveryMillis.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1000,
+            "maximum": 86400000
+          }
+        },
+        {
+          "key": "presence.ttlMillis",
+          "path": [
+            "plugins",
+            "builtin",
+            "presence",
+            "config",
+            "ttlMillis"
+          ],
+          "description": "presence ttlMillis.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Number",
+            "integer": true,
+            "minimum": 1000,
+            "maximum": 3600000
           }
         }
       ]
@@ -9192,9 +9652,7 @@
           "description": "Who watches a thread right now. `attended` means at least one human does; agents alone leave it `unattended`.",
           "destructive": false,
           "readOnly": true,
-          "commands": [
-            "mao presence get"
-          ]
+          "commands": []
         },
         {
           "id": "threads.archive",
@@ -10595,6 +11053,28 @@
           "env": null,
           "control": {
             "_tag": "Boolean"
+          }
+        },
+        {
+          "key": "webmcp.surface",
+          "path": [
+            "plugins",
+            "builtin",
+            "webmcp",
+            "config",
+            "surface"
+          ],
+          "description": "Which exposed operations the page registers as WebMCP tools: `mode` auto (default: all while they fit maxTools 40 and maxTokens 10000, else a core plus the open panels’ tools and tools.search/describe/call), flat or progressive; `core` lists ids or prefix.* always registered.",
+          "scopes": [
+            "installation",
+            "project"
+          ],
+          "apply": "live",
+          "secret": false,
+          "default": null,
+          "env": null,
+          "control": {
+            "_tag": "Json"
           }
         }
       ]

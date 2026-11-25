@@ -7,5 +7,5 @@ Configure how operations compose as data: enable, disable or reorder a contribut
 
 ## Use cases
 
-1. **Turn off one plugin behavior without forking it**: `mao compositions configure` disables a single contribution; rollback restores it.
+1. **Turn off one plugin behavior without forking it**: `operations.configure` disables a single contribution (the compositions plugin stores each change as a version); `mao compositions history` lists the versions and `compositions.rollback` restores one.
 2. **Let an agent propose a change**: agents propose compositions; you approve or reject them like a review.
