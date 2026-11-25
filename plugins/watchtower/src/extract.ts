@@ -91,7 +91,7 @@ const packageSignals = (input: { readonly names: ReadonlyArray<string>; readonly
   input.names.filter(name => !name.startsWith('.') && name !== 'node_modules').map(name => ({ kind: 'package', text: name, location: input.location }))
 
 /** The newest `##` section of a changelog: its title and up to `limit` bullet entries. */
-export interface ChangelogSection {
+interface ChangelogSection {
   readonly version: string | null
   readonly entries: ReadonlyArray<string>
 }

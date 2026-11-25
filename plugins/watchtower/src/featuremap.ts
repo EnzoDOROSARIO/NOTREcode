@@ -9,7 +9,7 @@ const signalEvidence = (signal: Signal): Evidence => ({ text: `${signal.kind}: $
 const isProjectId = (value: string, feature: CatalogFeature): value is ProjectId => Object.hasOwn(feature.curated, value)
 
 /** Curated statuses win; the extractors add evidence and flag the case a human should re-check. */
-export const buildCell = (input: {
+const buildCell = (input: {
   readonly curated: readonly [FeatureStatus, string] | undefined
   readonly detection: Detection | undefined
   readonly subject: string

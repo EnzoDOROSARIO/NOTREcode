@@ -8,7 +8,7 @@ import type { makeGit, Runner } from './git.ts'
 const maxFileBytes = 256 * 1024
 const maxDocFiles = 150
 
-export interface SourceContent {
+interface SourceContent {
   readonly root: string | null
   readonly head: string | null
   readonly signals: ReadonlyArray<Signal>

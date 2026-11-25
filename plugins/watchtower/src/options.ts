@@ -20,7 +20,7 @@ export const defaultSources: ReadonlyArray<Source> = [
     cohort: harnesses,
     repo: 'https://github.com/pingdotgg/t3code.git',
     localPath: '~/.references/t3code',
-    docs: ['README.md', 'docs/README.md', 'docs/user', 'docs/orchestration-v2'],
+    docs: ['README.md', 'docs/README.md', 'docs/user', 'docs/operations'],
     packageDirs: ['apps', 'packages'],
   },
   {
@@ -226,6 +226,14 @@ export const defaultSources: ReadonlyArray<Source> = [
     name: 'Factory',
     cohort: closed,
     docsUrls: ['https://docs.factory.com/welcome/index.md', 'https://docs.factory.ai/changelog/release-notes'],
+  },
+  {
+    id: 'boatdev',
+    name: 'boat.dev',
+    cohort: closed,
+    // Not a harness: hosted Firecracker microVMs per agent, read for the isolated-compute row (the self-hosted counterpart
+    // is `plugins/compute-microvm`).
+    docsUrls: ['https://docs.boat.dev/', 'https://docs.boat.dev/environments'],
   },
   {
     id: 'rat-stack',

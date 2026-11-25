@@ -45,7 +45,7 @@ const weHaveTheyDont = (map: FeatureMap): ReadonlyArray<FeatureRow> =>
 
 const commitLine = (commit: Commit) => `\`${commit.hash.slice(0, 7)}\` ${escapeCell(commit.subject)} (${commit.at.slice(0, 10)})`
 
-export interface RenderInput {
+interface RenderInput {
   readonly map: FeatureMap
   readonly snapshots: ReadonlyArray<Snapshot>
   readonly oursName?: string
